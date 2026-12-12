@@ -327,7 +327,7 @@ const styles = {
   // name shows the whole account ("Claude Pro · Personal", council r3) and a long one cuts the tag, never the name.
   rowAccount: css.class({ flex: '0 1 auto', minWidth: 0, marginLeft: 'auto', color: 'fg-muted', fontSize: 'sm' }),
   chips: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5 }),
-  // One account per line, DSH's account buttons with maocode's radii: the picked one bordered in the accent. A name and
+  // One account per line, DSH's account buttons with NOTREcode's radii: the picked one bordered in the accent. A name and
   // its state that do not fit on one line wrap the state under the name, never cut the name (council r3: "Claude Pro ·
   // Perso…").
   chip: css.class({

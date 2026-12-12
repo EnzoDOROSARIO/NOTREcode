@@ -97,7 +97,7 @@ const resolveComposition = (layers: ReadonlyArray<CompositionLayer>, unloaded: R
     options,
     uses: resolvedUses,
     warnings,
-    identity: empty ? '' : `${(Hash.string(material) >>> 0).toString(16)}${(Hash.string(`maocode:${material}`) >>> 0).toString(16)}`,
+    identity: empty ? '' : `${(Hash.string(material) >>> 0).toString(16)}${(Hash.string(`notrecode:${material}`) >>> 0).toString(16)}`,
   }
 }
 

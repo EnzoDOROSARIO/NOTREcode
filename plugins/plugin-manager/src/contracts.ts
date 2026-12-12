@@ -56,7 +56,7 @@ export const PluginSource = Schema.Union([
   /** Anything `npm pack` accepts: `name`, `name@1.2.x`, `@scope/name@latest`. */
   Schema.TaggedStruct('Npm', { spec: Schema.String }),
   /**
-   * A first-party plugin from the signed standard pack the binary ships with (`maocode:standard` in a profile,
+   * A first-party plugin from the signed standard pack the binary ships with (`notrecode:standard` in a profile,
    * plans/work/cli-core-split.md S2): the pack installs it with the binary, so nothing fetches it on its own.
    */
   Schema.TaggedStruct('Standard', { package: Schema.String }),
@@ -422,7 +422,7 @@ export const pluginsWhatsNewAck = defineOperation({
   error: PluginManagerError,
 })
 
-/** One revision the checkout maocode runs from does not have yet: newest first in `UpdateStatus.incoming`. */
+/** One revision the checkout notrecode runs from does not have yet: newest first in `UpdateStatus.incoming`. */
 export const IncomingRevision = Schema.Struct({
   commit: Schema.String,
   /** The first 8 characters of `commit`, as the panel lists it. */
@@ -434,7 +434,7 @@ export const IncomingRevision = Schema.Struct({
 })
 export type IncomingRevision = typeof IncomingRevision.Type
 
-/** The checkout maocode runs from: where it is, which VCS drives it, and the remote branch it follows. */
+/** The checkout notrecode runs from: where it is, which VCS drives it, and the remote branch it follows. */
 export const UpdateCheckout = Schema.Struct({
   directory: Schema.String,
   vcs: Schema.Literals(['git', 'jj']),
@@ -451,7 +451,7 @@ export const UpdateCheckout = Schema.Struct({
 export type UpdateCheckout = typeof UpdateCheckout.Type
 
 export const UpdateStatus = Schema.Struct({
-  /** `null` when this maocode does not run from a checkout (a release binary, npm, nix): `unavailable` says what updates it. */
+  /** `null` when this notrecode does not run from a checkout (a release binary, npm, nix): `unavailable` says what updates it. */
   checkout: Schema.NullOr(UpdateCheckout),
   /** Revisions on the remote branch, as last fetched, that the checkout does not have. */
   behind: Schema.Int,
@@ -477,7 +477,7 @@ export type UpdateStatus = typeof UpdateStatus.Type
 
 export const InstallationVersion = Schema.Struct({
   version: Schema.String,
-  /** The commit this maocode was built from; `null` when no build stamp or checkout says. */
+  /** The commit this notrecode was built from; `null` when no build stamp or checkout says. */
   commit: Schema.NullOr(Schema.String),
   /** That commit's page in the repository releases are published from; `null` without a commit. */
   commitUrl: Schema.NullOr(Schema.String),
@@ -492,7 +492,7 @@ export const installationVersion = defineOperation({
   id: 'installation.version',
   kind: 'query',
   description:
-    'Which maocode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. Changes nothing.',
+    'Which notrecode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. Changes nothing.',
   input: Schema.Struct({}),
   output: InstallationVersion,
 })
@@ -501,7 +501,7 @@ export const installationUpdates = defineOperation({
   id: 'installation.updates',
   kind: 'query',
   description:
-    'The revisions the maocode checkout this installation runs from is behind its remote branch, as last fetched: how many, the newest 50 (id, subject, author), the files they change, whether the update can apply itself and the commands to update by hand. Never fetches (`installation.fetchUpdates` does). Changes nothing.',
+    'The revisions the NOTREcode checkout this installation runs from is behind its remote branch, as last fetched: how many, the newest 50 (id, subject, author), the files they change, whether the update can apply itself and the commands to update by hand. Never fetches (`installation.fetchUpdates` does). Changes nothing.',
   input: Schema.Struct({}),
   output: UpdateStatus,
   error: PluginManagerError,
@@ -511,7 +511,7 @@ export const installationFetchUpdates = defineOperation({
   id: 'installation.fetchUpdates',
   kind: 'mutation',
   description:
-    'Fetch the remote branch of the maocode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when the user asked.',
+    'Fetch the remote branch of the NOTREcode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: UpdateStatus,
   error: PluginManagerError,
@@ -536,7 +536,7 @@ export const installationUpdate = defineOperation({
   id: 'installation.update',
   kind: 'mutation',
   description:
-    'Move the maocode checkout this installation runs from onto its fetched remote branch (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the restart that finishes it. Requires confirm: true. Runs only when the user asked.',
+    'Move the NOTREcode checkout this installation runs from onto its fetched remote branch (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the restart that finishes it. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
   output: UpdateApplied,
   error: PluginManagerError,
@@ -564,7 +564,7 @@ export const Pack = Schema.Struct({
   /** Absent: a schema 2 document with an unknown `schema` fails as a whole instead of loading as schema 1 without its contents. */
   format: Schema.optionalKey(
     Schema.Never.annotate({
-      message: 'a pack with "format" is a schema 2 document: this one has a schema this maocode does not know (upgrade maocode) or is invalid',
+      message: 'a pack with "format" is a schema 2 document: this one has a schema this notrecode does not know (upgrade notrecode) or is invalid',
     }),
   ),
   name: PackName,
@@ -602,11 +602,11 @@ export const PackMcpServer = ServerConfig.check(
 )
 export type PackMcpServer = typeof PackMcpServer.Type
 
-export const packFormat = 'maocode.pack'
+export const packFormat = 'notrecode.pack'
 export const packSchema = 2
 
 /** Where a pack came from, recorded with its installation so `packs.update` can read it again. */
-export const PackOrigin = Schema.Literals(['maocode', 'claude-code'])
+export const PackOrigin = Schema.Literals(['notrecode', 'claude-code'])
 export type PackOrigin = typeof PackOrigin.Type
 
 /**
@@ -657,7 +657,7 @@ export const PlanItem = Schema.Struct({
 })
 export type PlanItem = typeof PlanItem.Type
 
-/** A part of a foreign plugin with no maocode equivalent: reported, never silently dropped. */
+/** A part of a foreign plugin with no notrecode equivalent: reported, never silently dropped. */
 export const Unmapped = Schema.Struct({ part: Schema.String, reason: Schema.String, hint: Schema.String })
 export type Unmapped = typeof Unmapped.Type
 
@@ -724,7 +724,7 @@ export const packsList = defineOperation({
 const PackSelector = {
   name: Schema.optionalKey(Schema.String),
   pack: Schema.optionalKey(AnyPack),
-  /** A directory holding maocode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), a pack .json file, or a git URL (github:owner/repo#ref). */
+  /** A directory holding notrecode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), a pack .json file, or a git URL (github:owner/repo#ref). */
   source: Schema.optionalKey(Schema.String),
   /** The plugin to take from a marketplace `source`. */
   plugin: Schema.optionalKey(Schema.String),
@@ -736,7 +736,7 @@ export const packsPreview = defineOperation({
   id: 'packs.preview',
   kind: 'query',
   description:
-    'What installing (or updating) a pack would add, change, leave unchanged, remove or skip, item by item, with the operation applying each; a Claude Code plugin also lists the parts that have no maocode equivalent. Changes nothing.',
+    'What installing (or updating) a pack would add, change, leave unchanged, remove or skip, item by item, with the operation applying each; a Claude Code plugin also lists the parts that have no notrecode equivalent. Changes nothing.',
   input: Schema.Struct({ ...PackSelector, ...Scope }),
   output: PackPlan,
   error: PluginManagerError,
@@ -980,14 +980,14 @@ export const onboardingSkip = defineOperation({
   id: 'onboarding.skip',
   kind: 'mutation',
   description:
-    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the maocode home. Runs only when the user asked.',
+    'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the NOTREcode home. Runs only when the user asked.',
   input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.Boolean }),
   error: PluginManagerError,
 })
 
 /**
- * Resumable setup (owner round 37, council: Finish later everywhere): the place the person left, kept under the maocode
+ * Resumable setup (owner round 37, council: Finish later everywhere): the place the person left, kept under the NOTREcode
  * home beside the skipped steps, so the web page and `notre setup` both open where they stopped, on any machine's client.
  */
 export const onboardingPlace = defineOperation({
@@ -1091,7 +1091,7 @@ export const CreateInput = Schema.Struct({
   template: Schema.optionalKey(
     Schema.Literals(['hello', 'provider']).annotate({
       description:
-        'Which scaffold to write: hello (the default) is the smallest complete plugin, one operation; provider is an adapter for a CLI maocode does not ship, with its protocol, the plugin that registers it and the conformance test.',
+        'Which scaffold to write: hello (the default) is the smallest complete plugin, one operation; provider is an adapter for a CLI notrecode does not ship, with its protocol, the plugin that registers it and the conformance test.',
     }),
   ),
   /** The operation the template defines. Default `<id>.hello`, or `<id>.protocol` with `template: "provider"`. */
@@ -1122,9 +1122,9 @@ export const CreateResult = Schema.Struct({
   directory: Schema.String,
   operation: Schema.String,
   files: Schema.Array(Schema.String),
-  /** Packages linked into the scaffold's `node_modules` from this maocode. */
+  /** Packages linked into the scaffold's `node_modules` from this notrecode. */
   links: Schema.Array(Schema.Struct({ name: Schema.String, target: Schema.String })),
-  /** `null` when tests were not run (`test: false`, or no vitest next to this maocode). */
+  /** `null` when tests were not run (`test: false`, or no vitest next to this notrecode). */
   tests: Schema.NullOr(ScaffoldTests),
   /** The install result when `activate` was set and the tests passed. */
   activated: Schema.NullOr(InstallResult),
@@ -1136,7 +1136,7 @@ export const pluginsCreate = defineOperation({
   id: 'plugins.create',
   kind: 'mutation',
   description:
-    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends maocode: create, edit the files, `plugins.update`. Runs only when the user asked.',
+    'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends notrecode: create, edit the files, `plugins.update`. Runs only when the user asked.',
   input: CreateInput,
   output: CreateResult,
   error: PluginManagerError,
@@ -1180,7 +1180,7 @@ export type MarketSignature = typeof MarketSignature.Type
 
 /**
  * One plugin as the marketplace shows it: what the installation knows about it, what its catalog page says, and what
- * the public catalog (`maocode.catalog.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the catalog knows:
+ * the public catalog (`notrecode.catalog.json`, marketplace-plan D7) says. `kind: 'index'` is a plugin only the catalog knows:
  * `status` is then `available` and `install` is the source `plugins.install` takes.
  */
 export const MarketEntry = Schema.Struct({
@@ -1228,7 +1228,7 @@ export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
   description:
-    'The marketplace: every plugin this installation can run and every plugin the public catalog (`maocode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `catalog`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
+    'The marketplace: every plugin this installation can run and every plugin the public catalog (`notrecode.catalog.json`, cached for hours) lists, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from and its signature verdict. Built-ins come from the build itself (no docs build needed). An unreachable catalog is reported in `catalog`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it.',
   input: Schema.Struct({
     query: Schema.optionalKey(Schema.String.annotate({ description: 'Words to look for in the name, pitch, features and tags; empty: every plugin.' })),
     refresh: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Fetch the public catalog now instead of using a copy younger than its age.' })),

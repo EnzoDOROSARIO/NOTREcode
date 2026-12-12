@@ -60,7 +60,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const options = parse(yield* (yield* Stdio.Stdio).args)
-  const root = yield* fs.makeTempDirectory({ prefix: 'maocode-stream-fanout-' })
+  const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-stream-fanout-' })
   const home = path.join(root, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(installation))

@@ -41,7 +41,7 @@ const releaseDirectory = (options: { readonly sums: string; readonly asset?: Uin
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-npx-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-npx-' })
   return { fs, path, root, cache: path.join(root, 'cache'), marker: path.join(root, 'argv.txt') }
 })
 

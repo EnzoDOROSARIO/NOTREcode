@@ -38,7 +38,7 @@
   "devDependencies": {
     "graphql": "17.1.0"
   },
-  "maocode": {
+  "notrecode": {
     "id": "backlog",
     "tui": [
       {

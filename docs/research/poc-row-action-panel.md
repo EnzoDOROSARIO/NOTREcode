@@ -121,7 +121,7 @@ Phone 390, long press on a thread row:
 **Iterate.** Keep the `RowKind` contract, the matcher and Mod+. (cheap, generic, fully typed). Before shipping: curate
 the list per kind, add a palette focus trap, give the main exposures human titles, and browser-test one more kind (runs).
 
-## Decisions (2026-12-05, maocode lead)
+## Decisions (2026-12-05, notrecode lead)
 
 1. DECIDED: a row kind names its actions: `RowKind.rowActions`, at most eight operation ids in order, replaces matching
    every exposed operation that takes the row's id (a thread row matched 45). `operations` and `primary` are gone; the

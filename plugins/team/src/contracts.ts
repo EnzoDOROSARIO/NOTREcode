@@ -567,14 +567,14 @@ export const TeamResolution = Schema.Struct({
 export type TeamResolution = typeof TeamResolution.Type
 
 /**
- * A commit or a link back to its thread. A commit carries the link as the `Maocode-Thread` trailer a workspace snapshot
+ * A commit or a link back to its thread. A commit carries the link as the `Notrecode-Thread` trailer a workspace snapshot
  * or integrate stamps; a link is `notre://<owner key>/thread/<id>` itself, or a served UI URL that carries it. Read-only.
  */
 export const teamResolve = defineOperation({
   id: 'team.resolve',
   kind: 'query',
   description:
-    'Resolves a commit (`notre thread-of <commit>`) or a maocode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Maocode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
+    'Resolves a commit (`notre thread-of <commit>`) or a notrecode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Notrecode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
   input: Schema.Struct({
     ref: Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(2_000)).annotate({
       description: 'A revision (`HEAD`, a commit id, a bookmark) or a thread link (`notre://…/thread/…`, or the served UI URL that carries one).',

@@ -80,7 +80,7 @@ describe('web: a guarded write on a subscription runtime', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* scratchOf('maocode-web-guarded-')
+          const scratch = yield* scratchOf('notrecode-web-guarded-')
           const shims = path.join(scratch, 'bin')
           // A scratch `HOME`: the developer's own Codex login and config never reach the fixture.
           const loginHome = path.join(scratch, 'login')
@@ -105,8 +105,8 @@ describe('web: a guarded write on a subscription runtime', () => {
             },
           })
           const page = yield* open(desktop)
-          const server = yield* meta(page, 'maocode-server')
-          const token = yield* meta(page, 'maocode-token')
+          const server = yield* meta(page, 'notrecode-server')
+          const token = yield* meta(page, 'notrecode-token')
           assert.match(server, /^http:\/\/127\.0\.0\.1:\d+$/u)
           assert.notStrictEqual(token, '')
           const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })

@@ -70,7 +70,7 @@ const noPlacements: WorkspacePlacementsShape = {
  * The placements a home holds. Its default holds none, so a kernel that never places a workspace runs every tool
  * locally; a home that moves one provides this service (`makeWorkspacePlacements`).
  */
-export class WorkspacePlacements extends Context.Reference<WorkspacePlacementsShape>('maocode/fleet/WorkspacePlacements', {
+export class WorkspacePlacements extends Context.Reference<WorkspacePlacementsShape>('notrecode/fleet/WorkspacePlacements', {
   defaultValue: () => noPlacements,
 }) {}
 

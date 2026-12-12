@@ -89,7 +89,7 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
       Effect.gen(function* () {
         const entries = (yield* fs.readDirectory(folder, { recursive: true }))
           .map(entry => entry.split(path.sep).join('/'))
-          .filter(entry => !entry.startsWith('.maocode-skill'))
+          .filter(entry => !entry.startsWith('.notrecode-skill'))
           .filter(entry => !entry.split('/').some(segment => segment === 'node_modules' || segment === '.git'))
           .sort()
         const kinds = yield* Effect.forEach(entries, entry => Effect.map(fs.stat(path.join(folder, entry)), info => ({ entry, file: info.type === 'File' })), {

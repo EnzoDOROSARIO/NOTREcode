@@ -112,7 +112,7 @@ const discover = Effect.fn('mcp oauth discover')(function* (name: string, url: s
     Option.getOrElse(() => new URL(url).origin),
   )
   const server = yield* firstDocument([...wellKnown(issuer, 'oauth-authorization-server'), ...wellKnown(issuer, 'openid-configuration')], AuthorizationServer)
-  if (Option.isNone(server)) return yield* loginFailed(name, `${url} names no OAuth authorization server maocode could read (tried ${issuer})`)
+  if (Option.isNone(server)) return yield* loginFailed(name, `${url} names no OAuth authorization server notrecode could read (tried ${issuer})`)
   return {
     server: server.value,
     resource: Option.flatMap(resource, document => Option.fromNullishOr(document.resource)).pipe(Option.getOrElse(() => url)),
@@ -125,7 +125,7 @@ const register = Effect.fn('mcp oauth register')(function* (name: string, endpoi
   const request = HttpClientRequest.post(endpoint).pipe(
     HttpClientRequest.acceptJson,
     HttpClientRequest.bodyJsonUnsafe({
-      client_name: 'maocode',
+      client_name: 'notrecode',
       redirect_uris: [redirectUri],
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
@@ -133,7 +133,7 @@ const register = Effect.fn('mcp oauth register')(function* (name: string, endpoi
     }),
   )
   const registered = yield* documentAt(client.execute(request), Registration)
-  if (Option.isNone(registered)) return yield* loginFailed(name, `the authorization server of ${name} refused to register maocode as a client`)
+  if (Option.isNone(registered)) return yield* loginFailed(name, `the authorization server of ${name} refused to register notrecode as a client`)
   return registered.value.client_id
 })
 

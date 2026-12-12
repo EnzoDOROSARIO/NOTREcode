@@ -308,7 +308,7 @@ export const makeConnectionPool = (options: PoolOptions) => {
   const connect = (config: ServerConfig, handle: KernelHandleShape, scope: Scope.Closeable, values: Readonly<Record<string, Redacted.Redacted<string>>>) =>
     Effect.gen(function* () {
       const transport = config.transport
-      const identity = { name: 'maocode', version: '0.0.0', timeout: options.connectTimeout }
+      const identity = { name: 'notrecode', version: '0.0.0', timeout: options.connectTimeout }
       if (transport._tag === 'Stdio') {
         const command = ChildProcess.make(transport.command, [...(transport.args ?? [])], {
           cwd: transport.cwd,

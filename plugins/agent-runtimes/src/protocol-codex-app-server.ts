@@ -39,7 +39,7 @@ import { codexToolViews } from './tool-views.ts'
  */
 const codexAppServerProtocolId = 'codex-app-server'
 
-const clientInfo = { name: 'maocode', title: 'maocode', version: '0.1.0' } as const
+const clientInfo = { name: 'notrecode', title: 'NOTREcode', version: '0.1.0' } as const
 
 /** stderr kept for a failure's reason: enough for the server's own error, never the whole transcript. */
 const stderrLines = 20
@@ -428,7 +428,7 @@ export interface CodexAppServerOptions {
    */
   readonly permissions?: { readonly ask: (request: PermissionRequest) => Effect.Effect<boolean>; readonly edits: boolean } | undefined
   /**
-   * The person answers what the server asks that is not a call (`request_user_input`, an MCP server's form) as a maocode
+   * The person answers what the server asks that is not a call (`request_user_input`, an MCP server's form) as a notrecode
    * question. Absent answers nothing, and the server gets an empty answer instead of waiting.
    */
   readonly question?: ((question: CliQuestion) => Effect.Effect<CliAnswer>) | undefined

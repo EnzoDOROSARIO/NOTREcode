@@ -27,7 +27,7 @@ describe('one-shot commands behind a starting server, from the bundle', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-behind-server-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-behind-server-' })
           const dist = path.join(scratch, 'dist')
           const built = yield* runChild({
             command: 'node',

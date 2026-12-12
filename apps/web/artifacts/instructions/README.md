@@ -11,7 +11,7 @@ A scratch home with no provider key, the scripted model and its own `HOME`, so n
 web dev entry ran with `--project` pointed at the fixture project (`node apps/web/src/dev.ts --port 0 --home <home>
 --project <project>`). Every cell is the same fixture:
 
-- `$HOME/.config/maocode/AGENTS.md` — the global root's file, 26 B.
+- `$HOME/.config/notrecode/AGENTS.md` — the global root's file, 26 B.
 - `<project>/AGENTS.md` — the project file, 73 B, which imports two paths.
 - `<scratch>/outside/RULES.md` — imported from outside the workspace and the global roots, so the trust gate refuses it:
   the row shows no content and the command that trusts it.

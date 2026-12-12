@@ -28,7 +28,7 @@ product page, counted filters, view modes, Enable / Disable wording and a confir
 
 ## Element table
 
-| Element                         | Best at it                                                                              | maocode before                                   | Verdict                                                                                                   |
+| Element                         | Best at it                                                                              | notrecode before                                 | Verdict                                                                                                   |
 | ------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Screenshot on the card          | Steam (capsule), App Store (search results)                                             | a letter tile                                    | **Copy**: first desktop screenshot, 16:9, cropped top left; the letter when there is none                 |
 | Whole card opens the page       | App Store, Steam, Raycast                                                               | title link only, stretched hit area not reliable | **Copy**: the title's hit area covers the card, the button stays a button above it                        |
@@ -41,7 +41,7 @@ product page, counted filters, view modes, Enable / Disable wording and a confir
 | Page layout                     | App Store (summary, strip, more, Information folded)                                    | long feature paragraphs with raw backticks       | **Copy**: summary, screenshot strip, key features as short bullets, setup, then technical details folded  |
 | Screenshot opens full screen    | App Store, Steam                                                                        | none                                             | **Reuse** the thread's image gallery (`image-gallery-component.ts`), ← → and the strip                    |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. A plugin can be core (cannot be disabled): the card shows Core instead of a button, and Core is a filter.
 2. Disabling can take other plugins with it: the page says so before the press (`plugins.impact`), the toast's Undo

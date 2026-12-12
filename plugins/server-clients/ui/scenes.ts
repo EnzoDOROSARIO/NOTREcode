@@ -45,7 +45,7 @@ const clients = {
       session({
         id: 'c1',
         participant: 'owner',
-        client: { kind: 'web', name: 'maocode web', platform: 'MacIntel' },
+        client: { kind: 'web', name: 'NOTREcode web', platform: 'MacIntel' },
         remoteAddress: '127.0.0.1',
         self: true,
         login: 'web-mac',
@@ -53,7 +53,7 @@ const clients = {
       session({
         id: 'c2',
         participant: 'owner',
-        client: { kind: 'web', name: 'maocode web', platform: 'iPhone' },
+        client: { kind: 'web', name: 'NOTREcode web', platform: 'iPhone' },
         remoteAddress: '100.64.0.12',
         login: 'web-iphone',
         // Named on this server (`clients.rename`): the panel lists the device by it.
@@ -62,7 +62,7 @@ const clients = {
       session({
         id: 'relay:did:laptop:web',
         participant: 'owner',
-        client: { kind: 'web', name: 'maocode web', host: 'laptop' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'laptop' },
         remoteAddress: 'relay:did:laptop',
         transport: 'relay',
         via: 'device',

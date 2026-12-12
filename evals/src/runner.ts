@@ -41,7 +41,7 @@ export interface EvalOptions {
   readonly outDir: string
   /** Environment variable holding the API key, read as `secret:<keyEnv>`. */
   readonly keyEnv: string
-  /** Base URL of an OpenAI-compatible server for a provider maocode does not know. */
+  /** Base URL of an OpenAI-compatible server for a provider notrecode does not know. */
   readonly baseUrl?: string
   /** Price per million tokens, for cost when the provider's catalog has none. */
   readonly price?: { readonly input: number; readonly output: number; readonly cachedInput: number }
@@ -174,7 +174,7 @@ const dryStep =
 const providerPrefixes: ReadonlySet<string> = new Set(['deepseek', 'openrouter', 'openai', 'anthropic'])
 
 /**
- * The provider `runEval` calls the model through. Without `--price` a provider maocode knows keeps its own catalog, so
+ * The provider `runEval` calls the model through. Without `--price` a provider notrecode knows keeps its own catalog, so
  * the model it prices is costed; only an OpenAI-compatible server (`--base-url`, or a prefix no provider serves) needs a
  * one-entry catalog, and it carries the price when one is given.
  */
@@ -223,7 +223,7 @@ const runOne = (task: EvalTask, mode: EvalMode, attempt: number, options: EvalOp
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-eval-${task.id}-` })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-eval-${task.id}-` })
       const home = path.join(root, 'home')
       const workspaceRoot = path.join(root, 'workspace')
       yield* fs.makeDirectory(workspaceRoot, { recursive: true })

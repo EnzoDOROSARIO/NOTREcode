@@ -54,7 +54,7 @@ export const sandboxIndex = () => SceneIndex.discover(root)
 export const buildSandbox = (index: ReadonlyArray<SceneIndexEntry>) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const cacheDir = path.join(root, 'node_modules/.cache/maocode-sandbox')
+    const cacheDir = path.join(root, 'node_modules/.cache/notrecode-sandbox')
     const result = yield* Effect.tryPromise({ try: () => build(sandboxViteConfig({ root, index, cacheDir })), catch: buildFailed })
     const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
     return outputs.flatMap(output =>

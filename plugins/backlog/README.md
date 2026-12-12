@@ -17,7 +17,7 @@ providers, sync engine), `~/.references/vibe-kanban` (`crates/db/src/models/task
 
 | #   | Source      | Idea                                                                                    | Verdict  | How / why                                                                                                                                                                                  |
 | --- | ----------- | --------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 1   | dshfiles    | `b:<id>` short aliases (4–5 Crockford base32 chars with a letter), parsed in any text   | `ADOPT`  | Ported `backlog-reference.ts` + `short-alias.ts` to [src/refs.ts](src/refs.ts) (no legacy numeric ids: maocode never had them).                                                            |
+| 1   | dshfiles    | `b:<id>` short aliases (4–5 Crockford base32 chars with a letter), parsed in any text   | `ADOPT`  | Ported `backlog-reference.ts` + `short-alias.ts` to [src/refs.ts](src/refs.ts) (no legacy numeric ids: notrecode never had them).                                                          |
 | 2   | dshfiles    | A `b:` ref in a thread links the item and moves it to doing                             | `ADOPT`  | An `observe` on `messages.send`; both halves switchable (`refs.link`, `refs.moveToDoing`).                                                                                                 |
 | 3   | dshfiles    | Fixed statuses `inbox/todo/doing/done/dropped`                                          | `ADAPT`  | Columns are config (`columns`); each has a **category** the lifecycle targets, so renaming or splitting a column never breaks a start or a review. A `review` category is added.           |
 | 4   | dshfiles    | Priority `none/urgent/high/medium/low`, tags, parent/child, attention flags             | `ADOPT`  | Same vocabulary; attention gains `review` (a run is held) and `tracker` (the tracker disagrees).                                                                                           |
@@ -171,7 +171,7 @@ run, its review gate. It is off unless configured, because it spends tokens on o
       "token": "secret:LINEAR",
       "autoStart": {
         "project": "/path/to/repo",
-        "label": "maocode",
+        "label": "notrecode",
         "mention": { "text": "@maocode", "authors": ["ana"] },
         "agent": "default",
         "maxActive": 1,

@@ -53,9 +53,9 @@ describe('triggers', () => {
       const deliver = (headers: Record<string, string>, payload = body) => kernel.invoke(triggersWebhook, { id: trigger.id, headers, body: payload })
 
       const valid = yield* deliver({
-        'X-Maocode-Timestamp': String(now),
-        'X-Maocode-Signature': `sha256=${yield* sign(now, body)}`,
-        'X-Maocode-Delivery': 'd-1',
+        'X-Notrecode-Timestamp': String(now),
+        'X-Notrecode-Signature': `sha256=${yield* sign(now, body)}`,
+        'X-Notrecode-Delivery': 'd-1',
       })
       assert.strictEqual(valid.status, 202)
       assert.strictEqual(valid.fire?.outcome, 'fired')
@@ -66,26 +66,26 @@ describe('triggers', () => {
       )
 
       const forged = yield* deliver({
-        'X-Maocode-Timestamp': String(now),
-        'X-Maocode-Signature': `sha256=${yield* sign(now, '{"ref":"evil"}')}`,
-        'X-Maocode-Delivery': 'd-2',
+        'X-Notrecode-Timestamp': String(now),
+        'X-Notrecode-Signature': `sha256=${yield* sign(now, '{"ref":"evil"}')}`,
+        'X-Notrecode-Delivery': 'd-2',
       })
       assert.strictEqual(forged.status, 401)
       assert.strictEqual(forged.fire?.outcome, 'rejected')
 
       const replay = yield* deliver({
-        'X-Maocode-Timestamp': String(now),
-        'X-Maocode-Signature': `sha256=${yield* sign(now, body)}`,
-        'X-Maocode-Delivery': 'd-1',
+        'X-Notrecode-Timestamp': String(now),
+        'X-Notrecode-Signature': `sha256=${yield* sign(now, body)}`,
+        'X-Notrecode-Delivery': 'd-1',
       })
       assert.strictEqual(replay.status, 200)
       assert.strictEqual(replay.fire?.outcome, 'deduped')
 
       const stale = now - 10 * 60_000
       const late = yield* deliver({
-        'X-Maocode-Timestamp': String(stale),
-        'X-Maocode-Signature': `sha256=${yield* sign(stale, body)}`,
-        'X-Maocode-Delivery': 'd-3',
+        'X-Notrecode-Timestamp': String(stale),
+        'X-Notrecode-Signature': `sha256=${yield* sign(stale, body)}`,
+        'X-Notrecode-Delivery': 'd-3',
       })
       assert.strictEqual(late.status, 409)
 
@@ -119,15 +119,23 @@ describe('triggers', () => {
             body,
           })
         })
-      const opened = yield* deliver('pull_request', { action: 'opened', repository: { full_name: 'astahmer/maocode' } }, 'g-1')
+      const opened = yield* deliver('pull_request', { action: 'opened', repository: { full_name: 'astahmer/notrecode' } }, 'g-1')
       assert.match(opened.message, /^ignored/)
-      const closed = yield* deliver('pull_request', { action: 'closed', pull_request: { merged: false }, repository: { full_name: 'astahmer/maocode' } }, 'g-2')
+      const closed = yield* deliver(
+        'pull_request',
+        { action: 'closed', pull_request: { merged: false }, repository: { full_name: 'astahmer/notrecode' } },
+        'g-2',
+      )
       assert.match(closed.message, /^filtered/)
-      const merged = yield* deliver('pull_request', { action: 'closed', pull_request: { merged: true }, repository: { full_name: 'astahmer/maocode' } }, 'g-3')
+      const merged = yield* deliver(
+        'pull_request',
+        { action: 'closed', pull_request: { merged: true }, repository: { full_name: 'astahmer/notrecode' } },
+        'g-3',
+      )
       assert.strictEqual(merged.fire?.outcome, 'fired')
       assert.deepStrictEqual(
         (yield* Ref.get(calls)).map(call => call.note),
-        ['GitHub pull_request.closed on astahmer/maocode'],
+        ['GitHub pull_request.closed on astahmer/notrecode'],
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
@@ -186,13 +194,13 @@ describe('triggers', () => {
       const publish = kernel.invokeEncoded('events.publish', {
         source: 'mcp:github',
         type: 'notifications/resources/updated',
-        subject: 'repo://maocode/issues/1',
+        subject: 'repo://notrecode/issues/1',
       })
       const fire = yield* Effect.raceFirst(fires.next, Effect.forever(Effect.andThen(publish, Effect.sleep('20 millis'))))
       assert.strictEqual(fire.outcome, 'fired')
       assert.deepStrictEqual(fire.result, { delivered: [{ runId: 'await-1', recorded: true, state: 'completed' }] })
       const run = yield* kernel.invoke(runsGet, { runId: 'await-1' })
-      assert.deepInclude(run.output, { _tag: 'Received', data: { uri: 'repo://maocode/issues/1' } })
+      assert.deepInclude(run.output, { _tag: 'Received', data: { uri: 'repo://notrecode/issues/1' } })
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 

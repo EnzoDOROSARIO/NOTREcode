@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * against a `file://` stand-in for the GitHub API — the same seam ci-provider.test.ts holds the picker to.
  */
 const root = new URL('../../../', import.meta.url).pathname
-const repo = 'astahmer/maocode'
+const repo = 'astahmer/notrecode'
 const sengiLabel = 'sengi-basic-2-ubuntu-2404'
 const now = Date.parse('2026-11-29T17:00:00Z') / 1000
 
@@ -52,10 +52,10 @@ const ranOnSengi = job({
 
 /** Runs 7 and 8 are the stand-in API's recent `ci` runs; run 7 holds the jobs these cases read. */
 const history = (jobs: ReadonlyArray<object>) => ({
-  'repos/astahmer/maocode/actions/workflows/ci.yml/runs': JSON.stringify({ workflow_runs: [{ id: 7 }, { id: 8 }] }),
-  'repos/astahmer/maocode/actions/runs/7/jobs': JSON.stringify({ jobs }),
-  'repos/astahmer/maocode/actions/runs/8/jobs': JSON.stringify({ jobs: [] }),
-  'repos/astahmer/maocode/actions/runs/7/cancel': '',
+  'repos/astahmer/notrecode/actions/workflows/ci.yml/runs': JSON.stringify({ workflow_runs: [{ id: 7 }, { id: 8 }] }),
+  'repos/astahmer/notrecode/actions/runs/7/jobs': JSON.stringify({ jobs }),
+  'repos/astahmer/notrecode/actions/runs/8/jobs': JSON.stringify({ jobs: [] }),
+  'repos/astahmer/notrecode/actions/runs/7/cancel': '',
 })
 
 const run = (input: { readonly program: string; readonly args: ReadonlyArray<string>; readonly cwd: string; readonly env: Record<string, string> }) =>

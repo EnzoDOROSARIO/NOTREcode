@@ -1,7 +1,7 @@
 [
   {
     "path": "plugins/compute-microvm/src/scripts.ts",
-    "match": "{\"maocode\":{\"machineId\"",
+    "match": "{\"notrecode\":{\"machineId\"",
     "reason": "the cloud-init document the provisioner writes on the machine, data rather than a hint"
   },
   {

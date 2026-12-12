@@ -47,7 +47,7 @@ export class ChatLinks {
     [
       'Links mode: each link below is tracked in the repository with status ○ idea. For each one:',
       '1. Research what it is (open it; read the repository, article, video description or post).',
-      '2. Describe the need it serves neutrally, then debate whether maocode should have the same, adapt it, or where it could be useful; compare with how maocode does it today and name the products that solve it best.',
+      '2. Describe the need it serves neutrally, then debate whether notrecode should have the same, adapt it, or where it could be useful; compare with how notrecode does it today and name the products that solve it best.',
       `3. Call chatBridge.links.verdict with thread "${input.thread}", the entry, a status (idea, planned, adopted or rejected), a one-line reason and a short summary.`,
       'Record a verdict for every link, also when it is not for us. Do not commit, land or push anything.',
       '',

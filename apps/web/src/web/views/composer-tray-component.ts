@@ -32,7 +32,7 @@ export const ComposerTrayEvents = UiSchema.TaggedEnum({
 
 const styles = {
   // The rail takes the row's full width so it sits under the plugin chips that lead it (DSH's stack). DSH pulls the
-  // thumbnails back toward the draft text by 6 px; maocode's editor inset is 12, so -8 lands at DSH's 4 px rhythm.
+  // thumbnails back toward the draft text by 6 px; notrecode's editor inset is 12, so -8 lands at DSH's 4 px rhythm.
   tray: css.class({ flexBasis: '100%', minWidth: 0, paddingTop: 0.75, marginBottom: '-1' }),
   // DSH's rail: 64 px items, 10 px apart, wrapping instead of scrolling, so every image stays visible and Tab reaches it.
   list: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.25, margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),

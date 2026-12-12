@@ -9,10 +9,10 @@ import { vpsMemo } from './src/vps-memo.ts'
  * resource and re-runs it only when a shipped source changes; state is `localState()`, files on the deploying machine.
  */
 export default Alchemy.Stack(
-  'maocode-vps',
+  'notrecode-vps',
   { providers: Command.providers(), state: Alchemy.localState() },
   Effect.gen(function* () {
-    yield* Command.Exec('MaocodeThreadsVps', {
+    yield* Command.Exec('NotrecodeThreadsVps', {
       command: './scripts/vps-deploy.sh',
       timeout: '10 minutes',
       memo: vpsMemo,

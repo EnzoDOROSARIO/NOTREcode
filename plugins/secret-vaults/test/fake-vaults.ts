@@ -32,7 +32,7 @@ esac
 /** Answers like 1Password CLI 2.40.0: `whoami` prints a JSON account, `read` takes an `op://` reference. */
 const opScript = `${preamble('op')}case "$1" in
   --version) printf '2.40.0\\n' ;;
-  whoami) locked && { printf 'not signed in\\n' >&2; exit 1; }; printf '{"account":{"url":"maocode.1password.com"},"user":{"email":"user@example.com"}}\\n' ;;
+  whoami) locked && { printf 'not signed in\\n' >&2; exit 1; }; printf '{"account":{"url":"notrecode.1password.com"},"user":{"email":"user@example.com"}}\\n' ;;
   read) locked && { printf 'not signed in\\n' >&2; exit 1; }; want "$2" && { val; exit 0; }; printf 'item not found\\n' >&2; exit 1 ;;
   *) printf 'unknown command\\n' >&2; exit 2 ;;
 esac
@@ -50,7 +50,7 @@ esac
 /** Answers like pass 1.7.4: a version banner, and `show` prints the value then its metadata lines. */
 const passScript = `${preamble('pass')}case "$1" in
   --version) printf '============================================\\n= pass: the standard unix password manager =\\n=                                          =\\n=                  v1.7.4                  =\\n=                                          =\\n=             http://passwordstore.org     =\\n============================================\\n' ;;
-  show) locked && { printf 'gpg: decryption failed\\n' >&2; exit 1; }; want "$2" && { val; printf 'url: https://example.com\\nusername: user\\n'; exit 0; }; printf 'Error: maocode/unknown is not in the password store.\\n' >&2; exit 1 ;;
+  show) locked && { printf 'gpg: decryption failed\\n' >&2; exit 1; }; want "$2" && { val; printf 'url: https://example.com\\nusername: user\\n'; exit 0; }; printf 'Error: notrecode/unknown is not in the password store.\\n' >&2; exit 1 ;;
   *) printf 'unknown command\\n' >&2; exit 2 ;;
 esac
 `
@@ -90,7 +90,7 @@ export const fakeVaults = (options: { readonly locked?: boolean } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-vaults-' })
     const bin = path.join(home, 'bin')
     yield* fs.makeDirectory(bin, { recursive: true })
     yield* Effect.forEach(Object.entries(scripts), ([name, script]) => fs.writeFileString(path.join(bin, name), script, { mode: 0o755 }), {

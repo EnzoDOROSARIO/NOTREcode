@@ -27,7 +27,7 @@ export interface ConformanceOptions<R> {
 }
 
 /**
- * Runs the plugin conformance suite: what every plugin, first or third party, must satisfy to be a maocode plugin
+ * Runs the plugin conformance suite: what every plugin, first or third party, must satisfy to be a notrecode plugin
  * (PRINCIPLES.md, AGENTS.md "Writing plugins"). Never fails: the report says what passed, failed or was skipped and
  * why; `assertConformance` turns failures into an error.
  *

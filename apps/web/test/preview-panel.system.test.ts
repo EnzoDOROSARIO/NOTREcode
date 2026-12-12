@@ -61,8 +61,8 @@ describe('the preview panel on the running app', () => {
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify(variants.flatMap(() => turns)))
           for (const viewport of variants) {
             const page = yield* open(viewport)
-            const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server)
             assert.isNotNull(token)
             const created = yield* invokeOperation({ server, token, operation: 'threads.create', input: { title: `Preview ${viewport.name}` } })
@@ -87,7 +87,7 @@ describe('the preview panel on the running app', () => {
 
             // A reload of the whole page restores the panel at the address it showed: it lives in the panel's params, which
             // the layout saves to the kernel for this device. The save is the signal a reload waits on, never a timer.
-            const device = yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('maocode.device') ?? ''))
+            const device = yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('notrecode.device') ?? ''))
             const saved = invokeOperation({ server, token, operation: 'docklayout.get', input: { device } }).pipe(
               Effect.map(answer => answer.includes('"kind":"preview"') && answer.includes(`"url":"${url}"`)),
             )

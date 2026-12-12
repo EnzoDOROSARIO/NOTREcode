@@ -11,7 +11,7 @@ export class ArtifactLocalSource extends Context.Service<
       readonly maxBytes: number
     }) => Effect.Effect<{ readonly bytes: Uint8Array; readonly name: string }, ArtifactRejected, Kernel>
   }
->()('maocode/artifacts/ArtifactLocalSource') {}
+>()('notrecode/artifacts/ArtifactLocalSource') {}
 
 export const makeLocalSource = (options: {
   readonly baseDir: string | undefined

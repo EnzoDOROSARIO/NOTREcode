@@ -101,5 +101,5 @@ export const frameProbeContribution = (http: HttpClient.HttpClient) =>
     run: input => probe(http)(input),
   })
 
-/** The probe's client: the platform's `fetch`, which every runtime maocode targets has. */
+/** The probe's client: the platform's `fetch`, which every runtime notrecode targets has. */
 export const frameProbeClient = HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer))

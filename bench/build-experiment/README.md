@@ -1,6 +1,6 @@
 # Build experiment: sources vs bundles vs per-package builds
 
-Does a build step make maocode start faster, and are per-package builds or turbo worth adding? Write-up and
+Does a build step make notrecode start faster, and are per-package builds or turbo worth adding? Write-up and
 recommendation: [plans/20-build.md](../../plans/20-build.md). This directory holds the scripts and the raw numbers.
 
 ```sh

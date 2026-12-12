@@ -57,7 +57,7 @@ const notre = (options: {
 const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-system-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-system-' })
   const home = path.join(dir, 'home')
   const project = path.join(dir, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

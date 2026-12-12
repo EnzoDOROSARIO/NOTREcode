@@ -4,7 +4,7 @@ import { Effect } from 'effect'
 import { themeCatalog as generated } from './catalog.gen.ts'
 
 /**
- * maocode's own example of an animated Canvas 2D theme (`./theme/glyph-reef.ts`): Night Reef's glyph mosaic drawn live,
+ * notrecode's own example of an animated Canvas 2D theme (`./theme/glyph-reef.ts`): Night Reef's glyph mosaic drawn live,
  * in Night Reef's colours, which already hold WCAG AA over that water.
  */
 const glyphReefOf = (nightReef: ThemeContribution): ReadonlyArray<ThemeContribution> =>
@@ -19,7 +19,7 @@ const glyphReefOf = (nightReef: ThemeContribution): ReadonlyArray<ThemeContribut
           description: 'Night Reef drawn live: a glyph-tiled turtle and ray glide and glow, plankton twinkling round them. Made for dark windows.',
           provenance: {
             source:
-              'maocode plugins/themes/src/theme/glyph-reef-scene.ts; picture: Night Reef from anthropics/claude-plugins-official theme-examples @ 893173fb (Apache-2.0, Copyright Anthropic, PBC); colours: dshfiles gallery Night Reef',
+              'notrecode plugins/themes/src/theme/glyph-reef-scene.ts; picture: Night Reef from anthropics/claude-plugins-official theme-examples @ 893173fb (Apache-2.0, Copyright Anthropic, PBC); colours: dshfiles gallery Night Reef',
             license: 'MIT (colours, code), Apache-2.0 (picture)',
           },
           dark: {
@@ -41,7 +41,7 @@ const koiMosaicOf = (theme: ThemeContribution): ReadonlyArray<ThemeContribution>
       ...theme,
       description: 'A tiled koi pond from above: three koi glide under lily pads, glints and rings on the water. Made for light and dark.',
       provenance: {
-        source: `maocode plugins/themes/src/theme/koi-mosaic-scene.ts; ${theme.provenance.source}`,
+        source: `notrecode plugins/themes/src/theme/koi-mosaic-scene.ts; ${theme.provenance.source}`,
         license: 'MIT (colours, code), Apache-2.0 (picture)',
       },
       light: {

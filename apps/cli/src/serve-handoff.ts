@@ -1,6 +1,6 @@
 import { Host, titleProcess } from '@maocode/host'
 import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
-import { bootRecovery, type MaocodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
+import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
 import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
 import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
@@ -34,7 +34,7 @@ const drainCap = Config.option(Config.Int('NOTRECODE_SERVE_DRAIN_MS')).pipe(
  * How long a handed-off server watches its successor before it trusts it: `server.probationMs` (default 30 s), with
  * `NOTRECODE_SERVE_PROBATION_MS` overriding it. A successor that dies before it binds or within it gets the port back.
  */
-const probationOf = (config: MaocodeConfig) =>
+const probationOf = (config: NotrecodeConfig) =>
   Config.option(Config.Int('NOTRECODE_SERVE_PROBATION_MS')).pipe(
     Effect.orElseSucceed(() => Option.none<number>()),
     Effect.map(Option.match({ onNone: () => Duration.millis(config.server.probationMs ?? 30_000), onSome: Duration.millis })),

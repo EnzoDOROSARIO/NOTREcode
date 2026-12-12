@@ -32,7 +32,7 @@ Sources: [first-run walkthrough](https://mvolkmann.github.io/blog/raycast/?v=1.1
 
 ## What we copy
 
-| Element                 | Best at | maocode before                                           | Verdict                                                                 |
+| Element                 | Best at | notrecode before                                         | Verdict                                                                 |
 | ----------------------- | ------- | -------------------------------------------------------- | ----------------------------------------------------------------------- |
 | Full-page, chrome-less  | Linear  | a card on the empty thread page; a 2014-style bridge app | copy: `?setup` boots a page of its own, no rail, no dock                |
 | Welcome with one button | Raycast | none                                                     | copy: "Get started", Enter                                              |
@@ -45,10 +45,10 @@ Sources: [first-run walkthrough](https://mvolkmann.github.io/blog/raycast/?v=1.1
 | Celebration screen      | Raycast | none                                                     | adapt: a short "You're set" summary of each step, then the thread opens |
 | Email capture, invites  | both    | none                                                     | skip: no account system to invite into                                  |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. Every screen is an operation's step: the CLI (`notre setup`), the TUI `/setup` and this page walk the same
    `onboarding.status` report and run the same actions, so a step done on one is done on all.
-2. The first project: a folder on the machine that runs maocode (pick or clone, then trust), which a hosted product
+2. The first project: a folder on the machine that runs notrecode (pick or clone, then trust), which a hosted product
    never asks.
 3. It must be reachable again later (Settings › Setup), and a step already done shows as done instead of asking again.

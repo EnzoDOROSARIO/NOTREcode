@@ -9,7 +9,7 @@ Enable it, then map one alias per vault item:
 
 ```sh
 notre plugins enable secret-vaults
-notre config set secret-vaults.op '{"items":{"ANTHROPIC_API_KEY":"op://maocode/anthropic/api-key"}}'
+notre config set secret-vaults.op '{"items":{"ANTHROPIC_API_KEY":"op://notrecode/anthropic/api-key"}}'
 ```
 
 The resolution chain is still environment first: `NOTRECODE_SECRET_ANTHROPIC_API_KEY` wins over the vault, a locked
@@ -17,13 +17,13 @@ vault never blocks a key another store has, and a vault that cannot be read says
 
 ## What each vault reads
 
-| Backend id   | Detect                            | Ready when                                  | Alias → item                                          | Value read with                         |
-| ------------ | --------------------------------- | ------------------------------------------- | ----------------------------------------------------- | --------------------------------------- |
-| `secret-cli` | `secret` on `PATH` + `--version`  | `secret status --check` exits 0             | `names[ALIAS]`, else `ALIAS`                          | `secret get <name>`                     |
-| `op`         | `op` on `PATH` + `--version`      | `op whoami` exits 0                         | `items[ALIAS]` (an `op://vault/item/field` reference) | `op read <reference>`                   |
-| `bw`         | `bw` on `PATH` + `--version`      | `bw status` JSON has `"status": "unlocked"` | `names[ALIAS]`, else `ALIAS`                          | `bw get password <name>`                |
-| `pass`       | `pass` on `PATH` + `--version`    | `gpg-connect-agent /bye` exits 0            | `names[ALIAS]`, else `ALIAS`, under `maocode/`        | `pass show maocode/<name>` (first line) |
-| `doppler`    | `doppler` on `PATH` + `--version` | `doppler me` exits 0                        | `names[ALIAS]`, else `ALIAS`                          | `doppler secrets get <name> --plain`    |
+| Backend id   | Detect                            | Ready when                                  | Alias → item                                          | Value read with                           |
+| ------------ | --------------------------------- | ------------------------------------------- | ----------------------------------------------------- | ----------------------------------------- |
+| `secret-cli` | `secret` on `PATH` + `--version`  | `secret status --check` exits 0             | `names[ALIAS]`, else `ALIAS`                          | `secret get <name>`                       |
+| `op`         | `op` on `PATH` + `--version`      | `op whoami` exits 0                         | `items[ALIAS]` (an `op://vault/item/field` reference) | `op read <reference>`                     |
+| `bw`         | `bw` on `PATH` + `--version`      | `bw status` JSON has `"status": "unlocked"` | `names[ALIAS]`, else `ALIAS`                          | `bw get password <name>`                  |
+| `pass`       | `pass` on `PATH` + `--version`    | `gpg-connect-agent /bye` exits 0            | `names[ALIAS]`, else `ALIAS`, under `notrecode/`      | `pass show notrecode/<name>` (first line) |
+| `doppler`    | `doppler` on `PATH` + `--version` | `doppler me` exits 0                        | `names[ALIAS]`, else `ALIAS`                          | `doppler secrets get <name> --plain`      |
 
 `names` is the per-alias map for every vault; `op` uses `items` because `op read` needs a full `op://` reference.
 `secret-vaults.order` (on a vault block) moves one vault in the lookup order; the default is 20 for all five, between the

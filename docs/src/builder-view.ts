@@ -175,7 +175,7 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
     const token = ++renderToken
     const list = ProfileBuilder.changes(catalog, state)
     const name = ProfileBuilder.profileNamePattern.test(nameInput.value) ? nameInput.value : 'my-setup'
-    const profile = ProfileBuilder.profileFile({ catalog, state, name, description: 'Built with the maocode docs profile builder.' })
+    const profile = ProfileBuilder.profileFile({ catalog, state, name, description: 'Built with the NOTREcode docs profile builder.' })
     const [share, profileShare] = await Promise.all([
       ProfileBuilder.shareString('notre1.', ProfileBuilder.exportDocument({ catalog, state, exportedAt: new Date().toISOString() })),
       ProfileBuilder.shareString('notreprofile1.', profile),

@@ -9,7 +9,7 @@ import { declarationsCache } from './declarations.ts'
 import { toolModeContribution } from './tool-mode.ts'
 
 interface CodemodeOptions {
-  /** Node binary for the sandbox process. Defaults to the one running maocode. */
+  /** Node binary for the sandbox process. Defaults to the one running notrecode. */
   readonly nodePath?: string
 }
 

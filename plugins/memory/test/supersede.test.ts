@@ -5,7 +5,7 @@ import { type Note, memoryDigest, memoryList, memoryNote, memorySearch } from '.
 import { type MemoryOptions, memoryPlugin } from '../src/index.ts'
 import { alice, database } from './harness.ts'
 
-const writer: Invocation = alice('maocode')
+const writer: Invocation = alice('notrecode')
 
 /**
  * One saved note that replaces another: the old one leaves the digest and the default search, stays listed, and the
@@ -26,7 +26,7 @@ const proveSupersede = (options: MemoryOptions) =>
 
     assert.notProperty(newer, 'supersededBy', 'the new note replaced something; nothing replaced it')
 
-    const digest = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 8_000 })
+    const digest = yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 8_000 })
     assert.include(digest.text, 'VPS', 'the correcting note is in the digest')
     assert.notInclude(digest.text, 'Fly', 'the note it corrects leaves the digest')
 
@@ -59,7 +59,7 @@ const proveSupersede = (options: MemoryOptions) =>
     assert.strictEqual(missing._tag, 'MemoryNoteNotFound', 'an unknown id is a typed, recoverable error')
     if (missing._tag === 'MemoryNoteNotFound') assert.strictEqual(missing.id, 'missing', 'the error names the id that was not there')
     assert.lengthOf(yield* kernel.invoke(memoryList, {}), 2, 'a note whose replacement failed is not stored')
-    assert.notInclude((yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 8_000 })).text, 'does not exist')
+    assert.notInclude((yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 8_000 })).text, 'does not exist')
   }).pipe(Effect.provide(database))
 
 describe('memory.note replaces', () => {

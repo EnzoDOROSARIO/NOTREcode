@@ -15,7 +15,7 @@ changes? easy revert would be nice." The decision row is portability R17
 
 ## Element by element
 
-| Element              | Best at it        | maocode before                        | Verdict                                                                                                                                    |
+| Element              | Best at it        | notrecode before                      | Verdict                                                                                                                                    |
 | -------------------- | ----------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Newest first, by day | VS Code Timeline  | none (`config.undo` popped one entry) | copy: day groups (Today, Yesterday, the date), newest first                                                                                |
 | Before → after       | none of them      | none                                  | build: the old value struck through on red, the new one on green, "not set" in italics                                                     |

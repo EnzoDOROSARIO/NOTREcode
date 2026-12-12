@@ -17,14 +17,14 @@ const doc = (path: string, over: Partial<InstructionDocument> = {}): Instruction
   path,
   scope: 'project',
   content: '# Rules\n\nUse pnpm.\n',
-  reason: { _tag: 'Ancestor', directory: '/work/maocode', cwd: '/work/maocode' },
+  reason: { _tag: 'Ancestor', directory: '/work/notrecode', cwd: '/work/notrecode' },
   hash: 'abc123',
   ...over,
 })
 
 const inRow = (index: number, locator: Locator.Locator) => Locator.inside(Locator.attr('data-instruction', String(index)), locator)
 const loaded = (documents: ReadonlyArray<InstructionDocument>) =>
-  InstructionsMessage.Loaded({ project: '/work/maocode', workspaceRoot: '/work/maocode', documents: [...documents] })
+  InstructionsMessage.Loaded({ project: '/work/notrecode', workspaceRoot: '/work/notrecode', documents: [...documents] })
 
 const button = (name: string) => HtmlLocator.role('button', { name })
 
@@ -57,11 +57,11 @@ describe('Instructions on Effect UI', () => {
       s.resolve(
         LoadInfo,
         loaded([
-          doc('/home/me/.config/maocode/AGENTS.md', { scope: 'global', reason: { _tag: 'GlobalRoot', root: '/home/me/.config/maocode' } }),
-          doc('/work/maocode/AGENTS.md'),
+          doc('/home/me/.config/notrecode/AGENTS.md', { scope: 'global', reason: { _tag: 'GlobalRoot', root: '/home/me/.config/notrecode' } }),
+          doc('/work/notrecode/AGENTS.md'),
         ]),
       )
-        .expect(Locator.attr('data-workspace-root', '/work/maocode'))
+        .expect(Locator.attr('data-workspace-root', '/work/notrecode'))
         .toExist()
         .expect(inRow(1, Locator.text('global')))
         .toExist()
@@ -69,11 +69,11 @@ describe('Instructions on Effect UI', () => {
         .toExist()
         .expect(inRow(1, Locator.text('19 B')))
         .toExist()
-        .expect(inRow(2, Locator.text('/work/maocode/AGENTS.md')))
+        .expect(inRow(2, Locator.text('/work/notrecode/AGENTS.md')))
         .toExist()
         .expect(inRow(2, Locator.text('project')))
         .toExist()
-        .expect(inRow(2, Locator.text('in the workspace at /work/maocode')))
+        .expect(inRow(2, Locator.text('in the workspace at /work/notrecode')))
         .toExist()
         .expect(Locator.text('2 file(s) apply here.'))
         .toExist()
@@ -86,17 +86,17 @@ describe('Instructions on Effect UI', () => {
       s.resolve(
         LoadInfo,
         loaded([
-          doc('/work/maocode/.claude/rules/typescript.md', {
+          doc('/work/notrecode/.claude/rules/typescript.md', {
             scope: 'project',
             applyTo: ['**/*.ts'],
             matched: { pattern: '**/*.ts', path: 'src/app.ts' },
           }),
-          doc('/work/maocode/docs/RULES.md', { scope: 'directory', reason: { _tag: 'Imported', by: '/work/maocode/AGENTS.md', depth: 1 } }),
+          doc('/work/notrecode/docs/RULES.md', { scope: 'directory', reason: { _tag: 'Imported', by: '/work/notrecode/AGENTS.md', depth: 1 } }),
         ]),
       )
         .expect(inRow(1, Locator.text('applies to **/*.ts (src/app.ts)')))
         .toExist()
-        .expect(inRow(2, Locator.text('imported by /work/maocode/AGENTS.md (depth 1)')))
+        .expect(inRow(2, Locator.text('imported by /work/notrecode/AGENTS.md (depth 1)')))
         .toExist()
     }),
   )
@@ -109,7 +109,7 @@ describe('Instructions on Effect UI', () => {
         .toExist()
         .click(button('Check again'))
         .expectExact(LoadInfo)
-        .resolve(LoadInfo, loaded([doc('/work/maocode/AGENTS.md')]))
+        .resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')]))
         .expect(Locator.attr('data-instruction', '1'))
         .toExist()
     }),
@@ -119,11 +119,11 @@ describe('Instructions on Effect UI', () => {
     Effect.gen(function* () {
       const s = yield* Story.make(InstructionsNoDeps, {})
       s.resolve(LoadInfo, loaded([]))
-      assert.strictEqual(s.model.project, '/work/maocode')
+      assert.strictEqual(s.model.project, '/work/notrecode')
       s.send(InstructionsMessage.ClickedReload()).expectExact(LoadInfo)
-      s.resolve(LoadInfo, loaded([doc('/work/maocode/AGENTS.md')]))
+      s.resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')]))
       assert.strictEqual(s.model.documents.length, 1)
-      assert.strictEqual(s.model.documents[0]?.path, '/work/maocode/AGENTS.md')
+      assert.strictEqual(s.model.documents[0]?.path, '/work/notrecode/AGENTS.md')
     }),
   )
 })

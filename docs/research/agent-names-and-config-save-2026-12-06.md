@@ -53,7 +53,7 @@ Round 1 asked for references, not a score. Flash failed: the free tier answered 
 1. Presence lists an agent run with `name: run.kind` (`agent.turn`)
    ([plugin.ts:323-340](../../plugins/presence/src/plugin.ts#L323-L340)); the chip maps any dotted name to `Agent` and
    draws initials, hence "AG" ([watching.js:17-21](../../plugins/presence/ui/watching.js#L17-L21)).
-2. Each configured agent already has `id`, `name` (default agent: `maocode`), `glyph` and `tone`
+2. Each configured agent already has `id`, `name` (default agent: `notrecode`), `glyph` and `tone`
    ([settings.ts:168-187](../../plugins/agent-loop/src/settings.ts#L168-L187)), acts as participant `agent:<id>`, and a
    turn's run input names it (`TurnInput.agent`, [turn.ts:40-60](../../plugins/agent-loop/src/turn.ts#L40-L60)).
 3. The timeline labels a non-default agent through `participants.resolve`, whose default name for `agent:<id>` is the

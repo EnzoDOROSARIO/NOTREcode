@@ -100,7 +100,7 @@ const defaultPlanCacheCapacity = 1_024
 /** 64-bit content address (two FNV-1a passes): stable across processes, enough to tell plugin sets apart. */
 const identityOf = (parts: ReadonlyArray<string>): string => {
   const text = parts.join('\n')
-  return `${ContentHash.short(text)}${ContentHash.short(`maocode:${text}`)}`
+  return `${ContentHash.short(text)}${ContentHash.short(`notrecode:${text}`)}`
 }
 
 /**
@@ -215,7 +215,7 @@ const validate = (
 }
 
 /** The generation whose plugin setups (and the fibers they fork) run with this context; undefined everywhere else. */
-const SetupGeneration = Context.Reference<number | undefined>('maocode/SetupGeneration', { defaultValue: () => undefined })
+const SetupGeneration = Context.Reference<number | undefined>('notrecode/SetupGeneration', { defaultValue: () => undefined })
 
 interface BuildSettings {
   // oxlint-disable-next-line typescript/no-explicit-any -- services captured at makeKernel; reload's plugins are checked against them at runtime

@@ -17,12 +17,12 @@ const report = (options: { readonly home: string; readonly project: string }) =>
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-trust-fingerprint-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-trust-fingerprint-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
-  const maocode = path.join(project, '.notrecode')
-  yield* fs.makeDirectory(path.join(maocode, 'plugins'), { recursive: true })
-  return { root, home, project, maocode }
+  const notrecode = path.join(project, '.notrecode')
+  yield* fs.makeDirectory(path.join(notrecode, 'plugins'), { recursive: true })
+  return { root, home, project, notrecode }
 })
 
 /** The fixture boots the trust store alone under the heap cap: a `.notrecode/` a cloned repo controls. */
@@ -63,15 +63,15 @@ describe('project trust fingerprint', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* scratch
-      yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), '{}')
+      yield* fs.writeFileString(path.join(dirs.notrecode, 'config.json'), '{}')
       // A binary file that does not decode: [0xff, 0xfe] and [0xfd, 0xfe] both decode to the same replacement characters,
       // so a fingerprint taken over decoded text cannot tell them apart.
-      yield* fs.writeFile(path.join(dirs.maocode, 'binary.dat'), Uint8Array.from([0xff, 0xfe]))
-      const large = path.join(dirs.maocode, 'large.bin')
+      yield* fs.writeFile(path.join(dirs.notrecode, 'binary.dat'), Uint8Array.from([0xff, 0xfe]))
+      const large = path.join(dirs.notrecode, 'large.bin')
       yield* fs.writeFileString(large, 'x')
       yield* fs.truncate(large, 8 * 1024 * 1024)
-      yield* fs.symlink('/usr/bin', path.join(dirs.maocode, 'bin'))
-      yield* fs.symlink('/etc/hosts', path.join(dirs.maocode, 'hosts'))
+      yield* fs.symlink('/usr/bin', path.join(dirs.notrecode, 'bin'))
+      yield* fs.symlink('/etc/hosts', path.join(dirs.notrecode, 'hosts'))
 
       const first = yield* report(dirs)
       assert.deepStrictEqual(first.loads.large, ['large.bin'], 'a file above the cap is listed as large')
@@ -83,12 +83,12 @@ describe('project trust fingerprint', () => {
         'a symlinked directory is listed by path, never walked',
       )
 
-      yield* fs.writeFile(path.join(dirs.maocode, 'binary.dat'), Uint8Array.from([0xfd, 0xfe]))
+      yield* fs.writeFile(path.join(dirs.notrecode, 'binary.dat'), Uint8Array.from([0xfd, 0xfe]))
       const second = yield* report(dirs)
       assert.notStrictEqual(second.fingerprint, first.fingerprint, 'two different byte strings that decode alike hash differently')
 
-      yield* fs.remove(path.join(dirs.maocode, 'bin'))
-      yield* fs.symlink('/usr/local/bin', path.join(dirs.maocode, 'bin'))
+      yield* fs.remove(path.join(dirs.notrecode, 'bin'))
+      yield* fs.symlink('/usr/local/bin', path.join(dirs.notrecode, 'bin'))
       const third = yield* report(dirs)
       assert.notStrictEqual(third.fingerprint, second.fingerprint, 'a retargeted symlink changes the fingerprint')
     }).pipe(Effect.provide(environment({}))),
@@ -100,12 +100,12 @@ describe('project trust fingerprint', () => {
       const path = yield* Path.Path
       const dirs = yield* scratch
       const names = ['config.json', 'a.txt', 'b.txt', 'plugins/x.plugin.ts']
-      yield* Effect.forEach(names, name => fs.writeFileString(path.join(dirs.maocode, name), '{}'), { discard: true })
+      yield* Effect.forEach(names, name => fs.writeFileString(path.join(dirs.notrecode, name), '{}'), { discard: true })
       let reads = 0
       const counting = FileSystem.FileSystem.of({
         ...fs,
         readFile: file => {
-          if (file.startsWith(dirs.maocode)) reads += 1
+          if (file.startsWith(dirs.notrecode)) reads += 1
           return fs.readFile(file)
         },
       })
@@ -137,14 +137,14 @@ describe('project trust fingerprint', () => {
         const fixedMtime = new Date('2020-01-01T00:00:00Z')
         yield* Effect.forEach(
           names,
-          name => Effect.andThen(fs.writeFileString(path.join(dirs.maocode, name), '{}'), fs.utimes(path.join(dirs.maocode, name), fixedMtime, fixedMtime)),
+          name => Effect.andThen(fs.writeFileString(path.join(dirs.notrecode, name), '{}'), fs.utimes(path.join(dirs.notrecode, name), fixedMtime, fixedMtime)),
           { discard: true },
         )
         const reads = { count: 0 }
         const counting = FileSystem.FileSystem.of({
           ...fs,
           readFile: file => {
-            if (file.startsWith(dirs.maocode)) reads.count += 1
+            if (file.startsWith(dirs.notrecode)) reads.count += 1
             return fs.readFile(file)
           },
         })
@@ -153,7 +153,7 @@ describe('project trust fingerprint', () => {
           policy: { default: 'ask', reaskOnChange: true },
           racyWindowMillis: options.racyWindowMillis,
         }).pipe(Effect.provide(Layer.mergeAll(Digest.layerWebCrypto, options.stamps ?? Layer.empty)), Effect.provideService(FileSystem.FileSystem, counting))
-        return { trust, dirs, names, reads, fixedMtime, file: path.join(dirs.maocode, 'a.txt') }
+        return { trust, dirs, names, reads, fixedMtime, file: path.join(dirs.notrecode, 'a.txt') }
       })
 
     it.live('a second fingerprint of an unchanged project hashes no file', () =>
@@ -207,17 +207,21 @@ describe('project trust fingerprint', () => {
       const path = yield* Path.Path
       const dirs = yield* scratch
       const outside = path.join(dirs.project, 'outside')
-      yield* fs.makeDirectory(path.join(dirs.maocode, 'deep', 'er'), { recursive: true })
+      yield* fs.makeDirectory(path.join(dirs.notrecode, 'deep', 'er'), { recursive: true })
       yield* fs.makeDirectory(outside, { recursive: true })
-      yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
-      yield* Effect.forEach(['a.txt', 'deep/b.txt', 'deep/er/c.txt', 'plugins/x.plugin.ts'], name => fs.writeFileString(path.join(dirs.maocode, name), name), {
-        discard: true,
-      })
+      yield* fs.writeFileString(path.join(dirs.notrecode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
+      yield* Effect.forEach(
+        ['a.txt', 'deep/b.txt', 'deep/er/c.txt', 'plugins/x.plugin.ts'],
+        name => fs.writeFileString(path.join(dirs.notrecode, name), name),
+        {
+          discard: true,
+        },
+      )
       yield* fs.writeFileString(path.join(outside, 'y.plugin.ts'), 'y')
-      const large = path.join(dirs.maocode, 'deep', 'large.bin')
+      const large = path.join(dirs.notrecode, 'deep', 'large.bin')
       yield* fs.writeFileString(large, 'x')
       yield* fs.truncate(large, 8 * 1024 * 1024)
-      yield* fs.symlink('/etc/hosts', path.join(dirs.maocode, 'deep', 'hosts'))
+      yield* fs.symlink('/etc/hosts', path.join(dirs.notrecode, 'deep', 'hosts'))
       return dirs
     })
 
@@ -274,7 +278,7 @@ describe('project trust fingerprint', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         const extra = Array.from({ length: 513 }, (_, index) => `bulk-${index}.txt`)
-        yield* Effect.forEach(extra, name => fs.writeFileString(path.join(dirs.maocode, name), ''), { concurrency: 8 })
+        yield* Effect.forEach(extra, name => fs.writeFileString(path.join(dirs.notrecode, name), ''), { concurrency: 8 })
 
         const error = yield* Effect.flip(report(dirs))
         assert.instanceOf(error, TrustError)
@@ -294,7 +298,7 @@ describe('project trust fingerprint', () => {
         const dirs = yield* scratch
         const outside = path.join(dirs.project, 'outside')
         yield* fs.makeDirectory(outside, { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
+        yield* fs.writeFileString(path.join(dirs.notrecode, 'config.json'), JSON.stringify({ plugins: { directories: ['outside'] } }))
         const extra = Array.from({ length: 513 }, (_, index) => `bulk-${index}.plugin.ts`)
         yield* Effect.forEach(extra, name => fs.writeFileString(path.join(outside, name), ''), { concurrency: 8 })
 
@@ -315,11 +319,11 @@ describe('project trust fingerprint', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        yield* fs.writeFileString(path.join(dirs.maocode, 'config.json'), '{}')
-        const big = path.join(dirs.maocode, 'big.bin')
+        yield* fs.writeFileString(path.join(dirs.notrecode, 'config.json'), '{}')
+        const big = path.join(dirs.notrecode, 'big.bin')
         yield* fs.writeFileString(big, 'x')
         yield* fs.truncate(big, 300 * 1024 * 1024)
-        yield* fs.symlink('/usr/bin', path.join(dirs.maocode, 'usr'))
+        yield* fs.symlink('/usr/bin', path.join(dirs.notrecode, 'usr'))
 
         const boot = yield* runBoot(dirs)
         assert.strictEqual(boot.code, 0, `the capped boot exited ${boot.code}: ${boot.stderr}`)

@@ -13,7 +13,7 @@ import { notre, parityRecorder, remoteParity } from './parity.ts'
 
 /** A plugin source the CLI installs: `greet.say`, no config, and one onboarding step that stays pending. */
 const greeterFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'greeter',
     name: 'Greeter',
     description: 'Greets people.',
@@ -43,7 +43,7 @@ export default definePlugin({
 
 /** A plugin that asks to read a secret and write its data directory: installing it needs a grant the CLI asks for. */
 const vaultFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'vault',
     name: 'Vault',
     description: 'Reads one secret.',
@@ -101,7 +101,7 @@ const pluginSource = (dirs: Scratch, name: string, files: Readonly<Record<string
 
 /** A pack document this machine writes and `packs preview|install|update` read before calling the operation. */
 const packDocument = {
-  format: 'maocode.pack',
+  format: 'notrecode.pack',
   schema: 2,
   name: 'parity-pack',
   description: 'A pack the remote parity test installs.',

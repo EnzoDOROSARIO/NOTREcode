@@ -206,7 +206,7 @@ const requirements = (feature: DiscoverFeature | undefined, entry: DiscoverEntry
   return el('section', { className: styles.section, attributes: { 'aria-label': 'requirements for ' + entry.id } }, [
     el('h4', { className: styles.sectionTitle, children: ['Requirements'] }),
     lines.length === 0
-      ? el('p', { className: styles.note, children: ['nothing beyond maocode itself'] })
+      ? el('p', { className: styles.note, children: ['nothing beyond notrecode itself'] })
       : el('ul', { className: styles.list, children: lines.map(line => el('li', { children: [line] })) }),
   ])
 }

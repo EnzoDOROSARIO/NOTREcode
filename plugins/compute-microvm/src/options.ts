@@ -28,7 +28,7 @@ export const MicrovmHost = Schema.Struct({
   target: Schema.optionalKey(Schema.NonEmptyString),
   /** `spec.region` picks hosts with this region. */
   region: Schema.optionalKey(Schema.String),
-  /** Where machine directories go on the host. Default `.maocode-microvm` under the login directory. */
+  /** Where machine directories go on the host. Default `.notrecode-microvm` under the login directory. */
   homeRoot: Schema.optionalKey(Schema.String),
   /** Micro-dollars per hour a machine on this host is billed at (power, amortized hardware). Default 0. */
   costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
@@ -37,11 +37,11 @@ export const MicrovmHost = Schema.Struct({
   /** Firecracker: uncompressed guest kernel (`vmlinux`) on the host. */
   kernelImage: Schema.optionalKey(HostPath),
   /**
-   * Firecracker rootless networking: the relay command on the host, as words (`["node", "/opt/maocode/relay.mjs"]`,
+   * Firecracker rootless networking: the relay command on the host, as words (`["node", "/opt/notrecode/relay.mjs"]`,
    * the bundled `@maocode/compute-microvm/relay-main`). Needed only on a host without passwordless sudo.
    */
   relayCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-  /** Firecracker: ext4 root filesystem carrying `notre` and `guest/maocode-guest-init.sh`; copied per machine. */
+  /** Firecracker: ext4 root filesystem carrying `notre` and `guest/notrecode-guest-init.sh`; copied per machine. */
   rootfsImage: Schema.optionalKey(HostPath),
   /** smolvm, microsandbox, gVisor and docker: the OCI image a machine boots; it must contain the worker (`notre`). */
   image: Schema.optionalKey(Schema.String),
@@ -95,7 +95,7 @@ export const MicrovmComputeOptions = Schema.Struct({
   networkPrefix: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{1,3}\.\d{1,3}$/))),
   /** The worker command inside an OCI-image machine, as words; `{url}` becomes the coordinator URL. Default `["notre", "worker", "join", "{url}"]`. */
   workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
-  /** The worker's directory inside the machine. Default `/tmp/maocode-worker`. */
+  /** The worker's directory inside the machine. Default `/tmp/notrecode-worker`. */
   workerHome: Schema.optionalKey(Schema.String),
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -134,7 +134,7 @@ export const MicrovmCloudOptions = Schema.Struct({
   homeRoot: Schema.optionalKey(Schema.String),
   /** Micro-dollars per hour one sandbox is billed at, for `usage.record` and budgets. Default 0 (unknown). */
   costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-  /** The worker's directory inside the sandbox. Default `/tmp/maocode-worker`. */
+  /** The worker's directory inside the sandbox. Default `/tmp/notrecode-worker`. */
   workerHome: Schema.optionalKey(Schema.String),
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),

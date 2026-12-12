@@ -37,7 +37,7 @@ const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
   const kernel = yield* makeKernelWithBus([
     threadsPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
@@ -82,7 +82,7 @@ describe('relay end to end', () => {
         Effect.gen(function* () {
           const { kernel, frames, pair } = yield* installation
           const { pairing, link } = yield* pair()
-          assert.include(pairing.link, 'https://app.maocode.test/#')
+          assert.include(pairing.link, 'https://app.notrecode.test/#')
           assert.include(pairing.qr, '█')
           const credentials = yield* pairDevice({ link, name: 'phone' })
 
@@ -239,7 +239,7 @@ describe('relay end to end', () => {
         Effect.gen(function* () {
           const relayScope = yield* Scope.make()
           const first = yield* serveRelay({}).pipe(Scope.provide(relayScope))
-          const kernel = yield* makeKernelWithBus([threadsPlugin, relayPlugin({ url: first.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
+          const kernel = yield* makeKernelWithBus([threadsPlugin, relayPlugin({ url: first.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure })])
           const events = yield* Queue.unbounded<RelayEvent>()
           yield* kernel.stream(relayServe, {}).pipe(
             Stream.runForEach(event => Queue.offer(events, event)),

@@ -31,7 +31,7 @@ describe('members over notre serve', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-serve-' }), 'home')
+        const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-serve-' }), 'home')
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),

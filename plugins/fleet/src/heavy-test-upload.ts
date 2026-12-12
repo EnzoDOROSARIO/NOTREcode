@@ -120,7 +120,7 @@ export interface HeavyTestUploadOptions {
 }
 
 /** The staged uploads one hosted generation holds; released with every file it still owns. */
-export class HeavyTestUploads extends Context.Service<HeavyTestUploads, HeavyTestUploadsShape>()('maocode/fleet/HeavyTestUploads') {}
+export class HeavyTestUploads extends Context.Service<HeavyTestUploads, HeavyTestUploadsShape>()('notrecode/fleet/HeavyTestUploads') {}
 
 interface Held {
   readonly receipt: string

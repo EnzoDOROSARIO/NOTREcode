@@ -69,7 +69,7 @@ const fixturePlugin = definePlugin({
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-completion-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-completion-' })
   return { dir, db: path.join(dir, 'notrecode.sqlite') }
 })
 

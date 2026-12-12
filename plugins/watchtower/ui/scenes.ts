@@ -32,7 +32,7 @@ const projects = [
   project({ id: 't3code', name: 't3code', head: null, scannedAt: null }),
 ]
 
-/** A gap is a feature a watched project has and maocode does not: the row needs one project cell at `yes`. */
+/** A gap is a feature a watched project has and notrecode does not: the row needs one project cell at `yes`. */
 const gap = (input: { readonly id: string; readonly group: string; readonly name: string; readonly priority: number }) => ({
   id: input.id,
   group: input.group,

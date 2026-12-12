@@ -27,7 +27,7 @@ const deadEndpoint = Effect.gen(function* () {
 const scratchDatabase = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-otlp-health-' }), 'state.db')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-otlp-health-' }), 'state.db')
 })
 
 describe('a dead OTLP collector', () => {

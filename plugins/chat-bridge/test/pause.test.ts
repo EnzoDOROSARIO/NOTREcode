@@ -48,7 +48,7 @@ describe('pausing the bridge’s answers', () => {
 
           yield* chat.say(say({ id: 'd-1', place: 'place-1', text: 'while paused' }))
           yield* landed(kernel, thread, 'while paused')
-          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'written in maocode while paused' }] })
+          yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'written in NOTREcode while paused' }] })
           assert.strictEqual((yield* kernel.invoke(runsList, { threadId: thread, kind: 'agent.turn' })).length, 0, 'a paused mirror starts no turn')
           const status = yield* kernel.invoke(chatBridgeStatus, {})
           assert.deepStrictEqual(
@@ -60,7 +60,7 @@ describe('pausing the bridge’s answers', () => {
           assert.strictEqual(resumed.resumed?.target, thread)
           assert.include((yield* chat.nextPost).text, 'resumed by owner')
           yield* kernel.invoke(messagesSend, { thread, parts: [{ _tag: 'Text', text: 'after the pause' }] })
-          assert.include((yield* chat.nextPost).text, 'after the pause', 'what maocode wrote while paused stays in maocode')
+          assert.include((yield* chat.nextPost).text, 'after the pause', 'what notrecode wrote while paused stays in NOTREcode')
           assert.deepStrictEqual((yield* kernel.invoke(chatBridgeStatus, {})).pauses, [])
           yield* chat.say(say({ id: 'd-2', place: 'place-1', text: 'answer me' }))
           assert.include((yield* chat.nextPost).text, 'parser fixed')

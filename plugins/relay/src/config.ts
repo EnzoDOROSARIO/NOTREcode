@@ -12,7 +12,7 @@ export type PeerApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unkno
  * directly (`startInstallation`) need no such service: the relay builds the app from them.
  */
 export class RelayPeerApp extends Context.Service<RelayPeerApp, { readonly app: (kernel: KernelShape) => Effect.Effect<Option.Option<PeerApp>> }>()(
-  'maocode/relay/RelayPeerApp',
+  'notrecode/relay/RelayPeerApp',
 ) {}
 
 /** `plugins.builtin.relay.config`. Off until `url` names a relay; `appUrl` is the page a pairing link opens. */
@@ -130,7 +130,7 @@ export interface RelayPortalsShape {
  * Where the portals plugin hands its server to the relay. A composition root provides it; without it, a device asking for a
  * portal channel is refused with the hint to enable the plugin (`notre plugins enable portals`).
  */
-export class RelayPortals extends Context.Service<RelayPortals, RelayPortalsShape>()('maocode/relay/RelayPortals') {}
+export class RelayPortals extends Context.Service<RelayPortals, RelayPortalsShape>()('notrecode/relay/RelayPortals') {}
 
 export const makeRelayPortals: Effect.Effect<RelayPortalsShape> = Effect.map(Ref.make<ReadonlyArray<RelayPortalServer>>([]), registered => ({
   current: Ref.get(registered),

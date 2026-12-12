@@ -43,7 +43,7 @@ with the slices the board is built in.
    assignee, priority, estimate, labels, due date, created, updated…). Filters refine _which_ issues; display
    properties only change _what a row shows_.
 5. **Filters in the URL.** "The applied filters are also reflected in the browser URL … opening the link applies the
-   same filters." Linear keeps view options out of the URL; maocode keeps both (AGENTS.md: shareable filters, sorting
+   same filters." Linear keeps view options out of the URL; notrecode keeps both (AGENTS.md: shareable filters, sorting
    and layout live in the URL).
 6. **Keyboard first.** `J`/`K` or arrows move the highlight; `X` toggles selection, `Shift X` / `Shift ↑↓` extend it,
    `Cmd A` selects all, `Esc` clears; `S`, `P`, `A`, `L`, `Shift E`, `Shift D` open the matching property menu for the
@@ -69,10 +69,10 @@ proposes kind, status, tags and a duplicate, applying it only above a confidence
 
 ## Verdicts
 
-| #   | Linear / dshfiles idea                                                                            | Verdict | maocode                                                                                                                                                                           |
+| #   | Linear / dshfiles idea                                                                            | Verdict | notrecode                                                                                                                                                                         |
 | --- | ------------------------------------------------------------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L1  | Board and list layouts of one view, `Cmd/Ctrl B` toggles                                          | `ADOPT` | `layout=board\|list` in the URL; `Mod+B` (and a segmented control) toggles.                                                                                                       |
-| L2  | Group by status, assignee, priority, label, parent, or none                                       | `ADOPT` | `group=status\|priority\|assignee\|label\|parent\|none`. Project and cycle have no maocode equivalent yet.                                                                        |
+| L2  | Group by status, assignee, priority, label, parent, or none                                       | `ADOPT` | `group=status\|priority\|assignee\|label\|parent\|none`. Project and cycle have no notrecode equivalent yet.                                                                      |
 | L3  | Drag across groups sets that group's property                                                     | `ADOPT` | A drop is a typed command: status → `backlog.move`; priority, assignee, label, parent → `backlog.update`. Label grouping adds the label and drops the source one.                 |
 | L4  | Manual order, shared by everyone; `Alt Shift ↑/↓` to top/bottom                                   | `ADOPT` | Item `rank` (a number), written by `backlog.update { rank }`; a drop between two cards takes the midpoint, so one write reorders.                                                 |
 | L5  | Ordering by priority, created, updated, due date; reversible                                      | `ADOPT` | `order=manual\|priority\|created\|updated\|due` and `desc`.                                                                                                                       |

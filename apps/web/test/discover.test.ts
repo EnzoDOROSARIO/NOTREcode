@@ -499,8 +499,8 @@ describe('Discover marketplace', () => {
         name: 'Linear sync',
         kind: 'index',
         status: 'available',
-        source: 'npm:maocode-linear-sync@1.2.0',
-        install: 'npm:maocode-linear-sync@1.2.0',
+        source: 'npm:notrecode-linear-sync@1.2.0',
+        install: 'npm:notrecode-linear-sync@1.2.0',
         signature: 'verified',
         signer: 'did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH',
         pitch: 'Your Linear issues, in the backlog.',
@@ -528,7 +528,7 @@ describe('Discover marketplace', () => {
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Install Linear sync' }))
         .expectHas(InstallFromIndex)
-        .resolve(InstallFromIndex, DiscoverMessage.AskedGrant({ id: 'linear-sync', source: 'npm:maocode-linear-sync@1.2.0', missing: ['net'] }))
+        .resolve(InstallFromIndex, DiscoverMessage.AskedGrant({ id: 'linear-sync', source: 'npm:notrecode-linear-sync@1.2.0', missing: ['net'] }))
         .expect(Locator.attr('id', 'discover-grant'))
         .toExist()
         .expect(Locator.inside(Locator.attr('id', 'discover-grant'), Locator.text('net')))
@@ -554,11 +554,11 @@ describe('Discover marketplace', () => {
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
           catalog: {
-            url: 'https://example.test/maocode.catalog.json',
+            url: 'https://example.test/notrecode.catalog.json',
             state: 'stale',
             fetchedAt: 1,
             releases: 4,
-            detail: 'https://example.test/maocode.catalog.json did not answer.',
+            detail: 'https://example.test/notrecode.catalog.json did not answer.',
           },
         }),
       )
@@ -566,7 +566,7 @@ describe('Discover marketplace', () => {
         .resolve(LoadShot, thumb)
         .expect(Locator.attr('id', 'discover-index'))
         .toExist()
-        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/maocode.catalog.json did not answer.')))
+        .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('https://example.test/notrecode.catalog.json did not answer.')))
         .toExist()
         .click(HtmlLocator.role('button', { name: 'Refresh' }))
         .expectHas(LoadCatalog)
@@ -584,11 +584,11 @@ describe('Discover marketplace', () => {
         DiscoverMessage.CatalogLoaded({
           entries: catalog,
           catalog: {
-            url: 'https://example.test/maocode.catalog.json',
+            url: 'https://example.test/notrecode.catalog.json',
             state: 'unreachable',
             fetchedAt: null,
             releases: 0,
-            detail: 'https://example.test/maocode.catalog.json did not answer. Check the address in plugins.builtin.plugin-manager.config.catalog.url.',
+            detail: 'https://example.test/notrecode.catalog.json did not answer. Check the address in plugins.builtin.plugin-manager.config.catalog.url.',
           },
         }),
       )
@@ -596,7 +596,7 @@ describe('Discover marketplace', () => {
         .resolve(LoadShot, thumb)
         .expect(Locator.inside(Locator.attr('id', 'discover-index'), Locator.text('More plugins could not load. Try again later.')))
         .toExist()
-        .expect(Locator.text('https://example.test/maocode.catalog.json did not answer.', { exact: false }))
+        .expect(Locator.text('https://example.test/notrecode.catalog.json did not answer.', { exact: false }))
         .toBeAbsent()
         .expect(HtmlLocator.role('button', { name: 'Retry' }))
         .toExist()

@@ -56,7 +56,7 @@ const bootRelay = Effect.gen(function* () {
   assert.notMatch(yield* fs.readFileString(bundle.path), /["'](node|cloudflare):/, 'the bundle with the relay room stays node-free')
   const path = yield* Path.Path
   const config = path.join(yield* path.fromFileUrl(new URL('..', import.meta.url)), 'wrangler.jsonc')
-  const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workerd-flow-' })
+  const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workerd-flow-' })
   const worker = yield* Effect.acquireRelease(
     Effect.promise(async () => {
       const started = await unstable_startWorker({
@@ -87,7 +87,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
             flow.plugin,
             relayPlugin({
               url: relay,
-              appUrl: 'https://app.maocode.test/',
+              appUrl: 'https://app.notrecode.test/',
               expandExposure: entries => entries.flatMap(entry => (entry === '@default' ? [flowFlood.id] : [entry])),
             }),
           ]).pipe(Effect.provide(sqlite))
@@ -155,7 +155,7 @@ describe('Cloudflare relay flow control: a slow consumer through the Durable Obj
           const { relay, persist, path } = yield* bootRelay
           const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: path.join(persist, 'installation.sqlite') }))
           // No `relay.serve`: the installation is away, so what a device sends waits in the relay's per-client backlog.
-          const kernel = yield* makeKernel([relayPlugin({ url: relay, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
+          const kernel = yield* makeKernel([relayPlugin({ url: relay, appUrl: 'https://app.notrecode.test/' })]).pipe(Effect.provide(sqlite))
           const paired = yield* kernel.invoke(devicesPair, {})
           const makeWebSocket = yield* Socket.WebSocketConstructor
           // 64 KiB a frame, five frames: four fill the relay's 256 KiB per-client bound (plugins/relay/src/hub.ts) exactly,

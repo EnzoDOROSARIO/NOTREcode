@@ -154,7 +154,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
       const trailerParent = options.trailerDirectory
       const trailerConfigs = yield* Effect.acquireRelease(
         (trailerParent === undefined
-          ? fs.makeTempDirectory({ prefix: 'maocode-shell-trailers-' })
+          ? fs.makeTempDirectory({ prefix: 'notrecode-shell-trailers-' })
           : fs
               .makeDirectory(trailerParent, { recursive: true })
               .pipe(Effect.andThen(fs.makeTempDirectory({ directory: trailerParent, prefix: 'shell-trailers-' })))

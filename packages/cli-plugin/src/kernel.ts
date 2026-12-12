@@ -22,7 +22,7 @@ export interface CliKernelShape {
  * A `Context.Reference` with no value by default, so a command that never reads it is unaffected: nothing is built,
  * booted or failed for a command that does not ask.
  */
-export const CliKernel = Context.Reference<CliKernelShape | undefined>('maocode/cli/CliKernel', { defaultValue: () => undefined })
+export const CliKernel = Context.Reference<CliKernelShape | undefined>('notrecode/cli/CliKernel', { defaultValue: () => undefined })
 
 /**
  * This process's kernel, project and participant, or the one refusal for a command that declared it serves the program

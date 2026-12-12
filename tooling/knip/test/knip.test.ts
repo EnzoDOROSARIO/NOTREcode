@@ -60,7 +60,7 @@ describe('knip gate', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-knip-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-knip-' })
         for (const [file, content] of Object.entries(fixture)) {
           yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
           yield* fs.writeFileString(path.join(root, file), content)

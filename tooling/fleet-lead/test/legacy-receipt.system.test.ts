@@ -19,7 +19,7 @@ import { LegacyReceipt } from '../order-handoff.ts'
 
 const repository = new URL('../../../', import.meta.url)
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** The one branch a receipt may name here: the M12 batch-4 canary lane, written out rather than matched as `gm*`. */
 const canaryBranch = 'gm12-4-legacy-handoff-receipt'
@@ -102,7 +102,7 @@ const packetFile = (packet: PreviewPacket) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-packet-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-packet-' })
     const file = path.join(directory, 'packet.json')
     yield* fs.writeFileString(file, JSON.stringify(packet))
     return file
@@ -119,7 +119,7 @@ const scratchWorkspace = (input: { readonly files?: Readonly<Record<string, stri
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-legacy-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-legacy-' })
     const landing = 'gr9-22-reviewed-order-handoff'
     yield* jj(['git', 'init'], root)
     for (const [file, content] of Object.entries(input.files ?? { 'README.md': 'base\n', [ownedPath]: 'old\n' })) {
@@ -357,7 +357,7 @@ describe('order hand-off: the owner imports the receipt it was given', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-owner-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-owner-' })
         const workspace = yield* scratchWorkspace()
         const packet = yield* packetFor({ base: workspace.base, landing: workspace.landing, orders: [order([ownedPath])] })
         const file = yield* packetFile(packet)

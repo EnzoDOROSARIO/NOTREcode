@@ -94,7 +94,7 @@ describe('an in-process surface that stays open', () => {
               assert.isAbove(installed.id, baseline.id)
               assert.strictEqual(yield* kernel.invokeEncoded('greet.say', {}), 'hello', 'the new plugin serves without a restart')
 
-              // A plain file write, as an editor or another shell makes it: never a `config.set` through maocode.
+              // A plain file write, as an editor or another shell makes it: never a `config.set` through notrecode.
               const applied = yield* untilGeneration(
                 fs.writeFileString(configFile, JSON.stringify({ plugins: { builtin: { inbox: { enabled: false } } } })),
                 installed.id,

@@ -65,14 +65,14 @@ const redact = (text: string) =>
     .slice(0, 400)
 
 /**
- * The step a person runs for an install maocode does not drive. Each owner names its own installer and the re-read that
+ * The step a person runs for an install notrecode does not drive. Each owner names its own installer and the re-read that
  * proves it: a Nix store path and a manual install are described, never touched.
  */
 const manualHint = (row: VersionRow, pkg: string | undefined) => {
   const targetStep = ' `notre harness versions --refresh` looks up the registry version; pass `--version` when the registry is not the answer.'
   switch (row.installOwner) {
     case 'nix':
-      return 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.'
+      return 'The executable resolves inside the Nix store, which notrecode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.'
     case 'brew': {
       const formula = row.realPath === undefined ? undefined : formulaOf(row.realPath.replaceAll('\\', '/'))
       return formula === undefined
@@ -80,11 +80,11 @@ const manualHint = (row: VersionRow, pkg: string | undefined) => {
         : `Run \`brew upgrade ${formula}\`, then re-read.`
     }
     case 'binary':
-      return 'Run the official installer for this CLI again (it lives in its standalone layout), then re-read: maocode does not download standalone builds.'
+      return 'Run the official installer for this CLI again (it lives in its standalone layout), then re-read: notrecode does not download standalone builds.'
     case 'npm':
       if (pkg !== undefined && row.latestCompatibility !== 'same-registry-package')
         return `The running copy is not the ${pkg} package (its path does not cross that package): reinstall it with \`npm install --global ${pkg}@<version>\` when that is the install a person wants, or update it the way it was installed.${targetStep}`
-      return `No target version is known yet, and maocode only runs the npm package a CLI belongs to.${targetStep} Pass \`--version <version>\` to choose one.`
+      return `No target version is known yet, and notrecode only runs the npm package a CLI belongs to.${targetStep} Pass \`--version <version>\` to choose one.`
     default:
       return `Update it the way it was installed: \`notre harness versions --json\` shows the owner evidence.${targetStep}`
   }
@@ -96,7 +96,7 @@ const npmManager = (row: VersionRow) =>
 
 /**
  * The installers this installation can run, each resolved on its own `PATH`. A manager that is not installed keeps its
- * rows manual with the command a person runs instead: maocode never falls back to a shell or an interactive prompt.
+ * rows manual with the command a person runs instead: notrecode never falls back to a shell or an interactive prompt.
  */
 interface Managers {
   readonly npm: Option.Option<string>
@@ -128,7 +128,7 @@ const decide = (input: {
     manager: null,
     lockKey: null,
   }
-  const untouched = { argv: [], effects: 'None: maocode changed nothing on this machine.', rollback: 'None needed: nothing changed.' }
+  const untouched = { argv: [], effects: 'None: notrecode changed nothing on this machine.', rollback: 'None needed: nothing changed.' }
   if (row.installedState !== 'installed') return seal({ ...identity, ...untouched, state: 'missing', hint: row.hint })
   const pkg = npmPackageOf(row.provider)
   const targetVersion = input.targetVersion ?? (row.latestCompatibility === 'same-registry-package' ? row.latest : undefined)
@@ -144,7 +144,7 @@ const decide = (input: {
     })
   // An install its own package manager owns is upgraded by that manager, not by npm: brew's Cellar and Caskroom are two
   // different commands, `nix profile upgrade` rewrites a profile generation, and a store path outside a user profile
-  // belongs to a configuration maocode does not rebuild.
+  // belongs to a configuration notrecode does not rebuild.
   const step = installStepOf(row, { releasePage: releasePageOf(row.provider), nixOwner: input.nixOwner })
   if (step !== undefined) {
     const driven = step.driven
@@ -156,7 +156,7 @@ const decide = (input: {
         ...identity,
         ...untouched,
         state: 'manual',
-        hint: `${step.hint} ${driven.installer} is not on this machine, so maocode will not run it: run the command above yourself, or install ${driven.installer} and plan again.`,
+        hint: `${step.hint} ${driven.installer} is not on this machine, so notrecode will not run it: run the command above yourself, or install ${driven.installer} and plan again.`,
       })
     const argv = [installer, ...driven.args]
     // `manager` stays null: it names npm's registry move, and this argv names its own installer, so `channel` says which.
@@ -174,7 +174,7 @@ const decide = (input: {
   if (targetVersion === undefined) return seal({ ...identity, ...untouched, state: 'manual', hint: manualHint(row, pkg) })
   const rollback =
     pkg === undefined || row.version === undefined
-      ? 'maocode cannot reinstall the previous version: its exact version was not read.'
+      ? 'notrecode cannot reinstall the previous version: its exact version was not read.'
       : `npm install --global --ignore-scripts ${pkg}@${row.version}`
   const npm = Option.getOrUndefined(input.managers.npm)
   const prefix = row.realPath === undefined ? undefined : npmPrefixOf(row.realPath.replaceAll('\\', '/'))
@@ -226,9 +226,9 @@ type ManagerAnswer =
   | { readonly kind: 'start-failed'; readonly message: string }
 
 /**
- * Local harness update: preview an immutable, fingerprinted plan, then run only the installers maocode drives, one
+ * Local harness update: preview an immutable, fingerprinted plan, then run only the installers notrecode drives, one
  * install at a time, and re-read each executable to prove its version. A Nix-hosted or manually installed CLI is
- * described with the step a person runs; maocode never writes the Nix store and never escalates privileges.
+ * described with the step a person runs; notrecode never writes the Nix store and never escalates privileges.
  */
 export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
   const locks = new Map<string, Semaphore.Semaphore>()
@@ -402,7 +402,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             )
           const prefix = decision.lockKey
           if (prefix === null) return failed(`The install of ${target.executable} has no provable prefix.`, manualHint(fresh, npmPackageOf(target.provider)))
-          // npm is the one installer whose prefix maocode writes into itself, so its prefix is checked first and the run
+          // npm is the one installer whose prefix notrecode writes into itself, so its prefix is checked first and the run
           // fails closed. brew and nix own their permissions and refuse in their own words, with their own repair step.
           if (decision.manager === 'npm') {
             const writable = yield* deps.fs.access(prefix, { writable: true }).pipe(
@@ -411,7 +411,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
             )
             if (!writable)
               return failed(
-                `${prefix} is not writable, so maocode did not run the installer.`,
+                `${prefix} is not writable, so notrecode did not run the installer.`,
                 `Fix the ownership of ${prefix} (npm's own prefix), or run \`${decision.argv.join(' ')}\` yourself, then re-read.`,
               )
           }
@@ -492,7 +492,7 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
       })
     if (target.state === 'missing')
       return outcomeOf(target, { state: 'missing', message: `${target.executable} is not installed, so there is nothing to update.`, hint: target.hint })
-    return outcomeOf(target, { state: 'manual', message: `maocode does not drive the installer of ${target.executable}.`, hint: target.hint })
+    return outcomeOf(target, { state: 'manual', message: `notrecode does not drive the installer of ${target.executable}.`, hint: target.hint })
   }
 
   /** A `ready` target with no outcome: it never ran, and a cancellation is not a success. */

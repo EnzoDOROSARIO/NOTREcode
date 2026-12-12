@@ -22,7 +22,7 @@ describe('event bus across notre processes', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-eb1-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-eb1-' })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
           JSON.stringify({

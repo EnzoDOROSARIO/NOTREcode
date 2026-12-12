@@ -59,7 +59,7 @@ const row = (fields: Readonly<Record<string, string | boolean>>) => JSON.stringi
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-accounts-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-accounts-' }))
   const dshHome = path.join(root, 'dsh')
   const storeDirectory = path.join(dshHome, 'plugins', 'ai-accounts')
   const managed = path.join(storeDirectory, 'homes', `codex_work_${hex32}`)
@@ -385,7 +385,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
     it.effect('a home DSH wrote as `~/…` is the same home under $HOME, as DSH expands it; `~user/…` is never guessed', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-tilde-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-tilde-' }))
         yield* fs.makeDirectory(`${root}/.claude`, { recursive: true })
         yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
         yield* fs.writeFileString(
@@ -406,7 +406,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
     it.effect('a keyed DSH row whose key name this installation can resolve becomes an API-key account, on or off as in DSH', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-keyed-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-keyed-' }))
         yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
         yield* fs.writeFileString(
           `${root}/dsh/plugins/ai-accounts/accounts.json`,
@@ -432,7 +432,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
     it.effect('`only` creates the rows a person ticked and leaves every other importable row a preview', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-only-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-only-' }))
         yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
         yield* fs.writeFileString(
           `${root}/dsh/plugins/ai-accounts/accounts.json`,
@@ -456,7 +456,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
     it.effect('a Copilot, Mistral or Command Code row whose DSH key resolves here is imported on secret:DSH_<ROW>', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-rowkeys-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-rowkeys-' }))
         yield* fs.makeDirectory(`${root}/dsh/plugins/ai-accounts`, { recursive: true })
         yield* fs.writeFileString(
           `${root}/dsh/plugins/ai-accounts/accounts.json`,

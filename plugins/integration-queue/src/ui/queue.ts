@@ -393,7 +393,7 @@ const keyMove = (model: QueueModel, entry: QueueEntry, key: string): typeof Queu
 }
 
 /** What a dragged waiting row carries: its entry id. */
-const dragType = 'application/x-maocode-integration'
+const dragType = 'application/x-notrecode-integration'
 
 /** An entry a person may queue again: parked, or ended without landing. */
 const retryable = (entry: QueueEntry): boolean => parked(entry) || entry.status === 'cancelled' || entry.status === 'skipped'

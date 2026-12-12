@@ -88,7 +88,7 @@ with its switches, operations and settings; [Commands](../reference/commands.md)
    `notre page call page.layout.open --input '{"kind":"settings"}' --remote --pairing <id>` opens a panel, and any exposed
    operation id runs through the page's own connection, so the same guards and approvals apply. Approving, sending and
    accepting a review stay the person's clicks.
-4. Nobody at the browser (a script, a scratch check)? Drive the page with Playwright instead, as the `verify-maocode`
+4. Nobody at the browser (a script, a scratch check)? Drive the page with Playwright instead, as the `verify-notrecode`
    skill's `shot` and `smoke` do; unattended pairing of a real profile is not offered. Details:
    [webmcp](../catalog/webmcp.md).
 

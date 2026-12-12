@@ -29,7 +29,7 @@ const program = Effect.gen(function* () {
   const env = yield* host.env
   const bundle = args.includes('--bundle')
   const runs = Number(args.find(argument => /^\d+$/u.test(argument)) ?? '7')
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-bench-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-bench-' })
   const home = path.join(root, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   const source = path.join(import.meta.dirname, '..', 'src', 'main.ts')

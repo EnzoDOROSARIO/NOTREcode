@@ -742,7 +742,7 @@ const objectList = <Msg>(
     )
 }
 
-const dragType = 'application/x-maocode-setting-pick'
+const dragType = 'application/x-notrecode-setting-pick'
 
 const textsOf = (value: Schema.Json): ReadonlyArray<string> => listEntries(value).flatMap(item => (typeof item === 'string' ? [item] : []))
 

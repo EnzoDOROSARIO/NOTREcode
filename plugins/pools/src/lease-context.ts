@@ -23,7 +23,7 @@ export interface LeaseSlot {
   readonly record: (usage: LeaseUsage) => Effect.Effect<void>
 }
 
-export const CurrentLease = Context.Reference<LeaseSlot | undefined>('maocode/pools/CurrentLease', { defaultValue: () => undefined })
+export const CurrentLease = Context.Reference<LeaseSlot | undefined>('notrecode/pools/CurrentLease', { defaultValue: () => undefined })
 
 export const withLease =
   (slot: LeaseSlot) =>

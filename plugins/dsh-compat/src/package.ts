@@ -36,7 +36,7 @@ export interface DshPackage {
   readonly module: Option.Option<string>
   /** The plugin's own copy of `@deepseek-ai/cordis`, resolved through its `node_modules`. */
   readonly cordis: Option.Option<string>
-  /** The client entry (`exports["./client"]`): a React half maocode does not mount. */
+  /** The client entry (`exports["./client"]`): a React half notrecode does not mount. */
   readonly client: Option.Option<string>
   /** A generated Typert `./remote` artifact (native DSH packages). */
   readonly typert: Option.Option<string>

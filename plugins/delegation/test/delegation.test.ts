@@ -163,7 +163,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -205,8 +205,8 @@ describe('coordinator and subagents', () => {
             assert.deepStrictEqual(
               ofTurn.map(child => [child.source, child.name, child.task, child.state, child.result, child.callId]).toSorted(),
               [
-                ['maocode', 'apples', 'Task: count apples', 'finished', 'apples: 3', null],
-                ['maocode', 'pears', 'Task: count pears', 'finished', 'pears: 5', null],
+                ['notrecode', 'apples', 'Task: count apples', 'finished', 'apples: 3', null],
+                ['notrecode', 'pears', 'Task: count pears', 'finished', 'pears: 5', null],
               ],
               'the delegating turn lists the subagents it started, settled, with their one-line outcome',
             )
@@ -246,7 +246,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -294,7 +294,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -319,7 +319,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const watched = yield* Ref.make<ReadonlyArray<boolean>>([])
         // Forces the race: each child turn runs to completion inside agent.delegate (wait: true), and records whether a
         // trigger already watched its run id when it started.
@@ -372,7 +372,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         yield* session(
           home,
           Effect.gen(function* () {
@@ -406,7 +406,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const seen = yield* Queue.unbounded<ReadonlyArray<string>>()
         yield* session(
           home,
@@ -442,7 +442,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
         yield* session(
           home,
@@ -496,7 +496,7 @@ describe('coordinator and subagents', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
         yield* session(
           home,
@@ -549,7 +549,7 @@ describe('the subagents of each running turn', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const released = yield* Deferred.make<void>()
         yield* session(
           home,
@@ -587,7 +587,7 @@ describe('the subagents of each running turn', () => {
                   thread.id,
                   turn.runId,
                   [
-                    ['maocode', 'line', 'running', 'scripted/default'],
+                    ['notrecode', 'line', 'running', 'scripted/default'],
                     ['cli', 'Map the plugin', 'running', 'haiku'],
                   ],
                 ],
@@ -684,7 +684,7 @@ describe('a delegated model picks its runtime', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-delegation-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
         const asked = yield* Ref.make<ReadonlyArray<string>>([])
         yield* session(
           home,

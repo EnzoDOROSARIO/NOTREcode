@@ -56,7 +56,7 @@ const isDenied = Schema.is(OperationDenied)
 
 /**
  * A refusal the paired server answered, in words that name it: its transport's "not exposed" means that machine does not
- * serve the operation (an older maocode, a plugin off there), never this server.
+ * serve the operation (an older notrecode, a plugin off there), never this server.
  */
 const deniedThere = (server: WebServer, denied: OperationDenied) =>
   denied.by === 'transport'
@@ -64,7 +64,7 @@ const deniedThere = (server: WebServer, denied: OperationDenied) =>
         operationId: denied.operationId,
         reason: `${server.name} does not serve ${denied.operationId}`,
         by: server.name,
-        hint: `Update maocode on ${server.name}, or turn on the plugin there that serves ${denied.operationId}.`,
+        hint: `Update NOTREcode on ${server.name}, or turn on the plugin there that serves ${denied.operationId}.`,
       })
     : new OperationDenied({ operationId: denied.operationId, reason: `${denied.reason} (on ${server.name})`, by: server.name, hint: denied.hint })
 const asJson = <E>(value: unknown, failure: () => E): Effect.Effect<Json, E> => (isJson(value) ? Effect.succeed(value) : Effect.fail(failure()))
@@ -86,7 +86,7 @@ const unreachable = (server: WebServer) => ({
 
 const unreadable = (server: WebServer, operation: string) => ({
   message: `${server.name} answered ${operation} with something this server cannot read`,
-  hint: `Both machines must run the same version: update maocode on the older one, then retry.`,
+  hint: `Both machines must run the same version: update notrecode on the older one, then retry.`,
 })
 
 export interface ServerThreadRouteOptions {
@@ -278,7 +278,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       Stream.filter(isAgentProgress),
       Stream.map(delivery => delivery.event),
       Stream.filter(movesRow),
-      // A server that refuses (an older maocode, no agent loop there) is not asked again every redial.
+      // A server that refuses (an older notrecode, no agent loop there) is not asked again every redial.
       Stream.catchTag('OperationDenied', () => Stream.empty),
       Stream.retry(Schedule.spaced(options.redial ?? '2 seconds')),
     )

@@ -121,12 +121,12 @@ const stage = (archive: Uint8Array, limits = receivedSnapshotLimits) => stageRec
  * The stage directory prefix, so a case can prove no directory was created for an archive that failed validation: the
  * system's temporary directory is where a stage may appear, and nothing else in this file uses that prefix.
  */
-const stagePrefix = 'maocode-received-'
+const stagePrefix = 'notrecode-received-'
 
 const scratchParent = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const probe = yield* fs.makeTempDirectory({ prefix: 'maocode-received-probe-' })
+  const probe = yield* fs.makeTempDirectory({ prefix: 'notrecode-received-probe-' })
   yield* fs.remove(probe, { recursive: true }).pipe(Effect.orDie)
   return path.dirname(probe)
 })
@@ -142,8 +142,8 @@ it.live('stages a checked regular archive and keeps every file byte for byte', (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-' })
-    const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspace-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-' })
+    const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-' })
     // A long directory name takes the prefix field, and the content is not text: a byte lost in staging shows up.
     const deep = 'd'.repeat(120)
     const binary = new Uint8Array(1024)
@@ -154,7 +154,7 @@ it.live('stages a checked regular archive and keeps every file byte for byte', (
     yield* fs.writeFileString(path.join(workspace, 'src.ts'), 'export const answer = 42\n')
 
     const packed = yield* packSnapshot({ root: workspace, files: ['README.md', `${deep}/nested/payload.bin`, 'src.ts'] })
-    const staged = yield* stageReceivedSnapshot({ archive: packed.bytes, limits: receivedSnapshotLimits, maocodeHome: home })
+    const staged = yield* stageReceivedSnapshot({ archive: packed.bytes, limits: receivedSnapshotLimits, notrecodeHome: home })
 
     assert.deepStrictEqual(
       staged.files.map(file => file.path),
@@ -272,7 +272,7 @@ it.live('an interrupted stage removes only its scoped stage', () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const sibling = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sibling-' })
+    const sibling = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sibling-' })
     yield* fs.writeFileString(path.join(sibling, 'kept.txt'), 'kept\n')
     const archive = archiveOf([entry({ path: 'src/app.ts', content: bytesOf('export {}\n') })])
     // The stage's root crosses to this fiber through the deferred, so the staged tree can be inspected before it goes.

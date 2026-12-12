@@ -137,7 +137,7 @@ const execOk = (input: { readonly dir: string; readonly command: string; readonl
 const build = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectory({ prefix: 'maocode-unit-shard-' })
+  const dir = yield* fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-' })
   const baseline = `${dir}-baseline`
   const modules = path.join(dir, 'node_modules')
   yield* fs.makeDirectory(modules, { recursive: true })
@@ -160,8 +160,8 @@ const build = Effect.gen(function* () {
 
   const git = (args: ReadonlyArray<string>) => execOk({ dir, command: 'git', args })
   yield* git(['init', '--quiet', '--initial-branch=main'])
-  yield* git(['-c', 'user.name=maocode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'add', '-A'])
-  yield* git(['-c', 'user.name=maocode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'])
+  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'add', '-A'])
+  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'])
   const head = (yield* execOk({ dir, command: 'git', args: ['rev-parse', 'HEAD'] })).stdout.trim()
 
   // Three real sharded runs, one record each, published by the script's own `stage`: the baseline CI would restore.
@@ -279,7 +279,7 @@ describe('the unit shard selection', () => {
         yield* reset
         yield* edit('b.test.ts', `${yield* fixture.fs.readFileString(fixture.path.join(fixture.dir, 'b.test.ts'))}\n// a tracked edit\n`)
         const path = fixture.path
-        const published = yield* fixture.fs.makeTempDirectory({ prefix: 'maocode-unit-shard-next-' })
+        const published = yield* fixture.fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-next-' })
         // A warm run: each shard restored the baseline, ran its share of the selection with the real runner, and
         // published what it holds.
         for (const shardNumber of [1, 2, 3]) {
@@ -355,7 +355,7 @@ describe('the unit shard selection', () => {
       Effect.gen(function* () {
         yield* reset
         const fs = fixture.fs
-        const incomplete = yield* fs.makeTempDirectory({ prefix: 'maocode-unit-shard-partial-' })
+        const incomplete = yield* fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-partial-' })
         for (const shardNumber of [1, 2]) {
           yield* execOk({
             dir: fixture.dir,
@@ -379,7 +379,7 @@ describe('the unit shard selection', () => {
       Effect.gen(function* () {
         yield* reset
         const fs = fixture.fs
-        const stale = yield* fs.makeTempDirectory({ prefix: 'maocode-unit-shard-stale-' })
+        const stale = yield* fs.makeTempDirectory({ prefix: 'notrecode-unit-shard-stale-' })
         yield* execOk({ dir: fixture.dir, command: 'cp', args: ['-R', `${fixture.baseline}/.`, stale] })
         for (const shardNumber of [1, 2, 3]) {
           const file = fixture.path.join(stale, `shard-${String(shardNumber)}`, 'manifest.json')

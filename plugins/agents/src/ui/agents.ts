@@ -85,7 +85,7 @@ const Draft = Schema.Struct({
   routes: Schema.Array(Route),
   reasoningEffort: Schema.String,
   preset: Schema.String,
-  /** `''`: maocode's own loop; else the external runtime that runs it. */
+  /** `''`: notrecode's own loop; else the external runtime that runs it. */
   harness: Schema.String,
   enabled: Schema.Boolean,
 })
@@ -2056,7 +2056,7 @@ const routesRow = AgentsDef.fragment((h, model: AgentsModel) => {
   )
 })
 
-/** The harness that runs it: maocode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
+/** The harness that runs it: notrecode's own loop, or an installed CLI runtime (Settings › Harnesses lists them). */
 const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => {
   const draft = model.draft
   return formRow(
@@ -2068,9 +2068,9 @@ const harnessRow = AgentsDef.fragment((h, model: AgentsModel) => {
         id: 'agent-harness',
         label: 'Harness',
         value: draft.harness,
-        placeholder: 'maocode',
+        placeholder: 'NOTREcode',
         options: [
-          { value: '', label: 'maocode' },
+          { value: '', label: 'NOTREcode' },
           ...model.cli.map(harness => ({ value: harness.id, label: harness.name ?? harness.id })),
           ...(draft.harness === '' || model.cli.some(harness => harness.id === draft.harness)
             ? []

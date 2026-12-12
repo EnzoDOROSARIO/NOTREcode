@@ -246,7 +246,7 @@ type ProcessSpawner = ChildProcessSpawner.ChildProcessSpawner['Service']
 const scratchDirectory: Effect.Effect<Option.Option<string>, never, Scope.Scope> = Effect.gen(function* () {
   const fileSystem = yield* Effect.serviceOption(FileSystem.FileSystem)
   if (Option.isNone(fileSystem)) return Option.none<string>()
-  return yield* fileSystem.value.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-' }).pipe(
+  return yield* fileSystem.value.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-' }).pipe(
     Effect.map(Option.some),
     Effect.orElseSucceed(() => Option.none<string>()),
   )
@@ -290,7 +290,7 @@ const runsFromCheckout = Effect.gen(function* () {
 })
 
 /**
- * The developer tools maocode drives on a host, and how it reads and judges them. `requirements` is the one manifest;
+ * The developer tools notrecode drives on a host, and how it reads and judges them. `requirements` is the one manifest;
  * `read` answers the `tools` finding every channel prints for `notre doctor` (golden rule 3).
  */
 export class Toolchain {
@@ -300,7 +300,7 @@ export class Toolchain {
   }): ReadonlyArray<ToolRequirement> =>
     deps.checkout ? deps.requirements : deps.requirements.map(row => (row.tool === 'node' ? row : { ...row, required: false }))
 
-  /** The floors of the tools maocode drives: node and pnpm to build and start it, git and jj to do the work. */
+  /** The floors of the tools notrecode drives: node and pnpm to build and start it, git and jj to do the work. */
   static readonly requirements: ReadonlyArray<ToolRequirement> = [
     {
       tool: 'node',

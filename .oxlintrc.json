@@ -10,8 +10,8 @@
       "specifier": "./tooling/antislop/effect/oxlint/index.mjs"
     },
     {
-      "name": "maocode",
-      "specifier": "./tooling/antislop/maocode/index.mjs"
+      "name": "notrecode",
+      "specifier": "./tooling/antislop/notrecode/index.mjs"
     }
   ],
   "categories": {
@@ -66,25 +66,25 @@
         "allowInBoundaryFunctions": true
       }
     ],
-    "maocode/no-effect-unstable-import": "error",
-    "maocode/require-curried-tagged-error": "error",
-    "maocode/no-effect-api-promise-lift": "error",
-    "maocode/no-try-catch-around-effect": "error",
-    "maocode/no-unscoped-timer": "error",
-    "maocode/no-wall-clock-in-tests": "warn",
-    "maocode/no-gen-inside-fn": "error",
-    "maocode/no-inline-schema-decode": "warn",
-    "maocode/no-effect-gen-arrow": "warn",
-    "maocode/no-repeat-over-uncaught-effect": "error",
-    "maocode/no-void-then": "error",
-    "maocode/no-raw-response-json-assertion": "error",
-    "maocode/no-database-row-spread": "error",
-    "maocode/no-secure-context-api": "error",
-    "maocode/no-raw-error-in-effect": "error",
-    "maocode/no-cause-dropping-catch": "error",
-    "maocode/effect-span-name-format": "warn",
-    "maocode/no-direct-json-parse": "error",
-    "maocode/no-deeply-nested-ternary": "error",
+    "notrecode/no-effect-unstable-import": "error",
+    "notrecode/require-curried-tagged-error": "error",
+    "notrecode/no-effect-api-promise-lift": "error",
+    "notrecode/no-try-catch-around-effect": "error",
+    "notrecode/no-unscoped-timer": "error",
+    "notrecode/no-wall-clock-in-tests": "warn",
+    "notrecode/no-gen-inside-fn": "error",
+    "notrecode/no-inline-schema-decode": "warn",
+    "notrecode/no-effect-gen-arrow": "warn",
+    "notrecode/no-repeat-over-uncaught-effect": "error",
+    "notrecode/no-void-then": "error",
+    "notrecode/no-raw-response-json-assertion": "error",
+    "notrecode/no-database-row-spread": "error",
+    "notrecode/no-secure-context-api": "error",
+    "notrecode/no-raw-error-in-effect": "error",
+    "notrecode/no-cause-dropping-catch": "error",
+    "notrecode/effect-span-name-format": "warn",
+    "notrecode/no-direct-json-parse": "error",
+    "notrecode/no-deeply-nested-ternary": "error",
     "no-unused-vars": [
       "error",
       {

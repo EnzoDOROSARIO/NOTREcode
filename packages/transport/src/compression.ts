@@ -143,7 +143,7 @@ const unreadable = (message: string, detail?: string) =>
   new ProtocolError({
     message: detail === undefined ? message : `${message} (${detail})`,
     kind: 'version',
-    hint: 'Upgrade client and server to the same maocode version, or set frameCompression.codec to off on the server so every frame goes out as JSON text.',
+    hint: 'Upgrade client and server to the same notrecode version, or set frameCompression.codec to off on the server so every frame goes out as JSON text.',
   })
 
 /**
@@ -152,7 +152,7 @@ const unreadable = (message: string, detail?: string) =>
  */
 const decompress = (frame: string | Uint8Array<ArrayBuffer>): Effect.Effect<string, ProtocolError> => {
   if (typeof frame === 'string') return Effect.succeed(frame)
-  if (!isCompressed(frame)) return Effect.fail(unreadable('the peer sent a binary frame that is not a compressed maocode frame'))
+  if (!isCompressed(frame)) return Effect.fail(unreadable('the peer sent a binary frame that is not a compressed notrecode frame'))
   const codec = codecOfId(frame[magic.length] ?? 0)
   if (codec === undefined) return Effect.fail(unreadable(`the peer sent a frame compressed with codec ${frame[magic.length]}, which this build does not read`))
   // `slice` rather than `subarray`: the transform takes an `ArrayBuffer`-backed view, which only a copy guarantees.

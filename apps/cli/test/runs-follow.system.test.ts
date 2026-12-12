@@ -124,7 +124,7 @@ const ended = (running: Running, what: string) =>
 const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-runs-follow-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-runs-follow-' }))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

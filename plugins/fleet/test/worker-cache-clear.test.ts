@@ -20,7 +20,7 @@ import { live } from './cluster.ts'
 import { makeTestCoordinator } from '../src/testing.ts'
 
 /**
- * A worker's blob cache lives under the maocode home it serves (`<home>/workers/<id>`) rather than in `$TMPDIR`, where
+ * A worker's blob cache lives under the NOTREcode home it serves (`<home>/workers/<id>`) rather than in `$TMPDIR`, where
  * the dogfood found 126 MB outliving the drained worker with no command able to remove it (G26, step 29). The home is
  * where an operator looks for what this machine costs, `notre worker cache clear` empties it, and the pid a joined daemon
  * records in it is what makes that command refuse a home a live worker is still reading blobs from.
@@ -97,16 +97,16 @@ describe('the default worker home', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-home-' })
-          const maocodeHome = path.join(root, 'installation')
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-home-' })
+          const notrecodeHome = path.join(root, 'installation')
           const userHome = path.join(root, 'user')
           const temporary = path.join(root, 'tmp')
 
           const under = (env: Record<string, string>) => homeFor('emi').pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))))
 
           assert.strictEqual(
-            yield* under({ NOTRECODE_HOME: maocodeHome, HOME: userHome, TMPDIR: temporary }),
-            path.join(maocodeHome, 'workers', 'emi'),
+            yield* under({ NOTRECODE_HOME: notrecodeHome, HOME: userHome, TMPDIR: temporary }),
+            path.join(notrecodeHome, 'workers', 'emi'),
             'a worker home belongs to the installation home it serves',
           )
           assert.strictEqual(
@@ -116,7 +116,7 @@ describe('the default worker home', () => {
           )
           assert.strictEqual(
             yield* under({ TMPDIR: temporary }),
-            path.join(temporary, 'maocode-worker-emi'),
+            path.join(temporary, 'notrecode-worker-emi'),
             'only a machine with neither variable keeps the worker home in TMPDIR',
           )
         }),
@@ -137,7 +137,7 @@ describe('a joined worker and its cached home', () => {
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'emi' })
-          const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-pid-' }), 'workers', 'emi')
+          const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-pid-' }), 'workers', 'emi')
           const joined = yield* Deferred.make<void>()
           const running = yield* Effect.forkScoped(
             joinWorker(
@@ -178,7 +178,7 @@ describe('notre worker cache clear', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const home = yield* cachedHome('maocode-worker-clear-')
+          const home = yield* cachedHome('notrecode-worker-clear-')
           const refusal: Recorded = { stdout: [], stderr: [] }
           const refused = rendered(yield* Effect.flip(clearCache(refusal, { home })))
           assert.include(refused.message, home)
@@ -203,7 +203,7 @@ describe('notre worker cache clear', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-clear-id-' })
+          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-clear-id-' })
           const home = path.join(installation, 'workers', 'emi')
           yield* fs.makeDirectory(path.join(home, 'blobs'), { recursive: true })
           yield* fs.writeFileString(path.join(home, 'blobs', 'blob-1'), 'x'.repeat(4))

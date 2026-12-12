@@ -44,7 +44,7 @@ jobs:
     # (plans/09-decisions.md, CLI release cadence). It runs as its own account with no sudo and no view of the owner's
     # home; no other workflow may name the label or the variable (tooling/release-sign/test/release-runner.test.ts).
     # A fork, or a copy of this file in another repository, never gets a job onto it.
-    if: github.event.repository.fork == false && github.repository == 'astahmer/maocode'
+    if: github.event.repository.fork == false && github.repository == 'astahmer/notrecode'
     runs-on: ${{ vars.RELEASE_RUNNER || vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:

@@ -25,7 +25,7 @@ const run = (cwd: string, command: string, args: ReadonlyArray<string>, stdin?: 
 const scratchRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-snapshot-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(project, 'src'), { recursive: true })
   yield* fs.makeDirectory(path.join(project, 'node_modules', 'left-pad'), { recursive: true })

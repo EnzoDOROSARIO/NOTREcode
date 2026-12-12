@@ -3,7 +3,7 @@ import type { CliAnswer, CliQuestion, PermissionRequest } from './process.ts'
 
 /**
  * The person behind a Codex app-server turn, when one can answer: `permission` on the run's approval card, `question`
- * as a maocode question. Either is absent when nobody can answer, and the request is then declined, never left waiting.
+ * as a notrecode question. Either is absent when nobody can answer, and the request is then declined, never left waiting.
  */
 interface ServerRequestAnswerers {
   readonly permission?: ((request: PermissionRequest) => Effect.Effect<boolean>) | undefined
@@ -50,7 +50,7 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
   const answers: Record<string, Schema.Json> = {}
   if (Option.isNone(decoded) || answerers.question === undefined) return { answers }
   for (const asked of decoded.value.questions) {
-    // A secret typed into a maocode question would be stored with the thread: it is left unanswered instead.
+    // A secret typed into a notrecode question would be stored with the thread: it is left unanswered instead.
     if (asked.isSecret === true) continue
     const options = asked.options ?? []
     const answer = yield* answerers.question({
@@ -63,7 +63,7 @@ const userInputAnswers = Effect.fn('codex user input answer')(function* (answere
   return { answers }
 })
 
-/** One form field an MCP server asks for: the only form a maocode question can fill, one value of a known type. */
+/** One form field an MCP server asks for: the only form a notrecode question can fill, one value of a known type. */
 const FormField = Schema.Struct({
   type: Schema.optionalKey(Schema.String),
   title: Schema.optionalKey(Schema.String),
@@ -94,7 +94,7 @@ const decline = { action: 'decline', content: null } as const
 /**
  * An MCP server's elicitation: a URL to open becomes an approval (the card shows the URL; approving says the person
  * went through it), a one-field form becomes a question whose answer is the field. Anything else (a device proof, a
- * form of several fields) is declined, because no maocode surface can fill it.
+ * form of several fields) is declined, because no notrecode surface can fill it.
  */
 const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
   answerers: ServerRequestAnswerers,
@@ -130,7 +130,7 @@ const elicitationAnswer = Effect.fn('codex elicitation answer')(function* (
 /**
  * The reply to one request the server sent (an `id` and a `method`): its turn waits until it has one. Approvals go to
  * the run's card in each method's own shape (`{ decision }`, the legacy `{ decision: 'approved' }`, and
- * `{ permissions, scope }` for a permissions grant), `request_user_input` and MCP elicitations go to maocode questions,
+ * `{ permissions, scope }` for a permissions grant), `request_user_input` and MCP elicitations go to NOTREcode questions,
  * and a method this client does not know gets a JSON-RPC error, so no request is ever left unanswered.
  */
 export const answerServerRequest = Effect.fn('codex server request answer')(function* (
@@ -150,5 +150,5 @@ export const answerServerRequest = Effect.fn('codex server request answer')(func
     return { result: { decision: (yield* allowed(answerers, permissionOf(id, method, fields))) ? 'approved' : 'denied' } }
   if (method === 'item/tool/requestUserInput') return { result: yield* userInputAnswers(answerers, params) }
   if (method === 'mcpServer/elicitation/request') return { result: yield* elicitationAnswer(answerers, id, params) }
-  return { error: { code: -32601, message: `maocode cannot answer ${method}` } }
+  return { error: { code: -32601, message: `notrecode cannot answer ${method}` } }
 })

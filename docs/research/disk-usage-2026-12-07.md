@@ -1,6 +1,6 @@
 # Disk usage per thread: which session ate the space, and how to reclaim it safely (2026-12-07)
 
-Question: maocode needs a first-class view of the disk its threads cost — each thread's jj workspace, `node_modules`,
+Question: notrecode needs a first-class view of the disk its threads cost — each thread's jj workspace, `node_modules`,
 scratch folder and artifacts, the shared caches, and the volume's free space — a warning before a volume runs out, and
 reclaim actions that preview first and only act when the person confirms (golden rule 17). This note records the
 evidence, the references studied, the outside answers to a neutral version of the need, and the plugin design that
@@ -19,7 +19,7 @@ yourself instead of letting agents pick paths. then your disk view can name ever
 | Thread workspace folders there                          | **152** (`ls -d .../*/ \| wc -l`)                                                                                          |                                                                 |
 | pnpm content store                                      | **22 GB**                                                                                                                  | `du -sh "$(pnpm store path)"` → `~/.local/share/pnpm/store/v11` |
 | DSH's Node compile cache                                | **185 MB**                                                                                                                 | `du -sh ~/.cache/dshfiles/node-compile-cache`                   |
-| maocode's own home                                      | **194 MB**                                                                                                                 | `du -sh ~/.notrecode`                                           |
+| notrecode's own home                                    | **194 MB**                                                                                                                 | `du -sh ~/.notrecode`                                           |
 | pnpm metadata/download cache                            | **135 MB**                                                                                                                 | `du -sh ~/Library/Caches/pnpm`                                  |
 | node-gyp cache                                          | **64 MB**                                                                                                                  | `du -sh ~/Library/Caches/node-gyp`                              |
 | Largest single thread workspace                         | **3.5 GB** (`agent-web-ux`), then eight more at 2.3–2.6 GB                                                                 | `du -s -m ~/dev/maocode-threads/*/ \| sort -rn`                 |
@@ -33,7 +33,7 @@ What went wrong, stated as the person's pain: nobody could answer _which thread_
 dependencies, scratch, artifacts), _how much would deleting it actually free_ when most of it is hard-linked to the pnpm
 store or clone-shared, _which shared cache_ is bloated, and _what is safe to delete while a session is running_. The
 cleanup was `rm -rf` by hand in Finder on a live machine, which is exactly the failure mode golden rules 13, 17 and 18
-exist to prevent. Nothing in maocode today answers any of it: `host.metrics` reports the home volume's free space only
+exist to prevent. Nothing in NOTREcode today answers any of it: `host.metrics` reports the home volume's free space only
 (`packages/host-monitor/src/contracts.ts` `disk`), the fleet has a per-worker free-disk floor
 (`fleet.minFreeDiskMb`), and `leftovers.list` previews orphaned workspaces (removal through `workspaces.remove`) but
 never sizes them. There is no `disk.*` operation in the registry.
@@ -95,7 +95,7 @@ before they saw our design:
   `node_modules`, apparent-size vs disk-usage toggle, hard-link awareness; `dust` prints the largest subdirectories as a
   bar chart (`dust`/`ncdu` comparison, [2026 article](https://cleanwithcrumb.com/blog/dust-vs-du-vs-ncdu-mac/)).
 - **Take:** the CLI table sorted by size, a `--path` drill-down, `--apparent` vs on-disk, and `--exclude` patterns.
-  **Skip:** the interactive TUI (maocode's TUI already owns its screens; `notre disk` is a query).
+  **Skip:** the interactive TUI (notrecode's TUI already owns its screens; `notre disk` is a query).
 
 ### 3.5 Docker Desktop → Disk usage / `docker system df`
 
@@ -146,9 +146,9 @@ before they saw our design:
 - **Take:** attribute by the owner that declared the path (a thread's workspace record, an artifact owner, a configured
   root with a label), and an explicit "unattributed" bucket for everything else, instead of guessing from names.
 
-## 4. Comparison table: element → best reference → maocode today → verdict
+## 4. Comparison table: element → best reference → notrecode today → verdict
 
-| Element                                     | Best reference                                                          | maocode today                                                                           | Verdict                                                                         |
+| Element                                     | Best reference                                                          | notrecode today                                                                         | Verdict                                                                         |
 | ------------------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Attribute space to one thread/session       | X post (choose paths, name by chat) + VS Code per-workspace storage     | None; `host.metrics` has the volume only                                                | **Copy**: owner-declared roots, `unattributed` bucket                           |
 | Size / shared / unique / reclaimable        | `docker system df -v`, Docker Desktop                                   | None                                                                                    | **Copy** the four numbers; compute with an inode-set walk                       |
@@ -418,7 +418,7 @@ an agent tool:
 7. **Privacy**: paths are local, never sent to a model or a peer by default; a paired host's view needs the `disk` grant
    the host-monitor reads already use (peer operation `peers.disk.usage`), and the receipt never includes file contents.
 8. **Decided (lead, 2026-12-07)**: the first release measures **only declared roots** — each thread workspace from
-   `workspaces.list`, the caches maocode knows (the pnpm store path and the Node compile cache), and any folder a person
+   `workspaces.list`, the caches notrecode knows (the pnpm store path and the Node compile cache), and any folder a person
    assigns. No whole-home walk and no Full Disk Access; walking everything is a later setting, not the default, because
    the owned, bounded set is what the plugin can attribute and what a person can confirm.
 9. **Open**: whether a thread's `node_modules` should be reclaimed by the plugin or always rebuilt from the recipe (the

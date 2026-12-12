@@ -9,10 +9,10 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * The plan is built first, from reads only, and nothing runs until a person approves that exact plan: the install
  * recomputes it and refuses a `planId` that no longer matches, so no approval lingers and nothing is written between two
- * calls. A requirement maocode will not install is not a dead end — it is a `manual` entry naming the step a person runs.
+ * calls. A requirement notrecode will not install is not a dead end — it is a `manual` entry naming the step a person runs.
  */
 
-/** One requirement a plugin declares in its manifest, under `maocode.requires` (bare names are the older manifest form). */
+/** One requirement a plugin declares in its manifest, under `notrecode.requires` (bare names are the older manifest form). */
 const RequirementItem = Schema.Struct({
   kind: Schema.Literals(['binary', 'package']),
   name: Schema.NonEmptyString,
@@ -33,7 +33,7 @@ const RequirementInstallStep = Schema.Struct({
   name: Schema.NonEmptyString,
   version: Schema.optionalKey(Schema.NonEmptyString),
   why: Schema.String,
-  /** The exact argv, first word included; a path maocode found, not a name it hopes the child resolves. */
+  /** The exact argv, first word included; a path notrecode found, not a name it hopes the child resolves. */
   argv: Schema.Array(Schema.NonEmptyString),
   /** What undoes this step, in the user's words. */
   undo: Schema.String,
@@ -46,9 +46,9 @@ const RequirementInstallPlan = Schema.Struct({
   planId: Schema.String,
   plugin: Schema.String,
   directory: Schema.String,
-  /** The package manager the package steps use, or null when this machine has none maocode drives. */
+  /** The package manager the package steps use, or null when this machine has none notrecode drives. */
   manager: Schema.NullOr(Schema.String),
-  /** What maocode will run, in order. */
+  /** What notrecode will run, in order. */
   steps: Schema.Array(RequirementInstallStep),
   /** What it will not run, each with the step a person runs instead. */
   manual: Schema.Array(RequirementGap),
@@ -74,7 +74,7 @@ const RequirementInstallReport = Schema.Struct({
 })
 type RequirementInstallReport = typeof RequirementInstallReport.Type
 
-/** The plugin has no manifest maocode can read, so there is nothing to plan from. */
+/** The plugin has no manifest notrecode can read, so there is nothing to plan from. */
 class RequirementPlanUnavailable extends Schema.TaggedError<RequirementPlanUnavailable>()('RequirementPlanUnavailable', {
   plugin: Schema.String,
   directory: Schema.String,
@@ -141,7 +141,7 @@ const Declared = Schema.Union([
   }),
 ])
 
-/** `maocode.requires`: `binaries`/`packages` plus the older `resources.binaries`. Unknown keys are ignored. */
+/** `notrecode.requires`: `binaries`/`packages` plus the older `resources.binaries`. Unknown keys are ignored. */
 const ManifestRequires = Schema.Struct({
   binaries: Schema.optionalKey(Schema.Array(Declared)),
   packages: Schema.optionalKey(Schema.Array(Declared)),
@@ -197,7 +197,7 @@ const fingerprintOf = (plan: Omit<RequirementInstallPlan, 'planId'>) => {
   return `plan-${ContentHash.short(text)}`
 }
 
-/** The `PATH` maocode resolves commands on, as directories, in lookup order. */
+/** The `PATH` notrecode resolves commands on, as directories, in lookup order. */
 const searchDirectories = (path: Path.Path) =>
   Effect.gen(function* () {
     const searchPath = Option.getOrElse(() => '')(yield* Effect.orElseSucceed(Config.option(Config.String('PATH')), () => Option.none<string>()))
@@ -242,14 +242,14 @@ const readJsonObject = (deps: Pick<Deps, 'fs'>) =>
     return Option.fromUndefinedOr(decoded)
   })
 
-/** Where a plugin declares itself: its own `maocode.plugin.json`, else the `maocode` field of its `package.json`. */
+/** Where a plugin declares itself: its own `notrecode.plugin.json`, else the `notrecode` field of its `package.json`. */
 const manifestOf = (deps: Pick<Deps, 'fs' | 'path'>) =>
   Effect.fnUntraced(function* (directory: string) {
-    const own = yield* readJsonObject(deps)(deps.path.join(directory, 'maocode.plugin.json'))
+    const own = yield* readJsonObject(deps)(deps.path.join(directory, 'notrecode.plugin.json'))
     if (Option.isSome(own)) return Option.some(own.value)
     const packageFile = yield* readJsonObject(deps)(deps.path.join(directory, 'package.json'))
-    const maocode = Option.flatMap(packageFile, content => Option.fromUndefinedOr(content['maocode']))
-    return Option.flatMap(maocode, value => (isJsonObject(value) ? Option.some(value) : Option.none<typeof JsonObject.Type>()))
+    const notrecode = Option.flatMap(packageFile, content => Option.fromUndefinedOr(content['notrecode']))
+    return Option.flatMap(notrecode, value => (isJsonObject(value) ? Option.some(value) : Option.none<typeof JsonObject.Type>()))
   })
 
 /** The requirements a plugin's manifest declares: a bare name is read as a requirement with no version and no reason. */
@@ -346,7 +346,7 @@ const harnessAnswer = (item: RequirementItem): Effect.Effect<Option.Option<Harne
     })
   })
 
-/** The plan for one plugin on this machine: what maocode will run, and what it hands to a person. */
+/** The plan for one plugin on this machine: what notrecode will run, and what it hands to a person. */
 const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
   Effect.fnUntraced(function* (input: InstallRequirementsInput): Effect.fn.Return<RequirementInstallPlan, RequirementPlanUnavailable, Kernel> {
     const unavailable = (message: string) =>
@@ -359,7 +359,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
     const manifest = yield* manifestOf(deps)(input.directory)
     if (Option.isNone(manifest))
       return yield* unavailable(
-        `${input.directory} holds neither maocode.plugin.json nor a package.json with a maocode field, so ${input.plugin}'s requirements cannot be read`,
+        `${input.directory} holds neither notrecode.plugin.json nor a package.json with a notrecode field, so ${input.plugin}'s requirements cannot be read`,
       )
     const unmet = yield* unmetOf(deps)(input.directory, manifest.value['requires'])
     const manager = yield* resolveManager(deps)(input.directory)
@@ -403,7 +403,7 @@ const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>
       if (settled?._tag === 'met') continue
       manual.push({
         ...item,
-        fix: settled?._tag === 'gap' ? settled.fix : `install ${wanted(item)} and put it on the PATH maocode starts with; needed because ${item.why}`,
+        fix: settled?._tag === 'gap' ? settled.fix : `install ${wanted(item)} and put it on the PATH notrecode starts with; needed because ${item.why}`,
       })
     }
     const plan = { plugin: input.plugin, directory: input.directory, manager: manager === undefined ? null : manager.name, steps, manual }
@@ -463,7 +463,7 @@ const runStep = (deps: Pick<Deps, 'spawner'>) =>
             }),
             Effect.catchIf(
               error => error === 'output-limit',
-              () => Effect.succeed({ exitCode: null, said: 'the step printed more than maocode keeps, so it was stopped' }),
+              () => Effect.succeed({ exitCode: null, said: 'the step printed more than notrecode keeps, so it was stopped' }),
             ),
             Effect.catchIf(PlatformError.isPlatformError, () => Effect.succeed({ exitCode: null, said: `${binary} could not be started` })),
           )
@@ -483,7 +483,7 @@ const runPlan = (deps: Deps) =>
     return ran
   })
 
-/** The gaps a fresh plan still reports after the run: a step that failed, and anything maocode never runs. */
+/** The gaps a fresh plan still reports after the run: a step that failed, and anything notrecode never runs. */
 const stillMissingOf = (after: RequirementInstallPlan): ReadonlyArray<RequirementGap> => [
   ...after.manual,
   ...after.steps.map((step): RequirementGap =>

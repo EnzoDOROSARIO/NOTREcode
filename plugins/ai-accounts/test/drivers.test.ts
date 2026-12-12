@@ -26,7 +26,7 @@ describe('profile environment', () => {
   })
 
   it('logs a Vibe account in to its subscription: OIDC on, an inherited API key out, and the profile it names', () => {
-    // The sign-in is the one place maocode can decide the bucket: `vibe --setup` reads an ambient MISTRAL_API_KEY
+    // The sign-in is the one place notrecode can decide the bucket: `vibe --setup` reads an ambient MISTRAL_API_KEY
     // unless it is removed, and Vibe 3.1.5+ resolves its stored OIDC session ahead of the environment only with the flag.
     assert.deepStrictEqual(drivers.vibe.loginEnvironment, { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null })
     // A turn keeps selecting the profile alone: `agent-runtimes.auth` decides whether that turn forces OIDC.
@@ -112,7 +112,7 @@ describe('quota parsing', () => {
       type: 'control_response',
       response: {
         subtype: 'success',
-        request_id: 'maocode-usage',
+        request_id: 'notrecode-usage',
         response: {
           rate_limits_available: true,
           rate_limits: {
@@ -146,12 +146,15 @@ describe('quota parsing', () => {
     const probe = drivers.claude.quota
     assert(probe !== null)
     const refused = Option.getOrThrow(
-      probe.parse([JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: 'maocode-usage', error: 'Not logged in' } })]),
+      probe.parse([JSON.stringify({ type: 'control_response', response: { subtype: 'error', request_id: 'notrecode-usage', error: 'Not logged in' } })]),
     )
     assert.match(refused.unavailable ?? '', /Not logged in/)
     const planLess = Option.getOrThrow(
       probe.parse([
-        JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'maocode-usage', response: { rate_limits_available: false } } }),
+        JSON.stringify({
+          type: 'control_response',
+          response: { subtype: 'success', request_id: 'notrecode-usage', response: { rate_limits_available: false } },
+        }),
       ]),
     )
     assert.match(planLess.unavailable ?? '', /no plan usage/)

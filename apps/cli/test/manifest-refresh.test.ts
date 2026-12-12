@@ -15,7 +15,7 @@ describe('exposed manifest refresh', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-manifest-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-manifest-' })
       const home = path.join(root, 'home')
       const project = path.join(root, 'project')
       yield* fs.makeDirectory(home, { recursive: true })
@@ -58,7 +58,7 @@ describe('exposed manifest refresh', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-manifest-builtins-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-manifest-builtins-' })
       const project = path.join(home, 'project')
       yield* fs.makeDirectory(project)
       let resolutions = 0
@@ -100,7 +100,7 @@ describe('exposed manifest refresh', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-manifest-build-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-manifest-build-' })
       const home = path.join(root, 'home')
       const project = path.join(root, 'project')
       yield* fs.makeDirectory(home, { recursive: true })

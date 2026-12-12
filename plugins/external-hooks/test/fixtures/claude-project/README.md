@@ -32,6 +32,6 @@ Bash actually ships, and `/bin/sh` runs it as written.
 Both scripts are `bash`; `validate-commit.sh` parses through `jq` when present and falls back to `grep`/`sed`, and
 both ask `python3` (or `python`/`py`) to validate the JSON, failing open with an `UNCHECKED` warning when no
 interpreter answers. The test therefore needs `git`, `bash` and `python3` on `PATH` — the toolchain of the project
-this file came from, not extra packages for maocode.
+this file came from, not extra packages for notrecode.
 
 Do not reformat these files: they are a verbatim copy, and the test asserts their behaviour, not their style.

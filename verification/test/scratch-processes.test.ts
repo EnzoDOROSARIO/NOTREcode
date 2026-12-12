@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
 import { Scratch } from '../src/scratch/instance.ts'
 
-const dir = '/private/var/folders/x/T/maocode-verify-abc'
+const dir = '/private/var/folders/x/T/notrecode-verify-abc'
 
 /** The `ps` the 2026-11-25 report saw: the verifier's own `bash -c … --dir <dir>` was counted as a leftover. */
 const listing = [

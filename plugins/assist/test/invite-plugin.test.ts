@@ -11,7 +11,7 @@ import { assistInvitePlugin } from '../src/invite-plugin.ts'
 
 const delivery = (invite: string): AssistDelivery => ({
   invite,
-  link: 'https://app.maocode.test/#relay=wss%3A%2F%2Frelay.test&rv=rv_1&did=did%3Akey%3AzHost&pid=pair_1&sk=secret',
+  link: 'https://app.notrecode.test/#relay=wss%3A%2F%2Frelay.test&rv=rv_1&did=did%3Akey%3AzHost&pid=pair_1&sk=secret',
   scope: 'read',
   minutes: 30,
   tools: [

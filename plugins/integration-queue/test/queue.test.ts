@@ -25,7 +25,7 @@ const withQueue = <A, E>(body: (context: { readonly kernel: KernelShape }) => Ef
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-' })
     const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
       Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
     )

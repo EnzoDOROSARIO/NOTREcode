@@ -144,7 +144,7 @@ const write = (home: Running, text: string) => post({ url: home.url, path: '/wri
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-handoff-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handoff-' })
   const source = path.join(root, 'a')
   const target = path.join(root, 'b')
   yield* Effect.forEach([source, target], home => fs.makeDirectory(path.join(home, 'identity'), { recursive: true }), { discard: true })

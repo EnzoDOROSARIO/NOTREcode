@@ -27,7 +27,7 @@ export interface WebAppMountShape {
   readonly address: Ref.Ref<Option.Option<string>>
 }
 
-export class WebAppMount extends Context.Service<WebAppMount, WebAppMountShape>()('maocode/runtime/WebAppMount') {}
+export class WebAppMount extends Context.Service<WebAppMount, WebAppMountShape>()('notrecode/runtime/WebAppMount') {}
 
 export const makeWebAppMount = Effect.gen(function* () {
   const app = yield* Ref.make<Option.Option<WebAppFactory>>(Option.none())

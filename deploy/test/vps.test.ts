@@ -51,7 +51,7 @@ describe('VPS profile: runtime `server` on Node', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vps-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vps-' })
           yield* fs.writeFileString(
             path.join(home, 'config.json'),
             JSON.stringify({ server: { port: 0, tokens: [{ token: 'secret:VPS', participant: { id: 'alice', kind: 'human' } }] } }),

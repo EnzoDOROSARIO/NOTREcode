@@ -32,7 +32,7 @@ const comment = (target, body) => {
   state.seq += 1
   const id = 1000 + state.seq
   const url = `${target.url}#issuecomment-${id}`
-  target.comments.push({ id: `IC_${id}`, author: { login: 'maocode-bot' }, body, createdAt: stamp(), url })
+  target.comments.push({ id: `IC_${id}`, author: { login: 'notrecode-bot' }, body, createdAt: stamp(), url })
   target.updatedAt = stamp()
   return url
 }

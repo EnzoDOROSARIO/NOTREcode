@@ -104,7 +104,7 @@ export interface OwnerAuthority {
   readonly participantId: string
 }
 
-/** The slice of the installation config the owner's scope depends on; `Pick<MaocodeConfig, 'server'>` satisfies it. */
+/** The slice of the installation config the owner's scope depends on; `Pick<NotrecodeConfig, 'server'>` satisfies it. */
 export interface OwnerAuthorityConfig {
   readonly server: {
     readonly host: string

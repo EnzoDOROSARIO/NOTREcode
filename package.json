@@ -1,11 +1,11 @@
 {
-  "name": "maocode",
+  "name": "notrecode",
   "private": true,
   "description": "Our coding harness. Every part is a plugin — yours to swap.",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/astahmer/maocode.git"
+    "url": "git+https://github.com/astahmer/notrecode.git"
   },
   "type": "module",
   "scripts": {
@@ -42,7 +42,7 @@
     "fleet": "node tooling/fleet-lead/main.ts",
     "cache": "node tooling/cache/main.ts",
     "audit:self-test": "node tooling/audit/self-test.ts",
-    "lint:repo-rules": "node tooling/antislop/maocode/check-fixtures.ts",
+    "lint:repo-rules": "node tooling/antislop/notrecode/check-fixtures.ts",
     "verify:periodic": "node verification/src/main.ts",
     "verify:scratch": "node verification/src/scratch/main.ts",
     "map": "node verification/src/scratch/main.ts map",

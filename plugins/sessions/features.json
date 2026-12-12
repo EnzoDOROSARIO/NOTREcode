@@ -4,7 +4,7 @@
     {
       "id": "search",
       "title": "Search every harness's sessions in one place",
-      "summary": "sessions.sources lists each source (Claude Code, Codex, opencode, pi, DSH, maocode threads) with its directories and index state, sessions.enable turns another tool's files on, and sessions.index reads only what changed. sessions.search ranks hits by distinct query words, then relevance, then recency, with redacted snippets, and sessions.show reads a session again from its raw file. Run `notre sessions sources|index|search|show`.",
+      "summary": "sessions.sources lists each source (Claude Code, Codex, opencode, pi, DSH, notrecode threads) with its directories and index state, sessions.enable turns another tool's files on, and sessions.index reads only what changed. sessions.search ranks hits by distinct query words, then relevance, then recency, with redacted snippets, and sessions.show reads a session again from its raw file. Run `notre sessions sources|index|search|show`.",
       "surfaces": ["cli", "agent", "web"],
       "operations": ["sessions.sources", "sessions.enable", "sessions.index", "sessions.search", "sessions.show"],
       "settings": ["sessions.sources", "sessions.home", "sessions.batchSize"],
@@ -65,7 +65,7 @@
     },
     {
       "id": "import",
-      "title": "Import an old session as a maocode thread",
+      "title": "Import an old session as a notrecode thread",
       "summary": "sessions.import rebuilds an external session as a thread through threads.import: human text as the caller, assistant text as `agent:<tool>`, tool calls and results as typed parts with their call ids, redacted and clipped. Importing again returns the same thread unless `again: true`. sessions.importRecent indexes and imports the newest never-imported sessions of the enabled tools, reading only what it imports.",
       "surfaces": ["cli", "agent", "web"],
       "operations": ["sessions.import", "sessions.importRecent"],

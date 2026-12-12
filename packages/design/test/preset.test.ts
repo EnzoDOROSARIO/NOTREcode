@@ -4,7 +4,7 @@ import { FileSystem } from 'effect/FileSystem'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
 import { css } from '../src/css.ts'
-import { maocodePreset, semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
+import { notrecodePreset, semanticColors, themeNames, type ThemeName } from '../src/preset.ts'
 
 type Scheme = 'light' | 'dark'
 
@@ -166,9 +166,9 @@ describe('@maocode/design preset', () => {
       ['paneTight', 22],
     ] as const
     const generated = (name: (typeof thresholds)[number][0]) =>
-      createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ [name]: { padding: '8px' } })])
+      createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ [name]: { padding: '8px' } })])
     const wrong = thresholds.flatMap(([name, rem]) => {
-      const atRule = maocodePreset.conditions[name]
+      const atRule = notrecodePreset.conditions[name]
       const query = /^@container \(inline-size < ([\d.]+)rem\)$/u.exec(atRule)
       if (query === null) return [`${name} is ${atRule}, not an inline-size container query`]
       const found: Array<string> = []
@@ -183,7 +183,7 @@ describe('@maocode/design preset', () => {
   // Owner round 40 ("maybe a better font?") and 2026-12-11 ("that border radius really looks cheap"): the flat
   // scale and DSH’s self-hosted Geist pair, read back from the stylesheet a page loads.
   it('keeps the controls on the flat scale: 4 px controls, 6 px at most, Geist first, one checkbox for every view', () => {
-    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
     const variable = (name: string) => new RegExp(`--${name}:\\s*([^;}]+)`, 'u').exec(sheet)?.[1]?.trim()
     expect(['xs', 'sm', 'md', 'lg', 'xl'].map(step => variable(`notre-radius-${step}`))).toEqual(['2px', '3px', '4px', '6px', '6px'])
     expect(variable('notre-font-sans')).toMatch(/^Geist, /u)
@@ -197,7 +197,7 @@ describe('@maocode/design preset', () => {
 
   // codex-ask16: a transcript record's `borderInlineStartColor: 'border-strong'` painted the text's own ink.
   it('a logical border side takes a colour token, as a physical one does', () => {
-    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([
       css.raw({ borderInlineStartColor: 'border-strong', borderInlineEndColor: 'border', borderBlockStartColor: 'accent', borderBlockEndColor: 'danger' }),
     ])
     expect(sheet).toMatch(/border-inline-start-color:var\(--notre-color-border-strong\)/u)
@@ -207,7 +207,7 @@ describe('@maocode/design preset', () => {
   })
 
   it('the logical border shorthands and the underline take a colour token', () => {
-    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([
       css.raw({ borderInlineColor: 'border', borderBlockColor: 'border-strong', textDecorationColor: 'accent' }),
     ])
     expect(sheet).toMatch(/border-inline-color:var\(--notre-color-border\)/u)
@@ -218,7 +218,7 @@ describe('@maocode/design preset', () => {
   // Lead decision 2026-12-06 (councils: "scale 0.98 is invisible"): a press shifts the control's fill, as Linear's,
   // Raycast's and macOS's buttons do, over whatever fill the variant already paints.
   it('a pressed control shifts its fill, never its scale', () => {
-    const sheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
+    const sheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ color: 'fg' })])
     const pressRules = [...sheet.matchAll(/([^{}]*:active[^{}]*)\{([^}]*)\}/gu)].map(match => ({ selector: match[1] ?? '', body: match[2] ?? '' }))
     const buttonPress = pressRules.find(rule => rule.selector.includes('button'))
     expect(buttonPress?.body).toMatch(/background-image:linear-gradient\(var\(--notre-color-bg-active\), var\(--notre-color-bg-active\)\)/u)

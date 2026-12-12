@@ -17,7 +17,7 @@ const surfaces = ['threads.list', 'config.schema', 'secrets.list', 'plugins.cata
 const promptingVaultOnPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-prompting-vault-' })
+  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-prompting-vault-' })
   const script = `#!/bin/sh\ncase "$1" in --version) echo 'secret 2.7.0' ;; status) echo 'unlocked - ready.' ;; *) exec /bin/sleep 30 ;; esac\n`
   yield* fs.writeFileString(path.join(bin, 'secret'), script, { mode: 0o755 })
   const hostPath = process.env.PATH ?? ''
@@ -57,7 +57,7 @@ describe('every built-in, switched on alone, leaves the others serving', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-one-at-a-time-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-one-at-a-time-' })
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })

@@ -33,8 +33,8 @@ describe('day in the life', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const cli = yield* buildCli
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acceptance-day-' })
-        // The user's own HOME: Claude Code has been used here (its default profile exists), nothing of maocode yet.
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acceptance-day-' })
+        // The user's own HOME: Claude Code has been used here (its default profile exists), nothing of NOTREcode yet.
         const userHome = path.join(scratch, 'user')
         yield* fs.makeDirectory(path.join(userHome, '.claude'), { recursive: true })
         const project = path.join(scratch, 'project')

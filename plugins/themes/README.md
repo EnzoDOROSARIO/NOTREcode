@@ -3,17 +3,17 @@
 Every theme of the owner's DSH plugins (dshfiles `@dshfiles/ui-styles`), as `Theme` UI contributions the web UI offers
 in Settings › Appearance next to its built-in ones (graphite, warm, high contrast). A theme is data: dshfiles' seventeen
 colour roles per scheme, where it comes from and under which licence, and an optional decoration drawn behind the
-conversation. `@maocode/design/theme` places the roles on maocode's semantic colors and fits every text role to WCAG
+conversation. `@maocode/design/theme` places the roles on NOTREcode's semantic colors and fits every text role to WCAG
 AA; turning the plugin off leaves the built-in themes.
 
 | Theme                                                                                                                    | Schemes     | Decoration                                |
 | ------------------------------------------------------------------------------------------------------------------------ | ----------- | ----------------------------------------- |
-| Neutral, Slate blue, Moss, Warm contrast (dshfiles presets; Warm stone is maocode's `default`)                           | light, dark | none                                      |
+| Neutral, Slate blue, Moss, Warm contrast (dshfiles presets; Warm stone is notrecode's `default`)                         | light, dark | none                                      |
 | Dracula (dark, the [spec](https://draculatheme.com/spec)'s Classic) and Alucard (light)                                  | light, dark | night sky in dark (`theme/night-sky`)     |
 | Koi Pond                                                                                                                 | light, dark | koipond's Natural look (`theme/koi-pond`) |
 | Halftone, Plotter Tide, Dither Dunes, Paper Garden                                                                       | light, dark | a scene per scheme (`theme/scene`)        |
 | Honu Lagoon, Koi Mosaic                                                                                                  | light       | a scene (`theme/scene`)                   |
-| Glyph Reef (maocode's example of an animated Canvas 2D theme, Night Reef drawn live)                                     | dark        | `theme/glyph-reef`                        |
+| Glyph Reef (notrecode's example of an animated Canvas 2D theme, Night Reef drawn live)                                   | dark        | `theme/glyph-reef`                        |
 | Night Reef, Snow Pines, Braille Stars, Block Clouds, Vector Range, Departure Board, Blueprint, Deep Water, Aurora, Ember | dark        | a scene (`theme/scene`)                   |
 
 ## Decorations
@@ -28,7 +28,7 @@ Moving, the resting picture shows first and a lazy chunk takes over, as dshfiles
 
 1. A scene (`theme/scene-motion.ts`) is compiled once from its SVG (each moving part a picture, each CSS animation a
    track) and a worker draws it on an `OffscreenCanvas` (`vendor/dshfiles-stage/worker.ts`, 3.8 kB gz).
-2. Koi Pond is an animated theme on maocode's contract (`defineAnimatedTheme`, `@maocode/web-plugin/theme-scene`,
+2. Koi Pond is an animated theme on NOTREcode's contract (`defineAnimatedTheme`, `@maocode/web-plugin/theme-scene`,
    [docs/guide/animated-themes.md](../../docs/guide/animated-themes.md)): koipond's WebGL2 water, fish, pads and petals
    drawn with three.js by a worker (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz) on a canvas bounded to ~0.9
    megapixels. Without hardware WebGL2 the still picture stays.

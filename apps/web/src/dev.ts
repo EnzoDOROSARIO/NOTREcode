@@ -221,7 +221,7 @@ export interface DevOptions {
  * tags and connects directly: a Vite proxy logs a reset on every live reload and adds a hop.
  *
  * The installation lives under `.runtime/home` unless `--home` says otherwise, so the dev app never touches a real
- * maocode home. Its config is written on every start: a fresh generated token by default, a free server port, the
+ * notrecode home. Its config is written on every start: a fresh generated token by default, a free server port, the
  * browser operations exposed.
  */
 export const startDev = Effect.fn('web dev start')(function* (options: DevOptions) {
@@ -304,7 +304,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const extraPlugins = safe ? [] : yield* devPlugins
   if (safe) yield* Console.error(safeModeNotice)
 
-  // A plugin file under a plugin directory imports maocode's packages through shims that read this process's copies, as
+  // A plugin file under a plugin directory imports notrecode's packages through shims that read this process's copies, as
   // under `notre serve` (`apps/cli/src/start.ts`): without it the dev kernel refuses every plugin file that imports one.
   const { registerPluginApiModules } = yield* Effect.promise(() => import('@maocode/runtime/plugin-api-registry'))
   registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
@@ -339,16 +339,16 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
         plugins: [
           ...(shared.plugins ?? []),
           {
-            name: 'maocode-dev-boot',
+            name: 'notrecode-dev-boot',
             // `?as=<participant>` opens the page as the configured second participant: a co-editing proof uses one browser
             // per person against one kernel, without a login flow in the dev entry.
             transformIndexHtml: async (_html, ctx) => {
               const requested = ctx.originalUrl === undefined ? '' : (new URL(ctx.originalUrl, 'http://dev').searchParams.get('as') ?? '')
               const pageToken = secondParticipant !== undefined && secondToken !== undefined && requested === secondParticipant ? secondToken : token
               return [
-                { tag: 'meta', attrs: { name: 'maocode-ws', content: wsUrl }, injectTo: 'head' },
-                { tag: 'meta', attrs: { name: 'maocode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
-                { tag: 'meta', attrs: { name: 'maocode-token', content: pageToken }, injectTo: 'head' },
+                { tag: 'meta', attrs: { name: 'notrecode-ws', content: wsUrl }, injectTo: 'head' },
+                { tag: 'meta', attrs: { name: 'notrecode-server', content: wsUrl.replace(/^ws/, 'http') }, injectTo: 'head' },
+                { tag: 'meta', attrs: { name: 'notrecode-token', content: pageToken }, injectTo: 'head' },
               ]
             },
           },

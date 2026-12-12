@@ -17,7 +17,7 @@ const usage = `node tooling/cache/build-bundle.ts <web|cli> --out-dir <new-direc
   (${lanes.web.command.join(' ')} — ${lanes.cli.command.join(' ')}) and publishes only when the build passed, its inputs
   held still and no unhashed input (an untracked apps/web/.env*) could have changed it.
 
-Environment: NOTRECODE_CACHE_DIR (default ~/.cache/maocode/task-cache, artifacts under its bundle/ subdirectory),
+Environment: NOTRECODE_CACHE_DIR (default ~/.cache/notrecode/task-cache, artifacts under its bundle/ subdirectory),
 NOTRECODE_CACHE_URL + NOTRECODE_CACHE_TOKEN (+ NOTRECODE_CACHE_TEAM) for a remote speaking Turborepo's
 /v8/artifacts/:hash API, NOTRECODE_CACHE_SIGNER_FILE for this machine's key, and NOTRECODE_CACHE_SIGNER +
 NOTRECODE_CACHE_SIGNING_KEY to sign from the environment (CI). Without a key nothing is signed or uploaded.`
@@ -29,7 +29,7 @@ const options = Config.all({
   dir: Config.String('NOTRECODE_CACHE_DIR').pipe(Config.withDefault('')),
   url: Config.String('NOTRECODE_CACHE_URL').pipe(Config.withDefault('')),
   token: Config.String('NOTRECODE_CACHE_TOKEN').pipe(Config.withDefault('')),
-  team: Config.String('NOTRECODE_CACHE_TEAM').pipe(Config.withDefault('maocode')),
+  team: Config.String('NOTRECODE_CACHE_TEAM').pipe(Config.withDefault('notrecode')),
   signer: Config.String('NOTRECODE_CACHE_SIGNER').pipe(Config.withDefault('')),
   seed: Config.String('NOTRECODE_CACHE_SIGNING_KEY').pipe(Config.withDefault('')),
   signerFile: Config.String('NOTRECODE_CACHE_SIGNER_FILE').pipe(Config.withDefault('')),
@@ -69,7 +69,7 @@ const program = Effect.gen(function* () {
   const signer = yield* signerFor(config, path)
   // The artifact namespace: manifests under `bundle/<aa>/<key>.json`, blobs under `bundle/blobs/`, never mixed with the
   // task cache's verdicts even when both live in one directory.
-  const directory = config.dir === '' ? path.join(config.home, '.cache/maocode/task-cache/bundle') : path.join(config.dir, 'bundle')
+  const directory = config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache/bundle') : path.join(config.dir, 'bundle')
   const manifests: Array<Store> = [Stores.localStore(directory)]
   const blobs = [localBlobs(directory)]
   if (config.url !== '') {

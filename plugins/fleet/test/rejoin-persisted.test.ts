@@ -26,7 +26,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-rejoin-persisted-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-rejoin-persisted-' })
           // Under the layout a hosted coordinator uses: `<dataDir>/fleet/rejoin-tokens.json`, a directory that need not exist.
           const rejoinFile = path.join(root, 'data', 'fleet', 'rejoin-tokens.json')
           const home = path.join(root, 'worker')
@@ -97,7 +97,7 @@ describe('fleet rejoin tokens survive a coordinator restart', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-enroll-persisted-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-enroll-persisted-' })
           const rejoinFile = path.join(root, 'data', 'fleet', 'rejoin-tokens.json')
           const scope = yield* Scope.make()
           const first = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile }).pipe(Scope.provide(scope))

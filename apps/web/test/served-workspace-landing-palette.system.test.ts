@@ -45,7 +45,7 @@ const ThreadCreated = Schema.Struct({ id: Schema.String })
 const WorkspaceCreated = Schema.Struct({ path: Schema.String })
 
 /** jj refuses to describe a change without an identity; the scratch repository has no user config of its own. */
-const jjIdentity = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** The throwaway repository a thread workspace branches from: a `main` bookmark over one base revision. */
 const initProject = (directory: string) =>
@@ -229,7 +229,7 @@ describe('web: the owner completes the existing workspace-to-queue flow from the
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-palette-landing-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-palette-landing-' })
           const home = path.join(scratch, 'home')
           const outside = path.join(scratch, 'outside')
           const project = path.join(scratch, 'project')

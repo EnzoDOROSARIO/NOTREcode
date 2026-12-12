@@ -10,7 +10,7 @@ export type FederationAppFactory = (kernel: KernelShape) => MountedApp
  * ref costs nothing), written by the built-in's setup, read when the server binds its address; a local profile leaves it
  * empty and simply holds the installation identity.
  */
-export class FederationMount extends Context.Service<FederationMount, Ref.Ref<Option.Option<FederationAppFactory>>>()('maocode/runtime/FederationMount') {}
+export class FederationMount extends Context.Service<FederationMount, Ref.Ref<Option.Option<FederationAppFactory>>>()('notrecode/runtime/FederationMount') {}
 
 export const makeFederationMount = Effect.gen(function* () {
   const current = yield* Ref.make<Option.Option<FederationAppFactory>>(Option.none())

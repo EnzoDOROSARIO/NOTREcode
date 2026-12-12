@@ -1,6 +1,6 @@
 # @maocode/keep-awake
 
-Keep a machine awake while maocode works on it, locally or as a fleet worker's coordinator. One OS sleep assertion, held
+Keep a machine awake while notrecode works on it, locally or as a fleet worker's coordinator. One OS sleep assertion, held
 while work is in flight, released when the last piece ends.
 
 The motivating failure: a remote worker went to sleep mid-task, and a run that was minutes from finishing was cut
@@ -22,14 +22,14 @@ release gives it back. `plugins.builtin.keep-awake.config.watched` names another
 words the status shows).
 
 Released when: the last piece of work ends, the plugin's generation unloads (its scope closes), or this process exits.
-Every child watches maocode's pid, so a `SIGKILL`ed maocode cannot leave a machine awake.
+Every child watches notrecode's pid, so a `SIGKILL`ed notrecode cannot leave a machine awake.
 
 ## What it holds, per OS
 
 | Platform | Command                                                                                                                                          |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | macOS    | `caffeinate -i -w <pid>`, `-d` for the display when `keepDisplayAwake`, `-s` for system sleep on AC power when `systemSleepOnAc`                 |
-| Linux    | `systemd-inhibit --what=idle:sleep --who=maocode --why=<reason> --mode=block sh -c 'while kill -0 "$1"; do sleep 2; done' maocode <pid>`         |
+| Linux    | `systemd-inhibit --what=idle:sleep --who=notrecode --why=<reason> --mode=block sh -c 'while kill -0 "$1"; do sleep 2; done' notrecode <pid>`     |
 | Windows  | `powershell -NoProfile -NonInteractive -Command '<SetThreadExecutionState loop>'`, `ES_CONTINUOUS\|ES_SYSTEM_REQUIRED` (+ `ES_DISPLAY_REQUIRED`) |
 
 `idle` already covers the display on Linux: the desktop session sees the inhibitor and stops dimming and blanking.

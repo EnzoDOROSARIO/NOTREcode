@@ -44,7 +44,7 @@ describe('notre serve install', () => {
   it('systemd: a takeover keeps the server under the unit', () => {
     const text = unit()
     // The server records the unit it runs under, so `notre serve` asks it to start the next server inside the unit.
-    assert.include(text, 'Environment=NOTRECODE_SERVE_UNIT=maocode-serve.service')
+    assert.include(text, 'Environment=NOTRECODE_SERVE_UNIT=notrecode-serve.service')
     // The old server, the main process until then, hands the main pid to the next one through systemd-notify.
     assert.include(text, 'NotifyAccess=all')
   })
@@ -58,7 +58,7 @@ describe('notre serve install', () => {
       port: 7340,
     })
     assert.include(text, '<key>Label</key>')
-    assert.include(text, '<string>com.maocode.serve</string>')
+    assert.include(text, '<string>com.notrecode.serve</string>')
     assert.include(text, '<string>/opt/notre/notre.mjs</string>')
     assert.include(text, '<string>serve</string>')
     assert.include(text, '<string>--port</string>')
@@ -68,7 +68,7 @@ describe('notre serve install', () => {
     assert.include(text, '<key>SuccessfulExit</key>')
     assert.notInclude(text, 'KillMode', 'that is a systemd-only setting')
     // The server records the agent it runs under, so `notre serve` restarts the agent instead of leaving it.
-    assert.include(text, '<key>NOTRECODE_SERVE_UNIT</key>\n    <string>com.maocode.serve</string>')
+    assert.include(text, '<key>NOTRECODE_SERVE_UNIT</key>\n    <string>com.notrecode.serve</string>')
   })
 
   it('quotes an argument that systemd would otherwise split', () => {
@@ -119,8 +119,8 @@ describe('notre serve install', () => {
     })
     assert.strictEqual(inactive.code, 'not_applied')
     assert.include(inactive.message, 'not active')
-    assert.include(inactive.hint, 'journalctl --user -u maocode-serve.service -n 50')
-    assert.include(inactive.hint, 'systemctl --user status maocode-serve.service')
+    assert.include(inactive.hint, 'journalctl --user -u notrecode-serve.service -n 50')
+    assert.include(inactive.hint, 'systemctl --user status notrecode-serve.service')
     const silent = serveUnit.notStartedFailure({
       flavor: 'systemd',
       url: 'http://127.0.0.1:7340/health',
@@ -135,7 +135,7 @@ describe('notre serve install', () => {
       logFile: '/Users/alice/.notrecode/logs/serve.log',
       problem: 'it is not loaded',
     })
-    assert.include(agent.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
+    assert.include(agent.hint, 'launchctl print gui/$(id -u)/com.notrecode.serve')
     assert.include(agent.hint, '/Users/alice/.notrecode/logs/serve.log')
   })
 
@@ -240,7 +240,7 @@ describe('notre serve install', () => {
         assert.include(written.stdout, `wrote ${path.join(directory, serveUnit.fileNameOf(flavor))}`)
         // No service manager ran: `--dir` is the inspection path, and `--now` was not passed.
         assert.notInclude(written.stdout, 'enabled and started')
-        assert.notInclude(written.stdout, 'loaded com.maocode.serve')
+        assert.notInclude(written.stdout, 'loaded com.notrecode.serve')
         const text = yield* fs.readFileString(path.join(directory, serveUnit.fileNameOf(flavor)))
         if (flavor === 'systemd') {
           assert.include(text, 'ExecStart=')
@@ -338,10 +338,10 @@ describe('notre serve install', () => {
         // Never leave a unit behind, even when the assertions below fail.
         yield* Effect.addFinalizer(() => notre('serve', 'install', '--remove').pipe(Effect.ignore))
         yield* notre('serve', 'install', '--now', '--port', '7340')
-        assert.strictEqual((yield* systemctl('is-enabled', 'maocode-serve.service')).trim(), 'enabled')
+        assert.strictEqual((yield* systemctl('is-enabled', 'notrecode-serve.service')).trim(), 'enabled')
         yield* notre('serve', 'install', '--remove')
-        assert.isFalse(yield* fs.exists(path.join(dirs.home, '.config', 'systemd', 'user', 'maocode-serve.service')))
-        yield* Effect.ignore(systemctl('is-enabled', 'maocode-serve.service'))
+        assert.isFalse(yield* fs.exists(path.join(dirs.home, '.config', 'systemd', 'user', 'notrecode-serve.service')))
+        yield* Effect.ignore(systemctl('is-enabled', 'notrecode-serve.service'))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
     120_000,
   )
@@ -426,7 +426,7 @@ describe.skipIf(withoutBun)(`the built release binary installs itself (bun: ${bu
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(projectRoot)
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-install-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-install-' })
           const dist = path.join(root, 'dist')
           const home = path.join(root, 'home')
           const units = path.join(root, 'units')

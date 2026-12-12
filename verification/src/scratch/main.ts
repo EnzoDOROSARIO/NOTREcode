@@ -225,7 +225,7 @@ const smoke = (parsed: Parsed) => {
     for (const line of health.lines) yield* step(`${line.ok ? '✓' : '✗'} doctor: ${scrub(state, line.what).replace(/group \d+/u, 'group <pid>')}`)
     yield* require(health.lines.every(line => line.ok), 'doctor found a problem')
 
-    const title = 'verify-maocode smoke'
+    const title = 'verify-notrecode smoke'
     const status = yield* notre({ state, args: ['status'] })
     yield* require(status.exitCode === 0 && status.output.includes(state.home), '`notre status` did not report the scratch home', status)
     yield* step('✓ cli: `notre status` reports the scratch home')
@@ -458,7 +458,7 @@ const serveRemoteApp = Effect.fn('scratch serve remote app')(function* (options:
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectory({ prefix: 'maocode-verify-vite-' })
+  const directory = yield* fs.makeTempDirectory({ prefix: 'notrecode-verify-vite-' })
   yield* Effect.addFinalizer(() => fs.remove(directory, { recursive: true }).pipe(Effect.ignore))
   return yield* Remote.serveWebApp({
     target: options.target,
@@ -580,7 +580,7 @@ const remoteSmoke = (parsed: Parsed) => {
     const profile = Schema.is(Schema.Struct({ profile: Schema.String }))(info) ? info.profile : 'unknown'
     yield* step(`✓ remote: ${target.url} answers runtime.info as ${profile} (token accepted)`)
 
-    const title = 'verify-maocode remote smoke'
+    const title = 'verify-notrecode remote smoke'
     const created = yield* Remote.invoke({ url: target.url, token: secret, operation: 'threads.create', input: { title } })
     const thread = yield* Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String, title: Schema.String }))(created).pipe(
       Effect.mapError(

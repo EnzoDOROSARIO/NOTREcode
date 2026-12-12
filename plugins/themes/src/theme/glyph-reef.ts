@@ -26,6 +26,6 @@ export default defineAnimatedTheme({
   },
   scene: () =>
     Promise.resolve({
-      worker: () => new Worker(new URL('./glyph-reef-worker.ts', import.meta.url), { type: 'module', name: 'maocode-glyph-reef' }),
+      worker: () => new Worker(new URL('./glyph-reef-worker.ts', import.meta.url), { type: 'module', name: 'notrecode-glyph-reef' }),
     }),
 })

@@ -132,12 +132,13 @@ export class Remote {
    * its bundle to a 504 the moment another server starts, and the page never boots. A fresh directory per capture, under
    * the system temp dir and removed with the capture, keeps the sweep to itself; re-pre-bundling costs one cold start.
    */
-  static readonly captureCacheDir = (options: { readonly directory: string; readonly tag: string }) => `${options.directory}/maocode-verify-vite-${options.tag}`
+  static readonly captureCacheDir = (options: { readonly directory: string; readonly tag: string }) =>
+    `${options.directory}/notrecode-verify-vite-${options.tag}`
 
   /**
    * A `notre serve` answer may be a page (its built-in web app) or the transport's own body (404 JSON); a separately
-   * served web app is a page too. A page that carries its own `maocode-ws`/`maocode-token` connects by itself; one that
-   * does not gets them injected from `--token`. A page carrying `maocode-served` is the installation's *own* build, which
+   * served web app is a page too. A page that carries its own `notrecode-ws`/`notrecode-token` connects by itself; one that
+   * does not gets them injected from `--token`. A page carrying `notrecode-served` is the installation's *own* build, which
    * signs in through that origin at a login session a capture has none of: it is reached through its transport instead,
    * so the repo's app can be served locally against it.
    */
@@ -146,9 +147,9 @@ export class Remote {
     if (!html) return { kind: 'transport' }
     const connection = PageMeta.readConnectionMeta(response.body)
     if (connection.wsUrl !== undefined && connection.token !== undefined) return { kind: 'page', ...connection }
-    // The installation's own build carries `maocode-served` and signs in at that origin; a capture has no session there,
+    // The installation's own build carries `notrecode-served` and signs in at that origin; a capture has no session there,
     // so it reaches the installation through the transport the caller gave.
-    if (/<meta[^>]*\bname=["']maocode-served["']/iu.test(response.body)) return { kind: 'transport' }
+    if (/<meta[^>]*\bname=["']notrecode-served["']/iu.test(response.body)) return { kind: 'transport' }
     return { kind: 'page', ...connection }
   }
 
@@ -207,7 +208,7 @@ export class Remote {
         const effective = Option.isSome(token) ? token : pageToken
         if ((probe.wsUrl === undefined || probe.token === undefined) && Option.isNone(effective))
           return yield* new UsageError({
-            message: `the page at ${url} does not carry its own maocode-ws/maocode-token, and no --token was given`,
+            message: `the page at ${url} does not carry its own notrecode-ws/notrecode-token, and no --token was given`,
             hint: 'Pass --token secret:ALIAS so the capture can inject that connection; export NOTRECODE_SECRET_ALIAS=<a token from the remote server’s server.tokens>.',
           })
         return {
@@ -248,11 +249,11 @@ export class Remote {
             plugins: [
               ...(base.plugins ?? []),
               {
-                name: 'maocode-verify-remote',
+                name: 'notrecode-verify-remote',
                 transformIndexHtml: () => [
-                  { tag: 'meta', attrs: { name: 'maocode-ws', content: options.target.wsUrl }, injectTo: 'head' },
-                  { tag: 'meta', attrs: { name: 'maocode-server', content: options.target.url }, injectTo: 'head' },
-                  { tag: 'meta', attrs: { name: 'maocode-token', content: Redacted.value(options.token) }, injectTo: 'head' },
+                  { tag: 'meta', attrs: { name: 'notrecode-ws', content: options.target.wsUrl }, injectTo: 'head' },
+                  { tag: 'meta', attrs: { name: 'notrecode-server', content: options.target.url }, injectTo: 'head' },
+                  { tag: 'meta', attrs: { name: 'notrecode-token', content: Redacted.value(options.token) }, injectTo: 'head' },
                 ],
               },
             ],

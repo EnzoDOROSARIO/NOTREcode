@@ -22,19 +22,19 @@ export const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   })
 
 /**
- * A maocode checkout behind its origin by `incoming` (oldest first), already fetched: what the Update panel, its status
+ * A NOTREcode checkout behind its origin by `incoming` (oldest first), already fetched: what the Update panel, its status
  * chip and the fork card read instead of this repository, whose own state changes with every landing. Gone with the scope.
  */
 export const behindCheckout = (incoming: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-checkout-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-checkout-' })
     const origin = path.join(root, 'origin')
-    const checkout = path.join(root, 'maocode')
+    const checkout = path.join(root, 'notrecode')
     yield* fs.makeDirectory(origin)
     yield* git(origin, 'init', '--quiet', '--initial-branch=main')
-    yield* fs.writeFileString(path.join(origin, 'README.md'), 'maocode\n')
+    yield* fs.writeFileString(path.join(origin, 'README.md'), 'notrecode\n')
     yield* git(origin, 'add', '.')
     yield* git(origin, 'commit', '--quiet', '-m', 'chore: first revision')
     yield* git(root, 'clone', '--quiet', origin, checkout)

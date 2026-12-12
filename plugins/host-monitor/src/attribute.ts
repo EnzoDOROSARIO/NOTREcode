@@ -3,7 +3,7 @@ import type { OwnerUsage, ThreadUsage } from './contracts.ts'
 import { HostParse, type PsRow } from './parse.ts'
 
 /**
- * Who in maocode a process belongs to (golden rule 13): the server itself, the processes supervisor, a process the
+ * Who in NOTREcode a process belongs to (golden rule 13): the server itself, the processes supervisor, a process the
  * supervisor runs for a thread, a harness CLI (claude, codex, opencode), a test run, a fleet worker, another `notre`
  * process (a TUI, a REPL, a plugin child), or a plain child the server started. A process none of them started has no
  * owner: it is the person's own.
@@ -12,7 +12,7 @@ type OwnerKind = 'server' | 'supervisor' | 'supervised' | 'harness' | 'test' | '
 
 export interface ProcessOwner {
   readonly kind: OwnerKind
-  /** In the person's words: `maocode server`, the supervised process's name, `claude`, `vitest`, a `notre` title. */
+  /** In the person's words: `NOTREcode server`, the supervised process's name, `claude`, `vitest`, a `notre` title. */
   readonly label: string
   /** The thread whose call started it, when its starter recorded one; null when nobody did (unknown, not "no thread"). */
   readonly thread: string | null
@@ -46,7 +46,7 @@ const classify = (command: string): ProcessOwner | undefined => {
   return undefined
 }
 
-/** A process maocode titled itself (`titleProcess`): the supervisor, a worker, or another `notre` command. */
+/** A process notrecode titled itself (`titleProcess`): the supervisor, a worker, or another `notre` command. */
 const titled = (command: string): ProcessOwner | undefined => {
   if (!/^notre\s/u.test(command)) return undefined
   if (/^notre supervisor\b/u.test(command)) return { kind: 'supervisor', label: command, thread: null }
@@ -55,7 +55,7 @@ const titled = (command: string): ProcessOwner | undefined => {
 }
 
 /**
- * Each process's owner, by walking the process tree from the roots maocode is known to start: this server (`selfPid`),
+ * Each process's owner, by walking the process tree from the roots notrecode is known to start: this server (`selfPid`),
  * the supervisor and the processes it records, workers and other `notre` titles. A child inherits its parent's owner
  * unless it is a harness CLI or a test runner itself; a server's plain child is `child` under its own title or program.
  * A harness CLI or a test runner outside those trees is the person's own, like any other process.
@@ -75,7 +75,7 @@ const attributeOwners = (options: {
   const owners = new Map<number, ProcessOwner>()
 
   const ownerOf = (row: PsRow, parent: ProcessOwner | undefined): ProcessOwner | undefined => {
-    if (row.pid === options.selfPid || options.probes.has(row.pid)) return { kind: 'server', label: 'maocode server', thread: null }
+    if (row.pid === options.selfPid || options.probes.has(row.pid)) return { kind: 'server', label: 'NOTREcode server', thread: null }
     const record = supervised.get(row.pid)
     if (record !== undefined) return { kind: 'supervised', label: ProcessNames.displayName(record.name), thread: ProcessNames.threadOf(record) }
     const harness = recorded.get(row.pid)
@@ -86,7 +86,7 @@ const attributeOwners = (options: {
     // A CLI a thread's process started is that thread's: its cost belongs on the thread's row.
     if (harnessOrTest !== undefined) return { ...harnessOrTest, thread: parent?.thread ?? null }
     const title = titled(row.command)
-    // A `notre` child of something maocode owns (a plugin child of the server) belongs to that owner, not to itself.
+    // A `notre` child of something notrecode owns (a plugin child of the server) belongs to that owner, not to itself.
     if (title !== undefined && (title.kind !== 'notre' || parent === undefined)) return title
     if (parent === undefined) return undefined
     if (parent.kind === 'server') return { kind: 'child', label: HostParse.programName(row.command), thread: null }
@@ -110,10 +110,10 @@ const attributeOwners = (options: {
   return owners
 }
 
-const otherInstallations: ProcessOwner = { kind: 'notre', label: 'Other maocode installations', thread: null }
+const otherInstallations: ProcessOwner = { kind: 'notre', label: 'Other notrecode installations', thread: null }
 
 /**
- * What maocode causes, one row per owner, heaviest first. Every `notre` process outside this server's tree is another
+ * What notrecode causes, one row per owner, heaviest first. Every `notre` process outside this server's tree is another
  * installation's (a second server, its TUI, a REPL) or one this one cannot tell apart from those: its title names no
  * installation, so they share one row instead of one row per title.
  */
@@ -158,7 +158,7 @@ const threadUsage = (options: { readonly rows: ReadonlyArray<PsRow>; readonly ow
 /**
  * What a person may end from the dashboard: what this server started (its children, harness CLIs, test runs) and what
  * the supervisor runs for a thread. Never the server or a supervisor, and never a worker or another `notre` process: their
- * title says maocode, not which installation, so ending one could stop somebody else's work.
+ * title says notrecode, not which installation, so ending one could stop somebody else's work.
  */
 const endable: ReadonlySet<OwnerKind> = new Set(['supervised', 'harness', 'test', 'child'])
 

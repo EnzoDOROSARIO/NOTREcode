@@ -33,7 +33,7 @@
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "inbox"
   }
 }

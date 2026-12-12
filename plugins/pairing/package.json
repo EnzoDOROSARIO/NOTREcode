@@ -19,7 +19,7 @@
   "devDependencies": {
     "@maocode/runtime-contracts": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "pairing",
     "tui": [
       {

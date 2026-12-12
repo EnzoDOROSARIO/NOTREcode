@@ -42,7 +42,7 @@
     "@maocode/kernel-test": "workspace:*",
     "@maocode/runs": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "processes",
     "entries": {
       "supervisor": "./supervisor/daemon"

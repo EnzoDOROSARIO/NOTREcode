@@ -51,7 +51,7 @@ export interface MaintenancePeersShape {
 }
 
 /** The channel to enrolled machines. Absent, a fleet plan lists every machine unreachable and nothing is dispatched. */
-export class MaintenancePeers extends Context.Service<MaintenancePeers, MaintenancePeersShape>()('maocode/ai-accounts/MaintenancePeers') {}
+export class MaintenancePeers extends Context.Service<MaintenancePeers, MaintenancePeersShape>()('notrecode/ai-accounts/MaintenancePeers') {}
 
 const defaultGrantTtlMs = 12 * 60 * 60 * 1000
 const defaultReceiptLimit = 20
@@ -272,7 +272,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (Option.isNone(grantsAnswer))
       return unreachable(
         `${peer.peerId} answered something this version cannot read.`,
-        `Update maocode on ${peer.peerId} and enroll it again: \`notre harness peers --json\` shows what is enrolled here.`,
+        `Update NOTREcode on ${peer.peerId} and enroll it again: \`notre harness peers --json\` shows what is enrolled here.`,
       )
     // A machine that answers as another id is not the machine enrolled: a copied enrollment never reaches its machine.
     if (grantsAnswer.value.machineId !== peer.machineId)
@@ -316,7 +316,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
     if (Option.isNone(plan))
       return unreachable(
         `${peer.peerId} answered no readable plan.`,
-        `Update maocode on ${peer.peerId}, then plan again: a machine whose answer cannot be read is not updated.`,
+        `Update NOTREcode on ${peer.peerId}, then plan again: a machine whose answer cannot be read is not updated.`,
       )
     const summary = plan.value.summary
     const ready = summary.ready > 0
@@ -476,7 +476,7 @@ export const makeMaintenance = (deps: { readonly store: MaintenanceStore; readon
         outcome({
           state: 'unknown-outcome',
           message: `${machine.peerId} answered something this version cannot read as a plan.`,
-          hint: 'Update maocode on that machine, then plan again.',
+          hint: 'Update NOTREcode on that machine, then plan again.',
         }),
       )
     if (current.value.summary.ready === 0)

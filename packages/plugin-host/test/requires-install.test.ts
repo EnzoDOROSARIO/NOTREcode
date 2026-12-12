@@ -15,7 +15,7 @@ const requiresHost = (options: { readonly timeoutMs?: number } = {}) =>
 
 /**
  * ai-accounts' `harness.installPlan` (Q18), standing in for the plugin that owns it: a harness CLI is installed with
- * its vendor's own step, and maocode drives it here only by that operation's id.
+ * its vendor's own step, and notrecode drives it here only by that operation's id.
  */
 const HarnessTarget = Schema.Struct({
   runtime: Schema.String,
@@ -93,7 +93,7 @@ const scratch = Effect.gen(function* () {
   yield* fs.makeDirectory(bin, { recursive: true })
   yield* fs.makeDirectory(plugin, { recursive: true })
   const executable = (name: string, body: string) => fs.writeFileString(path.join(bin, name), body).pipe(Effect.andThen(fs.chmod(path.join(bin, name), 0o755)))
-  const manifest = (requires: FixtureRequires) => fs.writeFileString(path.join(plugin, 'maocode.plugin.json'), JSON.stringify({ id: 'fixture', requires }))
+  const manifest = (requires: FixtureRequires) => fs.writeFileString(path.join(plugin, 'notrecode.plugin.json'), JSON.stringify({ id: 'fixture', requires }))
   return { root, bin, plugin, executable, manifest, searchPath: `${bin}:/usr/bin:/bin` }
 })
 
@@ -177,7 +177,7 @@ describe('installing a plugin requirement', () => {
     ).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('names the step a person runs when maocode has nothing it can install', () =>
+  it.live('names the step a person runs when notrecode has nothing it can install', () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { root, plugin, manifest, searchPath } = yield* scratch

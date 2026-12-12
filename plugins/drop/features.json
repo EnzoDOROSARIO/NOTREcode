@@ -140,7 +140,7 @@
     {
       "id": "surfaces",
       "title": "The same drop on the CLI, the tools and the MCP server",
-      "summary": "The built-in exposes drop as tools for agents and plugins and as MCP tools: sending, listing, target discovery and the rest, with decline marked destructive and one `maocode://drop/inbox` resource whose description advertises the metadata list. Every call still checks the caller’s access itself, so a tool grant never widens a refusal.",
+      "summary": "The built-in exposes drop as tools for agents and plugins and as MCP tools: sending, listing, target discovery and the rest, with decline marked destructive and one `notrecode://drop/inbox` resource whose description advertises the metadata list. Every call still checks the caller’s access itself, so a tool grant never widens a refusal.",
       "surfaces": ["agent", "mcp"],
       "operations": ["drop.list", "drop.targets"],
       "settings": ["drop.receiveFrom"],

@@ -88,7 +88,7 @@ describe('criterion 16: a backlog item runs to review on its own', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const cli = yield* buildCli
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acceptance-issue-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acceptance-issue-' })
         const project = path.join(scratch, 'project')
         yield* jjRepository(project, { 'notes.txt': 'hello\n' })
         const where = yield* installation({ project })

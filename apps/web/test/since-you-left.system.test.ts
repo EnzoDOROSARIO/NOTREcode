@@ -26,8 +26,8 @@ describe('web: since you left', () => {
           yield* fill(first, '#message-draft', 'First question')
           yield* press(first, '#message-draft', 'Enter')
           yield* seeText(first, '#messages', 'First answer.')
-          const server = yield* Effect.promise(() => first.locator('meta[name="maocode-server"]').getAttribute('content'))
-          const token = yield* Effect.promise(() => first.locator('meta[name="maocode-token"]').getAttribute('content'))
+          const server = yield* Effect.promise(() => first.locator('meta[name="notrecode-server"]').getAttribute('content'))
+          const token = yield* Effect.promise(() => first.locator('meta[name="notrecode-token"]').getAttribute('content'))
           const thread = new URL(first.url()).searchParams.get('thread') ?? ''
           assert.notStrictEqual(thread, '')
           if (server === null || token === null) return assert.fail('the page carries its transport URL and token')

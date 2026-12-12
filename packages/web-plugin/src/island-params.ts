@@ -5,7 +5,7 @@ import { IslandParams } from './island.ts'
  * A panel opened without a parameter its island reads: the host handed it `{}` (a link, a restored layout, an OpenPanel
  * event naming no thread), so the island has nothing to read and says so instead of querying an empty id.
  */
-export class IslandParamsInvalid extends Schema.TaggedError<IslandParamsInvalid>()('maocode/web/IslandParamsInvalid', {
+export class IslandParamsInvalid extends Schema.TaggedError<IslandParamsInvalid>()('notrecode/web/IslandParamsInvalid', {
   /** The parameter that is missing, as the island's Schema names it. */
   param: Schema.String,
   message: Schema.String,

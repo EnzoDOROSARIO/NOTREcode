@@ -43,9 +43,9 @@ describe('ContextCard', () => {
       ],
     } as const
     assert.strictEqual(decode(card)._tag, 'Success')
-    const view = ContextCards.view({ card, answer: { label: 'maocode workspace', folder: '/w/maocode-threads/thread-1', files: 3 }, threadId: 't1' })
+    const view = ContextCards.view({ card, answer: { label: 'notrecode workspace', folder: '/w/notrecode-threads/thread-1', files: 3 }, threadId: 't1' })
     assert.deepStrictEqual(view?.facts, [
-      { label: 'Folder', value: 'maocode workspace', icon: null, tip: '/w/maocode-threads/thread-1', copy: '/w/maocode-threads/thread-1', open: null },
+      { label: 'Folder', value: 'notrecode workspace', icon: null, tip: '/w/notrecode-threads/thread-1', copy: '/w/notrecode-threads/thread-1', open: null },
       {
         label: 'Files',
         value: '3',

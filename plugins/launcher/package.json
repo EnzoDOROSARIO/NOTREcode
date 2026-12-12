@@ -20,7 +20,7 @@
   "devDependencies": {
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "launcher"
   }
 }

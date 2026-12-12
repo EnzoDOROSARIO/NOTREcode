@@ -88,7 +88,7 @@ unless `secrets` in `config.json` maps the alias elsewhere. They are resolved se
 
 ## Isolation
 
-The package declares its access in `package.json#maocode` (`permissions: net, secrets`; `access.net: true`, the
+The package declares its access in `package.json#notrecode` (`permissions: net, secrets`; `access.net: true`, the
 `BRAVE`/`TAVILY`/`EXA` aliases), and the runtime built-in carries the same manifest, so `plugins.info` shows it and an
 isolated install asks for it. Node 24 cannot enforce `net` (plans/08-security.md).
 

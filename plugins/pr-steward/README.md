@@ -44,7 +44,7 @@ built-in entry (`plugins.builtin.pr-steward.config`) sets installation defaults 
 
 ## Decisions
 
-1. **Build, not port**: no reference project has a steward over maocode's triggers; the GitHub side is `gh` (adopted),
+1. **Build, not port**: no reference project has a steward over notrecode's triggers; the GitHub side is `gh` (adopted),
    the scheduling is the triggers plugin (adopted), the wake is the triggers' Wake pair (reused through operations).
 2. One check at a time per process (a semaphore): a trigger fire and a manual check cannot act on one change twice.
 3. The memory between checks (`seen`: last snapshot, the head that already woke for checks, the head already updated)

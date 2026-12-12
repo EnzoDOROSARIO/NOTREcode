@@ -10,12 +10,12 @@ import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRe
  */
 /**
  * Federation envelope versions. 1: the envelope before negotiation (no `protocol` field). 2: the signed envelope names
- * the versions its sender speaks, and the host answers with the one it used (`x-maocode-federation-protocol`).
+ * the versions its sender speaks, and the host answers with the one it used (`x-notrecode-federation-protocol`).
  */
 export class FederationProtocol {
   static readonly supported: ProtocolRange = { min: 1, max: 2 }
   /** The response header naming the version the host answered in. */
-  static readonly header = 'x-maocode-federation-protocol'
+  static readonly header = 'x-notrecode-federation-protocol'
   /** The version a host serves a request in, or `undefined` when they share none. A request without a range speaks 1. */
   static readonly negotiate = (requested: ProtocolRange | undefined, supported: ProtocolRange) => negotiate(supported, requested ?? { min: 1, max: 1 })
 }

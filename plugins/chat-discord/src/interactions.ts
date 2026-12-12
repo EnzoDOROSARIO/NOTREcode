@@ -200,7 +200,7 @@ const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =
       return privately(`Pick one of /notre ask, /notre subscribe, /notre unsubscribe, /notre status, /notre link.`)
     }
     // Without a token Discord gave us nowhere to answer; a silent acknowledgement would leave the asker waiting.
-    if (token === undefined) return privately('Discord sent no follow-up token. Try /notre ask again, or ask in maocode.')
+    if (token === undefined) return privately('Discord sent no follow-up token. Try /notre ask again, or ask in notrecode.')
     const place = placeOf(options, payload)
     const call: SlashCall = { command: subcommand.name, actor, place, ...(subcommand.prompt === undefined ? {} : { text: subcommand.prompt }) }
     const isPrivate = subcommand.name !== 'ask'
@@ -223,7 +223,7 @@ const runCommand = (options: DiscordInteractionsOptions, payload: Interaction) =
 const runButton = (options: DiscordInteractionsOptions, payload: Interaction) =>
   Effect.gen(function* () {
     const customId = payload.data?.custom_id
-    if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in maocode.')
+    if (customId === undefined) return privately('This button carries no approval. Run `notre inbox` to answer it in notrecode.')
     const separator = customId.lastIndexOf(':')
     const suffix = customId.slice(separator + 1)
     const decision = suffix === 'deny' ? 'deny' : 'allow'
@@ -237,7 +237,7 @@ const runButton = (options: DiscordInteractionsOptions, payload: Interaction) =>
       return privately(`That approval is no longer waiting. Run \`notre inbox\` to see what is.`)
     }
     if (approval.requester !== actor) {
-      return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in maocode.`)
+      return privately(`Only ${approval.requester}, who asked for this run, can answer it. Nothing changed; ask them to answer it in notrecode.`)
     }
     const settled = options.chat.decide({ approvalId, actor, decision }).pipe(
       Effect.flatMap(() => followUp(options, token, { content: decision === 'allow' ? 'Approved.' : 'Denied.' })),

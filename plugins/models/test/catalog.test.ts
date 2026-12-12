@@ -91,7 +91,7 @@ describe('models.catalog.refresh', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-catalog-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-catalog-' })
       const file = SqliteClient.layer({ filename: path.join(dir, 'catalog.db') })
       const document = { anthropic: { models: { 'claude-opus-4-5': { limit: { context: 1_234 }, cost: { input: 1, output: 2 } } } } }
       const address = yield* servingJson(document)

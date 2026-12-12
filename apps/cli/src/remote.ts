@@ -2,7 +2,7 @@
    surface, but `serverTarget` and `thinServerTarget` are the pre-boot target resolution `../caller.ts`, the contributed
    runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
 import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
-import { layerEnvSecrets, type MaocodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
+import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
 import { sameAddress } from '@maocode/runtime-contracts/servers'
 import type { Connection } from '@maocode/sdk/client'
 import type { ClientInfo } from '@maocode/transport/client'
@@ -84,7 +84,7 @@ const recordedOrigin = (home: string): Effect.Effect<Option.Option<string>> =>
 const targetFrom = (options: {
   readonly url?: string | undefined
   readonly server?: string | undefined
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   readonly secrets: SecretsShape
 }): Effect.Effect<ServerTarget, CliFailure | SecretNotFound, ChildProcessSpawner.ChildProcessSpawner> =>
   Effect.gen(function* () {

@@ -5,8 +5,8 @@ import { behindCheckout, git } from './checkout-fixture.ts'
 import { click, notreCli, openMenu, openSession, openThreads, platform, seeText, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
- * Owner round 9 on the real app: the status bar's `Update · N` while the maocode checkout is behind (dshfiles' Update
- * DSH), the Update maocode panel it opens, an update confirmed in the page dialog, and the rail foot's Pair a phone and
+ * Owner round 9 on the real app: the status bar's `Update · N` while the NOTREcode checkout is behind (dshfiles' Update
+ * DSH), the Update NOTREcode panel it opens, an update confirmed in the page dialog, and the rail foot's Pair a phone and
  * DSH's Settings gear. The server's plugin-manager is pointed at a fixture checkout (`plugin-manager.updates`), so
  * nothing here reads or moves this repository. Screenshots under `apps/web/artifacts/statusbar/` with
  * `NOTRECODE_SCREENSHOTS=1`.
@@ -17,7 +17,7 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844, touch: true },
 ]
 
-const chip = '[data-maocode-update="chip"]'
+const chip = '[data-notrecode-update="chip"]'
 const incoming = ['feat: one', 'fix: two', 'docs: three']
 
 /** The status row: a phone opens the drawer that carries the thread list. */
@@ -30,7 +30,7 @@ const openStatusRow = (page: Page, viewport: Viewport) =>
 describe('web: status bar update chip and rail foot', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'draws "Update · 3" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot',
+      'draws "Update · 3" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
@@ -56,16 +56,16 @@ describe('web: status bar update chip and rail foot', () => {
             yield* Effect.promise(() => expect(page.locator('[data-update-popover="incoming"] li')).toHaveCount(3))
             yield* shoot('01b-update-popover')
             yield* Effect.promise(() => page.locator('[data-update-popover="details"]').click())
-            yield* seeText(page, '#update-headline', '3 new revisions for maocode: review them, then Update')
+            yield* seeText(page, '#update-headline', '3 new revisions for notrecode: review them, then Update')
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]')).toHaveCount(3))
             yield* Effect.promise(() => expect(page.locator('#update-incoming [data-revision]').first()).toContainText('docs: three'))
             yield* shoot('02-update-panel')
 
             yield* click(page, 'button', 'Update…')
-            yield* seeText(page, '#page-dialog', 'Update maocode to 3 new revisions?')
+            yield* seeText(page, '#page-dialog', 'Update NOTREcode to 3 new revisions?')
             yield* Effect.promise(() => page.locator('#page-dialog-confirm').click())
             yield* seeVisible(page, '#update-applied', 15_000)
-            yield* seeText(page, '#update-headline', 'maocode is up to date with origin/main')
+            yield* seeText(page, '#update-headline', 'notrecode is up to date with origin/main')
             // The chip follows what the panel learned: nothing waits any more.
             yield* Effect.promise(() => expect(page.locator(chip)).toHaveCount(0))
             // What finishes it: Restart server (`serve.restart`), not pressed here, which would hand this dev server's port over.

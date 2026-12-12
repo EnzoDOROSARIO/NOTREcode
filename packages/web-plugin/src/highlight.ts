@@ -145,7 +145,7 @@ const toneByVariable: ReadonlyMap<string, Tone> = new Map([
   ['var(--shiki-token-link)', 'link'],
 ])
 
-const theme = 'maocode'
+const theme = 'notrecode'
 
 let core: Promise<HighlighterCore> | undefined
 

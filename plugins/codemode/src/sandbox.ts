@@ -87,7 +87,7 @@ interface InterpreterFiles {
 const notInstalled = (backend: string) => (error: { readonly message: string }) =>
   new SandboxUnavailable({
     message: `the ${backend} backend is not installed next to the codemode plugin: ${error.message}`,
-    hint: 'Run `pnpm install` in the maocode checkout, or set codemode.backend to process.',
+    hint: 'Run `pnpm install` in the NOTREcode checkout, or set codemode.backend to process.',
   })
 
 /**
@@ -132,7 +132,7 @@ const keepTail = (limit: number) => {
 }
 
 export interface SandboxOptions {
-  /** Node binary for the sandbox process. Defaults to the one running maocode. */
+  /** Node binary for the sandbox process. Defaults to the one running notrecode. */
   readonly nodePath?: string
   /** Command prefix for OS-level isolation (`sandbox-exec -p …`, `unshare -rn`). */
   readonly wrapper?: ReadonlyArray<string>

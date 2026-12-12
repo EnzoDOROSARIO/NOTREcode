@@ -168,7 +168,7 @@ const measure = Effect.gen(function* () {
 /** A scratch installation for the run: the catalog a fresh home bootstraps, removed when the run ends. */
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectory({ prefix: 'maocode-tool-search-' })
+  const home = yield* fs.makeTempDirectory({ prefix: 'notrecode-tool-search-' })
   const runtime = local({ project: null, pluginLoad: 'off' }).pipe(
     Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))),
   )

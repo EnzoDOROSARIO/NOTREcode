@@ -14,13 +14,13 @@ import { teamPlugin } from '../src/plugin.ts'
 import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const gitEnvironment = {
   ...jjEnvironment,
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -28,12 +28,12 @@ const gitEnvironment = {
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 
 /** Where `workspace.root` falls back when the calling thread has no workspace. */
-const installationRoot = '/maocode-installation'
+const installationRoot = '/notrecode-installation'
 
 /** A fresh directory per test file: its own database, its own repositories. Scoped to the layer's build. */
 const temporaryDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-' })
 }).pipe(Effect.provide(NodeServices.layer))
 
 /** Everything the kernel and the plugins need, provided once per test. */
@@ -89,7 +89,7 @@ export const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const jj = yield* executable('jj')
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* run(root, jj, ['git', 'init'])

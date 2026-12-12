@@ -7,7 +7,7 @@
  * A normal suite runs the small fixed-seed run below; the `runs/fault-sweep` periodic check runs the high-seed one
  * (`FAULTS_RUNS`), which is why this file reads two variables:
  *
- * - `FAULTS_SEED` (default `maocode-faults-1`): the generator's seed. A failure prints it and a `Replay:` token that
+ * - `FAULTS_SEED` (default `notrecode-faults-1`): the generator's seed. A failure prints it and a `Replay:` token that
  *   reproduces the same schedule and shrink path: pass it as `Arbitrary.checkEffect(…, { replay })`.
  * - `FAULTS_RUNS` (default 8): how many schedules. Schedules are ~0.3 s each, so the periodic check sizes this to fit
  *   its ~5 min cap; `FAULTS_RUNS=300` is the plan's high-seed run on an idle machine.
@@ -17,7 +17,7 @@ import { Arbitrary, Config, Effect, Schema } from 'effect'
 import { baselineOf, checkInvariants, formatFailure, platform, runSchedule, type Outcome, type Schedule, type Step } from './harness.ts'
 
 /** The fixed seed the normal suite always runs: the same schedules every time, so a failure is a schedule, not a mood. */
-const SEED = 'maocode-faults-1'
+const SEED = 'notrecode-faults-1'
 /** Enough schedules to exercise every branch the generator can reach, in about two seconds. */
 const SMALL_RUNS = 8
 

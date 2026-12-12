@@ -128,12 +128,12 @@ describe('microvm provider: a real Firecracker microVM', () => {
         // Fork: what the source prepared in memory (a tmpfs file) is in the copy restored from its snapshot; the copy
         // enrolls with its own token on its own port, and the source keeps serving.
         if (env.fork === '1') {
-          yield* kernel.invoke(fleetRun, { command: 'echo prepared-in-memory > /tmp/maocode-prepared', workerId: 'fc-real' })
+          yield* kernel.invoke(fleetRun, { command: 'echo prepared-in-memory > /tmp/notrecode-prepared', workerId: 'fc-real' })
           const forkStarted = Date.now()
           const [copy] = yield* kernel.invoke(computeFork, { machineId: 'fc-real' })
           const forkMs = Date.now() - forkStarted
           assert.deepStrictEqual([copy?.state, copy?.forkedFrom, copy?.isolation?.via], ['ready', 'fc-real', 'firecracker (rootless)'])
-          const inCopy = yield* kernel.invoke(fleetRun, { command: 'cat /tmp/maocode-prepared', workerId: copy?.id ?? '' })
+          const inCopy = yield* kernel.invoke(fleetRun, { command: 'cat /tmp/notrecode-prepared', workerId: copy?.id ?? '' })
           assert.strictEqual(inCopy.result.stdout, 'prepared-in-memory\n')
           const inSource = yield* kernel.invoke(fleetRun, { command: 'echo still-here', workerId: 'fc-real' })
           assert.strictEqual(inSource.result.stdout, 'still-here\n')

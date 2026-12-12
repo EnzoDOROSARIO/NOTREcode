@@ -47,7 +47,7 @@ describe('Cloudflare verification profile: wrangler.proof.jsonc', () => {
 
           const proof = yield* Effect.sync(() => unstable_readConfig({ config: configPath }))
           const local = yield* Effect.sync(() => unstable_readConfig({ config: path.join(deploy, 'wrangler.jsonc') }))
-          assert.strictEqual(proof.name, 'maocode-threads-proof', 'the proof profile deploys under its own worker name')
+          assert.strictEqual(proof.name, 'notrecode-threads-proof', 'the proof profile deploys under its own worker name')
           assert.strictEqual(proof.main, bundle.path, 'it serves the bundle the local workerd tests run')
           assert.strictEqual(proof.no_bundle, true, 'wrangler packages the prebuilt entry instead of bundling again')
           assert.strictEqual(proof.workers_dev, true, 'it is reachable on workers.dev, with no custom domain')
@@ -61,7 +61,7 @@ describe('Cloudflare verification profile: wrangler.proof.jsonc', () => {
           assert.notMatch(source, /local-test/u, 'neither the local bearer nor the local participant is in the proof config')
           assert.notMatch(source, /NOTRECODE_PROBE/u, 'the kernel probe is not mounted on the proof profile')
 
-          const outdir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wrangler-proof-' })
+          const outdir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wrangler-proof-' })
           const deployed = yield* run({
             args: [path.join(deploy, 'node_modules', 'wrangler', 'bin', 'wrangler.js'), 'deploy', '--config', configPath, '--dry-run', '--outdir', outdir],
             cwd: deploy,

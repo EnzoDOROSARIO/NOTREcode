@@ -3,9 +3,9 @@ import { projectName, projectNames } from '../src/ui/project-names.ts'
 
 describe('project names', () => {
   it('leaves a folder whose name nobody shares as it is', () => {
-    expect(projectName('/home/me/dev/maocode')).toEqual({ name: 'maocode', suffix: '' })
-    const names = projectNames(['/home/me/dev/maocode', '/home/me/dev/notes'])
-    expect(names.get('/home/me/dev/maocode')).toEqual({ name: 'maocode', suffix: '' })
+    expect(projectName('/home/me/dev/notrecode')).toEqual({ name: 'notrecode', suffix: '' })
+    const names = projectNames(['/home/me/dev/notrecode', '/home/me/dev/notes'])
+    expect(names.get('/home/me/dev/notrecode')).toEqual({ name: 'notrecode', suffix: '' })
     expect(names.get('/home/me/dev/notes')).toEqual({ name: 'notes', suffix: '' })
   })
 
@@ -22,8 +22,8 @@ describe('project names', () => {
   })
 
   it('grows only the namesakes: a folder nobody shares keeps its bare name', () => {
-    const names = projectNames(['/home/me/a/project', '/home/me/b/project', '/home/me/dev/maocode'])
-    expect(names.get('/home/me/dev/maocode')).toEqual({ name: 'maocode', suffix: '' })
+    const names = projectNames(['/home/me/a/project', '/home/me/b/project', '/home/me/dev/notrecode'])
+    expect(names.get('/home/me/dev/notrecode')).toEqual({ name: 'notrecode', suffix: '' })
     expect(names.get('/home/me/a/project')?.suffix).toBe('a')
     expect(names.get('/home/me/b/project')?.suffix).toBe('b')
   })

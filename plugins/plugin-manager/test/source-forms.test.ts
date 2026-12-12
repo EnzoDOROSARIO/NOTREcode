@@ -12,7 +12,7 @@ const parsed = (source: string, installed: ReadonlyArray<string> = []) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-source-forms-' })
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-source-forms-' })
     yield* fs.makeDirectory(path.join(cwd, 'local-plugin'))
     return yield* Sources.parseSource({ source, cwd, installedHint: id => Effect.succeed(installed.includes(id)) }).pipe(
       Effect.map(value => (value._tag === 'Local' ? { _tag: 'Local', path: path.relative(cwd, value.path) } : value)),

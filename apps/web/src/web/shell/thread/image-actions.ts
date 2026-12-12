@@ -26,7 +26,7 @@ export class ImageActions {
   /** Writes the image itself onto the clipboard, so a paste into a chat or an editor gets the picture, not its address. */
   static readonly copy = Effect.fn('image copy')(function* (src: string) {
     // SAFETY: `navigator.clipboard` is missing outside a secure context, which the `undefined` branch below refuses.
-    // oxlint-disable-next-line maocode/no-secure-context-api -- guarded: a page over plain HTTP gets the refusal with its recovery
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page over plain HTTP gets the refusal with its recovery
     const clipboard = navigator.clipboard as Clipboard | undefined
     if (clipboard === undefined)
       return yield* new ImageActionFailed({
@@ -49,7 +49,7 @@ export class ImageActions {
       link.click()
     })
 
-  /** Shows a stored image in the file manager of the machine maocode runs on (`artifacts.reveal`). */
+  /** Shows a stored image in the file manager of the machine notrecode runs on (`artifacts.reveal`). */
   static readonly reveal = Effect.fn('image reveal')(function* (client: KernelClient['Service'], uri: string) {
     yield* client.invoke(artifactsReveal, { id: uri.slice('artifact:'.length) })
   })

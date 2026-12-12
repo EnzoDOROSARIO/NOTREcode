@@ -13,7 +13,7 @@ const invite: Invite = {
   helper: 'alex',
   scope: 'read',
   minutes: 30,
-  relayAppUrl: 'https://app.maocode.test/',
+  relayAppUrl: 'https://app.notrecode.test/',
 }
 
 /** The one asset this machine would run, so the test exercises the real `uname` branches of the script. */
@@ -110,7 +110,7 @@ describe('help-session invite', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-invite-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-invite-' })
         const marker = path.join(dir, 'ran')
         const bin = new TextEncoder().encode(stubBinary)
         const target = assetOf(process.platform, process.arch)

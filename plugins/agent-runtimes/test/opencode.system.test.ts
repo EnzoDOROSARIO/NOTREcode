@@ -92,7 +92,7 @@ describe.concurrent('opencode run --format json', () => {
   )
 
   live(
-    "hands OpenCode maocode's MCP gateway as a local server in its inline config, scoped to the turn's thread and run",
+    "hands OpenCode notrecode's MCP gateway as a local server in its inline config, scoped to the turn's thread and run",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -112,7 +112,7 @@ describe.concurrent('opencode run --format json', () => {
         assert.deepStrictEqual(JSON.parse(inline ?? 'null'), {
           mcp: {
             servers: {
-              maocode: {
+              notrecode: {
                 type: 'local',
                 command: ['/opt/notre', ...gateway.args],
                 environment: { NOTRECODE_HOME: dirs.home, NOTRE_THREAD_ID: seen.threadId, NOTRE_RUN_ID: seen.runId },

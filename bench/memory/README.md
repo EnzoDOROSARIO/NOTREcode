@@ -1,6 +1,6 @@
 # Memory bench
 
-How much memory maocode costs per scenario, recorded per commit and machine, compared by a periodic check.
+How much memory notrecode costs per scenario, recorded per commit and machine, compared by a periodic check.
 
 ```sh
 node apps/cli/build.ts --out-dir /tmp/notre-memory/dist   # the build to measure

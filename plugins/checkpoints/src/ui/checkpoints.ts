@@ -64,7 +64,7 @@ export class LoadCheckpoints extends Command.Service<LoadCheckpoints>()('checkpo
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(CheckpointsMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(CheckpointsMessage.Refused({ hint: error.hint }))),
         )
     }),
   )

@@ -1,4 +1,4 @@
-"""Minimal maocode stdio plugin SDK: JSON-RPC 2.0, one JSON message per line, stdlib only.
+"""Minimal notrecode stdio plugin SDK: JSON-RPC 2.0, one JSON message per line, stdlib only.
 
 The host validates every payload against the operation's Effect Schema, so this side stays a thin dispatcher.
 """

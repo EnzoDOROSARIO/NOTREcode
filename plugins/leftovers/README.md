@@ -92,7 +92,7 @@ refused by `workspaces.remove` and reported as that refusal.
 
 `/leftovers` (and the palette row) opens the same preview: one row per item, sections `owner gone`, `removable` and
 `blocked`, and `x` asks once, then calls `leftovers.remove` with `confirm: true` for that row's id. The module is declared in
-`maocode.tui` and loaded the first time the screen opens.
+`notrecode.tui` and loaded the first time the screen opens.
 
 ## The Leftovers panel
 

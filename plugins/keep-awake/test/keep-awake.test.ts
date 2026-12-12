@@ -150,9 +150,9 @@ const collected = () => {
 
 /** Tools no machine has: the hold fails however the platform picks its command. */
 const missingTools = {
-  caffeinate: '/nonexistent/maocode-inhibitor',
-  systemdInhibit: '/nonexistent/maocode-inhibitor',
-  powershell: '/nonexistent/maocode-inhibitor',
+  caffeinate: '/nonexistent/notrecode-inhibitor',
+  systemdInhibit: '/nonexistent/notrecode-inhibitor',
+  powershell: '/nonexistent/notrecode-inhibitor',
 }
 
 describe('a missing inhibitor tool', () => {
@@ -229,8 +229,8 @@ describe('keep-awake argv', () => {
     ])
     const linux = invocationOf({ platform: 'linux', pid: 42, request })
     assert.strictEqual(linux?.command, 'systemd-inhibit')
-    assert.deepStrictEqual(linux?.args.slice(0, 4), ['--what=idle:sleep', '--who=maocode', '--why=a run is in flight', '--mode=block'])
-    assert.strictEqual(linux?.args.at(-1), '42', 'the held child polls maocode, so an assertion never outlives it')
+    assert.deepStrictEqual(linux?.args.slice(0, 4), ['--what=idle:sleep', '--who=notrecode', '--why=a run is in flight', '--mode=block'])
+    assert.strictEqual(linux?.args.at(-1), '42', 'the held child polls notrecode, so an assertion never outlives it')
     const windows = invocationOf({ platform: 'win32', pid: 42, request })
     assert.strictEqual(windows?.command, 'powershell')
     assert.match(windows?.args.at(-1) ?? '', /SetThreadExecutionState/u)

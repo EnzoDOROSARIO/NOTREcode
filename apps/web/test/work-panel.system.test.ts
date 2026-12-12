@@ -88,7 +88,7 @@ const seedRepository = (project: string, root: string) =>
     const path = yield* Path.Path
     const work = path.join(project, 'plans', 'work')
     yield* fs.makeDirectory(work, { recursive: true })
-    for (const name of ['maocode-roadmap.md', 'open-work-2026-12-07.md']) yield* fs.copyFile(path.join(root, 'plans', 'work', name), path.join(work, name))
+    for (const name of ['notrecode-roadmap.md', 'open-work-2026-12-07.md']) yield* fs.copyFile(path.join(root, 'plans', 'work', name), path.join(work, name))
     const run = (args: ReadonlyArray<string>) => jj({ args: [...args], cwd: project })
     yield* run(['git', 'init'])
     yield* fs.writeFileString(path.join(work, 'files.md'), `${front(['work: workstream', 'id: ws000001'])}# Files panel\n`)
@@ -199,7 +199,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-changelog-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-changelog-' })
           const project = path.join(scratch, 'workbench')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* seedRepository(project, root)
@@ -233,7 +233,7 @@ describe('web: the Workstreams panel and the thread Workstream card', () => {
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
           // A copy made without VCS metadata (a lander's, or a system gate's) has no jj repository to read, so the page
           // opens on a scratch project instead of on whatever repository the checkout happens to be.
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-work-panel-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-work-panel-' })
           const project = path.join(scratch, 'project')
           yield* fs.makeDirectory(project, { recursive: true })
           yield* seedRepository(project, root)

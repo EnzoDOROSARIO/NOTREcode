@@ -19,7 +19,7 @@ describe('any plugin off: the CI rows', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugin-off-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plugin-off-' })
         const bundle = yield* servedBundle
         const results = yield* runMatrix({ binaries: { bundle: path.join(bundle, 'notre.mjs') }, root: scratch, only: fastRowIds, concurrency: 2 })
         expect(results.map(result => result.row.id).toSorted()).toEqual([...fastRowIds].toSorted())

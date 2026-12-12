@@ -111,7 +111,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-team-' })
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-team-' })
   const git = (args: ReadonlyArray<string>) =>
     Effect.scoped(
       Effect.gen(function* () {

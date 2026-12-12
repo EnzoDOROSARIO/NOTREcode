@@ -12,7 +12,7 @@ describe('the DSH credentials backend', () =>
     it.effect('answers a secret:NAME from DSH refs only, as a Redacted value, and lists only those names', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-credentials-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-credentials-' })
         const file = `${root}/.credentials.yaml`
         yield* fs.writeFileString(
           file,
@@ -34,7 +34,7 @@ describe('the DSH credentials backend', () =>
     it.effect('no DSH file is an empty store, reported missing; a file that is not DSH credentials fails with a next step', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-credentials-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-credentials-' })
         const absent = dshCredentialsBackend({ dshHome: `${root}/none`, vibeHome: null, commandCodeHome: null, fs })
         assert.strictEqual((yield* absent.probe).state, 'missing')
         assert.deepStrictEqual(yield* absent.names, [])
@@ -47,7 +47,7 @@ describe('the DSH credentials backend', () =>
     it.effect('DSH_<ROW> answers the key DSH uses for a Copilot, Mistral or Command Code row, the way DSH finds it', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-rows-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-rows-' })
         const copilotToken = 'ghu_copilot-never-printed-5d1e'
         const vibeKey = 'mistral-from-vibe-never-printed-08aa'
         const commandCodeKey = 'cc-from-cli-never-printed-41f7'

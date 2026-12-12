@@ -124,7 +124,7 @@ const answered = (input: { readonly files?: ReadonlyArray<string> } = {}) => [
     source: builtin.thread,
     rows: [
       { id: 't1', title: 'here', project: null, updatedAt: now },
-      { id: 't2', title: 'the other one', project: '/home/alex/dev/maocode', updatedAt: now - 3 * 3_600_000 },
+      { id: 't2', title: 'the other one', project: '/home/alex/dev/notrecode', updatedAt: now - 3 * 3_600_000 },
     ],
   },
   {
@@ -158,7 +158,7 @@ describe('the mentions the composer offers', () => {
     )
     // DSH's muted caption: a thread's project and age, a folder's name with its slash, a file's folder beside its name,
     // a backlog item's ref and column.
-    assert.strictEqual(rows[1]?.detail, 'dev/maocode · 3h')
+    assert.strictEqual(rows[1]?.detail, 'dev/notrecode · 3h')
     assert.deepStrictEqual([rows[2]?.label, rows[2]?.detail], ['src/', ''])
     assert.deepStrictEqual([rows[3]?.label, rows[3]?.detail], ['main.ts', 'src'])
     assert.deepStrictEqual([rows[6]?.label, rows[6]?.handle, rows[6]?.detail], ['Ship the strip', 'b:k3f9', 'Todo'])
@@ -186,7 +186,7 @@ describe('the mentions the composer offers', () => {
           source: builtin.agent,
           rows: [
             { id: 'reviewer', name: 'Code reviewer', description: 'Reviews a diff', glyph: 'shield' },
-            { id: 'default', name: 'maocode', description: 'The default coding agent.', glyph: '' },
+            { id: 'default', name: 'notrecode', description: 'The default coding agent.', glyph: '' },
           ],
         },
       ],
@@ -195,7 +195,7 @@ describe('the mentions the composer offers', () => {
       rows.map(row => [row.label, row.handle, row.icon, row.target]),
       [
         ['Code reviewer', '@reviewer', 'shield', 'reviewer'],
-        ['maocode', '@default', 'letter', 'default'],
+        ['notrecode', '@default', 'letter', 'default'],
       ],
     )
   })

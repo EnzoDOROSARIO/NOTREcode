@@ -135,7 +135,7 @@ const viewOf = (subscription: PushSubscription): PushSubscriptionView => ({
 })
 
 const testPayload: PushPayload = {
-  title: 'maocode test',
+  title: 'notrecode test',
   body: 'Push notifications reach this device.',
   tag: 'push-test',
   url: '/',

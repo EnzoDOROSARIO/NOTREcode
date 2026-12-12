@@ -55,7 +55,7 @@ describe('regen', () => {
   it.live('never reuses scratch-only fingerprints for checks run from the checkout', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-cache-' })
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-cache-' })
       const first = yield* regen(['--root', scratch, '--only', 'pnpm-lock', '--check'])
       const second = yield* regen(['--root', scratch, '--only', 'pnpm-lock', '--check'])
       assert.strictEqual(first.code, 0, first.output)
@@ -74,7 +74,7 @@ describe('regen', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const checkout = path.resolve(import.meta.dirname, '..', '..', '..')
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-novcs-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-novcs-' })
         for (const file of ['packages/sdk/src/generated/operations.ts', 'apps/cli/src/exposed/builtin-operations.gen.ts']) {
           yield* fs.makeDirectory(path.dirname(path.join(scratch, file)), { recursive: true })
           yield* fs.copyFile(path.join(checkout, file), path.join(scratch, file))
@@ -99,14 +99,14 @@ describe('regen', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const source = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-source-' })
+        const source = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-source-' })
         const fromSource = yield* regen(['--root', source, '--only', 'docs/reference'])
         assert.strictEqual(fromSource.code, 0, fromSource.output)
         const expected = new Map<string, string>()
         for (const page of ['operations.md', 'commands.md', 'config.md'])
           expected.set(page, yield* fs.readFileString(path.join(source, 'docs', 'reference', page)))
 
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-conflict-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-conflict-' })
         const target = path.join(scratch, 'docs', 'reference', 'operations.md')
         yield* fs.makeDirectory(path.dirname(target), { recursive: true })
         yield* fs.writeFileString(
@@ -142,7 +142,7 @@ describe('regen', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const checkout = path.resolve(import.meta.dirname, '..', '..', '..')
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-regen-stale-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-regen-stale-' })
         const target = path.join(scratch, 'packages', 'sdk', 'src', 'generated', 'operations.ts')
         yield* fs.makeDirectory(path.dirname(target), { recursive: true })
         yield* fs.copyFile(path.join(checkout, 'packages', 'sdk', 'src', 'generated', 'operations.ts'), target)

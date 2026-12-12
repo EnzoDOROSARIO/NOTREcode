@@ -1,12 +1,12 @@
 # When the rail's count pills appear
 
 ```sh
-node bench/web-badges/badges.ts '<page url>?view=maocode-update' [runs=5]
+node bench/web-badges/badges.ts '<page url>?view=notrecode-update' [runs=5]
 ```
 
 Drives an already running page (a scratch instance from `node verification/src/scratch/main.ts up`) in Chromium at
 1280 × 800. Each run is a fresh browser profile's first visit, then its reload with the profile's storage kept, as a
-person reopening the tab. `?view=maocode-update` opens Update maocode, whose tab wears the checkout's `behind` count.
+person reopening the tab. `?view=notrecode-update` opens Update NOTREcode, whose tab wears the checkout's `behind` count.
 One JSON line; no timing assertion.
 
 | field              | what it is                                                                |

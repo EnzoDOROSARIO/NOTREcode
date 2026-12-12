@@ -5,7 +5,7 @@ import { childModulesFor } from '../src/plugin-api.ts'
  * What an isolated child registers for the plugin API. A checkout names each package's own file; a build ships one file
  * (`dist/isolation/plugin-api.mjs`) that answers every specifier. A build that a partial `node_modules` let resolve a
  * few of them used to name only those, and the child then failed every other import of the plugin with "… is not
- * provided by this maocode process": the plugin read as broken, and `--grant trusted` was the only way past it.
+ * provided by this notrecode process": the plugin read as broken, and `--grant trusted` was the only way past it.
  */
 describe('childModulesFor', () => {
   const kernel = { specifier: '@maocode/kernel', url: 'file:///repo/packages/kernel/src/index.ts' }

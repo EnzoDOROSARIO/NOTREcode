@@ -3,7 +3,7 @@ import { Context, Schema } from 'effect'
 import type { KernelClient } from './client.ts'
 
 /** The parameters the host supplies to this instance, as text. */
-export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('maocode/web/IslandParams') {}
+export class IslandParams extends Context.Service<IslandParams, Readonly<Record<string, string>>>()('notrecode/web/IslandParams') {}
 
 /**
  * Which drawn instance this is: the layout's panel id (`p12`), stable across a reload and a phone redraw, so state an
@@ -21,7 +21,7 @@ export class IslandInstance extends Context.Service<
      */
     readonly live?: (panel: string) => boolean
   }
->()('maocode/web/IslandInstance') {}
+>()('notrecode/web/IslandInstance') {}
 
 /**
  * What an island asks of the page that hosts it: open a panel (`OpenPanel`), or name its own tab (`TitleChanged`: the

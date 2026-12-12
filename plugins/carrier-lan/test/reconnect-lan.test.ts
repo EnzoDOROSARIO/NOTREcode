@@ -77,7 +77,7 @@ const installation = (options: { readonly relayUrl: string; readonly headStarts:
       threadsPlugin,
       relayPlugin({
         url: options.relayUrl,
-        appUrl: 'https://app.maocode.test/',
+        appUrl: 'https://app.notrecode.test/',
         expandExposure,
         headStarts: options.headStarts,
         requestDecisionCheck: Duration.millis(20),

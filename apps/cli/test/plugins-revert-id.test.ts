@@ -12,7 +12,7 @@ import { runCliIn, scratch, type Scratch } from './harness.ts'
  */
 
 const files = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'spoke',
     name: 'Spoke',
     description: 'Says hello.',

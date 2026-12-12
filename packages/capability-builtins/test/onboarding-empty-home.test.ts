@@ -19,7 +19,7 @@ const invokeJson = (id: string, input: Schema.Json = {}) =>
 
 /** Every profile variable pinned under a scratch home: an inherited one would adopt the developer's logins. */
 const scratchEnv = (path: Path.Path, root: string, home: string) => ({
-  NOTRECODE_HOME: path.join(root, 'maocode'),
+  NOTRECODE_HOME: path.join(root, 'notrecode'),
   HOME: home,
   CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
   CODEX_HOME: path.join(home, '.codex'),
@@ -51,7 +51,7 @@ const pinSignedInClis = (options: {
       })
     const claude = yield* script('claude', `echo '{"loggedIn":true,"authMethod":"claude.ai"}'`)
     const codex = yield* script('codex', 'echo "Logged in using ChatGPT"')
-    const home = options.env['NOTRECODE_HOME'] ?? options.path.join(options.root, 'maocode')
+    const home = options.env['NOTRECODE_HOME'] ?? options.path.join(options.root, 'notrecode')
     yield* options.fs.makeDirectory(home, { recursive: true })
     yield* options.fs.writeFileString(
       options.path.join(home, 'config.json'),
@@ -88,7 +88,7 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-adopt-logins-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-adopt-logins-' })
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const env = scratchEnv(path, root, home)
@@ -133,7 +133,7 @@ describe('the adopt-logins onboarding step on a home with no CLI login', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-adopt-logins-second-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-adopt-logins-second-' })
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const env = scratchEnv(path, root, home)

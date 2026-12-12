@@ -50,7 +50,7 @@ export const microvmReal: Check = {
 const sshOptions = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8']
 
 /** Where the check keeps everything on the host; removed at the end, also when the run fails. */
-const hostDir = '.cache/maocode-fc-check'
+const hostDir = '.cache/notrecode-fc-check'
 
 /** Pinned so the check is reproducible: the release that booted on the Pi 4 and the newest published CI kernel. */
 const firecrackerVersion = 'v1.18.0'
@@ -125,7 +125,7 @@ const valueOf = (text: string, key: string) => new RegExp(`^${key}=(\\S+)`, 'mu'
  * `plans/17-verification-debt.md` CP6: a real Firecracker microVM through the `microvm` provider on your own host
  * (`NOTRECODE_VERIFY_FC_TARGET`, else the CP2 target). Gate first, read-only: it skips with the numbers unless the host has
  * KVM, Node 22+, ≥1 GB available memory, ≥3 GB free disk and a load below half its cores. Then everything goes under
- * `~/.cache/maocode-fc-check` (no system package, no sudo, no profile change): the firecracker release binary, the CI
+ * `~/.cache/notrecode-fc-check` (no system package, no sudo, no profile change): the firecracker release binary, the CI
  * guest kernel, the bundled relay, and (CP7) a rootfs built by `compute.microvm.image.build` on the host
  * (`plugins/compute-microvm/test/image-real.system.test.ts`). It runs
  * `plugins/compute/test/microvm-lifecycle.system.test.ts` (rootless network: provision → enroll through MMDS →
@@ -170,7 +170,7 @@ export const microvmLifecycle: Check = {
       const cleanup = remote(cleanupScript(netnsBefore), 60_000)
       return yield* Effect.gen(function* () {
         const path = yield* Path.Path
-        const local = yield* Commands.tempDirectory('maocode-fc-check-')
+        const local = yield* Commands.tempDirectory('notrecode-fc-check-')
         yield* bundle(path.join(context.repoRoot, 'plugins', 'compute-microvm', 'src', 'relay-main.ts'), path.join(local, 'relay.mjs'))
         const made = yield* remote(`mkdir -p ${hostDir}`, 30_000)
         yield* Checks.requireThat(made.exitCode === 0, `could not create ~/${hostDir} on ${target}`, Checks.tail(made.stdout, made.stderr))

@@ -37,7 +37,7 @@ describe('Settings > Plugins > Packs', () => {
             yield* Effect.promise(() => page.locator('#plugin-packs').scrollIntoViewIfNeeded())
             yield* shoot('01-packs')
 
-            // Preview a Claude Code plugin folder: every item with its action, then what has no maocode equivalent.
+            // Preview a Claude Code plugin folder: every item with its action, then what has no notrecode equivalent.
             yield* fill(page, '#pack-source', folder)
             yield* Effect.promise(() => page.locator('#pack-source-preview').click())
             yield* seeText(page, '#pack-plan', 'Install Claude Code plugin review-kit@1.2.0')

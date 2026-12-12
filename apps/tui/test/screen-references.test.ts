@@ -22,7 +22,7 @@ import { atScratch, frameMatching } from './screen-frames.ts'
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-refs-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-refs-' })
   const upstream = path.join(root, 'src', 'upstream')
   const vendor = path.join(root, 'src', 'vendor', 'api')
   yield* fs.makeDirectory(path.join(upstream, 'lib'), { recursive: true })

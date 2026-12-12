@@ -21,7 +21,7 @@ interface SeenBatch {
 const makeWideWorkspace = Effect.fn('blob batches fixture')(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-blob-batches-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-blob-batches-' })
   yield* Effect.forEach(
     Array.from({ length: fileCount }, (_, index) => index),
     index =>
@@ -44,7 +44,7 @@ const startOne = Effect.fn('blob batches cluster')(function* () {
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-blob-batches-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-blob-batches-worker-' })
   const batches = yield* Ref.make<ReadonlyArray<SeenBatch>>([])
   yield* Effect.forkScoped(
     Effect.scoped(

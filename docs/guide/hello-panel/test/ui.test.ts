@@ -27,7 +27,7 @@ describe('the guide’s scratchpad plugin on the plugin UI API', () => {
     () => {
       return Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hello-panel-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hello-panel-' })
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           const entries = yield* kernel.invoke(uiContributions, {})

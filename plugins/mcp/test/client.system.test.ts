@@ -99,7 +99,7 @@ describe('MCP client', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const down = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mcp-down-' }), 'down')
+          const down = (yield* Path.Path).join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mcp-down-' }), 'down')
           const server = { name: 'fake', transport: { _tag: 'Stdio' as const, command: 'node', args: [fixtureServer], env: { FAKE_DOWN_WHEN: down } } }
           // The first start connects and saves the tool list; both kernels share one database, like two runs of one installation.
           yield* Effect.scoped(Effect.flatMap(makeKernel([mcpPlugin()]), kernel => kernel.invoke(mcpServersAdd, { server })))

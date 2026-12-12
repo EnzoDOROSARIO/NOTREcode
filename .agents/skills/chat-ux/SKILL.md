@@ -1,11 +1,11 @@
 ---
 name: chat-ux
-description: Patterns from messaging software (Slack, Zulip, Telegram, Discord, Linear comments, iMessage, Signal, ChatGPT/Claude) for designing maocode thread, composer, inbox and notification UX. Use when adding or changing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged, or how agents and people get notified.
+description: Patterns from messaging software (Slack, Zulip, Telegram, Discord, Linear comments, iMessage, Signal, ChatGPT/Claude) for designing notrecode thread, composer, inbox and notification UX. Use when adding or changing how a thread reads, how a message is sent, quoted, edited or reacted to, how unread work is triaged, or how agents and people get notified.
 ---
 
-# Chat UX for maocode threads
+# Chat UX for NOTREcode threads
 
-A maocode thread is a chat where the other side is usually an agent that acts. Borrow from messaging apps, but
+A notrecode thread is a chat where the other side is usually an agent that acts. Borrow from messaging apps, but
 translate: what a person needs from an agent thread is to know what needs them, what happened while away, and how to
 say the next thing at the right moment. Evidence, sources and the full translation table:
 [docs/research/chat-patterns-2026-12-05.md](../../../docs/research/chat-patterns-2026-12-05.md).

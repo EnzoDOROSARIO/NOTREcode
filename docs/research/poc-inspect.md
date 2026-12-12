@@ -134,7 +134,7 @@ CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifa
 plugin, contribution and config layer put it there, and be hidden or switched off with Undo, on desktop and phone.
 Next: `SlotItem.reads`, core items as data, exact Undo, a TUI picker.
 
-## Decisions (2026-12-05, maocode lead)
+## Decisions (2026-12-05, notrecode lead)
 
 1. DECIDED: Disable plugin goes through the Plugins page: the card runs `page.plugins.disable { id }`, which opens
    Settings on Plugins and starts the manager's own switch path (`plugins.impact`, the impact dialog when other plugins

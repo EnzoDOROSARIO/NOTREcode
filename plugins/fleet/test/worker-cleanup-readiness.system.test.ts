@@ -33,7 +33,7 @@ const fixture = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cleanup-readiness-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cleanup-readiness-' })
     const home = path.join(root, 'worker-1')
     yield* fs.makeDirectory(home, { recursive: true })
     return { home, fs, path }

@@ -14,9 +14,9 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
 }
 

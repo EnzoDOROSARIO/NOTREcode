@@ -105,7 +105,7 @@ const installation = Effect.gen(function* () {
       }),
     ]),
   })
-  const kernel = yield* makeKernelWithBus([threadsPlugin, sources, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
+  const kernel = yield* makeKernelWithBus([threadsPlugin, sources, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure })])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
     Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),

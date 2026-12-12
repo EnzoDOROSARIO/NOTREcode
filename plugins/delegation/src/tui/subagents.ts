@@ -98,5 +98,5 @@ const subagentsScreen: ScreenSpec = {
   open: openOf,
 }
 
-/** The `./tui/subagents` module `maocode.tui` declares: the TUI loads it the first time `/subagents` opens. */
+/** The `./tui/subagents` module `notrecode.tui` declares: the TUI loads it the first time `/subagents` opens. */
 export default subagentsScreen

@@ -5,10 +5,10 @@ $ env -i HOME=$HOME PATH=<node>:/usr/bin:/bin TMPDIR=$TMPDIR bash --noprofile --
 ✓ doctor: NOTRECODE_HOME <scratch>/home holds the dev config
 ✓ doctor: the kernel booted on the scripted model (no provider, no tokens)
 ✓ cli: `notre status` reports the scratch home
-✓ cli: `notre threads new "verify-maocode smoke"` created a thread
+✓ cli: `notre threads new "verify-notrecode smoke"` created a thread
 ✓ cli: `notre -p` ran a whole agent turn on the scripted model (0 provider calls)
 ✓ cli: `notre threads list` lists both threads
-✓ web: the CLI-created thread "verify-maocode smoke" shows in the app at 1280×800 and 390×844 (phone: Threads button) → threads-desktop.png, threads-phone.png
+✓ web: the CLI-created thread "verify-notrecode smoke" shows in the app at 1280×800 and 390×844 (phone: Threads button) → threads-desktop.png, threads-phone.png
 ✓ down: process group stopped on SIGTERM, scratch dir removed, 0 processes name it
 
 evidence: verification/evidence/scratch-smoke (smoke.txt, cli.txt, threads-desktop.png, threads-phone.png)

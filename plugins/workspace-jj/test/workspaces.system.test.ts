@@ -323,14 +323,14 @@ describe.concurrent('jj thread workspaces', () => {
         const kernel = yield* workspaceKernel()
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const trailers = [{ key: 'Maocode-Thread', value: 'notre://k/thread/t' }]
-        const count = (description: string) => description.split('\n').filter(line => line === 'Maocode-Thread: notre://k/thread/t').length
+        const trailers = [{ key: 'Notrecode-Thread', value: 'notre://k/thread/t' }]
+        const count = (description: string) => description.split('\n').filter(line => line === 'Notrecode-Thread: notre://k/thread/t').length
         const descriptionOf = (revset: string) => jj.text(['log', '--no-graph', '-r', revset, '-T', 'description'], { cwd: root })
 
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })
         yield* fs.writeFileString(path.join(workspace.path, 'work.txt'), 'thread work\n')
         const snapshot = yield* kernel.invoke(workspacesSnapshot, { thread: 't1', message: 'feat: thread work', trailers })
-        assert.strictEqual(snapshot.description, 'feat: thread work\n\nMaocode-Thread: notre://k/thread/t')
+        assert.strictEqual(snapshot.description, 'feat: thread work\n\nNotrecode-Thread: notre://k/thread/t')
         assert.strictEqual(count(yield* descriptionOf(snapshot.changeId)), 1)
 
         const integrated = yield* kernel.invoke(workspacesIntegrate, { thread: 't1', trailers })
@@ -356,8 +356,8 @@ describe.concurrent('jj thread workspaces', () => {
         const kernel = yield* workspaceKernel()
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const trailers = [{ key: 'Maocode-Thread', value: 'notre://k/thread/t' }]
-        const count = (description: string) => description.split('\n').filter(line => line === 'Maocode-Thread: notre://k/thread/t').length
+        const trailers = [{ key: 'Notrecode-Thread', value: 'notre://k/thread/t' }]
+        const count = (description: string) => description.split('\n').filter(line => line === 'Notrecode-Thread: notre://k/thread/t').length
         const descriptionOf = (revset: string) => jj.text(['log', '--no-graph', '-r', revset, '-T', 'description'], { cwd: root })
 
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root })

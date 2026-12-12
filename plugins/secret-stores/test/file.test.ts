@@ -22,7 +22,7 @@ const drop = (backend: SecretBackend, alias: string) => {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-file-store-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-file-store-' })
   return { home, directory: path.join(home, 'secrets'), file: path.join(home, 'secrets', 'store.json') }
 })
 

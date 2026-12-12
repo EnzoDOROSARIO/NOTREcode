@@ -4,7 +4,7 @@ import { Result, Schema } from 'effect'
 
 /**
  * WebMCP (https://webmachinelearning.github.io/webmcp/): a page registers tools on `document.modelContext` and an agent
- * in or next to the browser calls them. This plugin makes the maocode web UI such a page: every operation exposed to
+ * in or next to the browser calls them. This plugin makes the NOTREcode web UI such a page: every operation exposed to
  * the page's participant (the palette's `tools.list`) and every page action the shell and its layout declare become
  * tools, from those single declarations. Schema-only, so the page and the CLI import it without the plugin.
  */
@@ -237,7 +237,7 @@ export const pageToolsOp = defineOperation({
   id: 'page.tools',
   kind: 'query',
   description:
-    'The tools an open maocode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Takes the pairing id (`webmcp.pairings` lists yours; omit it when you have one paired tab), and an authenticated session with the same principal, scope and grant. Read-only.',
+    'The tools an open NOTREcode web page registered on `document.modelContext`: its page actions (`page.state`, `page.layout.open`, …) and the exposed operations. Takes the pairing id (`webmcp.pairings` lists yours; omit it when you have one paired tab), and an authenticated session with the same principal, scope and grant. Read-only.',
   input: PageChannel,
   output: Schema.Struct({ page: PageTarget, tools: Schema.Array(PageTool) }),
   error: PageUnavailable,
@@ -247,7 +247,7 @@ export const pageCallOp = defineOperation({
   id: 'page.call',
   kind: 'mutation',
   description:
-    'Calls one tool an open maocode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.',
+    'Calls one tool an open NOTREcode web page registered (`page.tools` lists them; `page.state`, `page.layout.*`, `page.palette.*` or an exposed operation id), through its explicitly paired session. `input` is the tool input: `{}` for `page.state` and most layout actions. A page action changes the UI exactly as a click or a key would; an operation runs with the intersection of the authenticated grants. Human decisions stay in the UI. Runs only when the user asked.',
   input: Schema.Struct({
     ...PageChannel.fields,
     tool: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(128)).annotate({ description: 'The tool name, as `page.tools` lists it.' }),
@@ -385,4 +385,4 @@ export const pageReadTools: ReadonlySet<string> = new Set([`${pageToolPrefix}vis
 export const correlationPrefix = 'webmcp:'
 
 /** The `localStorage` key a browser without native WebMCP sets to `mcp-b` to load the MCP-B polyfill. */
-export const polyfillKey = 'maocode.webmcp.polyfill'
+export const polyfillKey = 'notrecode.webmcp.polyfill'

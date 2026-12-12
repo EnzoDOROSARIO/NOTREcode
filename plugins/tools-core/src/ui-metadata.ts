@@ -132,7 +132,7 @@ export const revealPageCommand = {
   id: 'page.toolscore.reveal',
   title: 'Show a file in Finder',
   description:
-    "Show a workspace file or folder in the file manager of the machine maocode runs on (`fs.reveal`), as a file reference's Show in Finder does. Only on that machine; run only when the user asked.",
+    "Show a workspace file or folder in the file manager of the machine notrecode runs on (`fs.reveal`), as a file reference's Show in Finder does. Only on that machine; run only when the user asked.",
   input: PageCommands.input(Schema.Struct({ path: Schema.NonEmptyString })),
   authority: 'human',
   run: { _tag: 'Operation', operation: 'fs.reveal', input: { path: '{input.path}' } },

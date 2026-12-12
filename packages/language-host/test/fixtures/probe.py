@@ -8,7 +8,7 @@ import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "examples", "python"))
 
-from maocode_plugin import Plugin  # noqa: E402
+from notrecode_plugin import Plugin  # noqa: E402
 
 plugin = Plugin("probe", "1.0.0")
 ANY = {"type": "object", "properties": {}}

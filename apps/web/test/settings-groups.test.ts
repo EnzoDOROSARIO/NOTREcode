@@ -80,7 +80,7 @@ describe('Settings sections grouping', () => {
     assert.isFalse(SettingsGroups.searching({ query: '  ', modified: false }))
   })
 
-  it('the origin switch keeps maocode’s own or the plugins’ sections, and counts each', () => {
+  it('the origin switch keeps notrecode’s own or the plugins’ sections, and counts each', () => {
     assert.deepStrictEqual(values(listed.filter(entry => SettingsGroups.inOrigin(entry, 'plugins'))), ['plugin:webmcp.settings'])
     assert.deepStrictEqual(SettingsGroups.counts(listed), { all: 4, harness: 3, plugins: 1 })
   })

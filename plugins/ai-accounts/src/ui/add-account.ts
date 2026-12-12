@@ -161,7 +161,7 @@ export class Prepare extends Command.Service<Prepare>()('add-account/Prepare', {
   )
 }
 
-/** Cancel: the prepared account and the private profile maocode made for it go; an adopted profile stays. */
+/** Cancel: the prepared account and the private profile notrecode made for it go; an adopted profile stays. */
 export class Discard extends Command.Service<Discard>()('add-account/Discard', {
   args: { account: Schema.String, close: Schema.Boolean },
   success: AddAccountMessage,
@@ -611,7 +611,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
                   h.div.class(styles.row).children(
                     h.input
                       .attr('type', 'text')
-                      .attr('placeholder', 'A private profile maocode creates')
+                      .attr('placeholder', 'A private profile notrecode creates')
                       .attr('data-add-profile', '')
                       .class(styles.nameInput)
                       .value(model.profileDir)
@@ -664,7 +664,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
             .on('input', ({ value }) => AddAccountMessage.TypedKey({ value }))
             .on('keydown', ({ key }) => (key === 'Enter' ? AddAccountMessage.PressedVerify() : undefined)),
         ),
-        h.p.class(styles.note).children("Stored in this machine's secret store. maocode keeps only its secret: reference."),
+        h.p.class(styles.note).children("Stored in this machine's secret store. notrecode keeps only its secret: reference."),
         h.button
           .attr('type', 'button')
           .attr('data-add-verify', '')
@@ -688,7 +688,7 @@ export const AddAccountDialogNoDeps = AddAccountDef.make({
                 .class(styles.note)
                 .children(
                   model.mode === 'subscription'
-                    ? "The sign-in runs in the provider's official CLI, inside this account's own private profile, and maocode never reads its tokens. Verify asks that CLI whether it is signed in and adds the account only then; Cancel removes the profile again."
+                    ? "The sign-in runs in the provider's official CLI, inside this account's own private profile, and notrecode never reads its tokens. Verify asks that CLI whether it is signed in and adds the account only then; Cancel removes the profile again."
                     : 'The key goes to the first ready secret store on this machine and is resolved on the server when a model is called. The account holds only its secret: reference and is added once that reference resolves.',
                 )
             : null,

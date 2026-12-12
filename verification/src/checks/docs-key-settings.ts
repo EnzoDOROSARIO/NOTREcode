@@ -130,7 +130,7 @@ const readPages = (options: { readonly repoRoot: string }) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = path.join(options.repoRoot, 'docs', 'catalog')
-    const names = (yield* Commands.asCheck(fs.readDirectory(directory), `cannot list ${directory}`, 'Run this from the maocode checkout.'))
+    const names = (yield* Commands.asCheck(fs.readDirectory(directory), `cannot list ${directory}`, 'Run this from the NOTREcode checkout.'))
       .filter(name => name.endsWith('.md'))
       .toSorted()
     return yield* Effect.forEach(
@@ -148,7 +148,7 @@ const readPages = (options: { readonly repoRoot: string }) =>
 const readDefaults = (options: { readonly repoRoot: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const home = yield* Commands.tempDirectory('maocode-docs-key-settings-')
+    const home = yield* Commands.tempDirectory('notrecode-docs-key-settings-')
     const result = yield* Commands.run({
       command: (yield* Host).execPath,
       args: [path.join(options.repoRoot, 'apps', 'cli', 'src', 'main.ts'), 'config', 'schema', '--json'],

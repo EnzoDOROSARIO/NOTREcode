@@ -21,7 +21,7 @@ const writeGreeter = (directory: string) =>
     yield* fs.copyFile(path.join(artifacts, 'plugins-desktop-07-anatomy.png'), path.join(directory, 'artifacts', 'greeter-desktop-1.png'))
     yield* fs.copyFile(path.join(artifacts, 'plugins-phone-07-anatomy.png'), path.join(directory, 'artifacts', 'greeter-phone-1.png'))
     yield* fs.writeFileString(
-      path.join(directory, 'maocode.plugin.json'),
+      path.join(directory, 'notrecode.plugin.json'),
       JSON.stringify({
         id: 'greeter',
         name: 'Greeter',
@@ -77,7 +77,7 @@ describe('Settings > Plugins and the first-run screen', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-plugins-' })
+          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-plugins-' })
           const source = path.join(sources, 'greeter')
           yield* writeGreeter(source)
           // The plugin these panels install runs isolated and is granted no `net`: on a host that cannot take the network

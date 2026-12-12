@@ -50,7 +50,7 @@ const openWebkit = (turns: string) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = path.resolve(import.meta.dirname, '..')
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-webkit-' })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-webkit-' })
     const home = path.join(scratch, 'home')
     const scriptFile = path.join(scratch, 'turns.json')
     yield* fs.makeDirectory(home, { recursive: true })

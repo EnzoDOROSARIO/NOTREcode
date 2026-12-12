@@ -61,7 +61,7 @@ const replayGh = (text: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gh-recorded-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gh-recorded-' })
     const printed = path.join(dir, 'merged-pr.json')
     yield* fs.writeFileString(printed, text)
     const script = path.join(dir, 'gh')

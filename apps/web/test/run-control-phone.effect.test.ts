@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { BrowserHost } from '@effect/ui/html'
-import { maocodePreset } from '@maocode/design/preset'
+import { notrecodePreset } from '@maocode/design/preset'
 import { assert, describe, it } from '@effect/vitest'
 import type { ApprovalView } from '@maocode/runtime-contracts/ui'
 import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
@@ -67,8 +67,8 @@ const sheet = await Effect.gen(function* () {
   const path = yield* Path.Path
   const file = path.resolve(import.meta.dirname, '../src/web/views/run-control-component.ts')
   const source = yield* fs.readFileString(file)
-  const extractor = createCssExtractionService({ preset: maocodePreset, matchers: ['../design/css.ts'] })
-  return createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
+  const extractor = createCssExtractionService({ preset: notrecodePreset, matchers: ['../design/css.ts'] })
+  return createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
 }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
 const rules = rulesOf(sheet)
 

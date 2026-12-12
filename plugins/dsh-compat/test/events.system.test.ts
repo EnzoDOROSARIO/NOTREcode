@@ -18,7 +18,7 @@ import { manifest as emitterManifest } from './fixtures/emitter.ts'
 
 /** The real dshfiles checkout, read-only: it holds the Cordis the fixture runs on. Without it the suite is skipped. */
 const dshfiles = `${globalThis.process.env.HOME ?? ''}/dev/dshfiles/plugins/@dshfiles`
-/** The fixture's copy of real Cordis, taken from the plugin that carries it rather than as a dependency of maocode. */
+/** The fixture's copy of real Cordis, taken from the plugin that carries it rather than as a dependency of notrecode. */
 const cordis = `${dshfiles}/policies/node_modules/@deepseek-ai/cordis`
 /** The fixture's module: copied into a package of its own, with the manifest it ships. */
 const fixtureModule = `${import.meta.dirname}/fixtures/emitter.ts`
@@ -83,7 +83,7 @@ const served = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-events-home-' }))
+    const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-events-home-' }))
     // A DSH package is a directory with package.json and its module; beside it sits its own copy of Cordis.
     const pkg = path.join(home, 'fixtures', 'emitter')
     yield* fs.makeDirectory(pkg, { recursive: true })
@@ -96,7 +96,7 @@ const served = Layer.effect(
     const imported = yield* compat.invoke(dshImport, { path: pkg, grant: ['operation:events.publish'], dryRun: true })
     assert.strictEqual(imported.installed, null, 'a dry run installs nothing')
     const generated = path.join(home, 'dsh-compat', imported.report.pluginId)
-    const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(yield* fs.readFileString(path.join(generated, 'maocode.plugin.json')))
+    const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(yield* fs.readFileString(path.join(generated, 'notrecode.plugin.json')))
     const spec = {
       id: manifest.id,
       version: manifest.version,

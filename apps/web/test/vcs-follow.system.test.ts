@@ -19,9 +19,9 @@ const phone = { width: 390, height: 844 }
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
 }
 
@@ -34,7 +34,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
 const makeRepositories = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-follow-' }))
+  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-follow-' }))
   const make = (name: string) =>
     Effect.gen(function* () {
       const folder = path.join(parent, name)
@@ -191,7 +191,7 @@ describe('the VCS graph follows the focused thread unless a repository is picked
       300_000,
     )
 
-    // R13-L (the maocode lead's decision): a server started with an explicit `--project` is read when no thread is
+    // R13-L (the NOTREcode lead's decision): a server started with an explicit `--project` is read when no thread is
     // focused, named "Server project" in the picker, which stays one click away.
     it.effect(
       'with no thread focused, a server started with --project reads that repository and labels it Server project',

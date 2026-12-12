@@ -61,7 +61,7 @@ const asAlice = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(withInv
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-side-chat-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-side-chat-' })
   return { home: path.join(root, 'home') }
 }).pipe(Effect.provide(NodeServices.layer))
 

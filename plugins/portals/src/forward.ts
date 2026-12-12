@@ -6,7 +6,7 @@ import type { PortalWsFrame } from './wire.ts'
 
 /**
  * The proxy rules every portal carrier shares: the local app must see a normal request from `127.0.0.1:<port>` whatever
- * the viewer's origin is, and maocode's own credentials must never reach it. Viewers reach the portal from a distinct
+ * the viewer's origin is, and notrecode's own credentials must never reach it. Viewers reach the portal from a distinct
  * origin (`<id>.portal.localhost` or the gateway), so a cookie set by the harness must not be replayed to the app.
  */
 
@@ -65,7 +65,7 @@ const lowerHeaders = (headers: Readonly<Record<string, string>>) => {
   return out
 }
 
-/** maocode's own cookies (`notre_portal_…` and the rest of the `notre_` family) never reach the local app. */
+/** notrecode's own cookies (`notre_portal_…` and the rest of the `notre_` family) never reach the local app. */
 const withoutNotreCookies = (cookie: string | undefined) => {
   if (cookie === undefined) return undefined
   const kept = cookie

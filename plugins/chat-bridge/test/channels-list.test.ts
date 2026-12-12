@@ -32,7 +32,7 @@ describe('the channels the bridge listens in', () => {
           const offered = (yield* kernel.invoke(chatBridgeChannelsAvailable, {})).channels
           assert.deepStrictEqual(
             offered.map(each => `${each.guildName}/${each.name}${each.added ? ' added' : ''}`),
-            ['Maocode/notrebot added', 'Maocode/links', 'Friends/general'],
+            ['Notrecode/notrebot added', 'Notrecode/links', 'Friends/general'],
           )
 
           const refused = yield* kernel.invoke(chatBridgeChannelsAdd, { channels: ['channel-2', 'channel-x'] }).pipe(Effect.flip)

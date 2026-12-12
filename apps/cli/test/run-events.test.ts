@@ -61,7 +61,7 @@ describe('a turn prints every run event the journal holds', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-run-events-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-run-events-' })
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         const scriptFile = path.join(root, 'turns.json')

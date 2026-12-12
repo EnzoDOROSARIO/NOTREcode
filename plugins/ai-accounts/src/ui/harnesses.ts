@@ -30,7 +30,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 /**
  * Settings › Harnesses as an Effect UI component: one row per harness CLI on this machine — installed, latest, who
  * installs it — with "Update all" (one plan, one confirmation) and a per-row update. It reads and writes only through
- * `harness.*`, so a Nix- or manually-installed CLI keeps its row and the step a person runs, never a button maocode
+ * `harness.*`, so a Nix- or manually-installed CLI keeps its row and the step a person runs, never a button notrecode
  * cannot honour, and nothing is updated by opening the view.
  *
  * A first read the server refuses (a paired phone with no grant) is not an error the person caused: like GitHub's and
@@ -48,7 +48,7 @@ const stateLabels = {
 
 /**
  * What the panel says above the rows. "Everything is current" is only true when every row is; a machine whose CLIs are
- * installed by something maocode does not drive gets the counts instead, so no row's step looks like an up-to-date CLI.
+ * installed by something notrecode does not drive gets the counts instead, so no row's step looks like an up-to-date CLI.
  */
 const summaryOf = (plan: HarnessUpdatePlan) => {
   const { ready, current, manual, missing } = plan.summary
@@ -450,8 +450,8 @@ export const updateQuestion = (plan: HarnessUpdatePlan, confirming: string) => {
       : [
           '',
           staying.length === 1
-            ? '1 row stays manual: maocode does not drive its installer.'
-            : `${staying.length} rows stay manual: maocode does not drive their installers.`,
+            ? '1 row stays manual: notrecode does not drive its installer.'
+            : `${staying.length} rows stay manual: notrecode does not drive their installers.`,
           ...staying.map(target => `${providerLabels[target.provider]} · ${ownerLabels[target.installOwner]}: ${target.hint}`),
         ]),
   ]
@@ -679,7 +679,7 @@ export const HarnessesNoDeps = HarnessesDef.make({
                 open,
                 label: ready || target.state === 'current' ? 'Details' : target.state === 'missing' ? 'How to install' : 'How to update',
               }),
-              // A row maocode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
+              // A row notrecode cannot drive explains itself behind its disclosure: never a button that cannot honour it.
               ready
                 ? Button(h, { props: { type: 'button', disabled: model.busy }, onPress: HarnessesMessage.ClickedUpdate({ provider: target.provider }) })
                     .attr('id', id(`update-${target.provider}`))

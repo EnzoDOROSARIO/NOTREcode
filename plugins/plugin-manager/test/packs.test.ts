@@ -347,7 +347,7 @@ describe('packs schema 2', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const first: PackDocument = {
-          format: 'maocode.pack',
+          format: 'notrecode.pack',
           schema: 2,
           name: 'ops',
           description: 'Ops.',
@@ -402,11 +402,11 @@ describe('packs schema 2', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const unknown = yield* Effect.flip(
-            kernel.invokeEncoded('packs.preview', { pack: { format: 'maocode.pack', schema: 3, name: 'future', description: 'x', plugins: [] } }),
+            kernel.invokeEncoded('packs.preview', { pack: { format: 'notrecode.pack', schema: 3, name: 'future', description: 'x', plugins: [] } }),
           )
           assert.include(JSON.stringify(unknown), 'schema')
           const broken: PackDocument = {
-            format: 'maocode.pack',
+            format: 'notrecode.pack',
             schema: 2,
             name: 'broken',
             description: 'A valid agent, then a trigger whose source config is wrong.',
@@ -457,7 +457,7 @@ describe('packs schema 2', () => {
             guard.unmapped.map(each => each.part),
             ['.claude-plugin/plugin.json userConfig', 'hooks/hooks.json'],
           )
-          assert.include(guard.unmapped[1]?.hint ?? '', 'maocode plugin')
+          assert.include(guard.unmapped[1]?.hint ?? '', 'notrecode plugin')
         }),
       })
     }).pipe(Effect.provide(NodeServices.layer)),

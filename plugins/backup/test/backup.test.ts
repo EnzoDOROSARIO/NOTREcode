@@ -57,7 +57,7 @@ const archiveFrom = (
     const database = encoder.encode('database bytes')
     const config = encoder.encode(JSON.stringify(options.config))
     const manifest = {
-      format: 'maocode-backup',
+      format: 'notrecode-backup',
       version: 1,
       createdAt: 1_700_000_000_000,
       source: { home: options.sourceHome, dataDir: `${options.sourceHome}/data`, sqlite: `${options.sourceHome}/data/notrecode.sqlite` },
@@ -130,7 +130,7 @@ describe('installation backup and restore', () => {
         )
         const manifestBytes = yield* opened.bytesOf('manifest.json')
         const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(BackupManifest))(new TextDecoder().decode(manifestBytes))
-        assert.deepInclude(manifest, { format: 'maocode-backup', version: 1 })
+        assert.deepInclude(manifest, { format: 'notrecode-backup', version: 1 })
 
         const fresh = path.join(dirs.home, '..', 'fresh')
         const preview = yield* session({

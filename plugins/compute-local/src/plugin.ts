@@ -11,11 +11,11 @@ import type { Socket } from 'effect/socket'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 
 export interface LocalComputeOptions {
-  /** Absolute Node executable that runs the worker. Default: the one running maocode. */
+  /** Absolute Node executable that runs the worker. Default: the one running notrecode. */
   readonly nodePath?: string | undefined
   /** The worker entry (`@maocode/fleet/worker-main`). Default: resolved from the installed fleet package. */
   readonly workerMain?: string | undefined
-  /** Where each machine gets its directory (blob cache, snapshots, worker.log). Default `$TMPDIR/maocode-compute`. */
+  /** Where each machine gets its directory (blob cache, snapshots, worker.log). Default `$TMPDIR/notrecode-compute`. */
   readonly homeRoot?: string | undefined
   /** What a local machine is billed at, for budgets (micro-dollars per hour). Default 0. */
   readonly costMicrosPerHour?: number | undefined
@@ -55,7 +55,7 @@ const makeLocal = Effect.fn('compute-local setup')(function* (
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const temporary = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
-  const homeRoot = options.homeRoot ?? path.join(temporary, 'maocode-compute')
+  const homeRoot = options.homeRoot ?? path.join(temporary, 'notrecode-compute')
   const pluginScope = yield* Effect.scope
   // One scope per running worker: closing it stops the worker (fiber interrupted, or process group killed).
   const running = new Map<string, Scope.Closeable>()

@@ -47,7 +47,7 @@
     "happy-dom": "catalog:",
     "jsqr": "1.4.0"
   },
-  "maocode": {
+  "notrecode": {
     "id": "relay",
     "cli": [
       {

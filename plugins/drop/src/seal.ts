@@ -56,7 +56,7 @@ export const seal = (options: {
     if (recipientRaw === undefined || recipientRaw.length !== 32)
       return yield* invalid(
         'the recipient key is not a base64url X25519 public key',
-        'Ask the recipient to register again (`drop.keys.register` runs when they open maocode on that device).',
+        'Ask the recipient to register again (`drop.keys.register` runs when they open notrecode on that device).',
       )
     const agreement = yield* KeyAgreement.KeyAgreement
     const random = yield* SecureRandom.SecureRandom

@@ -74,7 +74,7 @@ describe('criterion 11: the same contracts on a VPS and on Cloudflare Durable Ob
           cwd: deploy,
           env: { NOTRECODE_HOME: vpsHome.home, NOTRECODE_SECRET_VPS: 'vps-token' },
         })
-        const vpsUrl = /listening on (http:\/\/[^\s)]+)/.exec(yield* vps.waitFor(/maocode VPS listening on http/))?.[1] ?? ''
+        const vpsUrl = /listening on (http:\/\/[^\s)]+)/.exec(yield* vps.waitFor(/notrecode VPS listening on http/))?.[1] ?? ''
 
         // Cloudflare: the same bundle a deploy ships, in local workerd with Durable Object SQLite. Built into a directory
         // this test owns (wrangler attaches every file next to a no_bundle script, and deploy's own test rebuilds dist/).

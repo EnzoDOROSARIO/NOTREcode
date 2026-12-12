@@ -7,7 +7,7 @@ import { DshNaming } from './naming.ts'
  * DSH profiles (`~/.dsh/profiles/<name>/`) are Cordis Loader trees: `cordis.yml` holds the base rows and
  * `cordis.patch.yml` the user's patch layer (id-targeted overrides, disables, `insert` lists; `!!js` expressions). A
  * plugin package ships its own `cordis.patch.yml` with the rows it inserts or disables. This composes those layers the
- * way DSH documents them, for the rows that matter to maocode: which packages load, enabled or not, with which config.
+ * way DSH documents them, for the rows that matter to notrecode: which packages load, enabled or not, with which config.
  */
 
 /** A `!!js` expression: evaluated by DSH at boot; here it stays text and the row is reported as dynamic. */
@@ -39,7 +39,7 @@ type RowValue = typeof RowValue.Type
 interface LoaderRow {
   readonly id: string
   readonly name: string
-  /** `true`/`false`, or `dynamic` when a `!!js` expression decides at DSH boot (maocode treats it as enabled). */
+  /** `true`/`false`, or `dynamic` when a `!!js` expression decides at DSH boot (notrecode treats it as enabled). */
   readonly disabled: boolean | 'dynamic'
   readonly config: RowValue
 }
@@ -120,7 +120,7 @@ const dynamicKeysOf = (value: RowValue | undefined, prefix = ''): ReadonlyArray<
 }
 
 /**
- * Native DSH packages whose behavior a maocode built-in already owns: a profile row loading one maps onto that built-in
+ * Native DSH packages whose behavior a notrecode built-in already owns: a profile row loading one maps onto that built-in
  * instead of an import (unknown natives are skipped with a hint to port them).
  */
 interface NativeEquivalents {
@@ -192,7 +192,7 @@ const packagePatch = Effect.fn('dsh package patch read')(function* (options: { r
   return { entry: own?.id ?? null, disables, others: inserted.filter(row => row.name !== options.packageName).map(row => row.name) }
 })
 
-/** Each composed row mapped onto maocode. */
+/** Each composed row mapped onto notrecode. */
 const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profile: string; readonly pluginsRoot: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -205,7 +205,7 @@ const plan = Effect.fn('dsh profile plan')(function* (options: { readonly profil
       return Effect.succeed({
         ...common,
         action: 'skip',
-        target: 'a native DSH package with no maocode equivalent yet: port it with the migrate-dsh-plugin skill',
+        target: 'a native DSH package with no notrecode equivalent yet: port it with the migrate-dsh-plugin skill',
       })
     const directory = path.join(options.pluginsRoot, DshNaming.shortName(row.name))
     return fs.exists(path.join(directory, 'package.json')).pipe(

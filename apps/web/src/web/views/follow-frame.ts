@@ -97,7 +97,7 @@ const anchorOf = (spot: FollowTagSpot) => {
 }
 
 /** The drag data type the tag carries: the drop on the frame is the tag being put down. */
-export const followTagDrag = 'application/x-maocode-follow-tag'
+export const followTagDrag = 'application/x-notrecode-follow-tag'
 
 /** A spot's fraction as the percentage the tag is drawn at: `0.25` reads `25%`. */
 const percent = (fraction: number) => `${Number((fraction * 100).toFixed(2))}%`

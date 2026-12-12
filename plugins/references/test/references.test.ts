@@ -41,7 +41,7 @@ const makeRepository = (at: string, content: string) =>
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-references-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-references-' }))
   const docs = path.join(root, 'docs')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(docs)
@@ -85,7 +85,7 @@ describe('references: operations', () => {
       const documentsFor = (thread: string) =>
         Effect.flatMap(makeKernel(plugins(paths.clones, paths.root)), kernel =>
           kernel.invoke(instructionsResolve, { cwd: paths.project }).pipe(withInvocation(inThread(thread))),
-        ).pipe(Effect.map(resolved => resolved.documents.filter(document => document.path.startsWith('maocode:references/'))))
+        ).pipe(Effect.map(resolved => resolved.documents.filter(document => document.path.startsWith('notrecode:references/'))))
 
       yield* Effect.gen(function* () {
         const kernel = yield* makeKernel(plugins(paths.clones, paths.root))

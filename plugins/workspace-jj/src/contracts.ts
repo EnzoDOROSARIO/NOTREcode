@@ -24,7 +24,7 @@ const SnapshotMessage = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLe
  */
 const Trailers = Schema.optionalKey(Schema.Array(Trailer).check(Schema.isMaxLength(16))).annotate({
   description:
-    'Git-style trailers to append to the commit description, for example `[{ key: "Maocode-Thread", value: "notre://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated.',
+    'Git-style trailers to append to the commit description, for example `[{ key: "Notrecode-Thread", value: "notre://k/thread/t" }]`. Idempotent: a trailer already present is replaced, never duplicated.',
 })
 
 /** The version control system of one member repository. */

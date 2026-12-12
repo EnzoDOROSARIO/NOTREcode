@@ -104,7 +104,7 @@ type SharedChangeStream = Stream.Stream<SharedChange, SharedEventRefused>
  * empty, so a plugin that registers nothing behaves exactly as before, and the reference is what lets a plugin ship a
  * topic without adding an operation for it.
  */
-export const SharedEventSources = Context.Reference<ReadonlyArray<SharedEventSource>>('maocode/federation/SharedEventSources', {
+export const SharedEventSources = Context.Reference<ReadonlyArray<SharedEventSource>>('notrecode/federation/SharedEventSources', {
   defaultValue: () => [],
 })
 

@@ -1,6 +1,6 @@
-# maocode
+# NOTREcode
 
-Plugin-first coding and multi-agent harness. Every piece of business logic is an operation that plugins replace, guard, decorate or observe. Read [README.md](README.md) and [plans/README.md](plans/README.md) before architectural work; the plans hold the status-tagged decisions. The global contract (`~/.dsh/AGENTS.md`) holds harness-neutral defaults; this file holds maocode rules.
+Plugin-first coding and multi-agent harness. Every piece of business logic is an operation that plugins replace, guard, decorate or observe. Read [README.md](README.md) and [plans/README.md](plans/README.md) before architectural work; the plans hold the status-tagged decisions. The global contract (`~/.dsh/AGENTS.md`) holds harness-neutral defaults; this file holds notrecode rules.
 
 ## Baseline rules
 
@@ -33,14 +33,14 @@ Never guess a command, a group or a flag from memory: ask the CLI, which reads i
 6. **Hot reload is make-before-break and reversible.** Build and validate the next generation, swap, drain the old one. Never tear down a plugin before its replacement is live. Every loaded plugin version is recorded by content hash; a version that throws defects during probation is reverted automatically, and `plugins.revert` restores any earlier version, also after a restart. Durable runs pin their plan; guards always come from the current generation.
 7. **The fast path stays fast.** An operation nobody extends compiles to its implementation. Do not add mandatory persistence, RPC or spans to every call; make them contributions or opt-in.
 8. **State machines and actors use XState v6** (beta is accepted), on the server and in the client. Effect owns effects, resources and concurrency; XState owns explicit lifecycles.
-9. **The web UI is Effect UI** (`@effect/ui`, `@effect/ui-kit`), as a plugin: the shell is one Effect UI root (`apps/web/src/web/shell/root.ts`, [plans/30-effect-ui.md](plans/30-effect-ui.md)) and every view is a component or a part of it. Reuse `@effect/ui-kit` components before writing framework code. Web styling uses YumCSS with the maocode preset (typed `css()` next to each view, tokens only, one atomic stylesheet; see [apps/web/README.md](apps/web/README.md#styling-a-view)).
+9. **The web UI is Effect UI** (`@effect/ui`, `@effect/ui-kit`), as a plugin: the shell is one Effect UI root (`apps/web/src/web/shell/root.ts`, [plans/30-effect-ui.md](plans/30-effect-ui.md)) and every view is a component or a part of it. Reuse `@effect/ui-kit` components before writing framework code. Web styling uses YumCSS with the NOTREcode preset (typed `css()` next to each view, tokens only, one atomic stylesheet; see [apps/web/README.md](apps/web/README.md#styling-a-view)).
 
 ## Adopt, port or build
 
 Choose one and say why:
 
 1. **Adopt** an existing library or Effect primitive when it covers the need. Do not reinvent Effect (`Layer`, `Scope`, `Stream`, `Schedule`, `ExecutionPlan`, `effect/workflow`, `effect/rpc`).
-2. **Port** when an existing project does the hard part: `~/dev/dshfiles` (the user's DSH plugins), the DSH/Cordis checkout, `~/.references/opencode`, `~/.references/t3code`, `~/.references/codex`. Keep license and provenance; reimplement against maocode contracts.
+2. **Port** when an existing project does the hard part: `~/dev/dshfiles` (the user's DSH plugins), the DSH/Cordis checkout, `~/.references/opencode`, `~/.references/t3code`, `~/.references/codex`. Keep license and provenance; reimplement against notrecode contracts.
 3. **Build** when a port carries more debt than the feature is worth.
 
 Verify against the installed version, not a README: read `node_modules/<pkg>` types and the matching reference checkout (`~/.references/effect-4.1.0` for Effect).
@@ -49,7 +49,7 @@ Verify against the installed version, not a README: read `node_modules/<pkg>` ty
 
 Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the decision test apply to every change. The rules below are the concrete product requirements that follow from them. A change that breaks one needs the user's explicit agreement.
 
-1. **Everything is a plugin**, on the same public API as third-party code: agent loop, storage, UI, CLI commands, transports. Every visible web UI and TUI region is a named slot or part a plugin can fill, reorder or replace. Any plugin, and any combination of plugins, can be disabled and maocode still boots and stays usable on every surface (CLI, web, TUI, MCP): degraded is fine, broken is not. This is how we prove everything is truly a plugin.
+1. **Everything is a plugin**, on the same public API as third-party code: agent loop, storage, UI, CLI commands, transports. Every visible web UI and TUI region is a named slot or part a plugin can fill, reorder or replace. Any plugin, and any combination of plugins, can be disabled and notrecode still boots and stays usable on every surface (CLI, web, TUI, MCP): degraded is fine, broken is not. This is how we prove everything is truly a plugin.
 2. **Everything is configurable.** Behavior is an operation plugins and config can replace, guard, decorate or observe; options have a Schema, sensible defaults and are switchable per installation, project, thread or plugin.
 3. **Everything exposed is exposed on every channel.** An operation a plugin marks as exposed is, from that one declaration, a tool for agents and other plugins, an MCP tool on the built-in MCP server, a `notre` CLI command (flags generated from its Schema, with completions) and a web palette action. Never wire a capability to one channel only.
 4. **Plugins are effortless to manage, inside and outside the harness.** Add, install, configure, enable, disable, update, revert and remove a plugin (or a plugin pack) from the CLI, the web UI, an agent tool, or by editing files on disk; each path shows what changed. The harness and each plugin that needs setup have a guided onboarding (accounts, keys, first project), modeled on t3code, Claude Code, Codex and dshfiles.
@@ -63,7 +63,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 12. **The UI is a thin view.** No business logic lives in a view; everything shown is an operation's result and everything done is a command. Each user-visible action in the web UI and the TUI is a typed, Schema-described command that runs deterministically, and the resulting UI state is readable as data. Keys, clicks and palette rows are bindings to those commands; WebMCP, the TUI MCP, replay, tests and other plugins drive the UI through the same commands, never through simulated input. Decisions that belong to a person (approve, deny, send) stay human-only.
 13. **Nothing outlives its owner.** Every process, worktree, server or file an agent, test or run starts names its owner and is cleaned up.
 14. **Long and remote jobs resume by default.** They survive machine or provider crashes and resume without repeating side effects.
-15. **One concern, one system.** When two parts of maocode do the same job (a formatter, a runner, a renderer, a registry), they share one implementation; a second one needs a written reason.
+15. **One concern, one system.** When two parts of NOTREcode do the same job (a formatter, a runner, a renderer, a registry), they share one implementation; a second one needs a written reason.
 16. **Declared as data, generic when undeclared.** A plugin declares what it adds (panel kinds, slot items, tool rows, mention chips, status items, command renderings) as data next to its operations; anything nobody declares gets a generic rendering, never a hard-wired special case in the shell, the CLI or the TUI.
 17. **History is kept, not rewritten.** Editing forks, deleting is an explicit opt-in, retention is opt-in, and a destructive call made without its opt-in returns a preview of what it would do and changes nothing.
 18. **Tests and experiments never touch live data.** Tests, checks, conformance runs, QA sessions and agents' experiments run on a scratch home and an ephemeral port, unless the user named the live installation.
@@ -71,7 +71,7 @@ Read [PRINCIPLES.md](PRINCIPLES.md): the five axioms, their corollaries and the 
 
 ## Pre-release: break freely, delete dead code
 
-maocode has no users yet. Until the first public release, a change does not keep backward compatibility: rename, reshape or remove an API, an operation, a setting, a stored format or a plugin contract in place, migrate every caller in the same change, and delete the old path. No compatibility shims, deprecation windows, aliases for old names or "v1" fallbacks. Dead code (unused exports, unreachable branches, superseded modules, stale flags) is deleted when found, not marked. The owner decides when this rule ends.
+notrecode has no users yet. Until the first public release, a change does not keep backward compatibility: rename, reshape or remove an API, an operation, a setting, a stored format or a plugin contract in place, migrate every caller in the same change, and delete the old path. No compatibility shims, deprecation windows, aliases for old names or "v1" fallbacks. Dead code (unused exports, unreachable branches, superseded modules, stale flags) is deleted when found, not marked. The owner decides when this rule ends.
 
 ## Writing plugins
 
@@ -83,7 +83,7 @@ maocode has no users yet. Until the first public release, a change does not keep
 6. Credentials are stored as references (`secret:ALIAS`), resolved server-side, never sent to a client or a remote worker by default.
 7. Repeated panel instances keep their own presentation state: two panels of the same view have independent filters, sort, layout and scroll. A new panel kind ships with a test that opens two instances and changes one without touching the other.
 8. Web UI: shareable navigation, selection, filters, sorting and search use the typed URL-state API ([\`apps/web/src/web/url-state.ts\`](apps/web/src/web/url-state.ts)); drafts, secrets and transient state stay out of URLs.
-9. **Borrow good UX before inventing it.** A UI addition or change the owner did not decide explicitly starts from how good related software does it (DSH/dshfiles first, then Linear, Notion, Raycast, VS Code, GitHub, Figma, Arc…): name the references and what you took in the change description, then build the best version for maocode. Keep the flat visual scale (owner, 2026-12-11): 3 px rows and chips, 4 px controls, 6 px at most for popovers, menus and dialogs, no corner on sections and lists, one container level (no bordered box inside another), quiet borders, no pill-everything look. A screenshot you looked at proves the screen renders, not that it is good: a new or redesigned screen lands after the `replicate-best` visual council scores it next to its references (median ≥ 8), and a port from DSH/dshfiles is held to the same bar.
+9. **Borrow good UX before inventing it.** A UI addition or change the owner did not decide explicitly starts from how good related software does it (DSH/dshfiles first, then Linear, Notion, Raycast, VS Code, GitHub, Figma, Arc…): name the references and what you took in the change description, then build the best version for notrecode. Keep the flat visual scale (owner, 2026-12-11): 3 px rows and chips, 4 px controls, 6 px at most for popovers, menus and dialogs, no corner on sections and lists, one container level (no bordered box inside another), quiet borders, no pill-everything look. A screenshot you looked at proves the screen renders, not that it is good: a new or redesigned screen lands after the `replicate-best` visual council scores it next to its references (median ≥ 8), and a port from DSH/dshfiles is held to the same bar.
 
 ## Effect
 
@@ -132,7 +132,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 4. `self-improve` — a retro over the friction the self-improve plugin recorded.
 5. `ux-patterns`, `unslop`, `emil-design-eng`, `break-ui`, `mobile-native`, `learn-taste` — web UI work, after [apps/web/DESIGN.md](apps/web/DESIGN.md); `ux-patterns` is the borrowed-behaviour checklist (optimistic writes and undo, command menu, keyboard, empty and error states, loading).
 6. `animate`, `review-animations`, `remove-animations`, `animation-performance` — adding, reviewing or removing motion in the web UI.
-7. `verify-maocode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
+7. `verify-notrecode` — proving a change on the running app: one scripted scratch instance (no tokens), CLI and browser evidence, the feature map of existing evidence.
 8. `quality-session` — a real-user QA pass on one surface (CLI, web, TUI, remote) and host (macOS, Linux over ssh or a DSH remote thread, Mac against a Linux server) on a scratch home, written up as a ranked report and the cheapest fixes; before a release, or once enough user-facing changes landed since the last report.
 9. `plan-and-delegate` — large multi-agent work: a read-only planner, cheap executors in their own workspaces, one integrator per parallel batch, the landing checklist and a periodic audit.
 10. `traces-first` — something slow, failing or hanging: read `notre traces list` or `runs.inspect` before editing code; the span names the owner.
@@ -144,7 +144,7 @@ Load the matching project skill from `.agents/skills/` before the work it covers
 16. `replicate-best` — before building or redesigning any panel, page, dashboard or flow: study the best existing software for that exact need, replicate it, compare side by side.
 17. `ask-rephrased` — validating or improving anything of ours that is weak: describe the need neutrally (never our version), ask agents and the other lead which software solved it best, fold the answers in.
 18. `ask-council` — a multi-model council (Opus, Astra, DeepSeek Flash) as read-only subagents to review or debate code, a design or a decision over rounds.
-19. `blind-council` — an outside read of maocode: a "Harness X" snapshot with agent files and plans removed, one seat set per question through the official CLIs, answers verbatim, every claim verified on main before acting.
+19. `blind-council` — an outside read of notrecode: a "Harness X" snapshot with agent files and plans removed, one seat set per question through the official CLIs, answers verbatim, every claim verified on main before acting.
 
 Shared skills in `~/.agents/skills/` cover the harness-neutral work: `focused-validation`, `bug-investigation`, `antislop`, `verification-skill`, `complete-plan`, `jj-recover`.
 

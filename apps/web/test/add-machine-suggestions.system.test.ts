@@ -74,7 +74,7 @@ describe('web: Add a machine… suggestions', () => {
             assert.strictEqual(yield* Effect.promise(() => page.locator('[data-machine-address]').inputValue()), 'http://box-b.tail0000.ts.net:7340')
             // Owner round 35 #1: the test's checks, one per line. This run's own kernel is a `notre serve` that answers.
             const kernel = yield* Effect.promise(() =>
-              page.evaluate(() => `http://${new URL(document.querySelector('meta[name="maocode-ws"]')?.getAttribute('content') ?? '').host}`),
+              page.evaluate(() => `http://${new URL(document.querySelector('meta[name="notrecode-ws"]')?.getAttribute('content') ?? '').host}`),
             )
             yield* Effect.promise(() => page.locator('[data-machine-address]').fill(kernel))
             // Enter tests the address typed now, replacing the box-b test still trying.

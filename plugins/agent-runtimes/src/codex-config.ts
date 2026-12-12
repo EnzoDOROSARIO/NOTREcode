@@ -19,7 +19,7 @@ const codexGatewayArgs = (gateway: McpGatewayServer | null | undefined) => {
 
 /**
  * The `-c` overrides a Codex turn runs with, the same for `codex exec` and `codex app-server` (both read root-level
- * overrides): maocode's MCP server for this run and the turn's reasoning effort.
+ * overrides): notrecode's MCP server for this run and the turn's reasoning effort.
  */
 export const codexConfigArgs = (input: {
   readonly gateway: McpGatewayServer | null | undefined

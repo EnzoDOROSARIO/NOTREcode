@@ -48,7 +48,7 @@ describe('the guide’s hello plugin, installed', () => {
           assert.include(listed, '"destructive":true')
           const preview = yield* kernel.invoke(packsPreview, {
             pack: {
-              format: 'maocode.pack',
+              format: 'notrecode.pack',
               schema: 2,
               name: 'hello-pack',
               description: 'Hello, preconfigured.',

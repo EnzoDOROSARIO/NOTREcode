@@ -36,7 +36,7 @@ leave a live portal behind.
 1. **Loopback only.** The target host is `127.0.0.1`, never a caller-chosen host. Ports are `1024`–`65535`.
 2. **Probed first.** `portals.open` establishes a TCP connection to `127.0.0.1:<port>` (1 s timeout) and closes it at
    once. Nothing listening → `PortalRefused` with `reason: 'not-listening'` and the port in the message.
-3. **Never maocode's own ports.** The runtime passes `reservedPorts` (its server and transport listeners); opening one is
+3. **Never notrecode's own ports.** The runtime passes `reservedPorts` (its server and transport listeners); opening one is
    refused with `reason: 'reserved'` before any probe runs.
 4. **Processes.** Without a port, `portals.open { process, portName? }` resolves through `processes.list`
    (`ports[portName]`, the first exported port when `portName` is omitted). Processes not loaded or no such process →
@@ -166,7 +166,7 @@ participant, for the members-off fallback) and `now` (a test clock) are plugin o
 
 1. open probes the port and records the default 8 hour TTL;
 2. a closed port is `not-listening`;
-3. a reserved port is `reserved` (never maocode's own server);
+3. a reserved port is `reserved` (never notrecode's own server);
 4. `TestClock` past `expiresAt` makes `connect` `expired`, and `list` marks it;
 5. `close` without `confirm: true` is an `InvalidInput`, and closing twice is idempotent;
 6. a participant without a members grant is `forbidden`;
@@ -202,12 +202,12 @@ Each guard was removed once to prove its test can fail (2026-11-26, this workspa
 ## Provenance
 
 The behavior is modeled on [Amp Portals](https://ampcode.com/docs/orbs/portals) (authenticated per-port URLs scoped to
-thread access, explicit expiry) and its runner portals, reimplemented on maocode operations, the kernel's own approval issuer and the members guard; no central server, and a
+thread access, explicit expiry) and its runner portals, reimplemented on NOTREcode operations, the kernel's own approval issuer and the members guard; no central server, and a
 public link is opt-in through the person's own tunnel command.
 
 `pnpm exec vitest run plugins/portals/test/gateway.test.ts` proves the browser gateway end to end against a real HTTP app
 and real `fetch` calls: a guest ticket buys an `HttpOnly` cookie once (a second use is 401), the page reaches the local
-app with the viewer kind and none of maocode's cookies, an expired portal answers 410, and a viewer whose thread grant
+app with the viewer kind and none of NOTREcode's cookies, an expired portal answers 410, and a viewer whose thread grant
 went away answers 403 on its next request.
 
 `pnpm exec vitest run plugins/portals/test/attach.test.ts` proves attach over a real loopback relay and a real paired

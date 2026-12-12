@@ -57,7 +57,7 @@ describe('the shipped bundle’s entry chunk', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-entry-chunk-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-entry-chunk-' })
           const dist = path.join(scratch, 'dist')
           // The shipped build, not a second bundler configuration beside it: `--no-binaries` stops before Bun compiles
           // the same file, and `--no-web` skips embedding the UI map this check does not read.

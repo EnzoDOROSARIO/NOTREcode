@@ -18,7 +18,7 @@ panels have header slots").
 
 ## Table
 
-| Element                                      | Best                                                   | maocode before                                                         | Verdict                                                                                                                    |
+| Element                                      | Best                                                   | notrecode before                                                       | Verdict                                                                                                                    |
 | -------------------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Actions declared as data, drawn by the frame | VS Code `menus`                                        | Each view hand-draws `PanelParts.header` actions; nothing in a sidebar | Copy: `PanelKind.actions` (title, icon, page command, input, `primary`)                                                    |
 | Inline vs overflow                           | VS Code `navigation` group                             | —                                                                      | Copy: `primary` inline in declared order up to the bar's budget (strip 3, sidebar 2, phone 1), rest first in the bar's `⋯` |
@@ -30,11 +30,11 @@ panels have header slots").
 
 ## Decision and opinions
 
-1. maocode lead (`r29-panel-header-actions`, 2026-12-05): yes to icon buttons in the sidebar bar before `⋯`, always
+1. notrecode lead (`r29-panel-header-actions`, 2026-12-05): yes to icon buttons in the sidebar bar before `⋯`, always
    visible, `primary` decides inline, a disabled action stays visible with its reason; no hover variant. Idea: every view
    action gets a palette row and an optional key scoped to the focused panel (VS Code `when: focusedView`), shown in its
    tip. Not built in the demo.
-2. The owner liked both layouts; decided with the maocode lead (2026-12-05): a mix. One declaration (same actions,
+2. The owner liked both layouts; decided with the NOTREcode lead (2026-12-05): a mix. One declaration (same actions,
    order, `primary`, ⋯ overflow) feeds both: (B) the view's own title row in the main area and on a phone, (A) the
    sidebar's title bar when the panel sits in a sidebar. The frame picks from where the panel sits now, not a setting.
 

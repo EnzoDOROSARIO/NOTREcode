@@ -457,7 +457,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           if (reservedPorts.has(port))
             return yield* refused(
               'reserved',
-              `port ${port} belongs to maocode's own server or transport`,
+              `port ${port} belongs to NOTREcode's own server or transport`,
               "Open the portal on the app's dev server port instead: `notre portals open <thread> --port <dev port>`.",
             )
           const ttlSeconds = input.ttlSeconds ?? settings.defaultTtlSeconds
@@ -945,7 +945,7 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
                   refused(
                     'invalid',
                     'this installation has no key yet, so it cannot attach as a paired installation',
-                    'Run any maocode command once so the installation key is created, then retry `notre portals attach`.',
+                    'Run any notrecode command once so the installation key is created, then retry `notre portals attach`.',
                   ),
                 )
               : attachPortal({ socket: webSocket, identity: attachIdentity, carriers: attachCarriers })(input).pipe(

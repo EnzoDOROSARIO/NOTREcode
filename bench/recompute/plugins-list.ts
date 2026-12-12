@@ -19,7 +19,7 @@ const median = (values: Array<number>) => Math.round((values.toSorted((left, rig
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugins-list-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plugins-list-' })
   const client = connectLocal({ home: path.join(root, 'home'), project: path.resolve(project), scripted: [], config: true })
   const timings = { 'plugins.list': new Array<number>(), 'onboarding.status': new Array<number>() }
   yield* Effect.ensuring(

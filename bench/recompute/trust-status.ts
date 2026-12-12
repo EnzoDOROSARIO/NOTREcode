@@ -26,7 +26,7 @@ const round = (value: number) => Math.round(value * 100) / 100
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-trust-bench-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-trust-bench-' })
   const trust = yield* makeProjectTrust({ home, policy: { default: 'ask', reaskOnChange: true } })
   const first = yield* trust.status(project)
   const sequential: Array<number> = []

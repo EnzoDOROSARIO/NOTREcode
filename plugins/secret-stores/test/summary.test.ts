@@ -3,13 +3,13 @@ import { secretStoreSummary } from '../src/plugin.ts'
 
 /**
  * `notre doctor`'s secrets line named the store twice on macOS: "new keys go to the macOS keychain (the macOS keychain
- * (service maocode-…))", because the probe's location already starts with the backend's own label.
+ * (service notrecode-…))", because the probe's location already starts with the backend's own label.
  */
 describe('the doctor line naming where a new key goes', () => {
   it('does not repeat a location that already names the backend', () => {
     assert.strictEqual(
-      secretStoreSummary('the macOS keychain', 'the macOS keychain (service maocode-6945ccc0)'),
-      'new keys go to the macOS keychain (service maocode-6945ccc0)',
+      secretStoreSummary('the macOS keychain', 'the macOS keychain (service notrecode-6945ccc0)'),
+      'new keys go to the macOS keychain (service notrecode-6945ccc0)',
     )
   })
 

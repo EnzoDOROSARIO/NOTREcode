@@ -149,9 +149,9 @@ export const EvalsOptions = Schema.Struct({
   tasks: Schema.optionalKey(Schema.Array(EvalTask)).annotate({
     description: 'The tasks every eval runs, replacing the built-in set whole. Unset: the built-in tasks.',
   }),
-  /** How a run starts maocode in its scratch home: `notre` on PATH by default. */
+  /** How a run starts notrecode in its scratch home: `notre` on PATH by default. */
   cli: Schema.optionalKey(Schema.Struct({ command: Schema.NonEmptyString, args: Schema.Array(Schema.String) })).annotate({
-    description: 'The command and arguments a run starts maocode with in its scratch home. Default: `notre` on PATH.',
+    description: 'The command and arguments a run starts notrecode with in its scratch home. Default: `notre` on PATH.',
   }),
   /** Where runs make their scratch directories; default: the system temporary directory. */
   scratchRoot: Schema.optionalKey(Schema.NonEmptyString).annotate({

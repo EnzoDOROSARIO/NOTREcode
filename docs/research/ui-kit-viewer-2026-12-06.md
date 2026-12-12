@@ -27,7 +27,7 @@ References studied first (replicate-best), then built as `plugins/ui-kit`.
 
 ## Element by element
 
-| Element                    | Best at it             | maocode before                            | Verdict                                                                                |
+| Element                    | Best at it             | notrecode before                          | Verdict                                                                                |
 | -------------------------- | ---------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
 | Sidebar of sections        | shadcn                 | `/?gallery`: one long page, no navigation | Copy: token groups, then components by group, with counts                              |
 | Search                     | Panda, shadcn          | none                                      | Copy: one filter over component words and token name, variable, value                  |
@@ -41,7 +41,7 @@ References studied first (replicate-best), then built as `plugins/ui-kit`.
 | State in the URL           | Ladle                  | none                                      | Copy: search, item, scheme, theme, width per panel (`PanelUrl`)                        |
 | Controls (live props)      | Ladle, Histoire        | none                                      | Skip for now: examples are fixed variants; a props editor needs a Schema per component |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. Components declare examples as data next to themselves, and a check fails when a shared component has none.
 2. The same catalog is an operation (`kit.catalog`), so an agent picks a component, a variant or a token by query.

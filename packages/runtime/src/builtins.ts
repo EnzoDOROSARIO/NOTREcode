@@ -9,7 +9,7 @@ import type { DecisionRing, UsageStore } from '@maocode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { distributionProfile, invalidConfig, type MaocodeConfig, participantKinds, RuntimeConfig } from './config.ts'
+import { distributionProfile, invalidConfig, type NotrecodeConfig, participantKinds, RuntimeConfig } from './config.ts'
 import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
 import { resolveSetting } from './config-resolve.ts'
 import { ConfigStore } from './config-store.ts'
@@ -348,7 +348,7 @@ const StoredRoutingConfig = Schema.Struct({ channels: Schema.optionalKey(Schema.
  * so the router must not decide one the installation never installed; an explicit `channels` list in the routing config
  * still wins, narrower or wider.
  */
-const installedNotificationChannels = (config: MaocodeConfig): ReadonlyArray<string> => {
+const installedNotificationChannels = (config: NotrecodeConfig): ReadonlyArray<string> => {
   const inbox = Option.getOrUndefined(Schema.decodeUnknownOption(InboxConfig)(config.plugins.builtin.inbox?.config ?? {}))
   const desktop = config.plugins.builtin['notification-os']?.enabled === true
   return [...(desktop ? ['desktop'] : []), ...(inbox?.webPush === undefined ? [] : ['push']), inAppNotificationChannel]
@@ -360,7 +360,7 @@ const installedNotificationChannels = (config: MaocodeConfig): ReadonlyArray<str
  * shipped, and the plugin stays replaceable (a third-party router gets the same question, not a fork of the answer). A
  * config the router would refuse passes through untouched, so its own decoder still names the invalid field.
  */
-const builtinConfig = (entry: BuiltinPlugin, config: MaocodeConfig): Schema.Json => {
+const builtinConfig = (entry: BuiltinPlugin, config: NotrecodeConfig): Schema.Json => {
   const stored = config.plugins.builtin[entry.id]?.config ?? {}
   if (entry.id !== 'notification-routing') return stored
   const explicit = Option.getOrUndefined(Schema.decodeUnknownOption(StoredRoutingConfig)(stored))
@@ -970,7 +970,7 @@ export const builtinPlugins: ReadonlyArray<BuiltinPlugin> = fromDistribution({ d
  */
 export const resolveBuiltins = (options: {
   readonly builtins: ReadonlyArray<BuiltinPlugin>
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   /**
    * Keep only these of the enabled entries, plus what they require: the CLI's one-shot query boot. An id the config
    * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.

@@ -5,7 +5,7 @@ import { DshNaming } from './naming.ts'
 import type { DshPackage } from './package.ts'
 import { Schemastery } from './schemastery.ts'
 
-/** Where a Cordis service maocode does not provide lives in maocode, for the recovery hint. */
+/** Where a Cordis service notrecode does not provide lives in NOTREcode, for the recovery hint. */
 interface ServiceEquivalents {
   readonly [service: string]: string
 }
@@ -40,8 +40,8 @@ const runtimeServices = new Set(['Service', 'Event', 'cordisInspect', 'loader', 
 const serviceRow = (name: string, required: boolean): SkippedRow => ({
   kind: 'service',
   name,
-  reason: `${required ? 'required' : 'optional'} Cordis service maocode does not provide${
-    serviceEquivalents[name] === undefined ? '' : `; the maocode equivalent is ${serviceEquivalents[name]}`
+  reason: `${required ? 'required' : 'optional'} Cordis service notrecode does not provide${
+    serviceEquivalents[name] === undefined ? '' : `; the NOTREcode equivalent is ${serviceEquivalents[name]}`
   }${required ? '' : ': the features that need it stay off'}`,
 })
 
@@ -71,7 +71,7 @@ const clientRow = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
         kind: 'client',
         name: file.slice(pkg.root.length + 1),
         reason:
-          'React client half (DSH slots, settings pages, composer actions): not mounted. maocode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
+          'React client half (DSH slots, settings pages, composer actions): not mounted. NOTREcode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
       },
     ],
   })
@@ -80,7 +80,7 @@ const patchRows = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
   pkg.disables.map(id => ({
     kind: 'patch',
     name: id,
-    reason: `its cordis.patch.yml disables the native DSH row ${id}; maocode has no Loader rows, the matching built-in stays as configured`,
+    reason: `its cordis.patch.yml disables the native DSH row ${id}; notrecode has no Loader rows, the matching built-in stays as configured`,
   }))
 
 /** Builds the user-facing report: every registration mapped or skipped with a reason, and the next step. */
@@ -164,12 +164,12 @@ export const buildReport = (input: ReportInput): DshReport => {
     ...runner.commands.map((name): SkippedRow => ({
       kind: 'command',
       name,
-      reason: 'DSH slash command: not carried; a maocode command is an exposed operation',
+      reason: 'DSH slash command: not carried; a notrecode command is an exposed operation',
     })),
     ...runner.prompts.map((name): SkippedRow => ({
       kind: 'prompt',
       name,
-      reason: 'system prompt section: not carried; maocode adds context through agent.context contributions',
+      reason: 'system prompt section: not carried; notrecode adds context through agent.context contributions',
     })),
     ...runner.connection.map((name): SkippedRow => ({
       kind: 'api',
@@ -182,7 +182,7 @@ export const buildReport = (input: ReportInput): DshReport => {
       .map((name): SkippedRow => ({
         kind: 'event',
         name,
-        reason: 'listens for a DSH event no maocode plugin emits; the reaction never runs',
+        reason: 'listens for a DSH event no notrecode plugin emits; the reaction never runs',
       })),
     ...(profile?.secretKeys ?? []).map((key): SkippedRow => ({
       kind: 'setting',
@@ -202,16 +202,16 @@ export const buildReport = (input: ReportInput): DshReport => {
   /** What to do about this package, in the order the reasons above it are worded. */
   const hintOf = (): string => {
     if (state === 'waiting' && runner.missing.length > 0)
-      return `${pkg.name} needs Cordis services maocode does not provide (${runner.missing.join(', ')}); port it with the migrate-dsh-plugin skill onto ${
+      return `${pkg.name} needs Cordis services notrecode does not provide (${runner.missing.join(', ')}); port it with the migrate-dsh-plugin skill onto ${
         runner.missing
           .map(name => serviceEquivalents[name])
           .filter(each => each !== undefined)
-          .join(', ') || 'maocode operations'
+          .join(', ') || 'notrecode operations'
       }.`
     if (state === 'failed' || state === 'waiting')
       return `${pkg.name} did not activate (${runner.error ?? state}); fix it in its workspace or port it with the migrate-dsh-plugin skill.`
     if (importable) return `Import it: notre dsh import ${pkg.root}${profile === undefined ? '' : ` --profile ${profile.source}`}`
-    return `${pkg.name} loads, but registers nothing maocode serves (no tools or guards); nothing to import.`
+    return `${pkg.name} loads, but registers nothing notrecode serves (no tools or guards); nothing to import.`
   }
   const hint = hintOf()
   return {

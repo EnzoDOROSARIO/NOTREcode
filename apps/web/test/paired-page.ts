@@ -18,8 +18,8 @@ export const callerAt = (options: { readonly origin: string; readonly token: str
 export const pageCaller = (page: Page) =>
   Effect.promise(async () => {
     const meta = (name: string) => page.locator(`meta[name="${name}"]`).getAttribute('content')
-    const ws = await meta('maocode-ws')
-    const token = await meta('maocode-token')
+    const ws = await meta('notrecode-ws')
+    const token = await meta('notrecode-token')
     if (ws === null || token === null) throw new Error('Dev session is not authenticated')
     return callerAt({ origin: ws.replace(/^ws/u, 'http'), token })
   })
@@ -66,7 +66,7 @@ export const pairingWithdrawn = (page: Page) =>
 
 /**
  * A tab on the served UI, paired with a caller that holds that origin and a token of its own: a served page injects no
- * `maocode-ws`/`maocode-token` meta, so the pairing id comes from the page's strip while the calls go over the origin.
+ * `notrecode-ws`/`notrecode-token` meta, so the pairing id comes from the page's strip while the calls go over the origin.
  */
 export const servedPairedTools = (page: Page, viewport: Viewport, server: { readonly url: string; readonly token: string }) =>
   pairedWith(page, viewport, Effect.succeed(callerAt({ origin: server.url, token: server.token })))

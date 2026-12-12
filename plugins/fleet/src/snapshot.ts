@@ -25,7 +25,7 @@ export interface SnapshotOptions {
    * The installation home a snapshot must never carry: `NOTRECODE_HOME`, else `$HOME/.notrecode`. Defaults to the current
    * process's home; a test passes the home it built.
    */
-  readonly maocodeHome?: string | undefined
+  readonly notrecodeHome?: string | undefined
   /** A VCS inventory can narrow the regular files sent; it cannot override the home guard or deny-list. */
   readonly files?: ReadonlyArray<string> | undefined
   /** Refuse a snapshot whose files add up to more than this many bytes, before anything is uploaded. Unset carries no cap. */
@@ -101,7 +101,7 @@ const homeVariable = (name: string) =>
   )
 
 /** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.notrecode`), when it is knowable. */
-const maocodeHomeOf = Effect.gen(function* () {
+const notrecodeHomeOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
@@ -123,7 +123,7 @@ const related = (path: Path.Path, base: string, target: string) => {
 const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: string, options: SnapshotOptions) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const configured = options.maocodeHome ?? (yield* maocodeHomeOf)
+  const configured = options.notrecodeHome ?? (yield* notrecodeHomeOf)
   if (configured === undefined) return
   const resolved = (target: string) => fs.realPath(target).pipe(Effect.option, Effect.map(Option.getOrElse(() => path.resolve(target))))
   const home = yield* resolved(configured)
@@ -131,7 +131,7 @@ const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: strin
   if (!related(path, candidate, home) && !related(path, home, candidate)) return
   return yield* new SnapshotFailed({
     path: root,
-    message: `the snapshot root ${root} overlaps the maocode home ${home}`,
+    message: `the snapshot root ${root} overlaps the NOTREcode home ${home}`,
     hint: 'Fleet snapshots never include the installation home. Pass a project directory as `workspace`, or run the command with `placement: "local"`.',
   })
 })

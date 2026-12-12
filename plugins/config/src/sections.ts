@@ -72,7 +72,7 @@ const call = <S extends Schema.Top>(kernel: SectionKernel, operation: string, in
           new SectionCallFailed({
             operation,
             message: `${operation} answered an unexpected shape: ${error.message}`,
-            hint: `Update maocode so the config plugin and the plugin serving ${operation} are the same version (\`notre upgrade\`), then try again.`,
+            hint: `Update NOTREcode so the config plugin and the plugin serving ${operation} are the same version (\`notre upgrade\`), then try again.`,
           }),
       ),
     ),

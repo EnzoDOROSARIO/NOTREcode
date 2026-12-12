@@ -103,7 +103,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-handoff-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handoff-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   return {

@@ -6,7 +6,7 @@ import { providerTemplateFiles, providerTemplateOperation, providerTemplatePacka
 
 /**
  * `plugins.create`: a plugin scaffold an agent (or a person) can test and activate in one call. The default template is
- * the smallest complete maocode plugin: a manifest, a contract (`defineOperation`), an implementation kept apart from the
+ * the smallest complete notrecode plugin: a manifest, a contract (`defineOperation`), an implementation kept apart from the
  * wiring so it can be tested alone, the plugin, a test that calls the operation through a real kernel, and a README.
  * `template: 'provider'` writes the same shape for a CLI this installation does not know yet: a protocol adapter, the
  * `agent-runtimes` plugin that drives it, and the conformance test every adapter passes.
@@ -24,7 +24,7 @@ const templateFiles = (options: { readonly id: string; readonly operation: strin
   const name = camel(options.operation.split('.').slice(1).join('-')) || 'hello'
   const constant = `${camel(options.id)}${name.slice(0, 1).toUpperCase()}${name.slice(1)}`
   return {
-    'maocode.plugin.json': `${JSON.stringify(
+    'notrecode.plugin.json': `${JSON.stringify(
       {
         id: options.id,
         name: title(options.id),
@@ -36,7 +36,7 @@ const templateFiles = (options: { readonly id: string; readonly operation: strin
       null,
       2,
     )}\n`,
-    'package.json': `${JSON.stringify({ name: `maocode-plugin-${options.id}`, version: '0.1.0', private: true, type: 'module', description: options.description }, null, 2)}\n`,
+    'package.json': `${JSON.stringify({ name: `notrecode-plugin-${options.id}`, version: '0.1.0', private: true, type: 'module', description: options.description }, null, 2)}\n`,
     'src/contract.ts': `import { defineOperation } from '@maocode/kernel'
 import { Schema } from 'effect'
 
@@ -87,14 +87,14 @@ ${options.description}
 
 Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/contract.ts\`, implemented in \`src/impl.ts\`, wired in \`src/plugin.ts\`).
 
-1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
+1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the NOTREcode it was created with).
 2. Activate: \`notre plugins install <this directory>\` (isolated with what the manifest declares; add \`--grant trusted\` to run it in-process); after an edit, \`notre plugins update ${options.id}\`.
 3. Try it: \`notre ops run ${options.operation} '{"name":"Ada"}'\`.
 `,
   }
 }
 
-/** Packages the scaffold imports, linked from the maocode that created it so its test and plugin resolve them anywhere. */
+/** Packages the scaffold imports, linked from the NOTREcode that created it so its test and plugin resolve them anywhere. */
 const linkedPackages = ['effect', '@maocode/kernel', 'vitest', '@effect/vitest']
 
 /**
@@ -136,7 +136,7 @@ const failed = (message: string, hint: string) => new PluginOperationFailed({ me
 
 const outputTail = 4000
 
-/** Runs the scaffold's tests with the vitest this maocode resolves, on the runtime running maocode. Bounded by `timeout`. */
+/** Runs the scaffold's tests with the vitest this notrecode resolves, on the runtime running notrecode. Bounded by `timeout`. */
 const runTests = (options: { readonly directory: string; readonly timeout: Duration.Input }) =>
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -198,7 +198,7 @@ export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
     yield* fs.makeDirectory(path.dirname(target), { recursive: true }).pipe(Effect.mapError(io))
     yield* fs.writeFileString(target, content).pipe(Effect.mapError(io))
   }
-  // The workspace layout (`packages/<name>`, `plugins/<name>`) beside the kernel this maocode resolves: where the
+  // The workspace layout (`packages/<name>`, `plugins/<name>`) beside the kernel this notrecode resolves: where the
   // provider template's two packages live when they are not dependencies of this plugin.
   const kernel = yield* packageDirectory('@maocode/kernel')
   const anchors = Option.isNone(kernel) ? [] : [path.dirname(kernel.value), path.join(path.dirname(path.dirname(kernel.value)), 'plugins')]

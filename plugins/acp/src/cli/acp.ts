@@ -30,7 +30,7 @@ class AcpUnavailable extends Schema.TaggedError<AcpUnavailable>()('AcpUnavailabl
 
 /**
  * `notre acp`: the harness as an Agent Client Protocol agent on stdin/stdout. Zed, Cursor and Goose start it as a custom
- * agent (`command: "notre", args: ["acp"]`); each ACP session is a maocode thread and each prompt is a normal turn. Every
+ * agent (`command: "notre", args: ["acp"]`); each ACP session is a notrecode thread and each prompt is a normal turn. Every
  * capability boots (a prompt may call any tool) and plugin files load as configured — the manifest row omits
  * `capabilities` and the command asks for the installation's `plugins.load` — like `notre mcp serve`; stdout carries only
  * JSON-RPC lines, diagnostics go to stderr.
@@ -51,7 +51,7 @@ export const serve = defineCliCommand({
           catch: cause =>
             new AcpUnavailable({
               message: `the ACP server could not be loaded: ${cause instanceof Error ? cause.message : String(cause)}`,
-              hint: 'Reinstall maocode so `@maocode/acp` is there (`pnpm install` in a checkout, or re-download the release), then run `notre acp` again.',
+              hint: 'Reinstall notrecode so `@maocode/acp` is there (`pnpm install` in a checkout, or re-download the release), then run `notre acp` again.',
             }),
         }),
         acp => acp.serveStdio(serveOptions(services, flags)),

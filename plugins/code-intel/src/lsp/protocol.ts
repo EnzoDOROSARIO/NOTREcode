@@ -140,7 +140,7 @@ const severityOf = (severity: number | undefined): SeverityName => {
 /** `processId` is this client's pid: a server that watches its parent exits once the client is gone. */
 const initializeParams = (input: { readonly processId: number; readonly rootUri: string; readonly initializationOptions: Json }) => ({
   processId: input.processId,
-  clientInfo: { name: 'maocode' },
+  clientInfo: { name: 'notrecode' },
   rootUri: input.rootUri,
   workspaceFolders: [{ uri: input.rootUri, name: 'workspace' }],
   capabilities: {

@@ -1,6 +1,6 @@
 # @maocode/host-open
 
-Open a thread's workspace folder in an editor installed on the machine maocode runs on: the top bar's split button
+Open a thread's workspace folder in an editor installed on the machine notrecode runs on: the top bar's split button
 (Open · ⌄), the palette rows `Open in Zed`/`Open in VS Code`, the CLI (`notre host editors`, `notre host open <thread>
 <editor>`), MCP tools and the web palette all reach the same two operations.
 

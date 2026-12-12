@@ -221,7 +221,7 @@ describe('declarative composition files', () => {
       yield* fs.writeFileString(
         path.join(home, 'compositions', 'policy.yaml'),
         [
-          'format: maocode.composition',
+          'format: notrecode.composition',
           'version: 1',
           'contributions:',
           '  - contribution: greeter/tag-b',
@@ -238,7 +238,7 @@ describe('declarative composition files', () => {
       yield* fs.writeFileString(
         path.join(project, '.notrecode', 'compositions', 'project.json'),
         JSON.stringify({
-          format: 'maocode.composition',
+          format: 'notrecode.composition',
           version: 1,
           contributions: [
             { contribution: 'greeter/tag-a', enabled: false },
@@ -281,12 +281,12 @@ describe('declarative composition files', () => {
       const path = yield* Path.Path
       const { kernel, home } = yield* setup()
       yield* fs.makeDirectory(path.join(home, 'compositions'), { recursive: true })
-      yield* fs.writeFileString(path.join(home, 'compositions', 'broken.json'), '{ "format": "maocode.composition", "version": 2 }')
+      yield* fs.writeFileString(path.join(home, 'compositions', 'broken.json'), '{ "format": "notrecode.composition", "version": 2 }')
       yield* kernel.refresh({ strict: true })
       const resolved = yield* kernel.invoke(compositionsResolve, {})
       const broken = resolved.sources.find(source => source.label.endsWith('broken.json'))
       assert.isFalse(broken?.loaded)
-      assert.include(broken?.why ?? '', 'is not a maocode.composition document')
+      assert.include(broken?.why ?? '', 'is not a notrecode.composition document')
       assert.strictEqual(yield* kernel.invoke(greet, { name: 'ada' }), 'hi ada[a][b]')
     }).pipe(Effect.scoped, Effect.provide(services)),
   )

@@ -312,7 +312,7 @@ describe('apps/cli/build.ts: the iroh native addon stays out of the bundle', () 
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-iroh-external-' }), 'dist')
+        const dist = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-iroh-external-' }), 'dist')
 
         // pnpm installs the host's iroh prebuild (`@number0/iroh-linux-x64-gnu` on the release runner), so a bundler
         // that resolves `require('@number0/iroh-…')` hits its `.node` file and stops with UNLOADABLE_DEPENDENCY.

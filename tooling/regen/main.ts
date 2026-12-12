@@ -13,7 +13,7 @@ Without a flag: run every generator. Each rewrites its files from source, leaves
 file holding conflict markers (git's <<<<<<< or jj's %%%%%%%/+++++++): a generated file is never merged by hand.
 --check            run each generator's own check and, when one is out of date, fail naming the stale files (CI).
                    A generator whose declared inputs and generated files are unchanged since its last green run is
-                   skipped, from the cache under node_modules/.cache/maocode-gates
+                   skipped, from the cache under node_modules/.cache/notrecode-gates
 --only <file|gen>  only the generators owning <file> (or a directory of it), or named <gen>; repeatable
 --root <dir>       regenerate into <dir> instead of this checkout (tests)
 --no-cache         run every check, cached or not`

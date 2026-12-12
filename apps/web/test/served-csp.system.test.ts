@@ -118,7 +118,7 @@ describe('web: the served diagram chunk under a locked-down CSP', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-csp-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-csp-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           const scriptFile = path.join(scratch, 'turns.json')

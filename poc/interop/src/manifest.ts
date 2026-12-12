@@ -49,7 +49,7 @@ const fingerprintOf = Effect.fn('contract fingerprint')(function* (parts: Finger
 })
 
 const operationContract = Effect.fn('contract export')(function* (operation: AnyOperation) {
-  const base = `maocode:operation/${operation.id}`
+  const base = `notrecode:operation/${operation.id}`
   const input = standalone(operation.input, `${base}/input`)
   const output = standalone(operation.output, `${base}/output`)
   const error = operation.error ? standalone(operation.error, `${base}/error`) : undefined

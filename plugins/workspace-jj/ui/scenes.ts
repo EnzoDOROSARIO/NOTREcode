@@ -15,7 +15,7 @@ const row = (thread: string, title: string, state: LandingState, extra: Partial<
   thread,
   title,
   workspace: `thread-${thread}`,
-  path: `/home/dev/maocode-threads/thread-${thread}`,
+  path: `/home/dev/notrecode-threads/thread-${thread}`,
   base: 'main',
   pending: state === 'clean' ? 0 : 2,
   behind: 0,
@@ -34,7 +34,7 @@ const project = (path: string, rows: ReadonlyArray<LandingRow>): LandingProject 
 })
 
 const projects: ReadonlyArray<LandingProject> = [
-  project('/home/dev/maocode', [
+  project('/home/dev/notrecode', [
     row('ask1', 'Rename the queue panel', 'needs-you', { reason: 'Waiting for your answer', pending: 1 }),
     row('rdy1', 'Add the landing board to Workspaces', 'ready', { behind: 3 }),
     row('rdy2', 'Fix the login redirect after sign-in', 'ready', { pending: 1 }),

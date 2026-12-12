@@ -64,11 +64,11 @@ The numbers move with the machine: a second run at load average 8.6 measured 2 4
 
 ## Design decisions and deltas from upstream
 
-1. **One `admit` on every operation** (`contributeEach`, all operations but `policies.list` / `policies.check`), not a hook on "tool calls": maocode has no separate tool-call seam, and an admit covers agent tools, MCP callers, generated commands and code-mode inner calls alike. Verdicts combine Deny > Ask > Allow, so no approval lets a denied call through (DSH's "monotonic guard").
+1. **One `admit` on every operation** (`contributeEach`, all operations but `policies.list` / `policies.check`), not a hook on "tool calls": notrecode has no separate tool-call seam, and an admit covers agent tools, MCP callers, generated commands and code-mode inner calls alike. Verdicts combine Deny > Ask > Allow, so no approval lets a denied call through (DSH's "monotonic guard").
 2. **Fail closed**, as upstream: a configured pattern that does not compile denies every call of its tool. Saved patterns are checked at save time instead (`PolicyPatternInvalid` with the fix).
 3. **Rules a person can edit from every channel.** Upstream had no write tool ("a rule the agent could lift would not bind it") and edited the settings page. Here `policies.save` / `policies.remove` exist on every channel but refuse non-person callers; configuration rules stay read-only.
 4. **Cross-process**: saved rules are cached and reloaded when SQLite's `PRAGMA data_version` changes, so a `notre policies save` in another process applies to the running server's next call (tested with two kernels on one file).
-5. Rules name **maocode** operation ids or tool names; DSH names (`bash`, `apply_patch`) do not exist here: write `shell.run`, `fs.applyPatch`.
+5. Rules name **notrecode** operation ids or tool names; DSH names (`bash`, `apply_patch`) do not exist here: write `shell.run`, `fs.applyPatch`.
 6. Refusal text points at `notre policies list` instead of DSH Settings, and keeps upstream's "no approval or retry can allow this call".
 
 ## Tests

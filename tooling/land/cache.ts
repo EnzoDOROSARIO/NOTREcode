@@ -151,8 +151,9 @@ export const openCache = (input: { readonly cwd: string }) =>
     const signer = (seed !== '' && name !== '' ? Stores.signerFromSeed({ name, seed }) : undefined) ?? Option.getOrUndefined(Option.map(stored, signerOf))
     const trusted = yield* readTrusted
     if (Option.isNone(trusted)) return Option.none<CacheContext>()
-    const local = dir === '' ? path.join(home, '.cache/maocode/task-cache') : dir
-    const remote = url === '' ? [] : [Stores.httpStore({ url, token, team: environment['NOTRECODE_CACHE_TEAM'] ?? 'maocode', canWrite: signer !== undefined })]
+    const local = dir === '' ? path.join(home, '.cache/notrecode/task-cache') : dir
+    const remote =
+      url === '' ? [] : [Stores.httpStore({ url, token, team: environment['NOTRECODE_CACHE_TEAM'] ?? 'notrecode', canWrite: signer !== undefined })]
     return Option.some({
       cwd: input.cwd,
       stores: [Stores.localStore(local), ...remote],

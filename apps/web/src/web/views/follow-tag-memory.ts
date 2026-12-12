@@ -7,7 +7,7 @@ import { Option, Schema } from 'effect'
  * storage docks it again.
  */
 
-const key = 'maocode.followTag'
+const key = 'notrecode.followTag'
 
 const Stored = Schema.Struct({ x: Schema.Number, y: Schema.Number })
 

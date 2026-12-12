@@ -19,7 +19,7 @@ export const handoffExternalCli: Check = {
   requires: { binaries: ['claude'], note: 'needs the Claude Code CLI, signed in (one cheap turn for the subscription)' },
   run: context =>
     Effect.gen(function* () {
-      const workspace = yield* Commands.tempDirectory('maocode-verify-handoff-')
+      const workspace = yield* Commands.tempDirectory('notrecode-verify-handoff-')
       const result = yield* Commands.run({
         command: (yield* Host).execPath,
         args: [handoffSmokeScript],

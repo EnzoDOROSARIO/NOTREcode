@@ -47,7 +47,7 @@ describe('the Node bundle copied out of the checkout', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bundle-processes-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-processes-' })
           const dist = path.join(scratch, 'dist')
           // The copy is the point: nothing under it is the checkout, so the bundle must resolve its supervisor entry
           // from itself, not from a `daemon.ts` beside the sources.

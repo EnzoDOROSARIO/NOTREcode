@@ -144,7 +144,7 @@ export const federatedMaintenanceContributions = [
             () =>
               new HarnessUpdateUnavailable({
                 message: 'this machine answered a plan this version cannot read.',
-                hint: 'Update maocode on that machine, then plan again.',
+                hint: 'Update NOTREcode on that machine, then plan again.',
               }),
           ),
         )
@@ -163,7 +163,7 @@ export const federatedMaintenanceContributions = [
             () =>
               new HarnessUpdateUnavailable({
                 message: 'this machine answered an update report this version cannot read.',
-                hint: 'Update maocode on that machine, then plan again.',
+                hint: 'Update NOTREcode on that machine, then plan again.',
               }),
           ),
         )
@@ -198,7 +198,7 @@ const refused = (peer: MaintenancePeer, operation: MaintenancePeerOperation, mes
 
 const ofPeerError = (peer: MaintenancePeer, operation: MaintenancePeerOperation, error: unknown): MaintenanceChannelFailure => {
   const decoded = Option.getOrUndefined(Schema.decodeUnknownOption(PeerFailure)(error))
-  if (decoded === undefined) return refused(peer, operation, 'an answer this version cannot read', 'Update maocode on both installations, then plan again.')
+  if (decoded === undefined) return refused(peer, operation, 'an answer this version cannot read', 'Update NOTREcode on both installations, then plan again.')
   const tag = decoded._tag
   // The peer channel itself could not be reached: nothing ran there, so the machine is offline rather than refusing.
   if (tag === 'HostUnreachable')

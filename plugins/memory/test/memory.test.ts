@@ -17,7 +17,7 @@ describe('memory.note and memory.search', () => {
         tags: ['database'],
       })
       const plants = yield* addNote(kernel, { scope: 'personal', kind: 'user', text: 'Remember to water the plants.' })
-      const databaseNote = yield* addNote(kernel, { scope: 'team', kind: 'reference', text: 'Postgres is the primary database for maocode.' })
+      const databaseNote = yield* addNote(kernel, { scope: 'team', kind: 'reference', text: 'Postgres is the primary database for notrecode.' })
 
       const hits = yield* kernel.invoke(memorySearch, { query: 'postgres migrations' })
       assert.deepStrictEqual(
@@ -137,21 +137,21 @@ describe('memory.digest', () => {
         index => addNote(kernel, { scope: 'project', kind: index % 2 === 0 ? 'project' : 'reference', text: `${longText} (${index})` }),
       )
 
-      const bounded = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 400 })
+      const bounded = yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 400 })
       assert.isAtMost(bounded.bytes, 400)
       assert.strictEqual(Utf8.byteLength(bounded.text), bounded.bytes)
       assert.isAtLeast(bounded.notes, 1)
       assert.isTrue(bounded.truncated, 'notes that do not fit are left out and reported')
       assert.include(bounded.text, 'Memory:')
 
-      const whole = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 8_000 })
+      const whole = yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 8_000 })
       assert.strictEqual(whole.notes, 10)
       assert.isFalse(whole.truncated)
 
       assert.deepStrictEqual(yield* kernel.invoke(memoryDigest, { project: 'other-project' }), { text: '', bytes: 0, notes: 0, truncated: false })
 
       const personal = yield* addNote(kernel, { scope: 'personal', kind: 'user', text: 'Alice prefers short, evidence-first answers.' })
-      const fromInvocation = yield* kernel.invoke(memoryDigest, {}).pipe(withInvocation(alice('maocode')))
+      const fromInvocation = yield* kernel.invoke(memoryDigest, {}).pipe(withInvocation(alice('notrecode')))
       assert.include(fromInvocation.text, personal.id, 'the invocation scope supplies the project when the input omits it')
 
       const threadNote = yield* addNote(
@@ -172,14 +172,14 @@ describe('memory.digest', () => {
       const reviewer = yield* addNote(kernel, { scope: 'role:reviewer', kind: 'feedback', text: 'Reviewer lesson: rank findings by impact.' })
       const planner = yield* addNote(kernel, { scope: 'role:planner', kind: 'feedback', text: 'Planner lesson: rank findings by impact.' })
 
-      const shared = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 8_000 })
+      const shared = yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 8_000 })
       assert.include(shared.text, personal.id)
       assert.include(shared.text, project.id)
       assert.notInclude(shared.text, reviewer.id, 'a foreign role note never rides in on the project clause')
       assert.notInclude(shared.text, planner.id)
       assert.notInclude(shared.text, 'role:reviewer')
 
-      const forReviewer = yield* kernel.invoke(memoryDigest, { project: 'maocode', role: 'reviewer', maxBytes: 8_000 })
+      const forReviewer = yield* kernel.invoke(memoryDigest, { project: 'notrecode', role: 'reviewer', maxBytes: 8_000 })
       assert.include(forReviewer.text, reviewer.id)
       assert.notInclude(forReviewer.text, planner.id, 'another role’s note stays out')
       assert.include(forReviewer.text, 'File lessons about this role with scope role:reviewer.')

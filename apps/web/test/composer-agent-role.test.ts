@@ -28,7 +28,7 @@ const agent = (fields: Partial<AgentInfo> & { readonly id: string }): AgentInfo 
 
 const catalog = ShellMessage.PickerCatalog({
   agents: [
-    agent({ id: 'maocode', name: 'Agent', isDefault: true }),
+    agent({ id: 'notrecode', name: 'Agent', isDefault: true }),
     agent({ id: 'reviewer', name: 'Reviewer' }),
     agent({
       id: 'claude-code',
@@ -80,7 +80,7 @@ describe("the composer's agent select beside the model picker", () => {
       picked.commands.find(command => command.name === 'KeepPickerRoute'),
       'a role pick leaves the model route alone',
     )
-    const back = pickRole(picked.model, 'maocode')
+    const back = pickRole(picked.model, 'notrecode')
     assert.strictEqual(view(back.model).role, '')
     assert.strictEqual(argsOf(back.commands.find(command => command.name === 'KeepThreadAgent')), JSON.stringify({ thread: 't1', agent: '' }))
   })
@@ -88,7 +88,7 @@ describe("the composer's agent select beside the model picker", () => {
   it('a new thread drafts its role, written on the thread its first message makes', () => {
     const picked = pickRole(page(''), 'reviewer').model
     assert.strictEqual(view(picked).drafted['agent-loop.defaultAgent'], 'reviewer')
-    assert.isUndefined(view(pickRole(picked, 'maocode').model).drafted['agent-loop.defaultAgent'])
+    assert.isUndefined(view(pickRole(picked, 'notrecode').model).drafted['agent-loop.defaultAgent'])
   })
 
   it('a send names the role and keeps the picked model route', () => {
@@ -104,7 +104,7 @@ describe("the composer's agent select beside the model picker", () => {
     const opened = view(page('t1'))
     const context = ThreadViewPart.update(
       opened,
-      ThreadViewMessage.ReceivedContext({ me: 'u', agentId: 'maocode', model: '', agents: {}, profiles: ['maocode', 'reviewer'] }),
+      ThreadViewMessage.ReceivedContext({ me: 'u', agentId: 'notrecode', model: '', agents: {}, profiles: ['notrecode', 'reviewer'] }),
     ).model
     const stored = ThreadViewPart.update(context, ThreadViewMessage.ReceivedThreadAgent({ thread: 't1', id: 'reviewer', name: 'Reviewer' })).model
     assert.strictEqual(ThreadViewPart.roleOf(stored), 'reviewer')

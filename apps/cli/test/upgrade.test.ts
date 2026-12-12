@@ -6,7 +6,7 @@ import { presentation } from '../../../packages/cli-plugin/src/presentation.ts'
 import { runUpdate } from '../src/lkg/run-update.ts'
 import { scratch, runCliIn } from './harness.ts'
 
-const checkout = '/work/maocode'
+const checkout = '/work/notrecode'
 
 describe('notre upgrade: install kind', () => {
   it.each([
@@ -56,7 +56,7 @@ describe('notre upgrade: install kind', () => {
     },
     {
       name: 'a nix-packaged compiled binary',
-      facts: { script: undefined, execPath: '/nix/store/abc-maocode-0.1.0/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined },
+      facts: { script: undefined, execPath: '/nix/store/abc-notrecode-0.1.0/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined },
       kind: 'nix',
       builds: false,
     },
@@ -69,9 +69,9 @@ describe('notre upgrade: install kind', () => {
     {
       name: 'a nix package',
       facts: {
-        script: '/nix/store/abc-maocode-0.1.0/lib/notre.mjs',
+        script: '/nix/store/abc-notrecode-0.1.0/lib/notre.mjs',
         execPath: '/nix/store/def-nodejs-24/bin/node',
-        moduleUrl: 'file:///nix/store/abc-maocode-0.1.0/lib/chunks/upgrade.mjs',
+        moduleUrl: 'file:///nix/store/abc-notrecode-0.1.0/lib/chunks/upgrade.mjs',
         checkout: undefined,
       },
       kind: 'nix',
@@ -119,8 +119,8 @@ describe('notre upgrade --run', () => {
       checkout: undefined,
     })
     expect(pnpm.run).toEqual(['pnpm', 'add', '--global', '@maocode/cli@latest'])
-    const nix = detectInstallation({ script: '/nix/store/abc-maocode/lib/notre.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout: undefined })
-    expect(nix.run).toEqual(['nix', 'profile', 'upgrade', '--regex', '.*maocode.*'])
+    const nix = detectInstallation({ script: '/nix/store/abc-notrecode/lib/notre.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout: undefined })
+    expect(nix.run).toEqual(['nix', 'profile', 'upgrade', '--regex', '.*notrecode.*'])
     const binary = detectInstallation({ script: undefined, execPath: '/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined })
     expect(binary.run).toBeNull()
     const rebuilt = detectInstallation({ script: undefined, execPath: '/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout })
@@ -154,7 +154,7 @@ describe('notre upgrade --run', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-run-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-run-' })
       const marker = path.join(dir, 'updated')
       const installation: Installation = { kind: 'npm', evidence: 'test', update: [], builds: false, run: ['/usr/bin/touch', marker] }
       const printed = yield* runUpdate({ installation, yes: false, cwd: dir })

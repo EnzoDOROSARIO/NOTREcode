@@ -86,7 +86,7 @@ export const maintenanceMigrations: ReadonlyArray<Migration> = [
 const storeFailure = (what: string) => () =>
   new MaintenanceStoreFailure({
     message: `could not ${what} in the maintenance tables`,
-    hint: 'Check that the maocode database is writable and migrated (notre doctor), then retry: nothing was changed by this failure.',
+    hint: 'Check that the NOTREcode database is writable and migrated (notre doctor), then retry: nothing was changed by this failure.',
   })
 
 const GrantRow = Schema.Struct({
@@ -266,7 +266,7 @@ export const makeMaintenanceStore = (sql: SqlClient.SqlClient) => {
 export type MaintenanceStore = ReturnType<typeof makeMaintenanceStore>
 
 /**
- * The id this installation answers as: a durable random id in the maocode home, created on first use. A grant issued on
+ * The id this installation answers as: a durable random id in the NOTREcode home, created on first use. A grant issued on
  * one machine names it, so a grant copied elsewhere, or one issued for a machine that no longer exists, never matches.
  */
 export const localMachineId = (deps: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path }) =>

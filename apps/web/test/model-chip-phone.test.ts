@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { maocodePreset } from '@maocode/design/preset'
+import { notrecodePreset } from '@maocode/design/preset'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
@@ -18,8 +18,8 @@ const sheet = await Effect.gen(function* () {
   const path = yield* Path.Path
   const file = path.resolve(import.meta.dirname, '../src/web/shell/chrome.ts')
   const source = yield* fs.readFileString(file)
-  const extractor = createCssExtractionService({ preset: maocodePreset, matchers: ['../design/css.ts'] })
-  return createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
+  const extractor = createCssExtractionService({ preset: notrecodePreset, matchers: ['../design/css.ts'] })
+  return createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate(extractor.extractStyles(source, file, new Set(['css'])))
 }).pipe(Effect.provide(NodeServices.layer), Effect.runPromise)
 
 /** A class name as CSS writes it: a name that starts with a digit is escaped (`3obni5` → `\33 obni5`). */

@@ -1,12 +1,12 @@
 ---
 name: migrate-dsh-plugin
-description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a maocode plugin — map Cordis services, events, hooks and interceptors, dshx tools/settings/APIs, Host spans and client UI onto kernel operations, contributions, config Schemas, storage tables and Effect UI islands, then prove it with tests. Use when loading an existing DSH plugin unmodified is not possible, when a dshfiles plugin must be ported, or when deciding between adopt, port and fork.
+description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a notrecode plugin — map Cordis services, events, hooks and interceptors, dshx tools/settings/APIs, Host spans and client UI onto kernel operations, contributions, config Schemas, storage tables and Effect UI islands, then prove it with tests. Use when loading an existing DSH plugin unmodified is not possible, when a dshfiles plugin must be ported, or when deciding between adopt, port and fork.
 ---
 
-# Migrate a DSH plugin to maocode
+# Migrate a DSH plugin to NOTREcode
 
 DSH plugins are Cordis plugins: services injected by name, events emitted and intercepted, dshx contributions (tools,
-settings, APIs) registered into official registries, a React client half placed in slots. maocode has no Cordis: business
+settings, APIs) registered into official registries, a React client half placed in slots. notrecode has no Cordis: business
 behavior is an **operation** in the kernel, extended by **contributions** in fixed phases, contracted with **Effect
 Schema**, configured by a decoded **config Schema**, persisted through `@maocode/storage-sqlite`, and displayed by an
 **Effect UI island** (`src/ui/<feature>.ts`, contributed as data from `src/ui-metadata.ts`). The migration is a re-target,
@@ -23,10 +23,10 @@ skill (what was missing, and what to copy).
 1. First-milestone item 6 ("Load one existing DSH plugin unmodified, or migrate it with the migration skill"): try
    unmodified loading first (`notre dsh inspect <package>`, `plugins/dsh-compat`: real Cordis, five service stand-ins); migrate when the plugin depends on
    Cordis services no adapter provides.
-2. A dshfiles capability is wanted in maocode: port the Host behavior onto operations (`plans/03-harness.md` capability
+2. A dshfiles capability is wanted in notrecode: port the Host behavior onto operations (`plans/03-harness.md` capability
    inventory is the worklist).
 3. Not for: a native fork (`goal-tool`, `schedule` — they vendor upstream source to change one behavior). A fork means the
-   seam was missing; in maocode add the operation or phase hook and update the plan instead of vendoring.
+   seam was missing; in NOTREcode add the operation or phase hook and update the plan instead of vendoring.
 
 ## Where things are
 
@@ -35,8 +35,8 @@ skill (what was missing, and what to copy).
 | Source plugins                 | `~/dev/dshfiles/plugins/@dshfiles/<name>/{README.md,src,package.json,dshx.config.ts,cordis.patch.yml}`                                                                                                                      |
 | dshx authoring docs            | `~/dev/dshfiles/tooling/dshx/docs/guides/{host,settings,api,client,prompt,conversation}.md`                                                                                                                                 |
 | dshx host hooks and registries | `~/dev/dshfiles/tooling/dshx/docs/guides/host.md`, `plugin-context.md`                                                                                                                                                      |
-| maocode kernel contracts       | `packages/kernel/src/{operation,contribution,plugin,kernel-service,invocation}.ts`, `packages/kernel/README`                                                                                                                |
-| maocode plugin examples        | `plugins/{threads,memory,instructions,observability,runs,agent-loop}/` (contracts + plugin + store + tests)                                                                                                                 |
+| notrecode kernel contracts     | `packages/kernel/src/{operation,contribution,plugin,kernel-service,invocation}.ts`, `packages/kernel/README`                                                                                                                |
+| notrecode plugin examples      | `plugins/{threads,memory,instructions,observability,runs,agent-loop}/` (contracts + plugin + store + tests)                                                                                                                 |
 | Storage, config, composition   | `plugins/storage-sqlite/src/index.ts`, `packages/runtime/src/{builtins,config}.ts`                                                                                                                                          |
 | Agents get operations as tools | `plugins/agent-loop/src/tools.ts` (`toolNameOf`, JSON Schema of the input, no streaming operations)                                                                                                                         |
 | UI contributions               | `plugins/<name>/src/{ui-metadata.ts,ui/<feature>.ts}` (a `SlotItem` whose `source` is `{ _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`, then a `@effect/ui` component); shell: `apps/web/src/web/shell/root.ts` |
@@ -60,7 +60,7 @@ Every DSH/dshx contribution is one of:
 
 ## Concept map (summary; full table with sources in references/concept-map.md)
 
-| DSH / Cordis / dshx                                                                                                               | maocode                                                                                                                                                                                                                                                                                        |
+| DSH / Cordis / dshx                                                                                                               | notrecode                                                                                                                                                                                                                                                                                      |
 | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cordis service (`inject: ['storageDomain']`, `ctx.<service>`)                                                                     | Operation contract; state in a plugin-owned SQLite table; infrastructure as a `setup` requirement (`SqlClient`, `FileSystem`, `Secrets`, `UsageStore`)                                                                                                                                         |
 | `defineDomain({ tables: { prompts: { valueSchema } } })` + `domain.table(...)`                                                    | `Migration` in `store.ts` + row Schemas decoded through the contract; one transaction per write                                                                                                                                                                                                |
@@ -78,7 +78,7 @@ Every DSH/dshx contribution is one of:
 | `defineHost({ setup, tools, commands, prompts, apis, settings })`                                                                 | `definePlugin({ id, version, operations, setup })`: setup runs in the plugin's generation Scope, decodes config, migrates, returns contributions                                                                                                                                               |
 | `cordis.patch.yml` (disable/insert rows)                                                                                          | Composition as data: enable/disable via `builtins` (runtime) or plugin files; order by bands, never by manifest order                                                                                                                                                                          |
 | `dshx.config.ts` host/client entries, `dist/`, `dshx.features.json`                                                               | One TS package (`exports: "."`, `"./contracts"`), no build step (Node 24 runs `.ts`), vitest for tests                                                                                                                                                                                         |
-| `native-fork.json` + vendored `src/native`                                                                                        | Port the delta onto maocode contracts; never vendor native source (see `fork-policy.json` in dshfiles for why)                                                                                                                                                                                 |
+| `native-fork.json` + vendored `src/native`                                                                                        | Port the delta onto notrecode contracts; never vendor native source (see `fork-policy.json` in dshfiles for why)                                                                                                                                                                               |
 | React client (Slots, locales, composer actions, XState side-chat machines)                                                        | An Effect UI island: `src/ui/<feature>.ts` exports a `@effect/ui` component and `IslandEvents`, `src/ui-metadata.ts` contributes it as a `SlotItem` (`source: { _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`); XState v6 for client machines; phone-first (390 px, 44 px targets) |
 | Session projections / Conversation Definitions (e.g. turn-summary)                                                                | A query operation over stored messages/turn data (or a subscription); no projection registry                                                                                                                                                                                                   |
 | `sessions.fork` (btw)                                                                                                             | A `threads.fork`-style operation the plan does not have yet: add the operation rather than forking a plugin                                                                                                                                                                                    |
@@ -93,7 +93,7 @@ Every DSH/dshx contribution is one of:
 3. **Write the target shape as a table** (operation id, kind, input, output, error, match, phase/band; tables; config;
    UI). Domain-named ids (`prompts.save`), not API-method names (`state`/`save`).
 4. **Create the package** in `plugins/<name>/`: `package.json` (name `@maocode/<name>`, `exports` `"."` + `"./contracts"`,
-   `workspace:*` for maocode packages, `catalog:` for shared deps), `src/`, `test/`. Ask the lead for the manifest and
+   `workspace:*` for NOTREcode packages, `catalog:` for shared deps), `src/`, `test/`. Ask the lead for the manifest and
    `pnpm install` if the workspace is shared.
 5. **Contracts first** (`src/contracts.ts`): `defineOperation` with Effect Schema input/output/error, `Schema.TaggedError`
    errors that carry `message` + `hint`, limits and enums as exported constants, a description an agent can act on, and a
@@ -144,13 +144,13 @@ Every DSH/dshx contribution is one of:
 1. **`node:*` imports.** Use Effect platform services (`FileSystem`, `Path`, `effect/process`/`ChildProcess`,
    `effect/http`, `effect/socket`, `effect/crypto`, `@effect/sql-sqlite-node`). oxlint enforces it; a real gap gets one
    `oxlint-disable-next-line` with the reason at one adapter.
-2. **Load order.** Cordis resolves by registration order and `prepend`; maocode rejects it. Declare a band and
+2. **Load order.** Cordis resolves by registration order and `prepend`; notrecode rejects it. Declare a band and
    `before`/`after`; two `impl` in the same slot/scope/strength is a `ResolutionError` — resolve with `overrides`, scope
    or strength.
-3. **Forks.** A dshfiles native fork exists because a seam was missing. Port the delta; if maocode lacks the seam, add an
-   operation or phase hook and update the plan — never vendor `src/native` (that is the 28-fork failure maocode exists to
+3. **Forks.** A dshfiles native fork exists because a seam was missing. Port the delta; if notrecode lacks the seam, add an
+   operation or phase hook and update the plan — never vendor `src/native` (that is the 28-fork failure notrecode exists to
    avoid).
-4. **Interceptor semantics.** A Cordis waterfall listener that forgets `next()` silently vetoes the rest. In maocode a
+4. **Interceptor semantics.** A Cordis waterfall listener that forgets `next()` silently vetoes the rest. In notrecode a
    short-circuit is explicit: return a result from `around`, or `Verdict.deny`/`ask` from `admit`. Never rely on a missing
    call meaning "deny".
 5. **`Schema.Trimmed`/constraints only apply at the wire boundary.** `kernel.invoke` takes the typed input as-is;
@@ -160,10 +160,10 @@ Every DSH/dshx contribution is one of:
    effect ends, so later calls fail with "database is not open". Provide the layer at the test/effect level
    (`Effect.provide(database)` once for the whole test), or `Layer.build` and `Effect.provideContext` when a second
    connection must outlive kernel creation (restart test).
-7. **Lazy Cordis services.** `inject` resolves on demand and can be absent at runtime. In maocode a missing setup
+7. **Lazy Cordis services.** `inject` resolves on demand and can be absent at runtime. In notrecode a missing setup
    requirement fails the plugin's setup (excluded with a diagnostic), so provide every service once at the entry point
    and keep requirements minimal.
-8. **Live settings become reload-time config.** dshx settings apply live through the official provider. A maocode plugin
+8. **Live settings become reload-time config.** dshx settings apply live through the official provider. A notrecode plugin
    decodes its config in `setup`; a changed value needs a plugin reload. Say so in the README, and keep defaults.
 9. **Supervision and disposal.** `ctx.effect(disposer)` and registry lifetimes become the plugin's generation `Scope`:
    acquire with `Effect.acquireRelease`/`acquireUseRelease` inside `setup` so resources end with the generation.
@@ -196,7 +196,7 @@ These were missing here when `plugins/prompt-stash` was migrated; the walkthroug
    Decision recorded: the operation owns ids, revisions and `updatedAt`; the library revision is persisted.
 5. **No mapping for `sessionProjections`/Conversation Definitions** (`turn-summary`) or for `sessions.fork` (`btw`): a
    projection becomes a query/fold; a fork needs a new operation, and the turn-footer seam does not exist yet.
-6. **No mapping for dshx tool names** (`method({ tool: { name } })`): maocode derives tool names from operation ids; do
+6. **No mapping for dshx tool names** (`method({ tool: { name } })`): notrecode derives tool names from operation ids; do
    not preserve the old tool name.
 7. **No rule for the error-vs-outcome split** (conflict/limit as outcomes, failures as typed errors); added pitfall 13.
 8. **Missing `LICENSE` in the upstream package** made provenance ambiguous; record package + version and ask upstream for

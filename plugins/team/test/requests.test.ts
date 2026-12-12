@@ -18,7 +18,7 @@ describe('asking to join a team', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-requests-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-requests-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [teamRequestsPlugin] })
         const plain = yield* startInstallation({ databasePath: path.join(directory, 'plain.sqlite'), plugins: [teamPlugin] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
@@ -47,7 +47,7 @@ describe('asking to join a team', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-requests-refused-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-requests-refused-' })
         const owner = yield* startInstallation({ databasePath: path.join(directory, 'owner.sqlite'), plugins: [teamPlugin] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
 

@@ -81,7 +81,7 @@ const storage = (what: string) =>
   new SharingFailure({
     reason: 'storage',
     message: `could not ${what} in the secret sharing tables`,
-    hint: 'Check that the maocode database is writable and migrated (`notre doctor`), then retry.',
+    hint: 'Check that the NOTREcode database is writable and migrated (`notre doctor`), then retry.',
   })
 
 const grantOf = (found: typeof GrantRow.Type) =>

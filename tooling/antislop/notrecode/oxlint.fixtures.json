@@ -1,0 +1,38 @@
+{
+  "plugins": [
+    "typescript"
+  ],
+  "jsPlugins": [
+    {
+      "name": "notrecode",
+      "specifier": "./index.mjs"
+    }
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "notrecode/no-effect-unstable-import": "error",
+    "notrecode/require-curried-tagged-error": "error",
+    "notrecode/no-effect-api-promise-lift": "error",
+    "notrecode/no-try-catch-around-effect": "error",
+    "notrecode/no-raw-error-in-effect": "error",
+    "notrecode/no-unscoped-timer": "error",
+    "notrecode/no-cause-dropping-catch": "error",
+    "notrecode/no-gen-inside-fn": "error",
+    "notrecode/no-effect-gen-arrow": "error",
+    "notrecode/no-inline-schema-decode": "error",
+    "notrecode/no-repeat-over-uncaught-effect": "error",
+    "notrecode/no-void-then": "error",
+    "notrecode/effect-span-name-format": "error",
+    "notrecode/no-direct-json-parse": "error",
+    "notrecode/no-raw-response-json-assertion": "error",
+    "notrecode/no-database-row-spread": "error",
+    "notrecode/no-deeply-nested-ternary": "error",
+    "notrecode/no-secure-context-api": "error",
+    "notrecode/sorted-pin": "error"
+  },
+  "ignorePatterns": [
+    "**/node_modules/**"
+  ]
+}

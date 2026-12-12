@@ -34,7 +34,7 @@ const gitIgnoredInventory = Effect.fn('remote tests inventory')(function* (root:
   const code = yield* listing.exitCode
   const files = text.split('\0').filter(Boolean)
   if (code !== 0 || !files.includes('pnpm-lock.yaml') || !files.includes('tooling/test-remote/worker.sh'))
-    return yield* new RemoteTestFailure({ message: 'cannot inventory the maocode workspace', hint: 'Run this from the root of a maocode jj workspace.' })
+    return yield* new RemoteTestFailure({ message: 'cannot inventory the NOTREcode workspace', hint: 'Run this from the root of a notrecode jj workspace.' })
   return files
 })
 
@@ -214,7 +214,7 @@ const program = Effect.gen(function* () {
   }
   if (parsed._tag !== 'Workers') return yield* new RemoteTestFailure({ message: parsed.message, hint: parsed.hint })
   const inventory = yield* gitIgnoredInventory(root)
-  const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-remote-' })
+  const temp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-remote-' })
   const bundle = path.join(temp, 'worker.mjs')
   yield* Effect.tryPromise({
     try: () => build({ input: path.join(root, 'plugins/fleet/src/worker-main.ts'), platform: 'node', output: { file: bundle, format: 'esm' }, write: true }),

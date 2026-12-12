@@ -4,7 +4,7 @@ import { builtinPlugins, ProjectConfigFile, UserProfileFile } from '@maocode/run
 import { Effect, FileSystem, Path, Result, Schema } from 'effect'
 
 /**
- * plans/17 UP4: the committed `.notrecode/profiles/alex.json` maps the user's daily DSH setup onto maocode settings.
+ * plans/17 UP4: the committed `.notrecode/profiles/alex.json` maps the user's daily DSH setup onto notrecode settings.
  * Nothing decoded it, so a plugin id the profile names — a built-in renamed, a DSH package mapped to a name no plugin
  * answers to, a typo — stayed in the file and `notre profiles use alex` would drop it in silence.
  *

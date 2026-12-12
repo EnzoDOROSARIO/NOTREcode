@@ -22,7 +22,7 @@ export const ProvisionCryptoLayer = Layer.mergeAll(KeyAgreement.layerWebCrypto, 
 export type ProvisionCrypto = KeyAgreement.KeyAgreement | Kdf.Kdf | Aead.Aead | SecureRandom.SecureRandom
 
 /** The protocol name in the HKDF `info`, so a provisioning key never derives the same key as anything else here. */
-const provisionProtocolId = 'maocode account provisioning v1'
+const provisionProtocolId = 'notrecode account provisioning v1'
 
 const utf8 = new TextEncoder()
 const text = new TextDecoder()
@@ -59,7 +59,7 @@ const decodeHeader = (bytes: Uint8Array) =>
     Effect.mapError(() =>
       invalid(
         'the delivery header is unreadable, so nothing here says what the envelope is for',
-        'Ask the owner to send it again with the same maocode version, then retry.',
+        'Ask the owner to send it again with the same notrecode version, then retry.',
       ),
     ),
   )
@@ -104,7 +104,7 @@ export const sealProvision = (options: {
     if (recipientRaw === undefined || recipientRaw.length !== 32)
       return yield* invalid(
         'the receiving machine’s key is not a base64url X25519 public key',
-        'Ask the owner to open maocode once on that machine, so it registers its key, then send again.',
+        'Ask the owner to open notrecode once on that machine, so it registers its key, then send again.',
       )
     const agreement = yield* KeyAgreement.KeyAgreement
     const random = yield* SecureRandom.SecureRandom

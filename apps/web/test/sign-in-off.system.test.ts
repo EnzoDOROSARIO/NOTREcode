@@ -5,7 +5,7 @@ import { openMenu, platform, seeAttached, seeVisible, type Viewport } from './de
 import { servedBundle, startServe } from './served-app.ts'
 
 /**
- * maocode with no sign-in (PP7, owner r14: "usable without signing in anywhere"; 2026-12-04: "no sign-in friction when
+ * notrecode with no sign-in (PP7, owner r14: "usable without signing in anywhere"; 2026-12-04: "no sign-in friction when
  * local"): the owner's own `notre serve` on loopback opens straight into the app, web-auth on or off, the way Jupyter, Vite
  * and Docker Desktop's dashboards do on localhost. With the web-auth plugin off every sign-in surface leaves with it: no sign-in screen, no Sign-out timer or Signed-in browsers in
  * Settings, no Pair a phone in the rail. `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/polish/pp7/`.
@@ -28,7 +28,7 @@ const shoot = (page: Page, name: string) =>
     yield* Effect.promise(() => page.screenshot({ path: path.join(directory, name), animations: 'disabled' }))
   })
 
-describe('web: maocode with sign-in off', () => {
+describe('web: notrecode with sign-in off', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'the loopback page opens straight into the app and shows no sign-in surface, at 1280 and 390 px',
@@ -36,7 +36,7 @@ describe('web: maocode with sign-in off', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sign-in-off-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sign-in-off-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
@@ -63,7 +63,7 @@ describe('web: maocode with sign-in off', () => {
             yield* Effect.promise(() => page.goto(serve.url))
             yield* seeAttached(page, '#connection[data-status="connected"]')
             assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to NOTREcode').count()), 0, 'no sign-in screen')
-            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session')))
+            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session')))
             assert.isNull(kept, 'nothing is kept: a reload asks the server again')
             yield* Effect.promise(() => page.mouse.move(0, 0))
             yield* shoot(page, `${viewport.name}-01-no-sign-in.png`)
@@ -90,7 +90,7 @@ describe('web: maocode with sign-in off', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-local-page-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-local-page-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })
@@ -115,7 +115,7 @@ describe('web: maocode with sign-in off', () => {
             yield* Effect.promise(() => page.goto(serve.url))
             yield* seeAttached(page, '#connection[data-status="connected"]')
             assert.strictEqual(yield* Effect.promise(() => page.getByText('Sign in to NOTREcode').count()), 0, 'no sign-in screen at this machine')
-            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session')))
+            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session')))
             assert.isNull(kept, 'nothing is kept: a reload asks the server again')
             yield* Effect.promise(() => page.mouse.move(0, 0))
             yield* shoot(page, `${viewport.name}-03-local-page.png`)

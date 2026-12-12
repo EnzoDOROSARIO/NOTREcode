@@ -9,8 +9,8 @@ import { qrModules, terminalQr } from '../src/qr.ts'
  * glyphs `notre pair` actually prints. So this file reads those glyphs back into modules, rasterizes them into pixels and
  * hands the pixels to jsQR: the only thing that reaches the decoder is what the terminal showed.
  */
-const link = PairingLinks.format('https://app.maocode.test/', {
-  relay: 'wss://relay.maocode.test',
+const link = PairingLinks.format('https://app.notrecode.test/', {
+  relay: 'wss://relay.notrecode.test',
   rendezvous: 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4',
   installation: 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK',
   pairing: 'p_AAECAwQFBgcICQoL',

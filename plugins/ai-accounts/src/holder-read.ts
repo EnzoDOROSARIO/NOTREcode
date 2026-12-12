@@ -316,7 +316,7 @@ const decode = <A, I>(schema: Schema.Codec<A, I>, resource: string, answer: unkn
         new HolderReadFailed({
           resource,
           message: 'the holder answered a reading this version cannot read.',
-          hint: 'Update maocode on this installation and on the holder, then read again.',
+          hint: 'Update NOTREcode on this installation and on the holder, then read again.',
         }),
     ),
   )

@@ -1,4 +1,4 @@
-"""Python client for a maocode kernel over HTTP. Stdlib only.
+"""Python client for a notrecode kernel over HTTP. Stdlib only.
 
 Everything it knows about the operations comes from `GET /manifest`: kinds, and JSON Schemas (draft 2020-12) that it uses to
 validate inputs before sending and outputs after receiving. The server's Effect decoder stays the final authority.
@@ -92,7 +92,7 @@ def validate(schema, value, root=None, path="$"):
 class Client:
     def __init__(self, base_url, participant_id="python-client", participant_kind="service"):
         self.base_url = base_url.rstrip("/")
-        self.headers = {"content-type": "application/json", "x-maocode-participant-id": participant_id, "x-maocode-participant-kind": participant_kind}
+        self.headers = {"content-type": "application/json", "x-notrecode-participant-id": participant_id, "x-notrecode-participant-kind": participant_kind}
         manifest = self._request("GET", "/manifest")
         if manifest.get("manifestVersion") != 1 or manifest.get("encoding") != "effect-canonical-json":
             raise SchemaViolation(f"unsupported manifest {manifest.get('manifestVersion')}/{manifest.get('encoding')}")

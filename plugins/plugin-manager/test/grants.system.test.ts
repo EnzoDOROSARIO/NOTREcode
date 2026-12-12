@@ -13,7 +13,7 @@ const writeVault = (options: { readonly directory: string; readonly version: str
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
-      path.join(options.directory, 'maocode.plugin.json'),
+      path.join(options.directory, 'notrecode.plugin.json'),
       JSON.stringify({
         id: 'vault',
         version: options.version,

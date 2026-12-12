@@ -79,7 +79,7 @@ describe('a generated mutation with `wait`: who keeps the run alive decides the 
 const ledgerTitle = '家計簿: ' + 'とても長い題名、'.repeat(6) + 'and the last line of the ledger'
 
 const ledgerFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'ledger',
     name: 'Ledger',
     description: 'Keeps a ledger.',

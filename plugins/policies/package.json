@@ -29,7 +29,7 @@
     "@effect/platform-node": "catalog:",
     "@maocode/kernel-test": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "policies",
     "tui": [
       {

@@ -231,7 +231,7 @@ describe.concurrent('fleet', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-cwd-' })
+          const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-cwd-' })
           yield* fs.writeFileString(path.join(cwd, 'notrecode.sqlite'), 'installation identity seeds')
           yield* fs.writeFileString(path.join(cwd, '.env'), 'REMOTE_TOKEN=secret')
           yield* fs.writeFileString(path.join(cwd, 'notes.md'), 'project notes')
@@ -256,7 +256,7 @@ describe.concurrent('fleet', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const cluster = yield* startCluster({ workers: 1 })
-          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-secrets-' })
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-secrets-' })
           for (const directory of ['src', 'data', '.git']) yield* fs.makeDirectory(path.join(workspace, directory), { recursive: true })
           yield* fs.writeFileString(path.join(workspace, 'notes.txt'), 'shipped\n')
           yield* fs.writeFileString(path.join(workspace, 'src', 'app.mjs'), 'export const app = 1\n')
@@ -417,9 +417,9 @@ describe.concurrent('fleet', () => {
 
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-workspace-' })
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hosted-workspace-' })
           yield* fs.writeFileString(path.join(workspace, 'note.txt'), 'from the host\n')
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hosted-worker-' })
 
           const joined = yield* Deferred.make<void>()
           const frames = yield* PubSub.unbounded<CoordinatorMessage['_tag']>()

@@ -6,7 +6,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
  *
  * It declares no `params`: a kind that does waits for a focused thread, and the toolkit also answers outside any thread.
  * It opens on the thread a caller names (`page.panel.open { kind, params: { threadId } }`), else the newest one, and
- * its picker switches. No rail tab: maocode has no Agents rail group to file it under, and the palette and the new
+ * its picker switches. No rail tab: notrecode has no Agents rail group to file it under, and the palette and the new
  * tab's launcher reach it. `multiple: true`: two panels are two views, each with its own thread, tab and filter
  * (writing plugins, rule 7).
  */

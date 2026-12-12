@@ -536,7 +536,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             Effect.mapError(error => new InvalidTrigger({ message: error.message, hint: 'Fix the webhook source config with triggers.update.' })),
           )
           if (options.resolveSecret === undefined)
-            return respond(500, 'this runtime resolves no secrets for webhooks; run it through the maocode runtime (notre serve)')
+            return respond(500, 'this runtime resolves no secrets for webhooks; run it through the NOTREcode runtime (notre serve)')
           const secret = yield* Effect.result(options.resolveSecret(config.secret))
           if (secret._tag === 'Failure') return respond(500, `cannot resolve ${config.secret}: ${secret.failure}`)
           const now = yield* Clock.currentTimeMillis

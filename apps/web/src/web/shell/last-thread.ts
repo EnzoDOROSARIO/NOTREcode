@@ -7,7 +7,7 @@ import { Effect, Schema } from 'effect'
  */
 
 /** The storage key holding the panel id of the last thread tab used. */
-export const lastThreadPanelKey = 'maocode.thread.last-panel'
+export const lastThreadPanelKey = 'notrecode.thread.last-panel'
 
 /** The stored panel id: `''` when nothing is stored, or when there is no storage to read. */
 export const readLastThreadPanel = (): string => {

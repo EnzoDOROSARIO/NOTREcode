@@ -45,7 +45,7 @@ export const mergeHomes = Effect.fn('accounts merge homes')(function* (input: {
       () =>
         new AccountStoreFailure({
           message: 'the accounts were folded, but their references in runs, threads or config files were not all rewritten',
-          hint: 'Restart maocode: its boot finishes the rewrite (`notre serve restart`); `notre doctor` then shows what is left.',
+          hint: 'Restart notrecode: its boot finishes the rewrite (`notre serve restart`); `notre doctor` then shows what is left.',
         }),
     ),
   )

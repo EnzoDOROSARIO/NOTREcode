@@ -5,4 +5,4 @@ import { Context } from 'effect'
  * a release asset — `notre assist`'s one-liner downloads `notre-<target>` for this version — must use the version this binary
  * was built from, never the plugin package's own, so the CLI provides it once.
  */
-export const CliVersion = Context.Reference<string>('maocode/cli/version', { defaultValue: () => '' })
+export const CliVersion = Context.Reference<string>('notrecode/cli/version', { defaultValue: () => '' })

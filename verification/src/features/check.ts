@@ -88,7 +88,7 @@ interface Catalog {
   readonly features: ReadonlyArray<Feature>
 }
 
-const featureMapPath = ['.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md']
+const featureMapPath = ['.agents', 'skills', 'verify-notrecode', 'references', 'feature-map.md']
 const capsPath = ['verification', 'features', 'caps.json']
 export const generatedPath = ['verification', 'features', 'generated.json'] as const
 const surfacesCapPath = ['verification', 'features', 'surfaces-cap.json']
@@ -365,7 +365,7 @@ const run = Effect.fn('features check')(function* (options: { readonly repoRoot:
 
   const mapText = yield* Effect.result(fs.readFileString(path.join(options.repoRoot, ...featureMapPath)))
   if (mapText._tag === 'Failure')
-    broken('*', '', `no feature map at ${featureMapPath.join('/')}, so no operation can be checked`, 'Restore it from the verify-maocode skill.')
+    broken('*', '', `no feature map at ${featureMapPath.join('/')}, so no operation can be checked`, 'Restore it from the verify-notrecode skill.')
   const map = FeatureMap.parse(mapText._tag === 'Success' ? mapText.success : '')
   // A map the check cannot read would let every operation through, so its own format findings are broken here too.
   if (mapText._tag === 'Success') for (const finding of map.findings) broken('*', '', `the feature map ${finding.kind}: ${finding.message}`, finding.fix)

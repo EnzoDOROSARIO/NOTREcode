@@ -28,7 +28,7 @@ removing the thumbnail deletes its `@Image 1` token.
 2. A non-image is a 240 × 64 FileCard: a 28 px icon, the name over the size, its own ×.
 3. The rail is one row with a 10 px gap; DSH scrolls it sideways with edge arrows.
 
-Taken: the 64 px square, the 0.5 px quiet edge, the 6 px radius (maocode's `md`; DSH's `xl` is 12 px and the owner wants
+Taken: the 64 px square, the 0.5 px quiet edge, the 6 px radius (notrecode's `md`; DSH's `xl` is 12 px and the owner wants
 DSH's visual scale one step tighter), the 18 px × revealed on hover and always on touch, a 32 px tap area around it, the
 FileCard geometry for other files, and DSH's stacking (chips above, the image rail on its own line, pulled back toward
 the draft as DSH's `-6px` rail margin does). Changed: the rail wraps instead of scrolling with arrows, so every image

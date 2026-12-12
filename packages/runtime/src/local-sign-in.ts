@@ -2,7 +2,7 @@ import type { Participant } from '@maocode/kernel'
 import type { Authenticated } from '@maocode/transport'
 import { Effect, Option, Schema } from 'effect'
 import { HttpServerResponse, type HttpServerRequest } from 'effect/http'
-import { invalidConfig, type MaocodeConfig } from './config.ts'
+import { invalidConfig, type NotrecodeConfig } from './config.ts'
 import { OwnerTokens } from './owner-token.ts'
 
 /**
@@ -99,7 +99,7 @@ export class LocalSignIn {
   /** `notre serve` says it before booting, and the server again on a live rebind. */
   static readonly remoteBindRefusal = remoteBindRefusal
 
-  static readonly refuseRemoteBind = (config: MaocodeConfig, file: string) => {
+  static readonly refuseRemoteBind = (config: NotrecodeConfig, file: string) => {
     const refusal = remoteBindRefusal(config.server.host)
     return refusal === undefined ? Effect.void : Effect.fail(invalidConfig({ file, ...refusal }))
   }
@@ -108,7 +108,7 @@ export class LocalSignIn {
    * Who the page speaks for: the participant of the owner credential `notre serve` minted, so the owner's own authority
    * applies to it; the installation's participant when there is none.
    */
-  static readonly participantOf = (config: MaocodeConfig): Participant =>
+  static readonly participantOf = (config: NotrecodeConfig): Participant =>
     config.server.tokens.find(token => token.token === OwnerTokens.reference)?.participant ?? config.participant
 
   /** The credential's transport identity: the installation's participant, so the owner's own authority applies to it. */

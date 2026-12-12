@@ -6,7 +6,7 @@
 //   wrangler deploy --config wrangler.proof.jsonc --dry-run
 //   wrangler secret put NOTRECODE_TOKEN --config wrangler.proof.jsonc
 {
-  "name": "maocode-threads-proof",
+  "name": "notrecode-threads-proof",
   "main": "dist/worker.js",
   "compatibility_date": "2026-11-01",
   "no_bundle": true,

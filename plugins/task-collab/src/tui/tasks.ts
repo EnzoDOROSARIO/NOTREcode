@@ -194,5 +194,5 @@ const tasksScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/tasks` module `maocode.tui` declares: the TUI loads it the first time `/tasks` opens. */
+/** The `./tui/tasks` module `notrecode.tui` declares: the TUI loads it the first time `/tasks` opens. */
 export default tasksScreen

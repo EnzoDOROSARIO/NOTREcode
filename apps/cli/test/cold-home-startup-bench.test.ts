@@ -62,7 +62,7 @@ const fixture = (options: { readonly primed?: boolean } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cold-home-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cold-home-' })
     const artifact = path.join(root, 'notre.mjs')
     yield* fs.writeFileString(artifact, answerFixture)
     if (options.primed === true) {

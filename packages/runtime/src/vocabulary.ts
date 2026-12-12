@@ -1,5 +1,5 @@
 /**
- * The vocabulary this runtime registers with the kernel: maocode's scope levels and participant kinds (defined next to
+ * The vocabulary this runtime registers with the kernel: notrecode's scope levels and participant kinds (defined next to
  * the kernel as data, re-exported here), and the plugins trusted to turn a human's approval into a grant.
  */
 export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from '@maocode/kernel/vocabulary'

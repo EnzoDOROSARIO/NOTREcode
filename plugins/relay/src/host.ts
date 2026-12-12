@@ -125,7 +125,7 @@ export const runRelayHost = (options: RelayHostOptions, emit: (event: RelayEvent
       if (challenge?._tag !== 'Challenge')
         return yield* new LinkDropped({
           message: 'the relay did not send a challenge',
-          hint: `Check \`plugins.builtin.relay.config.url\` names a maocode relay (${options.relay} answered something else), then reconnect.`,
+          hint: `Check \`plugins.builtin.relay.config.url\` names a notrecode relay (${options.relay} answered something else), then reconnect.`,
         })
       const sig = yield* Effect.orDie(signature.sign(address.privateKey, Rendezvous.challengePayload(address.rendezvous, challenge.nonce)))
       yield* send({ _tag: 'Auth', key: Base64Url.encode(address.publicKey), sig: Base64Url.encode(sig) })

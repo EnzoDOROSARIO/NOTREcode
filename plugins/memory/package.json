@@ -27,7 +27,7 @@
     "@maocode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "memory",
     "cli": [
       {

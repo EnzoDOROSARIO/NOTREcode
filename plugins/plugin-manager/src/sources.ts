@@ -95,7 +95,7 @@ const describeSource = (source: PluginSource): string => {
     case 'Npm':
       return tarballUrl.test(source.spec) ? source.spec : `npm:${source.spec}`
     case 'Standard':
-      return `maocode:standard (${source.package})`
+      return `notrecode:standard (${source.package})`
   }
 }
 
@@ -149,7 +149,7 @@ const fetchSource = (options: { readonly source: PluginSource; readonly stage: s
       case 'Standard':
         return yield* Store.failed(
           `${source.package} comes from the standard pack, which is installed together with the notre binary`,
-          'Reinstall maocode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
+          'Reinstall notrecode with its installer (install.sh), which installs the binary and its standard pack as one pair.',
         )
     }
   })
@@ -164,7 +164,7 @@ const PackageJson = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
   version: Schema.optionalKey(Schema.String),
   description: Schema.optionalKey(Schema.String),
-  maocode: Schema.optionalKey(Schema.Json),
+  notrecode: Schema.optionalKey(Schema.Json),
 })
 
 const decodeManifest = (value: unknown, file: string) =>
@@ -174,28 +174,28 @@ const decodeManifest = (value: unknown, file: string) =>
     ),
   )
 
-/** `maocode.plugin.json`, else the `maocode` field of `package.json` (name, version and description fill the gaps). */
+/** `notrecode.plugin.json`, else the `notrecode` field of `package.json` (name, version and description fill the gaps). */
 const readManifest = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const file = path.join(root, 'maocode.plugin.json')
+    const file = path.join(root, 'notrecode.plugin.json')
     const own = yield* Store.readJsonObject(file)
     const manifest = Option.isSome(own)
       ? yield* decodeManifest(own.value, file)
       : yield* Effect.gen(function* () {
           const packageFile = path.join(root, 'package.json')
           const raw = yield* Store.readJsonObject(packageFile)
-          if (Option.isNone(raw) || raw.value['maocode'] === undefined)
+          if (Option.isNone(raw) || raw.value['notrecode'] === undefined)
             return yield* Store.failed(
               `${root} holds no plugin manifest`,
-              'Add a maocode.plugin.json ({ "id", "entry", … }) or a "maocode" field to package.json; see the plugin-manager README.',
+              'Add a notrecode.plugin.json ({ "id", "entry", … }) or a "notrecode" field to package.json; see the plugin-manager README.',
             )
           const pkg = yield* Schema.decodeUnknownEffect(PackageJson)(raw.value).pipe(
             Effect.mapError(error => Store.failed(`${packageFile}: ${error.message}`, 'Fix package.json.')),
           )
-          const fields = Schema.is(Schema.Record(Schema.String, Schema.Json))(pkg.maocode) ? pkg.maocode : {}
-          // package.json fills the gaps the `maocode` field leaves; the field itself wins.
+          const fields = Schema.is(Schema.Record(Schema.String, Schema.Json))(pkg.notrecode) ? pkg.notrecode : {}
+          // package.json fills the gaps the `notrecode` field leaves; the field itself wins.
           const gaps: Record<string, Schema.Json> = {}
           if (pkg.version !== undefined) gaps['version'] = pkg.version
           if (pkg.description !== undefined) gaps['description'] = pkg.description

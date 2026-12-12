@@ -66,7 +66,7 @@ main), so seeding the cache from a sibling was measured, found to cost as much a
 above are the same case: the probe file is planted again with the same content.
 
 What does bound the memory is the lock: `node --run typecheck` and `typecheck:all` take a per-user lock
-(`$XDG_CACHE_HOME/maocode/typecheck.lock`, else `~/.cache/maocode/typecheck.lock`, `tooling/typecheck/machine-lock.ts`)
+(`$XDG_CACHE_HOME/notrecode/typecheck.lock`, else `~/.cache/notrecode/typecheck.lock`, `tooling/typecheck/machine-lock.ts`)
 around tsrs, so a second run on the same machine prints the holder's pid and workspace and waits instead of starting
 another 3 GiB checker. A holder whose pid is gone is reclaimed; a gate-cache skip never takes the lock;
 `NOTRECODE_TYPECHECK_LOCK=off` opts out (CI, a machine with memory to spare). Editor `tsrs --lsp` processes (0.9–1.1 GiB
@@ -82,7 +82,7 @@ each loading the project) are outside it.
    `vitest.config.ts`, `tooling/`), when there is no revision to compare against (no git, no `main`), when nothing
    changed, or when the closure reaches 60% of the workspace packages, which is what a shared package looks like.
 3. Both modes pass `--checkers 4` and `--incremental --tsBuildInfoFile <scope>.tsbuildinfo`, under
-   `node_modules/.cache/maocode-typecheck`. The scope names the file, so a narrowed program never reuses the whole
+   `node_modules/.cache/notrecode-typecheck`. The scope names the file, so a narrowed program never reuses the whole
    repository's state.
 4. `node --run typecheck:all` is the whole-repository run, uncached-by-scope: CI and `node --run land` use it.
 

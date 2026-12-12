@@ -30,7 +30,7 @@ const lifetime = Effect.fn('fleet durable lifetime')(function* (input: {
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-durable-' })
+  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-durable-' })
   yield* Effect.forEach(
     Array.from({ length: input.workers }, (_, index) => `${input.prefix}-${index + 1}`),
     workerId =>
@@ -76,7 +76,7 @@ describe('a durable tests.run (runs plugin loaded)', () => {
             { name: 'quick', ms: 20 },
             { name: 'slow', ms: 1_000 },
           ])
-          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-db-' }), 'runs.sqlite')
+          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-db-' }), 'runs.sqlite')
 
           // Lifetime A: two workers take one shard each; it ends once the quick shard committed and the slow one still runs.
           const committedBeforeCrash = yield* crashAfterFirstShard({ db, root, files })
@@ -117,7 +117,7 @@ describe('a durable tests.run (runs plugin loaded)', () => {
             { name: 'quick', ms: 20 },
             { name: 'slow', ms: 1_000 },
           ])
-          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-db-' }), 'runs.sqlite')
+          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-db-' }), 'runs.sqlite')
 
           const committedBeforeCrash = yield* crashAfterFirstShard({ db, root, files })
 

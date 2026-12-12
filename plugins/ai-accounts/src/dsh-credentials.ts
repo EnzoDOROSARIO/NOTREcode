@@ -3,8 +3,8 @@ import { Config, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effe
 import { parse } from 'yaml'
 
 /**
- * The keys DSH already uses, answered as `secret:NAME` when a call resolves one: never copied into maocode, written,
- * logged or sent to a client. Read-only, and after maocode's own stores, so a key saved with `notre secrets set` wins.
+ * The keys DSH already uses, answered as `secret:NAME` when a call resolves one: never copied into NOTREcode, written,
+ * logged or sent to a client. Read-only, and after notrecode's own stores, so a key saved with `notre secrets set` wins.
  *
  * 1. `NAME` is a variable a DSH account names in `apiKeyEnv`: its value from `refs:` in DSH's file-backed credential
  *    store (`@deepseek-ai/dsh-credentials-local`, `<DSH_HOME>/.credentials.yaml`).
@@ -53,7 +53,7 @@ const failure = (message: string) =>
   new SecretBackendFailure({
     backend: backendId,
     message,
-    hint: 'Open DSH and re-save the key in its settings, or store it in maocode instead: notre secrets set <NAME>.',
+    hint: 'Open DSH and re-save the key in its settings, or store it in NOTREcode instead: notre secrets set <NAME>.',
   })
 
 const nonEmpty = (value: string | undefined) => Option.filter(Option.fromNullishOr(value?.trim()), each => each !== '')
@@ -160,13 +160,13 @@ export const dshCredentialsBackend = (options: DshLocations & { readonly fs: Fil
     id: backendId,
     label: 'DSH credentials',
     kind: 'file',
-    // After the plain file store (90): maocode's own stores answer first.
+    // After the plain file store (90): notrecode's own stores answer first.
     order: 95,
     platforms: ['darwin', 'linux', 'win32'],
     probe: Effect.map(Effect.option(fs.stat(options.dshHome)), info =>
       Option.isSome(info)
         ? { state: 'ready' as const, location: options.dshHome, next: null }
-        : { state: 'missing' as const, location: options.dshHome, next: 'Nothing to do: maocode reads the keys DSH saved once DSH has saved one.' },
+        : { state: 'missing' as const, location: options.dshHome, next: 'Nothing to do: notrecode reads the keys DSH saved once DSH has saved one.' },
     ),
     get: alias =>
       Effect.map(

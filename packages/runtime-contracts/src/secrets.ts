@@ -22,13 +22,13 @@ export interface SecretsShape {
 }
 
 /** Credentials by reference. The runtime's implementation is the one every plugin uses (models, transport tokens, tools). */
-export class Secrets extends Context.Service<Secrets, SecretsShape>()('maocode/runtime/Secrets') {}
+export class Secrets extends Context.Service<Secrets, SecretsShape>()('notrecode/runtime/Secrets') {}
 
 /**
  * Set while a resolve only checks that an alias is set (`secrets.list`, doctor): such a resolve is not a use, so it never
  * moves the alias's last-used time.
  */
-export const SecretCheckOnly = Context.Reference<boolean>('maocode/runtime/SecretCheckOnly', { defaultValue: () => false })
+export const SecretCheckOnly = Context.Reference<boolean>('notrecode/runtime/SecretCheckOnly', { defaultValue: () => false })
 
 const prefix = 'secret:'
 

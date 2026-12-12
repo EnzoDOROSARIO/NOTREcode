@@ -30,7 +30,7 @@ describe('a hosted coordinator across kernel generations', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-reload-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-reload-worker-' })
           const joined = yield* Deferred.make<void>()
           const joins = { count: 0 }
           yield* Effect.forkScoped(

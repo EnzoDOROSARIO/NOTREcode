@@ -54,7 +54,7 @@ describe('gates', () => {
       // The feature map is an input of both registry gates, so a move that only touches it earns both again.
       const featureMap = Gates.reusable({
         previous,
-        movedPaths: ['.agents/skills/verify-maocode/references/feature-map.md'],
+        movedPaths: ['.agents/skills/verify-notrecode/references/feature-map.md'],
         declared,
       })
       assert.deepStrictEqual(featureMap.rerun, ['map', 'features'])
@@ -71,7 +71,7 @@ describe('gates', () => {
       // the gates read, never the whole `.agents` tree.
       const neighbour = Gates.reusable({
         previous,
-        movedPaths: ['.agents/skills/verify-maocode/references/workflow.md'],
+        movedPaths: ['.agents/skills/verify-notrecode/references/workflow.md'],
         declared,
       })
       assert.deepStrictEqual(neighbour.rerun, [])

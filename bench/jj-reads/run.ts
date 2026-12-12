@@ -33,7 +33,7 @@ class BenchFailed extends Schema.TaggedError<BenchFailed>()('JjReadsBenchFailed'
 }) {}
 
 /** JJ has no identity on a fresh machine: the fixture's child processes get one explicitly. */
-const environment = { JJ_USER: 'Maocode Bench', JJ_EMAIL: 'bench@maocode.local', JJ_CONFIG: '/dev/null' }
+const environment = { JJ_USER: 'Notrecode Bench', JJ_EMAIL: 'bench@maocode.local', JJ_CONFIG: '/dev/null' }
 
 const medians = (values: ReadonlyArray<number>): number => {
   const sorted = [...values].sort((left, right) => left - right)
@@ -113,7 +113,7 @@ const program = Effect.gen(function* () {
   }
   const count = argument(args, 'workspaces', 8)
   const runs = argument(args, 'runs', 5)
-  const holder = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-jj-reads-' })
+  const holder = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-jj-reads-' })
   const root = path.join(holder, 'repo')
   yield* fs.makeDirectory(root, { recursive: true })
   yield* jj(['git', 'init'], root)

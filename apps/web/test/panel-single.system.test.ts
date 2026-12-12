@@ -49,9 +49,9 @@ const twoUsagePanels = {
 /** Store a layout for this page's device through `docklayout.set`, with the page's own transport URL and token. */
 const storeLayout = (page: Page, document: Schema.Json) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
-    const device = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.device')))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
+    const device = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.device')))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     assert.isNotNull(device, 'the page minted its device id')

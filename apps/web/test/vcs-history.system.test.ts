@@ -27,7 +27,7 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-history-' })
+  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-history-' })
   const project = path.join(parent, 'Atlas')
   const remote = path.join(parent, 'remote.git')
   const now = yield* Clock.currentTimeMillis

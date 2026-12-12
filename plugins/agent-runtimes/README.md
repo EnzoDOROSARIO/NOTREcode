@@ -1,6 +1,6 @@
 # @maocode/agent-runtimes
 
-Drive an external agent CLI as a maocode runtime: the same thread, the same isolated workspace, the same durable run
+Drive an external agent CLI as a notrecode runtime: the same thread, the same isolated workspace, the same durable run
 and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
 generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
 [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
@@ -108,18 +108,18 @@ choose browser sign-in.
      the app-server, pictures as `localImage` parts, because `codex exec` cannot ask mid-turn; such a turn on a worker is
      refused before it starts, naming a local account as the way out); the app-server's other requests are never left waiting: a
      sandbox escalation (`item/permissions/requestApproval`) asks on the same card and grants `{ permissions, scope: 'turn' }`,
-     `request_user_input` and an MCP server's one-field form become maocode questions on the thread (a secret question is
+     `request_user_input` and an MCP server's one-field form become notrecode questions on the thread (a secret question is
      left unanswered rather than stored) while the run waits on its own approval card (`waitingApproval`, back to `running`
-     once the question is answered; deciding the card withdraws the question), and a method maocode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@maocode/runs`): the run
+     once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@maocode/runs`): the run
      shows `waitingApproval`, the server waits, and `runs.approve` / `runs.reject` answers that process; `ask` mode opens
      the thread `untrusted` and read-only, `auto-edit` `on-request` and writable (t3code's mapping);
    - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
      narration and thinking are not posted as the agent's answer, and the `Agent` call's answer is the subagent's
      outcome (`task_notification`: status and summary), never the launch metadata the CLI says not to quote;
    - each protocol declares its CLI's tool rows as data (`toolViews`: `Write a.ts`, `Run pnpm test`, grouped as "Ran 2
-     commands" with maocode's own tools); a tool it does not declare reads generically;
+     commands" with NOTREcode's own tools); a tool it does not declare reads generically;
    - tool use → a `ToolCall` part; tool result / command output / file change → a `ToolResult` part. These are
-     informational: **the external CLI executes its own tools**; maocode does not re-run them and does not apply
+     informational: **the external CLI executes its own tools**; notrecode does not re-run them and does not apply
      approvals to them.
    - `session_id` / `thread_id` → `Extension agent.external.session { agent, sessionId }` (written only when it changes),
      so the next turn can `--resume` / `resume`;
@@ -275,7 +275,7 @@ stdin), in the thread's workspace and in the account's own home:
   line). A different account starts fresh: the transcript lives under that account's home.
 - **No permission flag, ever.** Headless runs block file writes, edits and shell commands by default (reads, grep and glob
   stay allowed), which is the read-only policy this runtime runs. `--yolo` / `--dangerously-skip-permissions` are never
-  passed, not even on a full-access thread: a v1 turn cannot inspect maocode's approvals, so it must not lift the CLI's.
+  passed, not even on a full-access thread: a v1 turn cannot inspect notrecode's approvals, so it must not lift the CLI's.
 - `--max-turns` is left at the CLI's default (100). Exit codes are the documented ones: `0` ok, `1` error, `3` not
   authenticated, `4` permission denied, `5` rate limited, `6` network, `7` server, `8` max turns, `9` no response, `10`
   insufficient credits, `130` interrupted. A non-zero exit fails the run with the CLI's stderr.
@@ -337,7 +337,7 @@ trust decision.
 
 **A remote turn keeps the session and usage its report names.** A protocol that reports in a file rather than on its stream
 (Vibe writes `export.json` under `--output-dir`) is asked for one here too: the runtime passes a relative
-`.maocode-report` as `ExternalProtocolArgs.exportDir`, `fleet.exec`'s `collect` reads that file back from the run
+`.notrecode-report` as `ExternalProtocolArgs.exportDir`, `fleet.exec`'s `collect` reads that file back from the run
 directory once the CLI ended on its own, and the turn saves it beside a local turn's report and reads it the same way —
 so a worker turn resumes its CLI session and is counted against budgets. A worker built before `collect` sends nothing
 back, and the turn reports the missing report through `agent.external.report` instead of failing. A cancelled or
@@ -383,11 +383,11 @@ answers, is stopped, or hits `remoteTurnTimeoutMs`.
 4. **Resume state lives in the thread.** A marker message is durable, greppable and survives a different process; a
    separate session table would need storage and a migration for one string per thread.
 5. **Tools are informational.** Re-running a CLI's tool calls as kernel operations would duplicate side effects and
-   contradict its own permission model. maocode shows calls/results for the transcript and moves on.
+   contradict its own permission model. notrecode shows calls/results for the transcript and moves on.
 6. **Usage is measured, cost is a caveat.** Claude reports conversation-level `total_cost_usd`; it is recorded as
    reported. Codex reports tokens only.
 7. **The CLI owns its loop and approvals.** The runtime offers it no `approvalMode` and a nominal `maxSteps` (the CLI
-   decides when to stop). Its own permission flags are what `args` is for. maocode's tools reach it through the MCP
+   decides when to stop). Its own permission flags are what `args` is for. notrecode's tools reach it through the MCP
    gateway (`agent-runtimes.mcpGateway`, Claude Code and Codex): `notre mcp serve` with the turn's `NOTRE_THREAD_ID` and
    `NOTRE_RUN_ID`, so each call runs in that thread, under the thread's own approval mode.
 

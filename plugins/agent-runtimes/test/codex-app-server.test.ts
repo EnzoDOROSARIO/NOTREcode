@@ -47,7 +47,7 @@ const serverOf = (
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-app-server-' })
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codex-app-server-' })
     return yield* codexAppServerThread({
       spawner,
       binary: process.execPath,
@@ -222,7 +222,7 @@ describe('codex app-server: one process per thread', () => {
     }),
   )
 
-  live('asks maocode for each call the server asks about, under the policy that asks, and answers with the decision', () =>
+  live('asks notrecode for each call the server asks about, under the policy that asks, and answers with the decision', () =>
     Effect.gen(function* () {
       const asked: Array<PermissionRequest> = []
       const session = yield* serverOf({
@@ -400,7 +400,7 @@ describe('codex app-server: one process per thread', () => {
       const session = yield* serverOf({ mode: ['--fake-unknown-request'] })
       assert.include(
         textsOf(yield* eventsOfTurn(session, 'call')).join('\n'),
-        'decision:{"error":{"code":-32601,"message":"maocode cannot answer item/tool/call"}}',
+        'decision:{"error":{"code":-32601,"message":"notrecode cannot answer item/tool/call"}}',
       )
     }),
   )
@@ -420,7 +420,7 @@ describe('codex app-server: one process per thread', () => {
   live('names the directories at the SQLite -shm/-wal paths when the server cannot open its state, not a sign-in', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-home-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codex-home-' })
       const failure = yield* Effect.flip(serverOf({ mode: ['--fake-state-db'], environment: { CODEX_HOME: home } }))
       if (failure._tag !== 'ExternalAgentFailure') return assert.fail(`expected ExternalAgentFailure, got ${failure._tag}`)
       assert.match(failure.message, /stopped before it answered initialize/)
@@ -484,7 +484,7 @@ describe('codex app-server protocol', () => {
         params: {
           threadId: 'thr_1',
           turnId: 't',
-          item: { id: 'i5', type: 'mcpToolCall', server: 'maocode', tool: 'tools.search', result: { content: [] }, error: null, status: 'completed' },
+          item: { id: 'i5', type: 'mcpToolCall', server: 'notrecode', tool: 'tools.search', result: { content: [] }, error: null, status: 'completed' },
         },
       })[1] ?? {},
       { _tag: 'ToolResult', isError: false },

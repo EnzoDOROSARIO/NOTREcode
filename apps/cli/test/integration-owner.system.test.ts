@@ -14,11 +14,11 @@ import { type CliResult, runCliIn, scratch, type Scratch } from './harness.ts'
  */
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
-  JJ_USER: 'Maocode Test',
+  JJ_USER: 'Notrecode Test',
   JJ_EMAIL: 'test@maocode.local',
 }
 

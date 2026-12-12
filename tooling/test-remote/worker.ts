@@ -149,7 +149,7 @@ export const parseRemoteWorkers = (input: {
 }
 
 /** Why a shard holds the machine it runs on awake: both tools record this one line. */
-export const keepAwakeWhy = 'maocode test shard'
+export const keepAwakeWhy = 'notrecode test shard'
 
 /** The programs a worker found on its PATH; an absent one is a tool that machine does not have. */
 export interface KeepAwakeTools {
@@ -193,7 +193,7 @@ export const keepAwakeFor = (input: { readonly platform: string; readonly tools:
     return {
       kind,
       // `--who` and `--why` are what the desktop session and `systemd-inhibit --list` show while the shard runs.
-      argv: [tool, '--what=sleep:idle', '--who=maocode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...input.shard],
+      argv: [tool, '--what=sleep:idle', '--who=notrecode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...input.shard],
       note: '[remote] this machine is held awake by systemd-inhibit (sleep:idle) until the shard ends',
     }
   if (kind === 'caffeinate' && tool !== undefined)

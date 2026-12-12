@@ -54,7 +54,7 @@ const measure = (label: string, run: Effect.Effect<unknown, unknown>) =>
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-bench-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-bench-' })
   const services = yield* Layer.build(
     Layer.provideMerge(sqlUsageStore, Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'bench.db') }))),
   )

@@ -111,7 +111,7 @@ const webBuildLayer = Layer.effect(
   WebBuild,
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hot-web-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hot-web-' })
     const child = yield* ChildProcess.make(globalThis.process.execPath, [webBuild, '--out-dir', directory], {
       extendEnv: true,
       stdout: 'ignore',
@@ -180,7 +180,7 @@ const servedHome = (options: {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const web = yield* WebBuild
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hot-serve-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hot-serve-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     const started = path.join(root, 'started')

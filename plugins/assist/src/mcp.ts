@@ -7,7 +7,7 @@ import type { AssistSessionRecord } from './sessions.ts'
 
 /**
  * `notre assist mcp <session>`: the host's granted operations as an MCP server on stdin/stdout, so the helper's own agent
- * (maocode, Claude Code, Codex, anything that speaks MCP) can use the tools of the machine being helped.
+ * (notrecode, Claude Code, Codex, anything that speaks MCP) can use the tools of the machine being helped.
  *
  * The list is exactly the delivery's: the bridge never reads the helper's own registry, so a tool the host did not grant
  * is not listed and cannot be called. Every call goes over the session's device credentials with `invokeById`, and the

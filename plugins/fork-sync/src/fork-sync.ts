@@ -7,7 +7,7 @@ import { ForkRules } from './fork-rules.ts'
 import { canonicalUpstream } from './settings.ts'
 
 /**
- * A maocode fork against its upstream (owner round 26; GitHub's Sync fork: "N commits ahead of, M behind upstream:main",
+ * A notrecode fork against its upstream (owner round 26; GitHub's Sync fork: "N commits ahead of, M behind upstream:main",
  * Compare, Update branch, and a pull request instead when it conflicts). Reads go through the git store under the
  * checkout, which a jj checkout keeps too, so one reader serves both; the sync itself is a merge for git and a rebase of
  * the working copy for jj. Nothing here pushes, restarts or resolves a conflict.
@@ -124,7 +124,7 @@ interface ForkSyncConfig {
   readonly suggestAfterChanges: number
 }
 
-/** The reader and syncer of one checkout (`null`: maocode runs from none, and the plugin is off). */
+/** The reader and syncer of one checkout (`null`: notrecode runs from none, and the plugin is off). */
 const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConfig) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -193,7 +193,7 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
   })
 
   const notCheckout =
-    'This maocode does not run from a checkout, so there is no fork to sync. Point it at one with `notre config set fork-sync.checkout <directory>`.'
+    'This notrecode does not run from a checkout, so there is no fork to sync. Point it at one with `notre config set fork-sync.checkout <directory>`.'
 
   /** The checkout, or why there is none in the person's words. */
   const located = Effect.gen(function* () {
@@ -333,14 +333,14 @@ const makeForkSync = Effect.fn('fork sync make')(function* (config: ForkSyncConf
 
   const preview = Effect.fn('fork sync preview')(function* () {
     const directory = yield* located
-    if (Option.isNone(directory)) return yield* Effect.fail(failed(notCheckout, 'Set fork-sync.checkout to a maocode checkout.'))
+    if (Option.isNone(directory)) return yield* Effect.fail(failed(notCheckout, 'Set fork-sync.checkout to a NOTREcode checkout.'))
     const repository = yield* repositoryOf(directory.value)
     return yield* previewOf(repository, yield* statusOf(repository))
   })
 
   const sync = Effect.fn('fork sync apply')(function* () {
     const directory = yield* located
-    if (Option.isNone(directory)) return yield* Effect.fail(failed(notCheckout, 'Set fork-sync.checkout to a maocode checkout.'))
+    if (Option.isNone(directory)) return yield* Effect.fail(failed(notCheckout, 'Set fork-sync.checkout to a NOTREcode checkout.'))
     const repository = yield* repositoryOf(directory.value)
     const before = yield* statusOf(repository)
     const plan = yield* previewOf(repository, before)

@@ -69,7 +69,7 @@ const requestsOf = (entries: ReadonlyArray<UsageEntry>, query: UsageRequestsQuer
 }
 
 /** Where usage entries live. Swap the layer (memory, SQL, a remote meter) without touching the operations. */
-export class UsageStore extends Context.Service<UsageStore, UsageStoreShape>()('maocode/observability/UsageStore') {}
+export class UsageStore extends Context.Service<UsageStore, UsageStoreShape>()('notrecode/observability/UsageStore') {}
 
 const matches = (entry: UsageEntry, query: UsageQuery) =>
   (query.from === undefined || entry.at >= query.from) &&

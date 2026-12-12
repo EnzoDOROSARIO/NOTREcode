@@ -35,7 +35,7 @@ const profile = { builtins: [...managerBuiltins, agentLoop] }
 
 /** A pack document over plugins this runtime serves, the shape `presets.install` writes (its plugins, no source). */
 const documentOf = (name: string, plugins: ReadonlyArray<string>): PackDocument => ({
-  format: 'maocode.pack',
+  format: 'notrecode.pack',
   schema: 2,
   name,
   description: `A preset named ${name}.`,
@@ -183,7 +183,7 @@ describe('presets', () => {
         }
         yield* writeFixture(fixture)
         const document = (name: string): PackDocument => ({
-          format: 'maocode.pack',
+          format: 'notrecode.pack',
           schema: 2,
           name,
           description: 'Config on an installed plugin.',
@@ -235,7 +235,7 @@ describe('presets', () => {
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const document: PackDocument = {
-              format: 'maocode.pack',
+              format: 'notrecode.pack',
               schema: 2,
               name: 'greetings',
               description: 'A preset over a plugin switch.',

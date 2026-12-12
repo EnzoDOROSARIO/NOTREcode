@@ -77,7 +77,7 @@ describe('a paired device lifetime', () => {
 
   it.effect('every call of an expired device is refused with the recovery path, before any session check', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([relayPlugin({ url: 'wss://relay.test', appUrl: 'https://app.maocode.test/' })])
+      const kernel = yield* makeKernel([relayPlugin({ url: 'wss://relay.test', appUrl: 'https://app.notrecode.test/' })])
       const store = makeDeviceStore(yield* SqlClient.SqlClient)
       const pairing = yield* store.createPairing({ expose: ['@default'], ttlMs: 600_000, deviceTtlMs: 60_000, approve: false, confirm: false })
       yield* store.completePairing({ pairing: pairing.id, did: deviceDid, name: 'phone', sas: '0000-0000' })
@@ -105,7 +105,7 @@ describe('an expired device at the relay', () => {
     () =>
       Effect.gen(function* () {
         const relay = yield* serveRelay()
-        const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', revocationCheckSeconds: 3_600 })])
+        const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', revocationCheckSeconds: 3_600 })])
         const connected = yield* Deferred.make<void>()
         yield* kernel.stream(relayServe, {}).pipe(
           Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),

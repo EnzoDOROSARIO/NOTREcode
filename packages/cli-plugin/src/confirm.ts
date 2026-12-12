@@ -10,4 +10,4 @@ export interface ConfirmOptions {
   readonly unattended: { readonly message: string; readonly hint: string }
 }
 
-export class Confirm extends Context.Service<Confirm, (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure>>()('maocode/cli/Confirm') {}
+export class Confirm extends Context.Service<Confirm, (options: ConfirmOptions) => Effect.Effect<boolean, CliFailure>>()('notrecode/cli/Confirm') {}

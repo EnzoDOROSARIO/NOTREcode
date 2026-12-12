@@ -20,7 +20,7 @@ type PackageManager = typeof PackageManagerName.Type
 const fixtureHost = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-installer-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-installer-' }))
   const bin = path.join(root, 'bin')
   yield* fs.makeDirectory(bin, { recursive: true })
   const script = (file: string, body: string) =>

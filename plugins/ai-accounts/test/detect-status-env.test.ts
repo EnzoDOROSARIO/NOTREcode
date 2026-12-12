@@ -9,7 +9,7 @@ const fakeHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const where = yield* scratch
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-' })
   yield* fs.makeDirectory(path.join(home, '.claude'), { recursive: true })
   return { home, fakeCliPath: where.fakeCli }
 }).pipe(Effect.provide(NodeServices.layer))
@@ -25,7 +25,7 @@ describe('accounts.status on the default profile', () => {
     Effect.gen(function* () {
       const { home, fakeCliPath } = yield* fakeHome
       yield* Effect.gen(function* () {
-        // Both the CLI's own `~/.claude` and one profile maocode owns sign in for this fake: only a read that moves the
+        // Both the CLI's own `~/.claude` and one profile notrecode owns sign in for this fake: only a read that moves the
         // CLI's home sees the first, so the pair separates "the profile variable reached the CLI" from "it did not".
         const { kernel } = yield* accountsKernel({ accounts: { cli: fakeCli(fakeCliPath, { '.claude': { loggedIn: true }, private: { loggedIn: true } }) } })
         const adopted = yield* kernel.invoke(accountsAdopt, { kinds: ['claude'] })
@@ -38,7 +38,7 @@ describe('accounts.status on the default profile', () => {
         const status = yield* kernel.invoke(accountsStatus, { account: 'claude-default' })
         assert.strictEqual(status.state, 'unauthenticated', 'the CLI ran on its own profile: it was given no CLAUDE_CONFIG_DIR')
 
-        // The same read on a profile maocode created does pass the variable, and the fake signs in: the harness is live.
+        // The same read on a profile notrecode created does pass the variable, and the fake signs in: the harness is live.
         const owned = yield* kernel.invoke(accountsAdd, { kind: 'claude', id: 'private' })
         assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: owned.id })).state, 'authenticated')
       }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))

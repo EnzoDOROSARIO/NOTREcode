@@ -57,7 +57,7 @@ describe('web: every panel kind', () => {
             // `federation` is installation config rather than a built-in: the Team view needs it.
             env: { NOTRECODE_WEB_ENABLE: [...off, 'federation'].join(','), ...jjIdentity },
           })
-          // Update maocode and the fork card read a fixture three revisions behind, not this repository's own state.
+          // Update NOTREcode and the fork card read a fixture three revisions behind, not this repository's own state.
           yield* notreCli(home, ['plugins', 'configure', 'plugin-manager', JSON.stringify({ updates: { checkout } })])
           yield* notreCli(home, ['config', 'set', 'fork-sync.checkout', checkout])
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
@@ -102,7 +102,7 @@ describe('web: every panel kind', () => {
               if (how === 'blank') failures.push(`${label}: blank or still loading: ${JSON.stringify((yield* textOf(page, panel.id)).slice(0, 120))}`)
               if (how.startsWith('refused: ')) failures.push(`${label}: ${how}`)
               if (how === 'frame' && !(yield* frameDrawn(page, panel.id))) failures.push(`${label}: its frame drew nothing`)
-              if (kind.id === 'maocode-update') yield* seeText(page, '#update-headline', '3 new revisions for maocode: review them, then Update')
+              if (kind.id === 'notrecode-update') yield* seeText(page, '#update-headline', '3 new revisions for notrecode: review them, then Update')
               yield* paths.shoot(page, `panels/${kind.id}-${viewport.name}.png`)
               const errors = pageErrors.slice(errorsBefore)
               if (errors.length > 0) failures.push(`${label}: page errors: ${errors.join(' | ').slice(0, 400)}`)

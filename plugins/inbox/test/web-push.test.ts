@@ -232,7 +232,7 @@ describe('web push subscriptions and delivery against a local push service', () 
 
         const payload = yield* Schema.decodeUnknownEffect(ReceivedPayload)(received?.payload)
         assert.deepStrictEqual(payload, {
-          title: 'maocode test',
+          title: 'notrecode test',
           body: 'Push notifications reach this device.',
           tag: 'push-test',
           url: '/',
@@ -289,7 +289,7 @@ describe('web push subscriptions and delivery against a local push service', () 
         // push.test is the only request on the stub, which is the fact a sleep would only guess at.
         assert.deepStrictEqual(yield* testPush(fixture.kernel, alice), { delivered: 1, gone: 0, failed: 0 })
         assert.strictEqual(fixture.stub.received.length, 1, 'only the push.test request arrived')
-        assert.strictEqual(fixture.stub.received[0]?.payload?.title, 'maocode test')
+        assert.strictEqual(fixture.stub.received[0]?.payload?.title, 'notrecode test')
       }),
     ),
   )

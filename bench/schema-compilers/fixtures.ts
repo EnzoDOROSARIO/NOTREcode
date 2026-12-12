@@ -46,7 +46,7 @@ const jsonBytes = (value: unknown): number => new TextEncoder().encode(JSON.stri
 
 const clientInfo: ClientInfo = {
   kind: 'web',
-  name: 'maocode-web',
+  name: 'notrecode-web',
   version: '0.0.0',
   host: 'workstation.local',
   user: 'owner',

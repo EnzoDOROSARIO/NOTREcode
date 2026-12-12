@@ -6,7 +6,7 @@ import { TestLeaks } from '../leaks.ts'
 const roots = ['/var/folders/x/T', '/tmp']
 
 const snapshot = [
-  '  501 node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/maocode-cli-JehgtG/home',
+  '  501 node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/notrecode-cli-JehgtG/home',
   '  502 node /repo/apps/cli/src/main.ts threads list',
   '  503 /bin/sh -c DSH=1 node /repo/cli.mjs serve',
 ].join('\n')
@@ -30,7 +30,7 @@ const recordedRun = {
 describe('test-leak scan', () => {
   it('reads pid and command from a `ps` snapshot, one process per line', () => {
     assert.deepStrictEqual(TestLeaks.namedProcesses(snapshot), [
-      { pid: 501, command: 'node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/maocode-cli-JehgtG/home' },
+      { pid: 501, command: 'node /repo/plugins/processes/src/supervisor/daemon.ts --home /var/folders/x/T/notrecode-cli-JehgtG/home' },
       { pid: 502, command: 'node /repo/apps/cli/src/main.ts threads list' },
       { pid: 503, command: '/bin/sh -c DSH=1 node /repo/cli.mjs serve' },
     ])
@@ -46,8 +46,8 @@ describe('test-leak scan', () => {
 
   it('keeps the literal start of a temp prefix, so a template still matches a mkdtemp directory', () => {
     assert.deepStrictEqual(
-      TestLeaks.tempPrefixesNamed("fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' })\nfs.makeTempDirectory({ prefix: `notre-share-${name}-` })"),
-      ['maocode-cli-', 'notre-share-'],
+      TestLeaks.tempPrefixesNamed("fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-' })\nfs.makeTempDirectory({ prefix: `notre-share-${name}-` })"),
+      ['notrecode-cli-', 'notre-share-'],
     )
     assert.deepStrictEqual(TestLeaks.tempPrefixesNamed("makeTempDirectory({ prefix: 'verify-periodic-' })"), ['verify-periodic-'])
   })
@@ -67,14 +67,14 @@ describe('test-leak scan', () => {
   })
 
   it('recognizes a test home by the mkdtemp directory or the home leaf, never by a prefix inside the path', () => {
-    const prefixes = ['maocode-cli-', 'maocode-verify-']
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/var/folders/x/T/maocode-cli-JehgtG/home', roots, prefixes }))
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/maocode-verify-abc/deep/home', roots, prefixes }))
-    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/random/maocode-verify-abc', roots, prefixes }))
+    const prefixes = ['notrecode-cli-', 'notrecode-verify-']
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/var/folders/x/T/notrecode-cli-JehgtG/home', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/notrecode-verify-abc/deep/home', roots, prefixes }))
+    assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/random/notrecode-verify-abc', roots, prefixes }))
     // A real installation lives in the home directory, not under the temp root the harnesses use.
     assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/Users/someone/.notrecode', roots, prefixes }))
     // A temp directory whose name merely contains a prefix is not one the harnesses named with it.
-    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp/xmaocode-cli-JehgtG/home', roots, prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp/xnotrecode-cli-JehgtG/home', roots, prefixes }))
     // The temporary root itself is not a home.
     assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp', roots, prefixes }))
   })
@@ -135,8 +135,8 @@ describe('test-leak scan', () => {
     const leaked = TestLeaks.leakedOf({
       output: snapshot,
       roots,
-      prefixes: ['maocode-cli-'],
-      gone: home => home === '/var/folders/x/T/maocode-cli-JehgtG/home',
+      prefixes: ['notrecode-cli-'],
+      gone: home => home === '/var/folders/x/T/notrecode-cli-JehgtG/home',
     })
     assert.deepStrictEqual(
       leaked.map(named => named.pid),
@@ -146,7 +146,7 @@ describe('test-leak scan', () => {
       TestLeaks.leakedOf({
         output: snapshot,
         roots,
-        prefixes: ['maocode-cli-'],
+        prefixes: ['notrecode-cli-'],
         gone: () => false,
       }),
       [],
@@ -159,7 +159,7 @@ describe('test-leak scan', () => {
       TestLeaks.leakedOf({
         output: snapshot,
         roots,
-        prefixes: ['maocode-cli-'],
+        prefixes: ['notrecode-cli-'],
         gone: () => true,
         known: new Set([501]),
       }),
@@ -168,26 +168,26 @@ describe('test-leak scan', () => {
   })
 
   it('reports a pid whose home this run created even while the directory still exists', () => {
-    const home = '/var/folders/x/T/maocode-cli-JehgtG/home'
-    const lookup = { output: snapshot, roots, prefixes: ['maocode-cli-'], gone: () => false, createdByRun: new Set([home]) }
+    const home = '/var/folders/x/T/notrecode-cli-JehgtG/home'
+    const lookup = { output: snapshot, roots, prefixes: ['notrecode-cli-'], gone: () => false, createdByRun: new Set([home]) }
     assert.deepStrictEqual(
       TestLeaks.leakedOf(lookup).map(named => named.pid),
       [501],
     )
     // Without the run's own record of the home, a live directory is a live test: not a leak.
-    assert.deepStrictEqual(TestLeaks.leakedOf({ output: snapshot, roots, prefixes: ['maocode-cli-'], gone: () => false }), [])
+    assert.deepStrictEqual(TestLeaks.leakedOf({ output: snapshot, roots, prefixes: ['notrecode-cli-'], gone: () => false }), [])
   })
 
   /**
    * The shape a refused landing recorded (2026-12-01): a run of this checkout and, beside it, another agent's worktree
-   * whose web tests start `dev.ts` servers naming `maocode-web-…` homes. Both homes appeared during the run, so the
+   * whose web tests start `dev.ts` servers naming `notrecode-web-…` homes. Both homes appeared during the run, so the
    * scan saw them both; only the process running this checkout's files is this run's leak.
    */
   const parallelAgent = {
     snapshot: [
-      '  701 node /work/ours/plugins/processes/src/supervisor/daemon.ts --home /tmp/maocode-cli-ours/home',
-      '  702 node /work/theirs/apps/web/src/dev.ts --port 0 --home /tmp/maocode-web-theirs/home',
-      '  703 /bin/sh -c DSH=1 node daemon.ts --home /tmp/maocode-cli-shell/home',
+      '  701 node /work/ours/plugins/processes/src/supervisor/daemon.ts --home /tmp/notrecode-cli-ours/home',
+      '  702 node /work/theirs/apps/web/src/dev.ts --port 0 --home /tmp/notrecode-web-theirs/home',
+      '  703 /bin/sh -c DSH=1 node daemon.ts --home /tmp/notrecode-cli-shell/home',
     ].join('\n'),
     checkouts: {
       root: '/work/ours',
@@ -199,7 +199,7 @@ describe('test-leak scan', () => {
     const lookup = {
       output: parallelAgent.snapshot,
       roots,
-      prefixes: ['maocode-cli-', 'maocode-web-'],
+      prefixes: ['notrecode-cli-', 'notrecode-web-'],
       gone: () => true,
       checkouts: parallelAgent.checkouts,
     }
@@ -218,7 +218,7 @@ describe('test-leak scan', () => {
 
   it('blames every pid until a command can be traced to a checkout', () => {
     assert.deepStrictEqual(
-      TestLeaks.leakedOf({ output: parallelAgent.snapshot, roots, prefixes: ['maocode-cli-', 'maocode-web-'], gone: () => true }).map(named => named.pid),
+      TestLeaks.leakedOf({ output: parallelAgent.snapshot, roots, prefixes: ['notrecode-cli-', 'notrecode-web-'], gone: () => true }).map(named => named.pid),
       [701, 702, 703],
       'a scan that cannot tell the checkouts apart fails closed',
     )
@@ -227,30 +227,30 @@ describe('test-leak scan', () => {
   it('keeps only the temporary directories whose name carries a harness prefix', () => {
     const homes = TestLeaks.temporaryHomes({
       entries: [
-        { root: '/tmp', name: 'maocode-cli-JehgtG' },
-        { root: '/tmp', name: 'maocode-verify-abc' },
+        { root: '/tmp', name: 'notrecode-cli-JehgtG' },
+        { root: '/tmp', name: 'notrecode-verify-abc' },
         { root: '/tmp', name: 'someone-else' },
-        { root: '/tmp', name: 'xmaocode-cli-JehgtG' },
+        { root: '/tmp', name: 'xnotrecode-cli-JehgtG' },
       ],
-      prefixes: ['maocode-cli-', 'maocode-verify-'],
+      prefixes: ['notrecode-cli-', 'notrecode-verify-'],
     })
     assert.deepStrictEqual(
       homes.map(home => home.path),
-      ['/tmp/maocode-cli-JehgtG', '/tmp/maocode-verify-abc'],
+      ['/tmp/notrecode-cli-JehgtG', '/tmp/notrecode-verify-abc'],
     )
   })
 
   it('names every leftover directory, why it matters and a recovery that removes exactly those paths', () => {
-    const report = TestLeaks.homeReport([{ path: '/tmp/maocode-cli-a' }, { path: '/tmp/maocode-cli-b' }])
-    assert.include(report, '/tmp/maocode-cli-a')
-    assert.include(report, '/tmp/maocode-cli-b')
+    const report = TestLeaks.homeReport([{ path: '/tmp/notrecode-cli-a' }, { path: '/tmp/notrecode-cli-b' }])
+    assert.include(report, '/tmp/notrecode-cli-a')
+    assert.include(report, '/tmp/notrecode-cli-b')
     assert.include(report, 'rm -rf <path>')
     assert.include(report, 'never a prefix or a wildcard')
     assert.include(report, 'only reports')
   })
 
   it('names every pid, the reason and a recovery that stops exactly those pids', () => {
-    const report = TestLeaks.leakReport([{ pid: 501, command: 'node daemon.ts --home /tmp/maocode-cli-x/home', home: '/tmp/maocode-cli-x/home' }])
+    const report = TestLeaks.leakReport([{ pid: 501, command: 'node daemon.ts --home /tmp/notrecode-cli-x/home', home: '/tmp/notrecode-cli-x/home' }])
     assert.include(report, '501')
     assert.include(report, 'kill <pid>')
     assert.include(report, 'never a pattern or a wildcard')
@@ -265,7 +265,7 @@ describe('test-leak scan', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           // A worktree's `.git` is a file and a clone's is a directory: both mark the root the files below belong to.
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-leaks-checkouts-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-leaks-checkouts-' })
           const ours = path.join(scratch, 'ours')
           const theirs = path.join(scratch, 'theirs')
           yield* Effect.forEach([ours, theirs], root => fs.makeDirectory(path.join(root, 'apps/web/src'), { recursive: true }), { concurrency: 2 })
@@ -274,15 +274,15 @@ describe('test-leak scan', () => {
           const checkouts = yield* TestLeaks.checkoutsOf({
             root: ours,
             commands: [
-              `node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-a/home`,
-              `node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-b/home`,
-              '/bin/sh -c DSH=1 exec daemon --home /tmp/maocode-cli-c/home',
+              `node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/notrecode-web-a/home`,
+              `node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/notrecode-web-b/home`,
+              '/bin/sh -c DSH=1 exec daemon --home /tmp/notrecode-cli-c/home',
             ],
           })
           assert.strictEqual(checkouts.root, ours)
-          assert.strictEqual(checkouts.of(`node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-a/home`), ours)
-          assert.strictEqual(checkouts.of(`node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/maocode-web-b/home`), theirs)
-          assert.isUndefined(checkouts.of('/bin/sh -c DSH=1 exec daemon --home /tmp/maocode-cli-c/home'))
+          assert.strictEqual(checkouts.of(`node ${path.join(ours, 'apps/web/src/dev.ts')} --port 0 --home /tmp/notrecode-web-a/home`), ours)
+          assert.strictEqual(checkouts.of(`node ${path.join(theirs, 'apps/web/src/dev.ts')} --port 0 --home /tmp/notrecode-web-b/home`), theirs)
+          assert.isUndefined(checkouts.of('/bin/sh -c DSH=1 exec daemon --home /tmp/notrecode-cli-c/home'))
         }),
       20_000,
     )
@@ -294,8 +294,8 @@ describe('test-leak scan', () => {
           const path = yield* Path.Path
           const repoRoot = path.resolve(path.dirname(yield* path.fromFileUrl(new URL(import.meta.url))), '../../..')
           const prefixes = yield* TestLeaks.prefixes(repoRoot)
-          assert.include(prefixes, 'maocode-cli-', 'the CLI test harness temp home')
-          assert.include(prefixes, 'maocode-verify-', 'the verification scratch temp home')
+          assert.include(prefixes, 'notrecode-cli-', 'the CLI test harness temp home')
+          assert.include(prefixes, 'notrecode-verify-', 'the verification scratch temp home')
           // One entry per distinct prefix, each the literal head of one temp-directory prefix value: a fixed count would only track how
           // many tests exist, so the check names the two ways the scan can go wrong instead.
           assert.strictEqual(new Set(prefixes).size, prefixes.length, 'one entry per distinct prefix, not one per call site or line')

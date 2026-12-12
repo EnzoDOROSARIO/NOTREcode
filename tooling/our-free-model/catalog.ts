@@ -4,7 +4,7 @@ import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 /**
  * The setup helper for the Our Free Model route: read the standalone gateway's bounded `/v1/models` listing, keep only
  * the ids this repository pinned from the audited upstream revision, and emit one `models.accounts` stanza for the
- * generic OpenAI-compatible provider maocode already ships.
+ * generic OpenAI-compatible provider notrecode already ships.
  *
  * Adopted from `Ebony-Vinyl/dsh-our-free-model` (MIT): its standalone local service (`packages/standalone`), which
  * speaks OpenAI-compatible `/v1/models` and `/v1/chat/completions` on loopback with its own data directory and its own

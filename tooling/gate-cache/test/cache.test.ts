@@ -8,7 +8,7 @@ const tree = (files: Record<string, string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gate-cache-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-cache-' })
     for (const [relative, text] of Object.entries(files)) {
       yield* fs.makeDirectory(path.dirname(path.join(root, relative)), { recursive: true })
       yield* fs.writeFileString(path.join(root, relative), text)
@@ -215,7 +215,7 @@ describe('gate cache values', () => {
           return ['a']
         })
       yield* GateCache.value({ scope: cache, schema: Names, compute: compute() })
-      yield* fs.writeFileString(path.join(root, 'node_modules', '.cache', 'maocode-gates', 'registry-probe.json'), '{ not json')
+      yield* fs.writeFileString(path.join(root, 'node_modules', '.cache', 'notrecode-gates', 'registry-probe.json'), '{ not json')
       assert.deepStrictEqual(yield* GateCache.value({ scope: cache, schema: Names, compute: compute() }), ['a'])
       assert.strictEqual(computed, 2)
     }).pipe(Effect.provide(NodeServices.layer)),

@@ -19,7 +19,7 @@ was not re-read for this note.
 
 ## Element by element
 
-| Element                                | Best at it        | maocode before                    | Verdict                                                                                                          |
+| Element                                | Best at it        | notrecode before                  | Verdict                                                                                                          |
 | -------------------------------------- | ----------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | Entry as data with a menu id           | VS Code           | `PageCommand.menu: 'thread'` only | copy: `MenuItem { menu, command, input templates, group, rank }`, the shell reads it; `PageCommand.menu` removed |
 | `when` clauses                         | VS Code           | none                              | adapt: a template naming a fact the menu has empty leaves the entry out; no expression language                  |
@@ -32,7 +32,7 @@ was not re-read for this note.
 | Project script buttons                 | t3code            | none                              | copy as a ▶ menu (one chip, not a button per script, to keep DSH's bar); a run is a named supervised process     |
 | Run on worktree create, key per script | t3code            | —                                 | left for later (plans/31-deferred.md)                                                                            |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. Every entry, opener and key is also reachable without the pointer: the palette lists page commands, WebMCP and
    replay run them by id (golden rule 12).

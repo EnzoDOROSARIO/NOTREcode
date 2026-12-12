@@ -49,8 +49,8 @@ describe('attachments in an external runtime prompt', () => {
 
   it('each CLI takes the pictures its own way: stream-json image blocks, --image=<file> per picture, --file per picture', () => {
     const images = [
-      { path: '/w/.tmp/maocode-images/r1/1-shot.png', mediaType: 'image/png', base64: 'iVBO' },
-      { path: '/w/.tmp/maocode-images/r1/2-b.jpg', mediaType: 'image/jpeg', base64: '/9j/' },
+      { path: '/w/.tmp/notrecode-images/r1/1-shot.png', mediaType: 'image/png', base64: 'iVBO' },
+      { path: '/w/.tmp/notrecode-images/r1/2-b.jpg', mediaType: 'image/jpeg', base64: '/9j/' },
     ]
     const line = JSON.parse(claudeCodeProtocol.stdin('look', images) ?? '')
     assert.deepStrictEqual(line.message.content, [
@@ -61,15 +61,15 @@ describe('attachments in an external runtime prompt', () => {
     // `-i` takes several values, so a bare `-i <file>` would swallow the prompt that follows it.
     assert.deepStrictEqual(codexProtocol.args({ prompt: 'look', sessionId: 's1', fullAccess: false, images }).slice(-4), [
       's1',
-      '--image=/w/.tmp/maocode-images/r1/1-shot.png',
-      '--image=/w/.tmp/maocode-images/r1/2-b.jpg',
+      '--image=/w/.tmp/notrecode-images/r1/1-shot.png',
+      '--image=/w/.tmp/notrecode-images/r1/2-b.jpg',
       'look',
     ])
     assert.deepStrictEqual(opencodeProtocol.args({ prompt: 'look', sessionId: null, fullAccess: false, images }).slice(-4), [
       '--file',
-      '/w/.tmp/maocode-images/r1/1-shot.png',
+      '/w/.tmp/notrecode-images/r1/1-shot.png',
       '--file',
-      '/w/.tmp/maocode-images/r1/2-b.jpg',
+      '/w/.tmp/notrecode-images/r1/2-b.jpg',
     ])
   })
 

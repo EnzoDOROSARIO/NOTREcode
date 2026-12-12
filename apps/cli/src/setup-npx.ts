@@ -160,12 +160,12 @@ const settings = Effect.gen(function* () {
     })
   const base = Option.getOrElse(
     yield* Config.option(Config.String('NOTRECODE_SETUP_RELEASE_BASE')),
-    () => 'https://github.com/astahmer/maocode/releases/latest/download',
+    () => 'https://github.com/astahmer/notrecode/releases/latest/download',
   )
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SETUP_CACHE')))
   const xdg = Option.getOrUndefined(yield* Config.option(Config.String('XDG_CACHE_HOME')))
   const home = Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '.')
-  const root = explicit !== undefined && explicit !== '' ? explicit : xdg !== undefined && xdg !== '' ? `${xdg}/maocode` : `${home}/.cache/maocode`
+  const root = explicit !== undefined && explicit !== '' ? explicit : xdg !== undefined && xdg !== '' ? `${xdg}/notrecode` : `${home}/.cache/notrecode`
   return { asset: asset.value, base, cache: path.join(root, 'setup') }
 })
 

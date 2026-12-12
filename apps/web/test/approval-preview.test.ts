@@ -6,10 +6,10 @@ import { describeApproval, shortPath } from '../src/web/views/approval-preview.t
  * target, how risky it is, and what will change — never the tool's internal name, a raw temp path or key-values.
  */
 describe('the approval card’s reading of a parked call', () => {
-  const cwd = '/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/maocode-multiplayer-composer-mhNLut/outside'
+  const cwd = '/var/folders/_p/mx79mqqn6ss8755q205k8_340000gn/T/notrecode-multiplayer-composer-mhNLut/outside'
 
   it('a long working directory keeps its last two folders; a path inside it reads relative', () => {
-    assert.strictEqual(shortPath({ path: cwd }), '…/maocode-multiplayer-composer-mhNLut/outside')
+    assert.strictEqual(shortPath({ path: cwd }), '…/notrecode-multiplayer-composer-mhNLut/outside')
     assert.strictEqual(shortPath({ path: '/work/app' }), '/work/app')
     assert.strictEqual(shortPath({ path: `${cwd}/src/a.ts`, cwd }), 'src/a.ts')
     assert.strictEqual(shortPath({ path: 'notes.txt', cwd }), 'notes.txt')

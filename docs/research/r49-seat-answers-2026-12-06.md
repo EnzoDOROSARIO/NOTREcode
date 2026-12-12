@@ -1,6 +1,6 @@
 # Round-1 seat answers, verbatim (r49, 2026-12-06)
 
-The neutral prompts (ask-rephrased round 1: no maocode names, screens or code) and each seat's answer as it came, before any critique. Seats through the official CLIs: GPT 6.2 Sol (`codex exec -s read-only`), Claude Opus 5.5 (`claude -p`), DeepSeek 4.1 Flash (OpenCode Go API, `flash-seat.sh`). Used by [code-comments-2026-12-06.md](code-comments-2026-12-06.md), [comment-popover-2026-12-06.md](comment-popover-2026-12-06.md) and [chat-typography-2026-12-06.md](chat-typography-2026-12-06.md).
+The neutral prompts (ask-rephrased round 1: no notrecode names, screens or code) and each seat's answer as it came, before any critique. Seats through the official CLIs: GPT 6.2 Sol (`codex exec -s read-only`), Claude Opus 5.5 (`claude -p`), DeepSeek 4.1 Flash (OpenCode Go API, `flash-seat.sh`). Used by [code-comments-2026-12-06.md](code-comments-2026-12-06.md), [comment-popover-2026-12-06.md](comment-popover-2026-12-06.md) and [chat-typography-2026-12-06.md](chat-typography-2026-12-06.md).
 
 ## 1. Comments on code lines, sent as one message
 

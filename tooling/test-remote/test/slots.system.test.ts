@@ -20,7 +20,7 @@ const scratchWorkspace = (root: string) =>
     yield* fs.makeDirectory(path.join(root, 'node_modules', 'vitest'), { recursive: true })
     yield* fs.writeFileString(path.join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
     yield* fs.writeFileString(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
-    yield* fs.writeFileString(path.join(root, 'package.json'), '{"name":"maocode-test-remote-slots","version":"0.0.0"}\n')
+    yield* fs.writeFileString(path.join(root, 'package.json'), '{"name":"notrecode-test-remote-slots","version":"0.0.0"}\n')
     yield* fs.writeFileString(path.join(root, 'node_modules', 'vitest', 'vitest.mjs'), `console.log('${shardLine}')\n`)
     yield* fs.makeDirectory(path.join(root, 'tooling', 'test-remote'), { recursive: true })
     yield* fs.writeFileString(path.join(root, 'tooling', 'test-remote', 'worker.ts'), '// scratch fixture: a host with no sleep inhibitor\n')
@@ -34,10 +34,10 @@ describe('the runs one host takes at once', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-slots-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-slots-' })
         const workspace = path.join(root, 'workspace')
         yield* scratchWorkspace(workspace)
-        const cache = path.join(root, 'cache-home', 'maocode', 'test-remote')
+        const cache = path.join(root, 'cache-home', 'notrecode', 'test-remote')
         yield* fs.makeDirectory(cache, { recursive: true })
 
         // The other run: holds slot 1 until its stdin closes, and says when it has it.

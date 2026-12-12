@@ -11,7 +11,7 @@ import { Frontmatter } from '../src/frontmatter.ts'
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-skills-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-skills-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   const skill = path.join(project, '.agents', 'skills', 'release')

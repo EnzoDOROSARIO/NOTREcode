@@ -34,7 +34,7 @@ describe('a helper device granted fs.read by literal id', () => {
         const database = path.join(root, 'relay.db')
         const relay = yield* serveRelay({})
         // An hour between the session's own re-reads: only a per-call check can refuse the next call in time.
-        const settings = { url: relay.wsUrl, appUrl: 'https://app.maocode.test/', revocationCheckSeconds: 3_600 }
+        const settings = { url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', revocationCheckSeconds: 3_600 }
         const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(root), ShellJobs.layer, SqlitePlatform.node({ filename: database })))
         const host = yield* makeKernel([toolsCorePlugin(), relayPlugin(settings)]).pipe(Effect.provide(services))
         const connected = yield* Deferred.make<void>()

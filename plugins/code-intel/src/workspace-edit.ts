@@ -237,7 +237,7 @@ const entryOf = (planning: Planning, absolute: string): Effect.Effect<EntryResul
 const relativeOf = (planning: Planning, absolute: string): string =>
   WorkspacePaths.locate({ root: planning.root, path: planning.path, file: absolute })?.relative ?? absolute
 
-const tooLarge = 'the file is over 1 MiB, so maocode will not edit it'
+const tooLarge = 'the file is over 1 MiB, so notrecode will not edit it'
 
 const planText = (
   planning: Planning,
@@ -258,7 +258,7 @@ const planText = (
     if (typeof operation.version === 'number') {
       const sent = planning.versions(operation.uri)
       if (sent !== undefined && sent !== operation.version) {
-        planning.refused.push({ path: relative, reason: `the server answered for version ${operation.version}, maocode sent ${sent}` })
+        planning.refused.push({ path: relative, reason: `the server answered for version ${operation.version}, notrecode sent ${sent}` })
         return
       }
     }

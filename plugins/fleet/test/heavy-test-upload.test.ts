@@ -36,7 +36,7 @@ const payload = (text: string) =>
 const scratchRoot = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upload-' })
+  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upload-' })
   return { base, root: path.join(base, 'uploads') }
 })
 

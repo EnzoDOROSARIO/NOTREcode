@@ -1,4 +1,4 @@
-const deviceKey = 'maocode.device'
+const deviceKey = 'notrecode.device'
 
 /** This browser profile's device id: minted once, kept in `localStorage`; layouts are saved per device. */
 const idOf = (storage: Storage): string => {

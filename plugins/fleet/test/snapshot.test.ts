@@ -8,7 +8,7 @@ it.live('a snapshot skips ignored directories and refuses a blob whose file chan
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-snapshot-' })
     yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
     yield* fs.makeDirectory(path.join(root, 'node_modules', 'ignored'), { recursive: true })
     yield* fs.makeDirectory(path.join(root, '.git'), { recursive: true })
@@ -42,7 +42,7 @@ it.live('a snapshot skips databases, .env files, credentials and VCS internals',
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-denied-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-snapshot-denied-' })
     for (const directory of ['src', 'data', '.jj', '.ssh']) yield* fs.makeDirectory(path.join(root, directory), { recursive: true })
     yield* fs.writeFileString(path.join(root, 'notes.txt'), 'kept\n')
     yield* fs.writeFileString(path.join(root, 'src', 'app.mjs'), 'export const app = 1\n')
@@ -77,7 +77,7 @@ it.live('a caller can narrow the snapshot to its VCS inventory without overridin
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-inventory-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-snapshot-inventory-' })
     for (const directory of ['src', 'unlisted', 'node_modules']) yield* fs.makeDirectory(path.join(root, directory))
     for (const file of ['src/work-in-progress.ts', 'unlisted/generated.ts', 'node_modules/module.js', '.env.local'])
       yield* fs.writeFileString(path.join(root, file), 'not on the worker yet')
@@ -90,11 +90,11 @@ it.live('a caller can narrow the snapshot to its VCS inventory without overridin
 )
 
 /** A snapshot that would carry the installation home is refused, never quietly filtered. */
-it.live('a snapshot refuses a root that is, is inside, or contains the maocode home', () =>
+it.live('a snapshot refuses a root that is, is inside, or contains the NOTREcode home', () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-snapshot-home-' })
+    const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-snapshot-home-' })
     const home = path.join(parent, 'home')
     const inside = path.join(home, 'workspace')
     const sibling = path.join(parent, 'project')
@@ -103,13 +103,13 @@ it.live('a snapshot refuses a root that is, is inside, or contains the maocode h
     yield* fs.writeFileString(path.join(sibling, 'notes.txt'), 'kept\n')
 
     for (const root of [home, inside, parent]) {
-      const refused = yield* Effect.flip(takeSnapshot(root, { maocodeHome: home }))
+      const refused = yield* Effect.flip(takeSnapshot(root, { notrecodeHome: home }))
       assert.strictEqual(refused._tag, 'SnapshotFailed')
-      assert.include(refused.message, 'maocode home')
+      assert.include(refused.message, 'notrecode home')
       assert.include(refused.hint, 'workspace')
     }
 
-    const allowed = yield* takeSnapshot(sibling, { maocodeHome: home })
+    const allowed = yield* takeSnapshot(sibling, { notrecodeHome: home })
     assert.deepStrictEqual(
       allowed.manifest.map(entry => entry.path),
       ['notes.txt'],

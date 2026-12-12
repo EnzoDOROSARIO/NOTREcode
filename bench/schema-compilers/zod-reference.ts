@@ -177,7 +177,7 @@ export const zodWorkloads = (z: Zod, mode: 'runtime' | 'global' | 'selective') =
     _tag: 'Hello' as const,
     token: 'tok_bench',
     protocol: { min: 1, max: 2 },
-    client: { kind: 'web', name: 'maocode-web', version: '0.0.0', host: 'workstation.local', user: 'owner', platform: 'linux' },
+    client: { kind: 'web', name: 'notrecode-web', version: '0.0.0', host: 'workstation.local', user: 'owner', platform: 'linux' },
   }
   const welcome = {
     _tag: 'Welcome' as const,

@@ -29,7 +29,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "agent-plan",
     "tui": [
       {

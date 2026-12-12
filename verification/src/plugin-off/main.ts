@@ -20,7 +20,7 @@ const program = Effect.scoped(
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const repoRoot = path.resolve(import.meta.dirname, '..', '..', '..')
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugin-off-' })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plugin-off-' })
     const given = flag('--bundle')
     const binaries = given === undefined ? yield* buildBundle({ repoRoot, directory: scratch }) : { bundle: path.resolve(given) }
     const rows = flag('--rows')

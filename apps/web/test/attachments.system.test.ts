@@ -60,7 +60,7 @@ describe('web: attachments', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-attach-' })
+          const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-attach-' })
           const notes = path.join(dir, 'notes.md')
           yield* fs.writeFileString(notes, '# Build log\nall green\n')
           const { paths, open, pageErrors } = yield* openSession(script)

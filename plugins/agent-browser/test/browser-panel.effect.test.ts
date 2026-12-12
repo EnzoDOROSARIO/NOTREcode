@@ -41,7 +41,7 @@ const loaded = (over: Partial<Omit<LoadedMessage, '_tag'>> = {}): LoadedMessage 
     threadId,
     threadTitle: 'Fix the settings form',
     url: 'http://127.0.0.1:5173/settings',
-    title: 'Settings · maocode',
+    title: 'Settings · notrecode',
     shot,
     capturedAt,
     ...over,
@@ -132,7 +132,7 @@ describe('the thread browser panel on Effect UI', () => {
       // The thread is named the way the rail names it, never by its id.
       s.expect(Locator.attr('data-panel-title', '')).toHaveText('Fix the settings form')
       s.expect(Locator.text(threadId.slice(0, 8))).toBeAbsent()
-      s.expect(Locator.attr('data-browser-title', '')).toHaveText('Settings · maocode')
+      s.expect(Locator.attr('data-browser-title', '')).toHaveText('Settings · notrecode')
       s.expect(Locator.attr('data-browser-url', '')).toHaveText('http://127.0.0.1:5173/settings')
       // The frame is the PNG the sidecar answered, drawn from the panel's own state and never re-requested.
       s.expect(frame).toHaveAttribute('src', `data:image/png;base64,${shot}`)
@@ -165,7 +165,7 @@ describe('the thread browser panel on Effect UI', () => {
           CaptureScreen,
           BrowserPanelMessage.Captured({
             url: 'http://127.0.0.1:5173/settings?tab=billing',
-            title: 'Billing · maocode',
+            title: 'Billing · notrecode',
             shot,
             capturedAt: capturedAt + 60_000,
           }),

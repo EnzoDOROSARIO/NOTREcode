@@ -39,12 +39,13 @@ const workspace = (change: Pick<Workspace, 'thread' | 'project' | 'name' | 'path
 
 /** Two projects, so Tab has a second section to move to. */
 const workspaces: ReadonlyArray<Workspace> = [
-  workspace({ thread: 't-1', project: '/p/maocode', name: 'thread-t-1', path: '/p/maocode-threads/thread-t-1' }),
+  workspace({ thread: 't-1', project: '/p/notrecode', name: 'thread-t-1', path: '/p/notrecode-threads/thread-t-1' }),
   workspace({ thread: 't-2', project: '/p/atelier', name: 'thread-t-2', path: '/p/atelier-threads/thread-t-2' }),
 ]
 
 const status = (thread: string) => ({
-  workspace: workspaces.find(entry => entry.thread === thread) ?? workspace({ thread, project: '/p/maocode', name: `thread-${thread}`, path: `/p/${thread}` }),
+  workspace:
+    workspaces.find(entry => entry.thread === thread) ?? workspace({ thread, project: '/p/notrecode', name: `thread-${thread}`, path: `/p/${thread}` }),
   status: 'The working copy has no changes.',
   revisions: [{ changeId: 'k1abcdefghij', commitId: 'c1abcdefghij', description: 'fix(tui): keep the row on screen', conflicted: false, empty: false }],
   files: [],
@@ -141,7 +142,7 @@ describe('the workspaces screen', () => {
         yield* term.type('/workspaces')
         yield* term.press('return')
         const opened = yield* frameMatching(frames, inScreen, 'the workspace rows')
-        assert.include(opened.text, 'Workspaces · maocode · 2', 'the title names the project section Tab is in and the row count')
+        assert.include(opened.text, 'Workspaces · notrecode · 2', 'the title names the project section Tab is in and the row count')
         assert.include(opened.text, '› thread-t-1 · jj', 'the first project’s workspace is selected')
         assert.include(opened.text, 'thread-t-2 · jj')
         assert.include(opened.text, '[s] Status  [d] Diff  [i] Integrate twice  [x] Remove twice  [esc] close')

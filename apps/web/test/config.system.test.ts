@@ -60,7 +60,7 @@ describe('Settings > General', () => {
             yield* seeAttached(page, `${row('runs.pollIntervalMillis')}[data-modified="false"]`)
             yield* shoot('01-general')
 
-            // Owner r26: General names which maocode runs (About) and offers no switch for the web plugin it is drawn by.
+            // Owner r26: General names which notrecode runs (About) and offers no switch for the web plugin it is drawn by.
             yield* seeAttached(page, '#config-version')
             assert.strictEqual(yield* count(page, row('web.enabled'), ''), 0, 'no Web enabled inside the web UI')
             yield* Effect.promise(() => page.locator('#config-version').scrollIntoViewIfNeeded())

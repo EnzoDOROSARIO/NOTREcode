@@ -1,12 +1,12 @@
 {
-  "id": "maocode",
-  "name": "maocode",
+  "id": "notrecode",
+  "name": "notrecode",
   "version": "0.0.2",
   "description": "Plugin-first coding and multi-agent harness: every capability is an operation a plugin can replace, and an editor session is one of its threads.",
-  "repository": "https://github.com/astahmer/maocode",
+  "repository": "https://github.com/astahmer/notrecode",
   "authors": ["astahmer"],
   "license": "MIT",
-  "license_url": "https://github.com/astahmer/maocode/blob/main/LICENSE",
+  "license_url": "https://github.com/astahmer/notrecode/blob/main/LICENSE",
   "distribution": {
     "binary": {
       "darwin-aarch64": {

@@ -58,7 +58,7 @@ sign-in here too, and setting `publicUrl` (a proxy forwards other machines to th
 
 ## Sign-in off
 
-`notre plugins disable web-auth` makes maocode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
+`notre plugins disable web-auth` makes notrecode usable with no sign-in at all, on this machine only, the way Jupyter, Vite
 and Docker Desktop's dashboards behave on localhost:
 
 - The page at `http://127.0.0.1:<port>` opens straight into the app. It reads `GET /web/local`, which answers a

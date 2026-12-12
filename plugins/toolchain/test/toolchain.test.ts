@@ -193,7 +193,7 @@ describe('toolchain requirements', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-' })
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-' })
       const script = path.join(scratch, 'version-per-directory.sh')
       yield* fs.writeFileString(script, versionPerDirectory)
       const pinned = path.join(scratch, 'pinned')

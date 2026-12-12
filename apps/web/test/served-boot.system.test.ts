@@ -24,7 +24,7 @@ describe('web: the served page boots on one connection', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-boot-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-boot-' })
           const home = path.join(scratch, 'home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [home, outside]) yield* fs.makeDirectory(directory, { recursive: true })
@@ -70,7 +70,7 @@ describe('web: the served page boots on one connection', () => {
 
           // The owner ends this browser's session from another client: the next load cannot enter the app.
           const stored = yield* Schema.decodeUnknownEffect(Stored)(
-            yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session'))),
+            yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session'))),
           )
           const owner = (yield* fs.readFileString(path.join(home, 'secrets', 'SERVER_OWNER'))).trim()
           const revoked = yield* Effect.promise(() =>
@@ -85,7 +85,7 @@ describe('web: the served page boots on one connection', () => {
           yield* Effect.promise(() => page.locator('#login').waitFor({ state: 'visible', timeout: 0 }))
           const words = yield* Effect.promise(() => page.locator('#login').innerText())
           assert.include(words, 'no longer accepts this session', 'the sign-in screen says why')
-          const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session')))
+          const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session')))
           assert.isNull(kept, 'the dead session is forgotten')
         }).pipe(Effect.scoped),
       // Builds the CLI bundle with the web UI inside (shared across the system run), boots a real `notre serve` and a

@@ -430,7 +430,7 @@ describe.concurrent('threads search, export, import, fork', () => {
           (yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'new', 'zebra migration', '--json'] })).stdout,
         )
         const exported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'export', created.id] })
-        assert.include(exported.stdout, '"format": "maocode.threads.export"')
+        assert.include(exported.stdout, '"format": "notrecode.threads.export"')
         const imported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'import', '-', '--json'], stdin: exported.stdout })
         assert.isTrue(imported.success, imported.output)
         assert.notStrictEqual(Schema.decodeUnknownSync(Id)(imported.stdout).id, created.id)

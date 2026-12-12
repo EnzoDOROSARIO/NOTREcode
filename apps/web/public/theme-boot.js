@@ -3,7 +3,7 @@
 // `PageTheme.apply` in src/web/theme.ts; the module repaints with the installation's `web.theme` once connected.
 ;(() => {
   try {
-    const theme = JSON.parse(localStorage.getItem('maocode.theme') ?? 'null')
+    const theme = JSON.parse(localStorage.getItem('notrecode.theme') ?? 'null')
     const modes = ['system', 'light', 'dark']
     const names = ['default', 'warm', 'contrast']
     if (theme === null || !modes.includes(theme.mode) || !names.includes(theme.name)) return

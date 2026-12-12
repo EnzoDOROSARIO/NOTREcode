@@ -87,7 +87,7 @@ const session = <A, E>(
 ) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-mail-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-agent-mail-' })
     const extra = [
       builtin({
         id: 'models',

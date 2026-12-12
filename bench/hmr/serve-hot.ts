@@ -49,7 +49,7 @@ const serve = (options: { readonly hot: boolean }) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bench-hot-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bench-hot-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })

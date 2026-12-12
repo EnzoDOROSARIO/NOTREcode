@@ -36,7 +36,7 @@ const pluginScreens = {
 
 const Manifest = Schema.Struct({
   exports: Schema.Record(Schema.String, Schema.String),
-  maocode: Schema.Struct({
+  notrecode: Schema.Struct({
     tui: Schema.Array(
       Schema.Struct({
         screen: Schema.String,
@@ -70,7 +70,7 @@ describe('core TUI screens', () => {
       assert.deepStrictEqual(
         files,
         Object.keys(coreScreens).sort(),
-        'A new screen in apps/tui/src/app/screens must move to the owning plugin: declare it in that plugin’s `maocode.tui` manifest and default-export a ScreenSpec from `./tui/*`, so the palette lists it without loading it. Only the shell screens stay here, each with its reason in apps/tui/test/core-screens.test.ts.',
+        'A new screen in apps/tui/src/app/screens must move to the owning plugin: declare it in that plugin’s `notrecode.tui` manifest and default-export a ScreenSpec from `./tui/*`, so the palette lists it without loading it. Only the shell screens stay here, each with its reason in apps/tui/test/core-screens.test.ts.',
       )
       for (const [file, reason] of Object.entries(coreScreens)) assert.isAbove(reason.trim().length, 0, `${file} needs a reason`)
     }).pipe(Effect.provide(NodeServices.layer)),
@@ -89,8 +89,8 @@ describe('core TUI screens', () => {
         )
         const manifestPath = path.join(root, 'plugins', declared.plugin, 'package.json')
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Manifest))(yield* fs.readFileString(manifestPath))
-        const row = manifest.maocode.tui.find(entry => entry.screen === screen)
-        assert.isDefined(row, `plugins/${declared.plugin}/package.json needs a maocode.tui row for the ${screen} screen`)
+        const row = manifest.notrecode.tui.find(entry => entry.screen === screen)
+        assert.isDefined(row, `plugins/${declared.plugin}/package.json needs a notrecode.tui row for the ${screen} screen`)
         if (row === undefined) continue
         assert.strictEqual(row.module, declared.module, `the ${screen} screen is declared as plugins/${declared.plugin}${declared.module.slice(1)}`)
         assert.strictEqual(

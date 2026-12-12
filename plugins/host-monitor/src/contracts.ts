@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 /**
  * The host dashboard's operations: the machine (CPU, memory, disk, network, load) with a short history, its processes
- * with the maocode owner of each (golden rule 13), and ending one that maocode owns. `host` names a paired installation
+ * with the NOTREcode owner of each (golden rule 13), and ending one that notrecode owns. `host` names a paired installation
  * (`notre://<its key>/host/<name>`): the reading is then produced there and answered through federation's `peers.call`,
  * so the fleet view reads every machine through the same two operations.
  */
@@ -15,7 +15,7 @@ export type OwnerKind = typeof OwnerKind.Type
 
 export const HostOwner = Schema.Struct({
   kind: OwnerKind,
-  /** In the person's words: `maocode server`, a supervised process's name, `claude`, `vitest`, a `notre` title. */
+  /** In the person's words: `NOTREcode server`, a supervised process's name, `claude`, `vitest`, a `notre` title. */
   label: Schema.String,
   /** The thread whose call started it, when its starter recorded one; null is unknown, not "no thread". */
   thread: Schema.NullOr(Schema.String),
@@ -30,13 +30,13 @@ export const HostSample = Schema.Struct({
   load1: Schema.NullOr(measured),
   receivedPerSecond: Schema.NullOr(measured),
   sentPerSecond: Schema.NullOr(measured),
-  /** CPU and memory of every process maocode owns, summed. */
-  maocodeCpuPercent: measured,
-  maocodeMemoryBytes: measured,
+  /** CPU and memory of every process notrecode owns, summed. */
+  notrecodeCpuPercent: measured,
+  notrecodeMemoryBytes: measured,
 })
 export type HostSample = typeof HostSample.Type
 
-/** What maocode causes, one row per owner: the server, each supervised process, each harness CLI, the test runs… */
+/** What notrecode causes, one row per owner: the server, each supervised process, each harness CLI, the test runs… */
 export const OwnerUsage = Schema.Struct({
   owner: HostOwner,
   processes: Schema.Int,
@@ -74,8 +74,8 @@ export const HostMetrics = Schema.Struct({
   network: Schema.NullOr(Schema.Struct({ receivedPerSecond: measured, sentPerSecond: measured })),
   /** Oldest first; one point per reading, kept while somebody reads. */
   history: Schema.Array(HostSample),
-  /** What maocode causes, heaviest CPU first. */
-  maocode: Schema.Array(OwnerUsage),
+  /** What notrecode causes, heaviest CPU first. */
+  notrecode: Schema.Array(OwnerUsage),
   /** The same, per thread that started it, heaviest CPU first; processes no starter tied to a thread are left out. */
   threads: Schema.Array(ThreadUsage),
   /** The probes that did not answer, each with what would make it answer. */
@@ -86,7 +86,7 @@ export type HostMetrics = typeof HostMetrics.Type
 export const HostProcess = Schema.Struct({
   pid: Schema.Int,
   ppid: Schema.Int,
-  /** The program's file name, or a maocode process's whole title (`notre serve :7340`). */
+  /** The program's file name, or a notrecode process's whole title (`notre serve :7340`). */
   name: Schema.String,
   /** The command line, cut to 300 characters. */
   command: Schema.String,
@@ -94,14 +94,14 @@ export const HostProcess = Schema.Struct({
   memoryBytes: measured,
   cpuTimeMs: measured,
   owner: Schema.NullOr(HostOwner),
-  /** Whether `host.kill` may end it: maocode owns it and it is neither the server nor the supervisor. */
+  /** Whether `host.kill` may end it: notrecode owns it and it is neither the server nor the supervisor. */
   killable: Schema.Boolean,
 })
 export type HostProcess = typeof HostProcess.Type
 
 export const ProcessSort = Schema.Literals(['cpu', 'memory', 'time', 'name', 'pid'])
 export type ProcessSort = typeof ProcessSort.Type
-export const ProcessScope = Schema.Literals(['maocode', 'all'])
+export const ProcessScope = Schema.Literals(['notrecode', 'all'])
 export type ProcessScope = typeof ProcessScope.Type
 
 const HostField = Schema.NonEmptyString.annotate({
@@ -111,7 +111,7 @@ const HostField = Schema.NonEmptyString.annotate({
 export const HostProcessesInput = Schema.Struct({
   host: Schema.optionalKey(HostField),
   scope: Schema.optionalKey(ProcessScope).annotate({
-    description: '`maocode` lists only the processes maocode owns, `all` every process. Default: the `host-monitor.processScope` setting (`maocode`).',
+    description: '`notrecode` lists only the processes notrecode owns, `all` every process. Default: the `host-monitor.processScope` setting (`notrecode`).',
   }),
   sort: Schema.optionalKey(ProcessSort).annotate({ description: 'Heaviest first by `cpu` (default), `memory` or `time`; `name` and `pid` ascending.' }),
   query: Schema.optionalKey(Schema.String).annotate({ description: 'Keeps the processes whose name, command or owner contains it, ignoring case.' }),
@@ -147,7 +147,7 @@ export const hostMetrics = defineOperation({
   id: 'host.metrics',
   kind: 'query',
   description:
-    'The machine maocode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what maocode causes there (the server, supervised processes, harness CLIs, test runs, workers) and per thread, heaviest first. `host` reads a paired installation instead. Read-only.',
+    'The machine notrecode runs on, now and over the last readings: CPU, memory, load against its cores, the home volume and network rates, plus what notrecode causes there (the server, supervised processes, harness CLIs, test runs, workers) and per thread, heaviest first. `host` reads a paired installation instead. Read-only.',
   input: Schema.Struct({ host: Schema.optionalKey(HostField) }),
   output: HostMetrics,
   error: HostMonitorFailure,
@@ -157,7 +157,7 @@ export const hostProcesses = defineOperation({
   id: 'host.processes',
   kind: 'query',
   description:
-    'The processes of the machine maocode runs on with their CPU, memory and CPU time, each naming the maocode owner that started it (server, supervisor, a supervised process and its thread, a harness CLI, a test run, a worker) or none for the person’s own. Sort, filter by text, or keep only maocode’s. Read-only.',
+    'The processes of the machine notrecode runs on with their CPU, memory and CPU time, each naming the NOTREcode owner that started it (server, supervisor, a supervised process and its thread, a harness CLI, a test run, a worker) or none for the person’s own. Sort, filter by text, or keep only notrecode’s. Read-only.',
   input: HostProcessesInput,
   output: HostProcesses,
   error: HostMonitorFailure,
@@ -167,7 +167,7 @@ export const hostKill = defineOperation({
   id: 'host.kill',
   kind: 'mutation',
   description:
-    'Ends one process that maocode owns on this machine (SIGTERM), after checking it again: never the server, the supervisor or a process maocode did not start. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
+    'Ends one process that notrecode owns on this machine (SIGTERM), after checking it again: never the server, the supervisor or a process notrecode did not start. Only a person may run it, with `confirm: true` (`--yes` on the CLI). Runs only when the user asked.',
   input: Schema.Struct({
     pid: Schema.Int.annotate({ description: 'The process id `host.processes` lists with `killable: true`.' }),
     confirm: Schema.Literal(true).annotate({ description: 'Must be true: ending a process cannot be undone.' }),

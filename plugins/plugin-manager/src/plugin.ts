@@ -79,7 +79,7 @@ const normalize = (error: { readonly message: string; readonly hint?: unknown })
     ? error
     : new PluginOperationFailed({
         message: error.message,
-        hint: typeof error.hint === 'string' ? error.hint : 'Check the maocode home directory (NOTRECODE_HOME) and its permissions, then retry.',
+        hint: typeof error.hint === 'string' ? error.hint : 'Check the NOTREcode home directory (NOTRECODE_HOME) and its permissions, then retry.',
       })
 
 /** Offered as tools to agents and MCP callers; the destructive ones carry the MCP warning and require `confirm: true`. */
@@ -421,7 +421,7 @@ export const makePluginManagerPlugin = (options: {
       // the manager: the first `plugins.whatsNew` that cannot read the cursor says so with its fix.
       const whatsNew = yield* makeWhatsNew({ home: control.home, plugins: () => run(manager.list({})) }).pipe(Effect.provideContext(services))
       yield* Effect.ignore(whatsNew.baseline().pipe(Effect.provideContext(services)))
-      // The checkout maocode runs from, found once: a release binary or an npm install has none, and says so.
+      // The checkout notrecode runs from, found once: a release binary or an npm install has none, and says so.
       const checkoutUpdate = yield* CheckoutUpdate.make({
         checkout: options.updates.checkout ?? (yield* CheckoutUpdate.running),
         remote: options.updates.remote ?? 'origin',

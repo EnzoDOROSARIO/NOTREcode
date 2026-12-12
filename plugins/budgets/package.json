@@ -35,7 +35,7 @@
   "devDependencies": {
     "@maocode/observability": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "budgets",
     "cli": [
       {

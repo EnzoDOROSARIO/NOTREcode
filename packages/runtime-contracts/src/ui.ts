@@ -790,7 +790,7 @@ export const UiContribution = Schema.Union([
   }),
   /**
    * One page of Settings (DSH's settings shell): listed only while its plugin is on, under `group` (`harness`: about
-   * maocode itself, `plugins`: one plugin's feature) and the heading `category` names, found by its `title`, `keywords`
+   * notrecode itself, `plugins`: one plugin's feature) and the heading `category` names, found by its `title`, `keywords`
    * and `description` and by its plugin's settings. The page draws the `source` (an island with no props) and, under
    * the plugin's first section, that plugin's settings as a form from their Schema; a plugin with settings and no
    * section gets that form as a section of its own.

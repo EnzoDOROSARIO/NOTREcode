@@ -51,7 +51,7 @@ describe('notre page', () => {
           const fs = yield* FileSystem.FileSystem
           const cwd = yield* repository
           const node = globalThis.process.execPath
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-page-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-page-' })
           const dev = yield* startDev({ cwd, node, home })
           const browser = yield* Effect.acquireRelease(
             Effect.promise(() => chromium.launch()),
@@ -63,7 +63,7 @@ describe('notre page', () => {
             await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
             return page
           })
-          const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+          const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
           if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const remote = dev.wsUrl.replace(/^ws/u, 'http')

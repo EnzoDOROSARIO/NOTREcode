@@ -12,7 +12,7 @@ import { FeatureMap } from '../../../verification/src/scratch/feature-map.ts'
  * for a plugin to grow it — it is a key that fails the first time somebody presses it, and the screen tests around it do
  * not notice because they build their commands by hand.
  *
- * The inventory read here is the one the build already keeps of every operation: the `verify-maocode` feature map, one
+ * The inventory read here is the one the build already keeps of every operation: the `verify-notrecode` feature map, one
  * row per namespace, which `node verification/src/scratch/main.ts map --check` compares with the registry (all built-ins
  * on) and `notre ops list` prints. A bare local boot cannot answer this: it registers only the built-ins the installation
  * has on, so the operations of a plugin that ships off (`team.list`) would read as undefined while they exist.
@@ -41,7 +41,7 @@ describe('every TUI screen works on an operation something defines', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repository = path.resolve(import.meta.dirname, '..', '..', '..')
-      const map = yield* fs.readFileString(path.join(repository, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md'))
+      const map = yield* fs.readFileString(path.join(repository, '.agents', 'skills', 'verify-notrecode', 'references', 'feature-map.md'))
       const defined = new Set(FeatureMap.parse(map).rows.flatMap(row => row.operations))
       assert.isAbove(defined.size, 0, 'the feature map is the operation inventory: a map that parses to nothing would let every id through')
       const plugin = yield* Effect.forEach(

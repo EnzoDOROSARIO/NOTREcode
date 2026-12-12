@@ -9,7 +9,7 @@ const root = (id: string, at: string): DiskRoot => ({ id, path: at, label: id, k
 const tree = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-disk-walk-' })
+  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-disk-walk-' })
   const one = path.join(base, 'one')
   const two = path.join(base, 'two')
   yield* fs.makeDirectory(path.join(one, 'src'), { recursive: true })

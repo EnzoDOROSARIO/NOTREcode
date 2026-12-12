@@ -41,7 +41,7 @@
     "@maocode/runtime": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "sessions",
     "cli": [
       {
@@ -49,7 +49,7 @@
           "sessions",
           "enable"
         ],
-        "summary": "Enable a source (claude, codex, opencode, pi, dsh, maocode) so its local session files are indexed; --off disables it and drops its sessions.",
+        "summary": "Enable a source (claude, codex, opencode, pi, dsh, notrecode) so its local session files are indexed; --off disables it and drops its sessions.",
         "module": "./cli/sessions",
         "export": "enable",
         "operations": [

@@ -81,7 +81,7 @@ describe('web: secret sharing machine picker', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-secrets-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-secrets-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
           const webToken = `web-${crypto.randomUUID()}`

@@ -66,7 +66,7 @@ describe('a scripted workflow', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workflows-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workflows-' })
         const transcript: Transcript = { prompts: [] }
         const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 40 }, () => router(transcript))
         yield* session(
@@ -107,7 +107,7 @@ describe('a scripted workflow', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workflows-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workflows-' })
         const transcript: Transcript = { prompts: [] }
         const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 40 }, () => router(transcript))
         yield* session(
@@ -145,7 +145,7 @@ describe('a scripted workflow', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workflows-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workflows-' })
         const transcript: Transcript = { prompts: [] }
         const turns: ReadonlyArray<ScriptedStep> = Array.from({ length: 10 }, () => router(transcript))
         yield* session(

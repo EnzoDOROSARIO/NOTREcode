@@ -8,7 +8,7 @@ commit `c651e3f4b17ed8900469607b3fade7da2722fc3f`, under the [MIT license](LICEN
    Pond theme's still picture (`../../theme/koi-pond.ts`).
 2. `draw.ts`, `fish3d.ts`, `props3d.ts`, `sim.ts`, `stage.ts`, `water.ts` are the renderer, drawing and simulation
    modules, with dshfiles' changes (ESM import extensions, offscreen canvas types and allocation, accepting the worker's
-   WebGL context, a bounded wave texture, both render-target dimensions checked before skipping a props frame). maocode
+   WebGL context, a bounded wave texture, both render-target dimensions checked before skipping a props frame). notrecode
    changes only the import extensions (`.js` → `.ts`). They need `three` (0.170.0) and run only in the pond worker
    (`../dshfiles-stage/pond-worker.ts`), a lazy asset of its own.
 

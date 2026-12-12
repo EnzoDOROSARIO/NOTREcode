@@ -4,7 +4,7 @@ import type { VersionRow } from '../src/version-contract.ts'
 
 /**
  * A Nix store copy that no profile owns belongs to a configuration (`/run/current-system`, home-manager, nix-darwin):
- * maocode does not rebuild it, so the hint names what a person runs instead. Those are the three public commands; the
+ * notrecode does not rebuild it, so the hint names what a person runs instead. Those are the three public commands; the
  * owner's own activation alias is not one of them and means nothing on another machine.
  */
 const storeCopy: VersionRow = {

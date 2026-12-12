@@ -111,7 +111,7 @@ const adapters = [
 const processReaders = [
   // The Host adapter itself.
   'packages/host/src/node.ts',
-  // The name every process maocode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
+  // The name every process notrecode starts gives itself: `process.title` and, on Linux, `/proc/self/comm`.
   'packages/host/src/process-name.ts',
   // The CLI entry answers `notre --version` from argv before it loads any chunk or Effect runtime (warm start).
   'apps/cli/src/main.ts',

@@ -23,11 +23,11 @@ const sceneIndexModule = (index: ReadonlyArray<SceneIndexEntry>): string => [`ex
  * index as data instead, so a browser build resolves the tooling to an empty module and drops the whole walk.
  */
 const browserSceneTooling = {
-  name: 'maocode-scene-tooling-browser',
+  name: 'notrecode-scene-tooling-browser',
   enforce: 'pre' as const,
-  resolveId: (id: string) => (id.endsWith('tooling/ui-scenes/discovery.ts') && !id.startsWith('\0') ? '\0maocode-scene-tooling' : null),
+  resolveId: (id: string) => (id.endsWith('tooling/ui-scenes/discovery.ts') && !id.startsWith('\0') ? '\0notrecode-scene-tooling' : null),
   load: (id: string) =>
-    id === '\0maocode-scene-tooling'
+    id === '\0notrecode-scene-tooling'
       ? // The one member the page reads; discovery's own table of ids stays with the tooling.
         'export const SceneIndex = { ids: (entries) => entries.flatMap((entry) => entry.scenes.scenes.map((scene) => scene.id)).sort() }\n'
       : null,
@@ -50,9 +50,9 @@ export const sandboxViteConfig = (options: {
   plugins: [
     browserSceneTooling,
     {
-      name: 'maocode-scene-index',
-      resolveId: id => (id === 'maocode:scene-index' ? `\0${id}` : null),
-      load: id => (id === '\0maocode:scene-index' ? sceneIndexModule(options.index) : null),
+      name: 'notrecode-scene-index',
+      resolveId: id => (id === 'notrecode:scene-index' ? `\0${id}` : null),
+      load: id => (id === '\0notrecode:scene-index' ? sceneIndexModule(options.index) : null),
     },
     cssExtractor(),
   ],

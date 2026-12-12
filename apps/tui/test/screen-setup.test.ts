@@ -43,7 +43,7 @@ const readOnboarding = Schema.decodeUnknownSync(Schema.fromJsonString(Onboarding
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-setup-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-setup-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

@@ -23,7 +23,7 @@ const fixtures = (path: Path.Path) => path.join(import.meta.dirname, 'fixtures',
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({
     command: 'git',
-    args: ['-c', 'user.name=maocode', '-c', 'user.email=maocode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    args: ['-c', 'user.name=notrecode', '-c', 'user.email=notrecode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
     cwd,
     hint: 'git is required for this test',
   })
@@ -168,9 +168,9 @@ describe('plugin manager, remote marketplaces', () => {
         const work = path.join(dirs.sources, 'market')
         const bare = path.join(dirs.sources, 'market.git')
         // The index is the pack document at the repository root: it names the plugin by this repository's URL and tag.
-        const index = (yield* fs.readFileString(path.join(fixtures(path), 'git-index', 'maocode.pack.json.tmpl'))).replaceAll('{{MARKET}}', `file://${bare}`)
+        const index = (yield* fs.readFileString(path.join(fixtures(path), 'git-index', 'notrecode.pack.json.tmpl'))).replaceAll('{{MARKET}}', `file://${bare}`)
         yield* copyFixture({ from: path.join(fixtures(path), 'greeter'), to: path.join(work, 'plugin') })
-        yield* fs.writeFileString(path.join(work, 'maocode.pack.json'), index)
+        yield* fs.writeFileString(path.join(work, 'notrecode.pack.json'), index)
         yield* git(work, 'init', '--quiet', '--initial-branch=main')
         yield* git(work, 'add', '.')
         yield* git(work, 'commit', '--quiet', '-m', 'v1')
@@ -187,7 +187,7 @@ describe('plugin manager, remote marketplaces', () => {
             const kernel = yield* Kernel
             const plan = yield* kernel.invoke(packsPreview, { source: `git+file://${bare}#main` })
             assert.strictEqual(plan.pack, 'remote-market')
-            assert.strictEqual(plan.origin, 'maocode', 'the index is a maocode pack, not a Claude Code marketplace')
+            assert.strictEqual(plan.origin, 'notrecode', 'the index is a notrecode pack, not a Claude Code marketplace')
             assert.strictEqual(plan.source, `file://${bare}#main`, 'the plan says which repository and ref it read')
             assert.deepStrictEqual(
               plan.items.map(item => `${item.action} ${item.kind} ${item.id}`),
@@ -236,7 +236,7 @@ describe('plugin manager, remote marketplaces', () => {
             const written = yield* npmPack({ directory, stage })
             return { name, version: '1.0.0', tarball: yield* fs.readFile(written) }
           })
-        const published = [yield* publish('maocode-remote-market', 'npm-market'), yield* publish('maocode-greeter', 'npm-plugin')]
+        const published = [yield* publish('notrecode-remote-market', 'npm-market'), yield* publish('notrecode-greeter', 'npm-plugin')]
         const served = yield* registry(published)
 
         yield* withNpmEnvironment(
@@ -245,20 +245,20 @@ describe('plugin manager, remote marketplaces', () => {
             home: dirs.home,
             use: Effect.gen(function* () {
               const kernel = yield* Kernel
-              const plan = yield* kernel.invoke(packsPreview, { source: 'npm:maocode-remote-market' })
+              const plan = yield* kernel.invoke(packsPreview, { source: 'npm:notrecode-remote-market' })
               assert.strictEqual(plan.pack, 'registry-market')
-              assert.strictEqual(plan.source, 'npm:maocode-remote-market', 'the plan says which registry package it read')
+              assert.strictEqual(plan.source, 'npm:notrecode-remote-market', 'the plan says which registry package it read')
               assert.deepStrictEqual(
                 plan.items.map(item => `${item.action} ${item.kind} ${item.id}`),
                 ['add plugin greeter'],
               )
 
-              const installed = yield* kernel.invoke(packsInstall, { source: 'npm:maocode-remote-market', confirm: true })
+              const installed = yield* kernel.invoke(packsInstall, { source: 'npm:notrecode-remote-market', confirm: true })
               assert.deepStrictEqual(installed.installed, ['greeter'])
               assert.strictEqual(yield* greet('ada'), 'hello from the registry, ada')
 
               const lock = yield* lockOf(dirs.home)
-              assert.deepStrictEqual(lock.plugins['greeter']?.source, { _tag: 'Npm', spec: 'maocode-greeter' })
+              assert.deepStrictEqual(lock.plugins['greeter']?.source, { _tag: 'Npm', spec: 'notrecode-greeter' })
               assert.deepStrictEqual(lock.plugins['greeter']?.resolved, { version: '1.0.0' })
               assert.deepStrictEqual(lock.plugins['greeter']?.version, '1.0.0')
 

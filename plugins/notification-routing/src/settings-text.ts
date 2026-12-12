@@ -47,6 +47,6 @@ export class SettingsText {
   /** Slack's default schedule: every day, 22:00 to 08:00, in the zone the person's own device is in. */
   static readonly defaultQuiet = (zone: string): QuietHours => ({ zone, days: week.map(entry => entry.day), start: '22:00', end: '08:00' })
 
-  /** A channel's name as a header: the ones maocode ships, then the id as written. */
+  /** A channel's name as a header: the ones notrecode ships, then the id as written. */
   static readonly channelLabel = (channel: string): string => channelNames.get(channel) ?? channel
 }

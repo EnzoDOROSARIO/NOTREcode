@@ -771,7 +771,7 @@ const reachRow = (h: Html.H<ShareMessage>, model: Model, sharing: boolean) => {
     picked === null
       ? (reach.why ?? 'Install Tailscale or cloudflared to share outside this computer')
       : reach.usable.includes(picked)
-        ? `${providerLabel[picked]} gives this server a public https address until maocode stops`
+        ? `${providerLabel[picked]} gives this server a public https address until notrecode stops`
         : (reach.why ?? `${providerLabel[picked]} needs one more step`)
   return h.div.class(styles.section).children(
     h.div

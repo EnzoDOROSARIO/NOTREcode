@@ -4,8 +4,8 @@ import * as jsqr from 'jsqr'
 import { PairingLinks, parseRelayUrl, relayUrlOf } from '../src/link.ts'
 import { qrModules, terminalQr } from '../src/qr.ts'
 
-const link = PairingLinks.format('https://app.maocode.test/', {
-  relay: 'wss://relay.maocode.test',
+const link = PairingLinks.format('https://app.notrecode.test/', {
+  relay: 'wss://relay.notrecode.test',
   rendezvous: 'Zm9vYmFyYmF6cXV4cXV1eHF1dXhxdXV4',
   installation: 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK',
   pairing: 'p_AAECAwQFBgcICQoL',
@@ -32,8 +32,8 @@ describe('pairing link and QR', () => {
     const parsed = PairingLinks.parse(link)
     assert.isTrue(Option.isSome(parsed))
     assert.strictEqual(Option.getOrThrow(parsed).secret, 'q2hKt8Kq3nV1dWYb0-3x6l4Q4c8yZy1t8w9zA6Q2bXk')
-    assert.isTrue(link.startsWith('https://app.maocode.test/#relay='), 'link fields live in the fragment, which never reaches the web server')
-    assert.isTrue(Option.isNone(PairingLinks.parse('https://app.maocode.test/#relay=x&rv=y')))
+    assert.isTrue(link.startsWith('https://app.notrecode.test/#relay='), 'link fields live in the fragment, which never reaches the web server')
+    assert.isTrue(Option.isNone(PairingLinks.parse('https://app.notrecode.test/#relay=x&rv=y')))
   })
 
   it('encodes the link as a QR code a scanner reads back exactly', () => {
@@ -44,13 +44,13 @@ describe('pairing link and QR', () => {
   })
 
   it('maps relay transport URLs both ways', () => {
-    const url = relayUrlOf({ relay: 'wss://relay.maocode.test/', rendezvous: 'abcdefghijklmnop', installation: 'did:key:z6Mk1' })
-    assert.strictEqual(url, 'relays://relay.maocode.test/v1/rendezvous/abcdefghijklmnop?installation=did%3Akey%3Az6Mk1')
+    const url = relayUrlOf({ relay: 'wss://relay.notrecode.test/', rendezvous: 'abcdefghijklmnop', installation: 'did:key:z6Mk1' })
+    assert.strictEqual(url, 'relays://relay.notrecode.test/v1/rendezvous/abcdefghijklmnop?installation=did%3Akey%3Az6Mk1')
     assert.deepStrictEqual(parseRelayUrl(url), {
-      socketUrl: 'wss://relay.maocode.test/v1/rendezvous/abcdefghijklmnop?role=client',
+      socketUrl: 'wss://relay.notrecode.test/v1/rendezvous/abcdefghijklmnop?role=client',
       rendezvous: 'abcdefghijklmnop',
       installation: 'did:key:z6Mk1',
     })
-    assert.isUndefined(parseRelayUrl('ws://relay.maocode.test/v1/rendezvous/abcdefghijklmnop'))
+    assert.isUndefined(parseRelayUrl('ws://relay.notrecode.test/v1/rendezvous/abcdefghijklmnop'))
   })
 })

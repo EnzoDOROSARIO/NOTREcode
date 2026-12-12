@@ -120,7 +120,7 @@ const pairingView = PairPhoneDef.fragment((h, model: PairPhoneModel, pairing: ty
     .class(styles.card)
     .attr('id', 'pair-phone-code')
     .children(
-      qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this maocode' }).attr('data-pair-phone', 'qr'),
+      qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this notrecode' }).attr('data-pair-phone', 'qr'),
       h.p.class(styles.note).children(`Scan it once with the phone's camera. It expires in ${minutesLeft(pairing.expiresAt, model.now)} min.`),
       h.code.class(styles.link).attr('data-pair-phone', 'link').children(pairing.link),
       pairing.warnings.length === 0

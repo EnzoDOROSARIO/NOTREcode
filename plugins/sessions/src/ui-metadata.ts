@@ -46,8 +46,8 @@ export const dshReadOnlyComposer = {
 } satisfies UiContribution
 
 /**
- * A DSH session's meter line (`thread.composer.meter`, standing in for maocode's on a `dsh:` thread): DSH's own turn and
- * step counts, since maocode's figures count maocode's runs and a DSH thread has none.
+ * A DSH session's meter line (`thread.composer.meter`, standing in for NOTREcode's on a `dsh:` thread): DSH's own turn and
+ * step counts, since notrecode's figures count notrecode's runs and a DSH thread has none.
  */
 export const dshMeter = {
   _tag: 'SlotItem',

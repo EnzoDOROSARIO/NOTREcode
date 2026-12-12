@@ -3,7 +3,7 @@
   "features": [
     {
       "id": "tailnet-machines",
-      "title": "Use this tailnet's machines in maocode",
+      "title": "Use this tailnet's machines in NOTREcode",
       "summary": "tailscale.machines reads `tailscale status --json` and answers this tailnet's machines: online first, this machine left out, each with its MagicDNS name, OS, first 100.x address and when it was last seen. `notre tailscale machines` prints the table; the MCP tool and the palette call the same read. A Tailscale that is missing, logged out or not running answers one typed error with the step that fixes it (install it, `tailscale up`, `sudo tailscale set --operator=$USER`), and while the plugin is enabled `notre doctor` adds a `tailscale` finding with the same hint. Off by default; runs only `tailscale status`, `serve` and `file cp`, never funnel.",
       "surfaces": ["server", "cli"],
       "operations": ["tailscale.machines"],
@@ -39,7 +39,7 @@
     },
     {
       "id": "serve-on-tailnet",
-      "title": "Serve this maocode over HTTPS on the tailnet",
+      "title": "Serve this notrecode over HTTPS on the tailnet",
       "summary": "tailscale.serve.status lists every HTTPS port the tailnet serves, what its / handler proxies and whether that is this installation's notre serve, plus whether a Funnel is on (read-only). tailscale.serve.start publishes this notre serve port with `tailscale serve --bg --yes --https=<p> http://127.0.0.1:<server.port>` and answers the ts.net URL; a port already proxying another target is refused with the retry port named, and already serving ours is success. tailscale.serve.stop removes only the entry proxying this port; another target is refused with the command to remove it by hand. `server.port` is read per call. The plugin never runs funnel.",
       "surfaces": ["server", "cli"],
       "operations": ["tailscale.serve.status", "tailscale.serve.start", "tailscale.serve.stop"],

@@ -41,7 +41,7 @@ per member — PUSHED <workspace> <tip>, NOT_PUSHED <workspace> <step>, CONFLICT
 it would land and touches neither the queue nor the repository. --land, --head and --conflicts override the argv drain
 reads the verdicts from; they run in --repo (default: the current directory).
 
-The config comes from --config, then NOTRECODE_FLEET_CONFIG, then ~/.config/maocode-fleet/fleet.json. Exit codes: 1
+The config comes from --config, then NOTRECODE_FLEET_CONFIG, then ~/.config/notrecode-fleet/fleet.json. Exit codes: 1
 unexpected, 2 usage, 3 config, 4 queue. Landing is not this tool: run \`node --run land -- <workspace> <tests…>\` for each
 queue line it prints, and let your scheduler own the cadence.`
 
@@ -118,7 +118,7 @@ const configFile = (args: ReadonlyArray<string>) =>
         }),
       )
     }
-    return path.join(home, '.config', 'maocode-fleet', 'fleet.json')
+    return path.join(home, '.config', 'notrecode-fleet', 'fleet.json')
   })
 
 const loadFleet = (args: ReadonlyArray<string>) =>

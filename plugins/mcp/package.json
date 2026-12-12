@@ -29,7 +29,7 @@
   "devDependencies": {
     "@maocode/tools-core": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "mcp",
     "cli": [
       {

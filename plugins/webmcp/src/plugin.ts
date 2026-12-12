@@ -45,7 +45,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: pageToolsOp.id,
       audience: 'agents',
-      title: 'The tools an open maocode page registered',
+      title: 'The tools an open notrecode page registered',
       cli: { capabilities: [] },
       render: {
         _tag: 'Table',

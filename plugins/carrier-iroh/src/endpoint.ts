@@ -6,7 +6,7 @@ import { IrohCarrierFailed } from './errors.ts'
 import type { Iroh } from './native.ts'
 
 /** The ALPN both endpoints name: QUIC only pairs endpoints that agree on it, and the version suffix distinguishes a later framing. */
-export const carrierAlpnBytes: ReadonlyArray<number> = Array.from(new TextEncoder().encode('maocode-carrier/1'))
+export const carrierAlpnBytes: ReadonlyArray<number> = Array.from(new TextEncoder().encode('notrecode-carrier/1'))
 
 const describe = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 

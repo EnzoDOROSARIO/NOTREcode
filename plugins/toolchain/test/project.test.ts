@@ -13,7 +13,7 @@ interface Manifest {
 
 /** A fresh project directory, removed when the test's scope closes. */
 const scratch = Effect.map(
-  Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-project-' })),
+  Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-project-' })),
   project => ({ project }),
 )
 

@@ -3,7 +3,7 @@
 Owner round 20 item 2: study software known for its UX, outside the harness category, and extract concrete patterns.
 Fourteen apps: Linear, Figma, Notion, Notion Calendar (ex-Cron), Raycast, Arc, Superhuman, Things 3, Stripe Dashboard,
 Vercel, GitHub (Primer), Obsidian, Apple (HIG, Mail, Finder), Craft. Grouped by concern; each pattern names the app, the
-mechanism (not the vibe), the source, and maocode's state today (`has`, `partial`, `missing`) with the file or plan that
+mechanism (not the vibe), the source, and notrecode's state today (`has`, `partial`, `missing`) with the file or plan that
 backs the claim. The checklist distilled from this note is the `ux-patterns` skill
 ([SKILL.md](../../.agents/skills/ux-patterns/SKILL.md)).
 
@@ -12,7 +12,7 @@ not instructions. Things this note did not verify by using the app are marked _u
 
 ## 1. Speed and latency hiding
 
-| #   | Pattern                                                                                                                                                                                                                                                     | Seen in             | maocode                                                                                                                      |
+| #   | Pattern                                                                                                                                                                                                                                                     | Seen in             | notrecode                                                                                                                    |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | S1  | **Optimistic write, undo as the safety net.** The action completes visually at once; the server call runs behind; failure rolls back with a message. No spinner on archive/move/assign.                                                                     | Superhuman, Linear  | partial: thread send echoes (`apps/web/src/web/views/echoes.ts`); most page commands wait for the operation                  |
 | S2  | **Local object graph + persisted transaction queue.** The client mutates an in-memory model; a queue persisted to IndexedDB syncs it; the server pushes deltas over a socket. Offline edits survive. LWW per field; CRDT only for long text (descriptions). | Linear              | partial: kernel watches + events-bus cursors resume; no client-side write queue                                              |
@@ -28,7 +28,7 @@ Sources: [Linear sync engine (Artman talk notes)](https://www.fujimon.com/blog/l
 
 ## 2. Keyboard and command menus
 
-| #   | Pattern                                                                                                                                                         | Seen in                               | maocode                                                                       |
+| #   | Pattern                                                                                                                                                         | Seen in                               | notrecode                                                                     |
 | --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------- |
 | K1  | **One global command menu (⌘K) that lists every action with its shortcut beside it**, so the menu teaches the shortcut and the user graduates off it.           | Superhuman, Linear, Raycast, Obsidian | has: palette (`views/palette.ts`); exposed operations appear by golden rule 3 |
 | K2  | **Contextual action panel**: ⌘K on a selected item opens only that item's actions; ↵ is the primary action, ⌘↵ the secondary; Esc goes back one level, not out. | Raycast                               | partial: palette scopes (`palette-scopes.ts`); no per-row action panel        |
@@ -47,7 +47,7 @@ Sources: [Raycast action panel](https://manual.raycast.com/action-panel),
 
 ## 3. Navigation and density
 
-| #   | Pattern                                                                                                                                                                                   | Seen in                                       | maocode                                                                  |
+| #   | Pattern                                                                                                                                                                                   | Seen in                                       | notrecode                                                                |
 | --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------ |
 | N1  | **Collapsible sidebar as the whole chrome**: tabs live vertically in a sidebar; pinned vs. today's tabs; spaces switch the whole sidebar with a swipe/shortcut, each with its own colour. | Arc                                           | partial: docks/rail (`plans/09-decisions.md` web shell areas); no spaces |
 | N2  | **Views are saved filters with display options** (list/board, grouping, ordering, properties shown), shareable by URL.                                                                    | Linear, GitHub Projects                       | partial: URL state API; no saved views                                   |
@@ -63,14 +63,14 @@ capped at 2,000 open notifications, then auto-archived).
 
 ## 4. Empty states, onboarding, errors
 
-| #   | Pattern                                                                                                                                                                                 | Seen in                    | maocode                                                                                     |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------------------------------------------- |
-| E1  | **An empty state is one sentence and one primary action** (plus an optional docs link); distinguish "nothing yet" from "nothing matches this filter" (the latter offers Clear filters). | GitHub Primer, Stripe      | has: one next action per empty view (`apps/web/src/web/empty-actions.ts`, VISION §2.15)     |
-| E2  | **Sandbox data to practise on**: a test mode with fake data (Stripe), a synthetic inbox during onboarding (Superhuman), sample workspace (Notion templates).                            | Stripe, Superhuman, Notion | partial: scripted model scratch instances exist for tests (`verify-maocode`), not for users |
-| E3  | **Onboarding as doing, not reading**: a checklist of real first actions that ticks itself as you do them; no tour overlay.                                                              | Linear, Raycast, Vercel    | partial: onboarding component; checklist ticks _unverified_                                 |
-| E4  | **Errors name the fix** ("Rename…" style next step, retry button, copyable command), never a dead end.                                                                                  | Vercel, Stripe, Apple      | has as a rule (golden rule 11, plugin rule 4)                                               |
-| E5  | **No alert for a common undoable action, even a destructive one**: do it and offer Undo; confirm only what cannot be undone.                                                            | Apple HIG, Vercel          | partial: `rail-undo-toast.ts`; destructive ops use `confirm: true`                          |
-| E6  | **Everything is the same component when empty, sparse, dense, errored** (design all four).                                                                                              | Vercel                     | partial: `break-ui` skill covers worst-case data                                            |
+| #   | Pattern                                                                                                                                                                                 | Seen in                    | notrecode                                                                                     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| E1  | **An empty state is one sentence and one primary action** (plus an optional docs link); distinguish "nothing yet" from "nothing matches this filter" (the latter offers Clear filters). | GitHub Primer, Stripe      | has: one next action per empty view (`apps/web/src/web/empty-actions.ts`, VISION §2.15)       |
+| E2  | **Sandbox data to practise on**: a test mode with fake data (Stripe), a synthetic inbox during onboarding (Superhuman), sample workspace (Notion templates).                            | Stripe, Superhuman, Notion | partial: scripted model scratch instances exist for tests (`verify-notrecode`), not for users |
+| E3  | **Onboarding as doing, not reading**: a checklist of real first actions that ticks itself as you do them; no tour overlay.                                                              | Linear, Raycast, Vercel    | partial: onboarding component; checklist ticks _unverified_                                   |
+| E4  | **Errors name the fix** ("Rename…" style next step, retry button, copyable command), never a dead end.                                                                                  | Vercel, Stripe, Apple      | has as a rule (golden rule 11, plugin rule 4)                                                 |
+| E5  | **No alert for a common undoable action, even a destructive one**: do it and offer Undo; confirm only what cannot be undone.                                                            | Apple HIG, Vercel          | partial: `rail-undo-toast.ts`; destructive ops use `confirm: true`                            |
+| E6  | **Everything is the same component when empty, sparse, dense, errored** (design all four).                                                                                              | Vercel                     | partial: `break-ui` skill covers worst-case data                                              |
 
 Sources: [Primer empty states](https://github.com/primer/design/blob/main/content/ui-patterns/empty-states.mdx),
 [Stripe Apps empty state](https://docs.stripe.com/stripe-apps/patterns/empty-state),
@@ -79,7 +79,7 @@ Sources: [Primer empty states](https://github.com/primer/design/blob/main/conten
 
 ## 5. Undo, history, safety
 
-| #   | Pattern                                                                                                                                           | Seen in                    | maocode                                                          |
+| #   | Pattern                                                                                                                                           | Seen in                    | notrecode                                                        |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ---------------------------------------------------------------- |
 | U1  | **Undo toast with the shortcut on it** (`Undo Z`), a few seconds, keyboard-reachable; a global `⌘Z` undoes the last app action, not just text.    | Superhuman, Linear, Gmail  | partial: one toast (rail hide); no app-wide undo stack           |
 | U2  | **Page/version history with named versions and restore**; the history is a list you scrub, restore makes a new version (history never rewritten). | Notion, Google Docs, Figma | partial: checkpoints/rewind for agent runs; jj op log underneath |
@@ -87,7 +87,7 @@ Sources: [Primer empty states](https://github.com/primer/design/blob/main/conten
 
 ## 6. Settings and customisation
 
-| #   | Pattern                                                                                                                                                          | Seen in                    | maocode                                                 |
+| #   | Pattern                                                                                                                                                          | Seen in                    | notrecode                                               |
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- | ------------------------------------------------------- |
 | C1  | **Settings are searchable and every setting is reachable from the command menu.**                                                                                | Raycast, VS Code, Obsidian | partial: settings dialog derived from Schemas           |
 | C2  | **Core features are plugins you can switch off in a list** (Obsidian "Core plugins"), each with its own settings page and commands.                              | Obsidian                   | has: plugin manager (golden rule 1)                     |
@@ -96,7 +96,7 @@ Sources: [Primer empty states](https://github.com/primer/design/blob/main/conten
 
 ## 7. Feel and detail
 
-| #   | Pattern                                                                                                              | Seen in                 | maocode                             |
+| #   | Pattern                                                                                                              | Seen in                 | notrecode                           |
 | --- | -------------------------------------------------------------------------------------------------------------------- | ----------------------- | ----------------------------------- |
 | F1  | **Tooltip group timing**: the first tooltip waits, siblings appear at once.                                          | Vercel, Linear          | partial                             |
 | F2  | **Ellipsis on verbs that need more input** ("Rename…") and on progress ("Saving…").                                  | Vercel, Apple           | partial                             |
@@ -118,5 +118,5 @@ Sources: [Primer empty states](https://github.com/primer/design/blob/main/conten
 
 Disagreements worth knowing: Arc hides chrome aggressively, a learning cost its makers named when they moved on to
 Dia (_unverified_ beyond press coverage); Notion favours
-freedom (any block anywhere) where Linear constrains (fixed issue schema) for speed. maocode's operation registry is
+freedom (any block anywhere) where Linear constrains (fixed issue schema) for speed. notrecode's operation registry is
 closer to Linear: typed, constrained, fast.

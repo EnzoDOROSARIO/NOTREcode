@@ -72,8 +72,8 @@ const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.dec
 /** The dev server's door, as the page's own connection calls it. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -161,7 +161,7 @@ describe("web: DSH's process and subagent rows above the composer", () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-stack-banners-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-stack-banners-' })
           const gate = path.join(scratch, 'released')
           const { open, paths, pageErrors, home } = yield* openSession(script, {
             env: { NOTRECODE_WEB_PLUGINS: fixture, NOTRECODE_G2_GATE: gate, NOTRECODE_G2_GATE_TIMEOUT_MS: '600000' },

@@ -9,7 +9,7 @@
 │ │   ○ opencode        off · 0 sessions · e enables it                      │ │
 │ │   ○ pi              off · 0 sessions · e enables it                      │ │
 │ │   ○ dsh             off · 0 sessions · e enables it                      │ │
-│ │   ● maocode threads on · 0 sessions · never indexed: r reads it          │ │
+│ │   ● notrecode threads on · 0 sessions · never indexed: r reads it          │ │
 │ │ [⏎] Show  [e] Enable twice  [r] Index  [i] Import twice  [/] filter  [e… │ │
 │ └──────────────────────────────────────────────────────────────────────────┘ │
 │                      ││                                                      │

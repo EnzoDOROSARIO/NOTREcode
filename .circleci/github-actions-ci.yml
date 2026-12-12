@@ -646,7 +646,7 @@ jobs:
       # with a throwaway password, and a scratch `HOME`, all torn down when the case ends. So the job installs the three
       # binaries and runs one file. Not `dbus-run-session`: that wrapper execs one child with the bus in that child's
       # environment, while `secret-tool` is spawned by the test process, which sets the address itself — a wrapper would
-      # only hide the bus the test owns. Only `maocode-test-<hex>` items are written, in a home under /tmp. The macOS
+      # only hide the bus the test owns. Only `notrecode-test-<hex>` items are written, in a home under /tmp. The macOS
       # keychain test stays local-only (no macOS runner): plans/17 records it.
       - name: Run the Secret Service backend test against a real keyring
         env:
@@ -907,11 +907,11 @@ jobs:
 
       - name: Give git and jj an identity for the tests that spawn them
         run: |
-          git config --global user.name "maocode CI"
+          git config --global user.name "notrecode CI"
           git config --global user.email "ci@maocode.invalid"
           git config --global init.defaultBranch main
           git config --global commit.gpgsign false
-          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_USER=notrecode CI" >> "$GITHUB_ENV"
           echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
 
       # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190. `--shard`
@@ -1006,11 +1006,11 @@ jobs:
 
       - name: Give git and jj an identity for the tests that spawn them
         run: |
-          git config --global user.name "maocode CI"
+          git config --global user.name "notrecode CI"
           git config --global user.email "ci@maocode.invalid"
           git config --global init.defaultBranch main
           git config --global commit.gpgsign false
-          echo "JJ_USER=maocode CI" >> "$GITHUB_ENV"
+          echo "JJ_USER=notrecode CI" >> "$GITHUB_ENV"
           echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
 
       # Six parallel test files each spawn several Node processes (a build, a server, two workers, a CLI call): on a

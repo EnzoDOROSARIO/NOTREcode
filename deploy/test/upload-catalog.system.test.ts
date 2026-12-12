@@ -65,7 +65,7 @@ const call = (worker: DevWorker, target: string, options: CallOptions) =>
   Effect.promise(async () => {
     const headers = new Headers(options.headers ?? {})
     if (options.token !== undefined) headers.set('authorization', `Bearer ${options.token}`)
-    const response = await worker.fetch(target.startsWith('http') ? target : `http://maocode.local${target}`, {
+    const response = await worker.fetch(target.startsWith('http') ? target : `http://notrecode.local${target}`, {
       method: options.method,
       headers,
       body: options.body ?? null,
@@ -136,7 +136,7 @@ describe('upload catalog: a completed Upload resolves in the real artifact catal
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upload-catalog-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upload-catalog-' })
           const entry = yield* path.fromFileUrl(new URL('./fixtures/upload-catalog/worker.ts', import.meta.url))
           const file = path.join(directory, 'worker.js')
           const bundle = yield* bundleWorker({ entry, file, minify: true })
@@ -151,13 +151,13 @@ describe('upload catalog: a completed Upload resolves in the real artifact catal
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-upload-catalog-test',
+              name: 'notrecode-upload-catalog-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,
               durable_objects: { bindings: [{ name: 'CATALOG', class_name: 'UploadCatalogObject' }] },
               migrations: [{ tag: 'v1', new_sqlite_classes: ['UploadCatalogObject'] }],
-              r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'maocode-upload-catalog-local' }],
+              r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'notrecode-upload-catalog-local' }],
               vars: {
                 NOTRECODE_TOKEN: token,
                 NOTRECODE_PARTICIPANT: participant,

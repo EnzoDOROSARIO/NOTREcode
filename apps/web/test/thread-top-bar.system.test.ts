@@ -14,7 +14,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-top-bar-' })
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-top-bar-' })
   yield* jj({ args: ['git', 'init'], cwd: project })
   yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })

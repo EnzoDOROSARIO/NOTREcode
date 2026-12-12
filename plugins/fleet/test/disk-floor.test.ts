@@ -32,7 +32,7 @@ describe('fleet disk floor', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-disk-floor-workers-' })
+          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-disk-floor-workers-' })
           const join = (workerId: string, reading: Effect.Effect<Option.Option<HostReading>>) =>
             Effect.forkScoped(
               Effect.scoped(

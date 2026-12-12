@@ -47,7 +47,7 @@ const plan = (name: string, items: ReadonlyArray<PackPlan['items'][number]>, ove
   pack: name,
   version: '1.0.0',
   description: `${name} in one line.`,
-  origin: 'maocode',
+  origin: 'notrecode',
   source: null,
   installed: false,
   fingerprint: 'fp-1',
@@ -68,7 +68,7 @@ const item = Locator.attr('data-plan-item', 'plugin models')
 
 /** The string `packs.export` answers with, as the textarea shows it: the document a person copies or saves. */
 const shareString = JSON.stringify(
-  { format: 'maocode.pack', schema: 2, name: 'my-setup', description: 'This installation', plugins: [{ id: 'models' }] },
+  { format: 'notrecode.pack', schema: 2, name: 'my-setup', description: 'This installation', plugins: [{ id: 'models' }] },
   null,
   2,
 )

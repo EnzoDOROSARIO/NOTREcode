@@ -96,7 +96,7 @@ describe('web: the tool timing while a call runs', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-g2-gate-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-g2-gate-' })
           const gate = path.join(scratch, 'released')
           // The captures live in their own folder: a run creating it must not disturb the committed evidence.
           const artifacts = path.join(import.meta.dirname, '..', 'artifacts', 'g2-tool-timing')
@@ -165,7 +165,7 @@ describe('web: the tool timing with its slot item filtered out', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-g2-gate-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-g2-gate-' })
           const gate = path.join(scratch, 'released')
 
           const { open, pageErrors, home } = yield* openSession(JSON.stringify(turns), {

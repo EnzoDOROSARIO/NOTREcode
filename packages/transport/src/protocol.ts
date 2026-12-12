@@ -21,7 +21,7 @@ export const Participant: Schema.Codec<ParticipantType> = Schema.Struct({
 const clientKinds = ['cli', 'web', 'tui', 'mcp', 'worker', 'sdk', 'other'] as const
 
 /**
- * What a client says it is, in `Hello` and in the `x-maocode-client` header. Self-reported and untrusted: it labels a
+ * What a client says it is, in `Hello` and in the `x-notrecode-client` header. Self-reported and untrusted: it labels a
  * session for its owner, it never grants anything. Every field is bounded because it crosses the wire.
  */
 export const ClientInfo = Schema.Struct({

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Stream } from 'effect'
-import { connect, connectLocal, errorHint, type MaocodeClient } from '../src/index.ts'
+import { connect, connectLocal, errorHint, type NotrecodeClient } from '../src/index.ts'
 import { attempt, greeting, scratch } from './harness.ts'
 
 /**
@@ -25,7 +25,7 @@ const serverConfig = {
 }
 
 /** The `agent.events` deliveries of one thread, from an optional cursor, as the remote client sees them. */
-const events = (client: MaocodeClient, threadId: string, after?: number) =>
+const events = (client: NotrecodeClient, threadId: string, after?: number) =>
   Stream.fromAsyncIterable(
     client.agent.events(after === undefined ? { threadId } : { threadId, after }),
     error => new Error(`the agent.events stream over the socket failed: ${String(error)} — ${errorHint({ error, channel: 'sdk' })}`),
@@ -38,7 +38,7 @@ const withinBudget = <A, E, R>(effect: Effect.Effect<A, E, R>, what: string) =>
     Effect.catchTag('TimeoutError', () => Effect.fail(new Error(`no agent event ${what} reached the remote client within 20 s`))),
   )
 
-const head = (client: MaocodeClient, threadId: string, after?: number, what = 'live') =>
+const head = (client: NotrecodeClient, threadId: string, after?: number, what = 'live') =>
   withinBudget(events(client, threadId, after).pipe(Stream.take(1), Stream.runHead), what).pipe(
     Effect.map(Option.getOrThrowWith(() => new Error(`the ${what} agent.events stream ended without a delivery`))),
   )

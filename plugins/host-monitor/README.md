@@ -1,19 +1,19 @@
 # @maocode/host-monitor
 
 The Host panel and its operations: this machine's CPU, memory, load, disk and network with a short history, what
-maocode causes on it, and every process with the maocode owner that started it (golden rule 13). Built from Activity
+notrecode causes on it, and every process with the NOTREcode owner that started it (golden rule 13). Built from Activity
 Monitor, btop, htop, Stats and Grafana's node dashboards: [research](../../docs/research/host-performance-2026-12-05.md).
 
 ## Operations
 
-| Operation              | Kind     | What it does                                                                                                                                                                                 |
-| ---------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `host.metrics`         | query    | CPU, load against the cores, memory used (macOS: app + wired + compressed, as Activity Monitor), the home volume, network rates, the history, and maocode's usage per owner, heaviest first. |
-| `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: maocode`, `sort`, `query`, `limit`.                                             |
-| `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with why it cannot be read.                                                   |
-| `host.kill`            | mutation | SIGTERM to one process maocode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
-| `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                          |
-| `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                     |
+| Operation              | Kind     | What it does                                                                                                                                                                                   |
+| ---------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host.metrics`         | query    | CPU, load against the cores, memory used (macOS: app + wired + compressed, as Activity Monitor), the home volume, network rates, the history, and notrecode's usage per owner, heaviest first. |
+| `host.processes`       | query    | Every process with CPU (htop's delta of CPU time over the interval), memory, CPU time and its owner; `scope: notrecode`, `sort`, `query`, `limit`.                                             |
+| `host.targets`         | query    | The machines the two readings can read: this one, each paired host it holds a grant for, and each fleet worker with why it cannot be read.                                                     |
+| `host.kill`            | mutation | SIGTERM to one process notrecode owns, checked again against a fresh reading; never the server or the supervisor. Person-only, `confirm: true`. Not offered for a paired host.                 |
+| `peers.host.metrics`   | query    | Internal: answers `host.metrics` for this machine to a peer holding a `host` grant.                                                                                                            |
+| `peers.host.processes` | query    | Internal: the same for `host.processes`.                                                                                                                                                       |
 
 `host` on the two readings names a paired installation (`notre://<its key>/host/<name>`): the call goes through
 federation's `peers.call` and the peer's own sampler answers, so the fleet view reads every machine through the same
@@ -27,7 +27,7 @@ this machine.
 
 ## Owners
 
-`attributeOwners` walks the process tree from what maocode is known to start: this server (`server`), the processes
+`attributeOwners` walks the process tree from what notrecode is known to start: this server (`server`), the processes
 supervisor (`supervisor`) and each process it records with its thread (`supervised`), fleet workers (`worker`), other
 `notre` titles (`notre`), and, anywhere under them, harness CLIs (`harness`: claude, codex, opencode) and test runners
 (`test`: vitest, playwright, jest). A plain child of the server is `child`. Everything else is the person's own and has no

@@ -26,7 +26,7 @@
     "@maocode/workstream": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "swarm",
     "name": "Swarm",
     "description": "Start a DAG of cheap tasks over one shared prompt prefix, each owning exact files on its own workspace. Off by default; S2 starts one layer.",

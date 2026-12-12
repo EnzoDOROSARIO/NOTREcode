@@ -102,7 +102,7 @@ const projectScopeFlag = Schema.optionalKey(
 )
 const packArgument = Schema.String.annotate({
   description:
-    'A pack name (`notre packs list`), a pack .json file, - for stdin, a directory (maocode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
+    'A pack name (`notre packs list`), a pack .json file, - for stdin, a directory (notrecode.pack.json, a Claude Code plugin or marketplace) or a git URL.',
 })
 const packGrantFlag = Schema.optionalKey(
   Schema.Array(Schema.String).annotate({

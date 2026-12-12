@@ -19,7 +19,7 @@ import { LandingQueueFiles } from './landing-fleet.ts'
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
  * One concern, one system: there is no second queue here. `tooling/land-queue/landq.sh` still runs the batches and pushes;
- * this module makes its queue visible and drivable from maocode, and every write goes through the file and the
+ * this module makes its queue visible and drivable from NOTREcode, and every write goes through the file and the
  * `.qadd.lock` folder the scripts already use, so a pop and an append never disagree.
  */
 
@@ -34,7 +34,7 @@ interface LandingDeps {
 type Line = { readonly id: string; readonly bookmark: string }
 
 const lockName = '.qadd.lock'
-const tmpSuffix = '.tmp-maocode'
+const tmpSuffix = '.tmp-notrecode'
 const retries = 10
 
 const unsetHint =
@@ -195,7 +195,7 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
     return yield* Effect.fail(
       new LandingWriteFailed({
         message: `qadd reported success but ${fleet.queue} does not hold ${input.bookmark}`,
-        hint: 'Check that the script edits `QADD_QUEUE`, which maocode sets to `integration-queue.fleet.queue`.',
+        hint: 'Check that the script edits `QADD_QUEUE`, which notrecode sets to `integration-queue.fleet.queue`.',
       }),
     )
   return entries

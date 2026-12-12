@@ -20,7 +20,7 @@ import { makeBrowserSupervisor } from '../src/supervisor.ts'
  * plan's remaining chunks.
  */
 
-const profileMarker = 'maocode-browser-'
+const profileMarker = 'notrecode-browser-'
 
 /** Whether the OS still has this pid: `ps -p` exits non-zero for a pid that is gone. */
 const alive = (pid: number) =>

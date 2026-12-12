@@ -35,7 +35,7 @@ export interface ProgramKey {
 const journalFailure = (error: { readonly message: string }) =>
   new SandboxUnavailable({
     message: `the codemode replay journal failed: ${error.message}`,
-    hint: 'The installation database could not be read or written; check disk space and permissions of the maocode home, then run the program again.',
+    hint: 'The installation database could not be read or written; check disk space and permissions of the NOTREcode home, then run the program again.',
   })
 
 /**

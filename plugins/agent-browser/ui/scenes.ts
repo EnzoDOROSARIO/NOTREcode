@@ -16,7 +16,7 @@ const thread = { ok: true as const, output: { title: 'Fix the settings form vali
 
 const page = {
   ok: true as const,
-  output: { generation: 3, url: 'http://127.0.0.1:5173/settings/profile', title: 'Settings · maocode', nodes: [] },
+  output: { generation: 3, url: 'http://127.0.0.1:5173/settings/profile', title: 'Settings · notrecode', nodes: [] },
 }
 
 const open = { ok: true as const, output: { open: true } }

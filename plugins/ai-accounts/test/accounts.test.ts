@@ -175,14 +175,14 @@ describe('enable, disable, remove', () => {
     }),
   )
 
-  it.effect('remove requires confirm: true and deletes only a profile maocode created', () =>
+  it.effect('remove requires confirm: true and deletes only a profile notrecode created', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
       const owned = yield* kernel.invoke(accountsAdd, { id: 'owned', kind: 'claude' })
       const unconfirmed = yield* Effect.flip(kernel.invokeEncoded('accounts.remove', { account: 'owned' }))
       assert.strictEqual(unconfirmed._tag, 'InvalidInput')
       const fs = yield* FileSystem.FileSystem
-      const external = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-adopted-home-' })
+      const external = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-adopted-home-' })
       const adopted = yield* kernel.invoke(accountsAdd, { id: 'adopted', kind: 'claude', profileDir: external })
       assert.deepStrictEqual(yield* kernel.invoke(accountsRemove, { account: 'adopted', confirm: true, deleteProfile: true }), {
         account: 'adopted',
@@ -219,7 +219,7 @@ describe('accounts.login', () => {
   it.effect('an adopted CLI profile that disappeared is refused, naming the remove-then-adopt path', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const external = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-home-' })
+      const external = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codex-home-' })
       const { kernel } = yield* accountsKernel()
       yield* kernel.invoke(accountsAdd, { id: 'codex-ext', kind: 'codex', profileDir: external })
       yield* fs.remove(external, { recursive: true })
@@ -621,7 +621,7 @@ const standInWorker = definePlugin({
 
 describe('turns on the worker that holds the account', () => {
   const remoteOnly = (kernel: KernelShape, id: string) =>
-    kernel.invoke(accountsAdd, { id, kind: 'claude', host: 'w1', profileDir: `/srv/maocode/profiles/claude/${id}` })
+    kernel.invoke(accountsAdd, { id, kind: 'claude', host: 'w1', profileDir: `/srv/notrecode/profiles/claude/${id}` })
 
   it.effect('remoteTurns is off by default: a remote account is not leased and the CLI keeps its own login', () =>
     Effect.gen(function* () {
@@ -640,7 +640,7 @@ describe('turns on the worker that holds the account', () => {
       assert.deepStrictEqual(lease, {
         account: 'claude-r',
         environment: {
-          CLAUDE_CONFIG_DIR: '/srv/maocode/profiles/claude/claude-r',
+          CLAUDE_CONFIG_DIR: '/srv/notrecode/profiles/claude/claude-r',
           ANTHROPIC_API_KEY: null,
           ANTHROPIC_AUTH_TOKEN: null,
           CLAUDE_CODE_OAUTH_TOKEN: null,
@@ -804,7 +804,7 @@ describe('sign-in state from the last recorded outcome', () => {
       const signedIn = yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })
       assert.deepInclude(signedIn, { state: 'authenticated', method: 'octo' })
       assert.notInclude(JSON.stringify(signedIn), 'gho_secret')
-      assert.isTrue((yield* kernel.invoke(accountsEnable, { account: 'copilot-1', verify: true })).enabled, 'verify passes without any login through maocode')
+      assert.isTrue((yield* kernel.invoke(accountsEnable, { account: 'copilot-1', verify: true })).enabled, 'verify passes without any login through notrecode')
       yield* fs.writeFileString(config, '{}\n')
       assert.strictEqual((yield* kernel.invoke(accountsStatus, { account: 'copilot-1' })).state, 'unknown', 'a record that names nobody no longer counts')
     }).pipe(Effect.provide(NodeServices.layer)),

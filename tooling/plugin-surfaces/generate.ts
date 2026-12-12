@@ -5,7 +5,7 @@ import type { Distribution } from '../composition/distribution.ts'
 const Package = Schema.Struct({
   name: Schema.String.check(Schema.isPattern(/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/u)),
   exports: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Json)])),
-  maocode: Schema.optionalKey(PluginManifest),
+  notrecode: Schema.optionalKey(PluginManifest),
 })
 const packageJson = Schema.fromJsonString(Package)
 const pluginJson = Schema.fromJsonString(PluginManifest)
@@ -51,10 +51,10 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
       if (!(yield* fs.exists(file))) return []
       const pkg = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(packageJson)))
       if (!options.distribution.packages.has(pkg.name)) return []
-      const external = path.join(folder, 'maocode.plugin.json')
+      const external = path.join(folder, 'notrecode.plugin.json')
       const manifest = (yield* fs.exists(external))
         ? yield* fs.readFileString(external).pipe(Effect.flatMap(Schema.decodeUnknownEffect(pluginJson)))
-        : pkg.maocode
+        : pkg.notrecode
       return manifest === undefined ? [] : [{ folder, pkg, manifest }]
     }),
   ).pipe(Effect.map(groups => groups.flat()))
@@ -180,7 +180,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
   const rows = commands.map(({ command, plugin }) => ({ ...command, plugin }))
   const syntax = commands.map(({ route, syntax }) => [route, syntax])
   const loaders = commands.map(({ route, specifier, name }) => `  ['${route}', () => import('${specifier}').then(module => module.${name})],`)
-  // One row per `maocode.entries` module, loaded by the name its plugin declared: a host that names the entry writes no
+  // One row per `notrecode.entries` module, loaded by the name its plugin declared: a host that names the entry writes no
   // plugin's package, so a build without that plugin has no row instead of an import it cannot resolve.
   const entryLoaders = entries.map(({ name, specifier }) => `  ['${name}', () => import('${specifier}')],`)
   // The only thing a failure's hint reads out of the command surface, kept on its own so the hint does not bundle the
@@ -199,7 +199,7 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     `${header}import type { PluginCliCommand } from '../../../packages/runtime/src/manifest.ts'\n\n// oxfmt-ignore\nexport const contributedIndex: ReadonlyArray<PluginCliCommand & { readonly plugin: string }> = ${JSON.stringify(rows)}\n`,
     `${header}import type { CliSyntax } from '@maocode/cli-plugin'\n\n// oxfmt-ignore\nexport const contributedSyntax = new Map<string, CliSyntax>(${JSON.stringify(syntax)})\n`,
     `${header}import type { CliCommand } from '@maocode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
-    `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`maocode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
+    `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`notrecode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
     `${header}import type { ContributedScreen } from '@maocode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
     `${header}// The operation each generated command stands in for, and the command's path: what an invalid input's hint names.\n// oxfmt-ignore\nexport const contributedReplaces: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(replaces)}\n`,
   ] as const

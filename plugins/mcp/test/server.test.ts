@@ -79,14 +79,14 @@ describe('MCP server', () => {
         const resources = yield* client.listResources()
         assert.deepStrictEqual(
           resources.resources.map(resource => resource.uri),
-          ['maocode://notes'],
+          ['notrecode://notes'],
         )
-        yield* client.subscribe({ uri: 'maocode://notes' })
+        yield* client.subscribe({ uri: 'notrecode://notes' })
         // The local user (not an MCP caller) adds a note; the guard only asks MCP callers.
         yield* kernel.invoke(notesAdd, { text: 'hello' })
         const updated = yield* nextNotification(client, 'notifications/resources/updated')
-        assert.deepStrictEqual(updated.payload, { uri: 'maocode://notes' })
-        const read = yield* client.readResource({ uri: 'maocode://notes' })
+        assert.deepStrictEqual(updated.payload, { uri: 'notrecode://notes' })
+        const read = yield* client.readResource({ uri: 'notrecode://notes' })
         const content = read.contents[0]
         assert.include(content !== undefined && 'text' in content ? content.text : '', 'hello')
 
@@ -134,10 +134,10 @@ describe('MCP server', () => {
       Effect.gen(function* () {
         const plugins = [mcpPlugin({ defaultExposures: false }), notesPlugin]
         const kernel = yield* makeKernel(plugins)
-        // `maocode` is a flat client: it lists every tool, so every catalog delta reaches its `tools/list`.
+        // `notrecode` is a flat client: it lists every tool, so every catalog delta reaches its `tools/list`.
         const client = yield* McpTest.makeClient(mcpRegistrations({ kernel, onBehalfOf: local }), {
           protocols: [McpProtocol.v2025_11_25],
-          clientInfo: { name: 'maocode', version: '0' },
+          clientInfo: { name: 'notrecode', version: '0' },
         })
         yield* client.listTools()
         yield* settle(client)

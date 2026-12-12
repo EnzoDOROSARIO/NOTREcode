@@ -166,7 +166,7 @@ const withPage = <A>(
       if (Option.isNone(listed) && !isWebSocket(endpoint))
         return yield* unreachable(
           `no open page at ${endpoint}${options.page === undefined ? '' : ` matching "${options.page}"`}`,
-          `Open the maocode web UI in the Chrome you started with --remote-debugging-port (${endpoint}), or pass --page <url substring>.`,
+          `Open the NOTREcode web UI in the Chrome you started with --remote-debugging-port (${endpoint}), or pass --page <url substring>.`,
         )
       const session = yield* makeSession(Option.match(listed, { onNone: () => endpoint, onSome: target => target.webSocketDebuggerUrl }))
       // `evaluate` mirrors Playwright's `page.evaluate`, the shape the driver takes from either a real browser or this

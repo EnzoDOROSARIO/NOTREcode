@@ -34,12 +34,12 @@ describe('webhooks on the server profile', () => {
           const body = JSON.stringify({ status: 'green', summary: 'CI green on main' })
           const now = yield* Clock.currentTimeMillis
           const signature = yield* Effect.provide(hmacHex(hookSecret, `${now}.${body}`), macLayer)
-          const headers = { 'x-maocode-timestamp': String(now), 'x-maocode-delivery': 'ci-1' }
+          const headers = { 'x-notrecode-timestamp': String(now), 'x-notrecode-delivery': 'ci-1' }
           const url = `${running.url}/hooks/${trigger.id}`
 
-          const accepted = yield* deliver(url, body, { ...headers, 'x-maocode-signature': `sha256=${signature}` })
+          const accepted = yield* deliver(url, body, { ...headers, 'x-notrecode-signature': `sha256=${signature}` })
           assert.strictEqual(accepted.status, 202)
-          const forged = yield* deliver(url, body, { ...headers, 'x-maocode-signature': `sha256=${'0'.repeat(64)}` })
+          const forged = yield* deliver(url, body, { ...headers, 'x-notrecode-signature': `sha256=${'0'.repeat(64)}` })
           assert.strictEqual(forged.status, 401)
           const unknown = yield* deliver(`${running.url}/hooks/trg_missing`, body, headers)
           assert.strictEqual(unknown.status, 404)

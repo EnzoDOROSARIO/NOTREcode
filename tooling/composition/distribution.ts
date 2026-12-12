@@ -15,7 +15,7 @@ export const distributionFile = 'packages/runtime/distribution.json'
  * (`notrecode.profile`) every boot starts from.
  */
 const DistributionFile = Schema.Struct({
-  format: Schema.Literal('maocode.distribution'),
+  format: Schema.Literal('notrecode.distribution'),
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
   /** S1 of plans/work/cli-core-split.md: the plugin packages that boot, explain themselves and install the rest. */

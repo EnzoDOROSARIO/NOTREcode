@@ -66,18 +66,18 @@ const lentBySpecifier = new Map<string, Lent>(
 
 /**
  * The global the page's loaders sit on while a prebuilt island loads: `load(specifier)` answers the page's namespace.
- * The server's plugin files read the host's modules the same way (`globalThis.__maocodePluginApi`).
+ * The server's plugin files read the host's modules the same way (`globalThis.__notrecodePluginApi`).
  */
-const lentGlobal = '__maocodeWebApi'
+const lentGlobal = '__notrecodeWebApi'
 
-/** What `globalThis.__maocodeWebApi` holds: the page's namespace of one lent module, loaded on first use. */
+/** What `globalThis.__notrecodeWebApi` holds: the page's namespace of one lent module, loaded on first use. */
 interface LentModulesApi {
   readonly load: (specifier: string) => Promise<object>
 }
 
 declare global {
   // oxlint-disable-next-line no-var -- the global a prebuilt island reads by name; no module may own it
-  var __maocodeWebApi: LentModulesApi | undefined
+  var __notrecodeWebApi: LentModulesApi | undefined
 }
 
 /**
@@ -85,7 +85,7 @@ declare global {
  * naming the list, so an island built against a newer `@maocode/web-plugin` says what to update.
  */
 const lendModules = (loaders: Readonly<Record<string, () => Promise<object>>>): void => {
-  globalThis.__maocodeWebApi ??= {
+  globalThis.__notrecodeWebApi ??= {
     load: specifier => {
       const load = Object.hasOwn(loaders, specifier) ? loaders[specifier] : undefined
       return load === undefined

@@ -19,10 +19,10 @@ const run = (args: ReadonlyArray<string>, options: { readonly cwd: string; reado
   )
 
 const script = `import { connectLocal } from './dist/index.mjs'
-const maocode = connectLocal({ project: null })
-const created = await maocode.threads.create({ title: 'from the bundle' })
-const listed = await maocode.threads.list({})
-await maocode.close()
+const notrecode = connectLocal({ project: null })
+const created = await notrecode.threads.create({ title: 'from the bundle' })
+const listed = await notrecode.threads.list({})
+await notrecode.close()
 console.log(JSON.stringify({ created: created.title, listed: listed.threads.map(thread => thread.title) }))
 `
 
@@ -35,7 +35,7 @@ describe('@maocode/sdk/bundled', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = yield* path.fromFileUrl(packageRoot)
-          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sdk-bundle-' })
+          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-bundle-' })
 
           const built = yield* run([path.join(root, 'build.ts'), '--out-dir', path.join(work, 'dist')], { cwd: root })
           assert.strictEqual(built.exitCode, 0, [built.stderr, built.stdout].filter(Boolean).join('\n'))

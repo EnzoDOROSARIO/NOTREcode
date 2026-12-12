@@ -14,7 +14,7 @@ Evidence: [council-and-design-lessons-2026-12-08.md](../../../docs/research/coun
 | Which option, which product to copy, before anything is built             | `ask-rephrased` round 1, then this skill on our default; read the findings, not the score |
 | A new or redesigned screen, before it lands                               | [replicate-best](../replicate-best/SKILL.md) §5 visual council                            |
 | A design that touches storage, protocols, concurrency or existing modules | [blind-council](../blind-council/SKILL.md) on the snapshot plus the design, per revision  |
-| How maocode compares from outside                                         | [blind-council](../blind-council/SKILL.md), one question per run                          |
+| How notrecode compares from outside                                       | [blind-council](../blind-council/SKILL.md), one question per run                          |
 | A diff or a plan already written                                          | this skill, seats with read access to the diff                                            |
 | A small, reversible choice                                                | none: decide and record it                                                                |
 

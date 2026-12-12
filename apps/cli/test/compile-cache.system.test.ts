@@ -24,7 +24,7 @@ describe('a run’s compile cache', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compile-cache-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compile-cache-' })
           const main = path.join(project, 'apps/cli/src/main.ts')
           const work = path.join(scratch, 'project')
           yield* fs.makeDirectory(work)

@@ -273,7 +273,7 @@ describe('the Watchtower panel', () => {
       })
       const kernel = yield* makeKernel([
         layoutBase,
-        watchtowerPlugin({ home: '/tmp/maocode-watchtower-ui-test', sources: [source('alpha', 'Alpha', { localPath: '/tmp' })] }),
+        watchtowerPlugin({ home: '/tmp/notrecode-watchtower-ui-test', sources: [source('alpha', 'Alpha', { localPath: '/tmp' })] }),
       ])
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepInclude(

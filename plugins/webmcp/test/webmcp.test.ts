@@ -215,9 +215,9 @@ describe('unpaired automation refusals', () => {
   it.effect('takes only an exact pairing id: a DevTools endpoint or a tab selector is not an input', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([makeWebMcpPlugin()])
-      const listed = yield* Effect.flip(kernel.invokeEncoded(pageToolsOp.id, { devtools: 'https://elsewhere.invalid', page: 'Maocode' }))
+      const listed = yield* Effect.flip(kernel.invokeEncoded(pageToolsOp.id, { devtools: 'https://elsewhere.invalid', page: 'Notrecode' }))
       assert.include(JSON.stringify(listed), 'pairing')
-      const called = yield* Effect.flip(kernel.invokeEncoded(pageCallOp.id, { tool: 'page.state', page: 'Maocode' }))
+      const called = yield* Effect.flip(kernel.invokeEncoded(pageCallOp.id, { tool: 'page.state', page: 'Notrecode' }))
       assert.include(JSON.stringify(called), 'pairing')
     }).pipe(Effect.scoped),
   )
@@ -715,7 +715,7 @@ describe('devtools', () => {
   type Listed = Parameters<typeof Devtools.chooseTarget>[0][number]
   const page = (overrides: Partial<Listed>): Listed => ({
     id: '1',
-    title: 'Maocode',
+    title: 'Notrecode',
     url: 'http://127.0.0.1:5173/',
     type: 'page',
     webSocketDebuggerUrl: 'ws://127.0.0.1:9222/devtools/page/1',
@@ -755,7 +755,7 @@ describe('devtools', () => {
       'the first page target is the fallback',
     )
     assert.strictEqual(Devtools.chooseTarget(targets, 'catalog')?.id, 'docs', 'a URL substring')
-    assert.strictEqual(Devtools.chooseTarget(targets, 'MAOCODE')?.id, 'app', 'a title substring, case-insensitive')
+    assert.strictEqual(Devtools.chooseTarget(targets, 'NOTRECODE')?.id, 'app', 'a title substring, case-insensitive')
     assert.isUndefined(Devtools.chooseTarget(targets, 'nowhere'), 'no match is no page, not a wrong one')
   })
 })

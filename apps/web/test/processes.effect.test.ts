@@ -16,7 +16,7 @@ import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, St
 const process = (name: string, over: Partial<Process> = {}): Process => ({
   name,
   command: `vite --port 5173`,
-  cwd: '/p/maocode',
+  cwd: '/p/notrecode',
   thread: null,
   env: {},
   ports: {},
@@ -102,7 +102,7 @@ describe('Processes on Effect UI', () => {
   it.effect('scene: pid, command, directory, log path and policy sit in one Details, not in the row', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(ProcessesNoDeps, {})
-      s.resolve(LoadProcesses, loaded([process('dev', { command: 'pnpm exec vite --port 5173 --strictPort', cwd: '/p/maocode/apps/web' })]))
+      s.resolve(LoadProcesses, loaded([process('dev', { command: 'pnpm exec vite --port 5173 --strictPort', cwd: '/p/notrecode/apps/web' })]))
         .expect(inProcess('dev', Locator.attr('data-process-details', 'true')))
         .toExist()
         .expect(inProcess('dev', Locator.text('Details')))
@@ -111,7 +111,7 @@ describe('Processes on Effect UI', () => {
         .toExist()
         .expect(inProcess('dev', detail('Command', 'pnpm exec vite --port 5173 --strictPort')))
         .toExist()
-        .expect(inProcess('dev', detail('Directory', '/p/maocode/apps/web')))
+        .expect(inProcess('dev', detail('Directory', '/p/notrecode/apps/web')))
         .toExist()
         .expect(inProcess('dev', detail('Log', '/p/home/processes/dev.log')))
         .toExist()

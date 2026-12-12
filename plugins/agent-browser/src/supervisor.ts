@@ -96,7 +96,7 @@ export const makeBrowserSupervisor = (options: BrowserSupervisorOptions = {}) =>
         const started = yield* Effect.gen(function* () {
           const profileDir = yield* fs
             .makeTempDirectoryScoped(
-              options.profileRoot === undefined ? { prefix: 'maocode-browser-' } : { prefix: 'maocode-browser-', directory: options.profileRoot },
+              options.profileRoot === undefined ? { prefix: 'notrecode-browser-' } : { prefix: 'notrecode-browser-', directory: options.profileRoot },
             )
             .pipe(
               Effect.mapError(

@@ -30,7 +30,7 @@ import { makeTestCoordinator } from '@maocode/fleet/testing'
 /** The pinned CLI version the adapter accepts. */
 const pinnedVersion = '0.8.3'
 /** An immutable image: a digest, never a tag. */
-const pinnedImage = `ghcr.io/maocode/worker@sha256:${'a'.repeat(64)}`
+const pinnedImage = `ghcr.io/notrecode/worker@sha256:${'a'.repeat(64)}`
 /** What `secret:MSB_API_KEY` resolves to in these tests. Never allowed on an argv. */
 const apiKey = 'msb-test-key-0000'
 /** Deliberately another URL than the enrollment answers with: the guest must dial the configured one, never a guess. */
@@ -43,7 +43,7 @@ const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-microvm-cloud-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-microvm-cloud-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'scratch.txt'), 'hello from the workspace\n')
@@ -92,7 +92,7 @@ const msbFixture = (dir: Scratch) =>
         'case "$cmd" in',
         '  inspect)',
         '    name=$2',
-        '    if [ -f "$STATE/$name" ]; then printf \'{"name":"%s","labels":{"maocode.compute":"%s"}}\\n\' "$name" "$(cat "$STATE/$name")"; exit 0; fi',
+        '    if [ -f "$STATE/$name" ]; then printf \'{"name":"%s","labels":{"notrecode.compute":"%s"}}\\n\' "$name" "$(cat "$STATE/$name")"; exit 0; fi',
         '    echo "sandbox $name not found" >&2; exit 1;;',
         '  create)',
         "    name=''; label=''",
@@ -103,7 +103,7 @@ const msbFixture = (dir: Scratch) =>
         '      *) shift;;',
         '    esac; done',
         '    if [ -e "$STATE/$name" ]; then echo "sandbox $name already exists" >&2; exit 1; fi',
-        '    printf \'%s\' "${label#maocode.compute=}" > "$STATE/$name"',
+        '    printf \'%s\' "${label#notrecode.compute=}" > "$STATE/$name"',
         '    echo "$name"; exit 0;;',
         '  exec)',
         "    name=''",
@@ -213,7 +213,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
         const fixture = yield* msbFixture(dir)
         const cases: ReadonlyArray<{ readonly cloud: () => MicrovmCloudPluginOptions; readonly names: string }> = [
           { cloud: () => settings(fixture, { msb: 'msb' }), names: 'microvmCloud.msb' },
-          { cloud: () => settings(fixture, { image: 'ghcr.io/maocode/worker:latest' }), names: 'microvmCloud.image' },
+          { cloud: () => settings(fixture, { image: 'ghcr.io/notrecode/worker:latest' }), names: 'microvmCloud.image' },
           // The setting is required: an installation that omits it has no URL the guest could dial.
           {
             cloud: () => {
@@ -236,7 +236,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
 
   it('builds the exact lifecycle argv: key only in the child environment, token only on its stdin', () => {
     const name = MicrovmCloudCli.sandboxName('vm-cloud-1')
-    assert.strictEqual(name, 'maocode-vm-cloud-1')
+    assert.strictEqual(name, 'notrecode-vm-cloud-1')
     assert.deepStrictEqual(cloudIsolation, { kind: 'microvm', via: 'microsandbox-cloud (libkrun)', warning: null })
     assert.deepStrictEqual(MicrovmCloudCli.create({ name, machineId: 'vm-cloud-1', image: pinnedImage, cpu: 2, memoryMb: 2048 }), [
       'create',
@@ -244,7 +244,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
       '--name',
       name,
       '--label',
-      'maocode.compute=vm-cloud-1',
+      'notrecode.compute=vm-cloud-1',
       '--cpus',
       '2',
       '--memory',
@@ -300,7 +300,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
             spec: { cpu: 2, memoryMb: 2048 },
           })
           assert.deepStrictEqual(created.isolation, cloudIsolation)
-          assert.include(created.handle, 'maocode-vm-cloud-1')
+          assert.include(created.handle, 'notrecode-vm-cloud-1')
           const enrollment = yield* booted.kernel.invoke(fleetEnroll, { ttlMs: 60_000, workerId: 'vm-cloud-1' })
           yield* booted.kernel.invoke(computeAdapterStart, {
             provider: 'microvm-cloud',
@@ -322,7 +322,7 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
           yield* booted.kernel.invoke(computeAdapterDestroy, { provider: 'microvm-cloud', machineId: 'vm-cloud-1', handle: created.handle })
           const left = yield* fixture.sandboxes
           assert.deepStrictEqual(
-            left.filter(entry => entry.startsWith('maocode-vm-cloud-1')),
+            left.filter(entry => entry.startsWith('notrecode-vm-cloud-1')),
             [],
             `the sandbox is still on the backend: ${left.join(', ')}`,
           )
@@ -334,18 +334,18 @@ describe('compute-microvm managed backend (microvm-cloud)', () => {
           assert.notInclude(log, apiKey)
           assert.include(
             lines.join('\n'),
-            `argv: create --remote --name maocode-vm-cloud-1 --label maocode.compute=vm-cloud-1 --cpus 2 --memory 2048M ${pinnedImage}`,
+            `argv: create --remote --name notrecode-vm-cloud-1 --label notrecode.compute=vm-cloud-1 --cpus 2 --memory 2048M ${pinnedImage}`,
           )
           // The wrapper's own newlines split the record, so the launch is read from the log text, not one line.
-          assert.include(log, 'argv: exec --remote --stream --no-tty maocode-vm-cloud-1 -- /bin/sh -c IFS= read -r token')
+          assert.include(log, 'argv: exec --remote --stream --no-tty notrecode-vm-cloud-1 -- /bin/sh -c IFS= read -r token')
           // The guest dials the configured URL, and the image's own `notre` runs the wrapper's argv verbatim.
           assert.include(log, ` ${booted.coordinator.url} --id vm-cloud-1 `)
           assert.notInclude(log, 'enrollment.invalid')
           assert.include(log, ' /usr/local/bin/notre worker join ')
           assert.notInclude(log, 'MSB_API_KEY')
           // Exactly this name, and no label-wide teardown.
-          assert.isTrue(lines.some(line => line === 'argv: stop --remote --timeout 30 maocode-vm-cloud-1'))
-          assert.isTrue(lines.some(line => line === 'argv: rm --remote maocode-vm-cloud-1'))
+          assert.isTrue(lines.some(line => line === 'argv: stop --remote --timeout 30 notrecode-vm-cloud-1'))
+          assert.isTrue(lines.some(line => line === 'argv: rm --remote notrecode-vm-cloud-1'))
           assert.isFalse(lines.some(line => line.startsWith('argv: stop --label') || line.startsWith('argv: rm --label')))
           // The key reached the CLI child's environment, which is the only place it may travel.
           assert.isTrue(log.split('\n').includes('key=set'))

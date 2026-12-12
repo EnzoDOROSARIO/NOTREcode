@@ -11,7 +11,7 @@ import { Base64Url } from 'effect/encoding'
  * public key, and the host signs a fresh challenge. Clients need no account; the channel authenticates them end to end.
  * Everything is bounded: frame size, clients per room, bytes buffered while the host is away, and messages per second.
  */
-const relayProtocol = 'maocode-relay/1'
+const relayProtocol = 'notrecode-relay/1'
 
 export const HostToRelay = Schema.Union([
   /** Answers `Challenge`: the raw Ed25519 public key and its signature over the challenge. */

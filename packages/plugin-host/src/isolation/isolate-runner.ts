@@ -47,8 +47,8 @@ type Json = typeof Schema.Json.Type
 type Spec = Contribution['spec']
 
 /** Same keys as `@maocode/runtime`'s services: a context entry is found by its key, so the plugin's own import resolves to these. */
-const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('maocode/runtime/Secrets')
-const PluginControl = Context.Service<{ readonly settingsOf: (id: string) => Effect.Effect<Json | undefined> }>('maocode/runtime/PluginControl')
+const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('notrecode/runtime/Secrets')
+const PluginControl = Context.Service<{ readonly settingsOf: (id: string) => Effect.Effect<Json | undefined> }>('notrecode/runtime/PluginControl')
 
 // Frames own stdout: anything a plugin prints goes to stderr, where the host keeps the tail for crash reports.
 for (const level of ['log', 'info', 'debug'] as const) Reflect.set(globalThis.console, level, globalThis.console.error)

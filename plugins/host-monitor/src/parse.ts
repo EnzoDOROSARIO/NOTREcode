@@ -55,7 +55,7 @@ const ps = (text: string): ReadonlyArray<PsRow> =>
   })
 
 /**
- * What a person calls the process: a maocode process keeps its whole title (`notre serve :7340`, `notre worker emi-1`),
+ * What a person calls the process: a notrecode process keeps its whole title (`notre serve :7340`, `notre worker emi-1`),
  * every other one is its program's file name, as Activity Monitor and htop's short form show it.
  */
 const programName = (command: string): string => {

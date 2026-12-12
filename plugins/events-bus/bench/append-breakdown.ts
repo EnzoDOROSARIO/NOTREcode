@@ -98,7 +98,7 @@ const run = Effect.gen(function* () {
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-breakdown-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-breakdown-' })
   yield* run.pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'bus.db') })))
 })
 

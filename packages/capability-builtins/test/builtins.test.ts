@@ -12,7 +12,7 @@ import { capabilities, type Capability } from '../src/capabilities.ts'
 
 const entriesOf = (options: { readonly project?: string | null; readonly enabled: ReadonlyArray<Capability> }) =>
   capabilityBuiltins({
-    project: options.project === undefined ? '/p/maocode' : options.project,
+    project: options.project === undefined ? '/p/notrecode' : options.project,
     platform: NodeServices.layer,
     enabled: new Set(options.enabled),
     scriptedTurns: undefined,

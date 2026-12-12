@@ -17,8 +17,8 @@ const Created = Schema.Struct({ id: Schema.String })
 /** One thread in a folder, with one message so it is a row and not a draft, through the app's own operations. */
 const seed = (page: Page, project: string) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     const created = yield* invokeOperation({ server, token, operation: 'threads.create', input: { title: 'Measure the row', project } }).pipe(
@@ -43,7 +43,7 @@ describe('a thread row on a phone', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-row-targets-' }), 'app')
+          const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-row-targets-' }), 'app')
           yield* fs.makeDirectory(project, { recursive: true })
           const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]))
           const page = yield* open(phone)

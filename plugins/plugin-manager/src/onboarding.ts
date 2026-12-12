@@ -213,7 +213,7 @@ const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, ne
  * Set while a check runs: a check may read `plugins.info` (to look at a plugin's config), which must not evaluate
  * onboarding steps again.
  */
-export const CheckingOnboarding = Context.Reference<boolean>('maocode/plugin-manager/CheckingOnboarding', { defaultValue: () => false })
+export const CheckingOnboarding = Context.Reference<boolean>('notrecode/plugin-manager/CheckingOnboarding', { defaultValue: () => false })
 
 /** `<plugin>/<step id>`: how a skipped step is recorded. */
 const stepKey = (plugin: string, id: string) => `${plugin}/${id}`
@@ -301,7 +301,7 @@ const commandOf = (plugin: string, step: OnboardingStep, action: ResolvedAction 
 }
 
 /**
- * The steps that decide whether maocode can answer at all, in the order a first run asks them: trust and a model before
+ * The steps that decide whether notrecode can answer at all, in the order a first run asks them: trust and a model before
  * the optional extras (archive sources, profiles, a second thread). Setup used to walk them in plugin load order, which
  * buried a usable model under four optional steps.
  */

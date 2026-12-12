@@ -15,7 +15,7 @@ import { loadPluginEffect, packageMissingHint, PluginPackageMissing } from '../s
 /** The typed failure an exit carries, so a test can assert on it instead of on a rendered cause. */
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): E | undefined => (Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined)
 
-const directory = '/nonexistent/maocode/plugins/hello'
+const directory = '/nonexistent/notrecode/plugins/hello'
 
 describe('preparePluginApiSource', () => {
   it.effect('fails with PluginApiShimFailed when the registered loader rejects', () =>

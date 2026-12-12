@@ -7,7 +7,7 @@ import { commitTrailersSetting, noTrailersEnv, noTrailersRequested, threadTraile
 
 /**
  * The commit link: every commit an agent makes through a workspace snapshot or an integrate carries
- * `Maocode-Thread: notre://<owner key>/thread/<id>`, so a pushed commit names the thread that made it without any server.
+ * `Notrecode-Thread: notre://<owner key>/thread/<id>`, so a pushed commit names the thread that made it without any server.
  * The setting `team.commitTrailers` (on by default) is switchable per installation, project and thread, and
  * `NOTRECODE_NO_TRAILERS=1` turns it off for one shell: off means no trailer at all.
  *
@@ -33,7 +33,7 @@ export class CommitLinks {
       return Option.getOrElse(resolved, () => true)
     })
 
-  /** The trailer for one thread, replacing a `Maocode-Thread` trailer the caller passed: the thread's own link wins. */
+  /** The trailer for one thread, replacing a `Notrecode-Thread` trailer the caller passed: the thread's own link wins. */
   static readonly withTrailer = <I extends Trailered>(options: { readonly input: I; readonly owner: string }): I => {
     const link = ResourceIds.of({ owner: options.owner, thread: options.input.thread })
     const others = (options.input.trailers ?? []).filter(trailer => trailer.key.toLowerCase() !== threadTrailerKey.toLowerCase())

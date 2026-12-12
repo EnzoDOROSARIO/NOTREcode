@@ -27,14 +27,14 @@ export const addArguments = (namespace: string, alias: string): ReadonlyArray<st
   '-a',
   alias,
   '-l',
-  `maocode ${alias}`,
+  `notrecode ${alias}`,
   '-w',
 ]
 
 export interface KeychainOptions {
   /** The installation home: the names index lives in `<home>/secrets/keychain-names.json`. */
   readonly home: string
-  /** The keychain service name: `maocode` for `~/.notrecode`, `maocode-<hash>` for any other home. */
+  /** The keychain service name: `notrecode` for `~/.notrecode`, `notrecode-<hash>` for any other home. */
   readonly namespace: string
   /** Overrides the names index directory (a test's scratch folder); production uses `<home>/secrets`. */
   readonly directory?: string | undefined

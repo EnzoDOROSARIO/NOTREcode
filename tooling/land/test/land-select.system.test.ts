@@ -12,7 +12,7 @@ import type { LandSelection } from '../selection.ts'
  * as the empty child of the tip — the shape `node --run land` leaves behind before it runs the tests.
  *
  * The fixture is a real checkout, not a stand-in: `package.json` names a `test:select` script (the only thing that says
- * "this is a maocode checkout"), `vitest.config.ts` pins the record's cache directory, and `node_modules/vitest` is the
+ * "this is a NOTREcode checkout"), `vitest.config.ts` pins the record's cache directory, and `node_modules/vitest` is the
  * install the suite itself runs on, so `vitest list`, `vitest related` and the selection all execute the real thing.
  *
  * A test here spawns jj and a handful of short `vitest` runs on three-file fixture: 120 s leaves room on a loaded
@@ -59,7 +59,7 @@ const unitFile = (subject: string, value: number): string =>
   ].join('\n')
 
 /**
- * The green base of every fixture: a manifest naming the selector (the one thing that says "maocode checkout"), the
+ * The green base of every fixture: a manifest naming the selector (the one thing that says "NOTREcode checkout"), the
  * record's cache directory, and three real `unit` files — `other.test.ts` imports nothing, so no commit of the stack can
  * select it, which is what proves a run was narrowed or not.
  */
@@ -323,7 +323,7 @@ describe('land unit selection', () => {
           budgetRange: { base: repository.base, tip: repository.tip },
           regen: true,
           previous,
-          movedPaths: ['.agents/skills/verify-maocode/references/workflow.md'],
+          movedPaths: ['.agents/skills/verify-notrecode/references/workflow.md'],
         })
         const affected = outcomeNamed(outcome.outcomes, 'affected')
         assert.isDefined(affected)

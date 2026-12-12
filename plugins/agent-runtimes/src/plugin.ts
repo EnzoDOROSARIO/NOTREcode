@@ -184,7 +184,7 @@ const infoOf = (definition: ExternalAgentDefinition): AgentInfo => ({
   description: definition.description,
   model: definition.model ?? null,
   systemPrompt: '',
-  // The CLI runs its own tools; maocode offers it none, and includes no maocode prompt.
+  // The CLI runs its own tools; notrecode offers it none, and includes no notrecode prompt.
   tools: [],
   approvalMode: 'inherit',
   maxSteps: 50,
@@ -407,7 +407,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             : ` Pick a ${definition.id} model instead (notre models list shows the ones this installation can reach).`
           return Verdict.deny(`${definition.id} cannot run ${input.model}: it is another provider's model id, so no turn was started.${elsewhere}`)
         })
-      // Probed at most once a minute: a CLI installed while maocode runs shows up without a restart.
+      // Probed at most once a minute: a CLI installed while notrecode runs shows up without a restart.
       const installed = yield* Effect.cachedWithTTL(cliInstalled({ fs: fileSystem, path })(binary), '1 minute')
       const kind = externalTurnKindOf(definition.id)
       const backgroundKind = `${kind}.background`
@@ -686,7 +686,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
           return { runId: run.runId, started: true, state: run.state, ...claimed.posted }
         })
 
-      // The CLI's own tools read like maocode's in the timeline: this runtime declares its protocol's rows.
+      // The CLI's own tools read like notrecode's in the timeline: this runtime declares its protocol's rows.
       // A runtime whose turns ask questions also says how a run waiting on one is answered.
       const views = [
         ...cliToolViews(`agent-runtimes-${options.id}`, protocol),

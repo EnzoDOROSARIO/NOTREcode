@@ -14,7 +14,7 @@ Go). Decision row: [plans/work/chat-bots.md](../../plans/work/chat-bots.md) ("Op
    takes signed interactions, keeps an outbox and redelivers until acked. Servers dial `/relay/socket`. Today the object
    **broadcasts every event to every authenticated socket** (`object.ts` `#broadcast`), and the server side keeps the
    same Discord lock, so only one server consumes.
-3. A mirrored Discord thread belongs to one maocode thread, which lives in one server's home.
+3. A mirrored Discord thread belongs to one notrecode thread, which lives in one server's home.
 4. Replies, thread creation and history catch-up go from the server to Discord's REST API with the bot token.
 
 ## References (`replicate-best`; sources recalled, not re-fetched today)

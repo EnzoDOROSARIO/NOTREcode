@@ -88,7 +88,7 @@ describe('web: an image pasted from the real clipboard', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-clipboard-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clipboard-' })
           const gate = path.join(scratch, 'release')
           const { paths, home, open, pageErrors } = yield* openSession(script, {
             env: { NOTRECODE_WEB_PLUGINS: `${import.meta.dirname}/fixtures/g2-held-tool.ts`, NOTRECODE_G2_GATE: gate },

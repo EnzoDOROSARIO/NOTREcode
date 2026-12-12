@@ -17,7 +17,7 @@ const discord: ChatActor = { platform: 'discord', installation: 'bot-1', tenant:
 
 const binding = 'b_discord_7_general'
 const thread = 'thread-1'
-/** The maocode participant who proved a link in a direct message. */
+/** The notrecode participant who proved a link in a direct message. */
 const member = 'ana@laptop'
 /** The one name an unlinked actor is ever admitted under on this binding. */
 const guestSubject = 'guest:chat:b_discord_7_general:42'
@@ -71,7 +71,7 @@ describe('a chat speaker is a bot, never a person', () => {
     const participant = guest.participant
     assert.strictEqual(participant.id, guestSubject, 'the guest speaks as the same exact subject the share grants')
     assert.strictEqual(participant.id, guest.subject)
-    assert.notStrictEqual(participant.kind, 'human', 'an anonymous chat poster is not a person maocode can name')
+    assert.notStrictEqual(participant.kind, 'human', 'an anonymous chat poster is not a person notrecode can name')
     assert.strictEqual(participant.kind, 'bot')
     assert.strictEqual(participant.onBehalfOf, undefined, 'a guest acts for nobody: no person to attribute the turn to')
   })

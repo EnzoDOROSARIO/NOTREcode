@@ -25,8 +25,8 @@ import { afterAll } from 'vitest'
 declare global {
   // Vitest's per-worker state: `filepath` is the test file the worker is running.
   var __vitest_worker__: { readonly filepath?: string | undefined } | undefined
-  var __maocode_trace_reads__: Map<string, Trace> | undefined
-  var __maocode_trace_reads_wrapped__: boolean | undefined
+  var __notrecode_trace_reads__: Map<string, Trace> | undefined
+  var __notrecode_trace_reads_wrapped__: boolean | undefined
 }
 
 interface Trace {
@@ -67,7 +67,7 @@ const relative = (target: Target) => {
   return absolute === root ? '.' : absolute.slice(root.length + 1)
 }
 
-const traces = (globalThis.__maocode_trace_reads__ ??= new Map<string, Trace>())
+const traces = (globalThis.__notrecode_trace_reads__ ??= new Map<string, Trace>())
 
 const charge = (kind: Kind, target: Target) => {
   const file = globalThis.__vitest_worker__?.filepath
@@ -128,8 +128,8 @@ const mkdir = fs.mkdirSync
 const directory = `${root}/node_modules/.vitest/reads`
 
 // A worker loads this file once per test file: the wrap happens the first time only.
-if (globalThis.__maocode_trace_reads_wrapped__ !== true) {
-  globalThis.__maocode_trace_reads_wrapped__ = true
+if (globalThis.__notrecode_trace_reads_wrapped__ !== true) {
+  globalThis.__notrecode_trace_reads_wrapped__ = true
   for (const [name, kind] of syncCalls) Object.defineProperty(fs, name, { value: traced(kind, fs[name]), writable: true, configurable: true })
   for (const [name, kind] of promiseCalls)
     Object.defineProperty(fs.promises, name, { value: traced(kind, fs.promises[name]), writable: true, configurable: true })

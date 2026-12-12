@@ -114,7 +114,7 @@ const rows = (output: Schema.Json, also?: Schema.Json, context: ScreenRowsContex
     return {
       key: `gap:${row.id}`,
       label: `${index + 1}. ${shortName(row.name)}`,
-      detail: `${row.group} · ${have.length === 1 ? '1 project has' : `${have.length} projects have`} it · maocode: ${row.ours.status}`,
+      detail: `${row.group} · ${have.length === 1 ? '1 project has' : `${have.length} projects have`} it · notrecode: ${row.ours.status}`,
       section: 'they have, we don’t',
       data: { source: null },
     }

@@ -41,7 +41,7 @@ Collapsible project tables so I don't scroll forever."
 | Selection checkboxes | DSH                        | —                  | skip for now: Land all + per-row Land cover the need; noted below                              |
 | Inline Changes list  | VS Code                    | yes                | moved under `⋯` › Show diff and the Review link: one home per fact                             |
 
-## ask-rephrased, round 1 (neutral need, no maocode named), verbatim
+## ask-rephrased, round 1 (neutral need, no notrecode named), verbatim
 
 Prompt: a developer runs many agents across 5–15 projects, 0–40 workspaces each; per workspace title, links,
 pending commits, behind main, conflicts, checks, running, waiting on a question; per project auto-land. Which products,

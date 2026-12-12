@@ -15,11 +15,11 @@ export const TailscaleOptions = Schema.Struct({
   }),
   /** The HTTPS port `notre tailscale serve start` asks for. Default: 8444, because 443 is often another server's already. */
   serveHttpsPort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
-    description: 'The HTTPS port `notre tailscale serve start` serves this maocode on. Default: 8444.',
+    description: 'The HTTPS port `notre tailscale serve start` serves this notrecode on. Default: 8444.',
   }),
   /** The port a `notre serve` on a tailnet machine listens on, used by the Add a machine… suggestions. Default: 7340. */
   notrePort: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))).annotate({
-    description: 'The port a maocode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.',
+    description: 'The port a notrecode on another tailnet machine serves on, used when suggesting machines to pair. Default: 7340.',
   }),
 })
 export type TailscaleOptions = typeof TailscaleOptions.Type

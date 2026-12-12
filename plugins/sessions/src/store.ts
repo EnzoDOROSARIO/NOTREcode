@@ -88,7 +88,7 @@ const toSummary = (row: typeof SummaryRow.Type): SessionSummary => ({
   startedAt: row.started_at,
   updatedAt: row.updated_at,
   messages: row.messages,
-  path: row.source === 'maocode' ? null : row.path,
+  path: row.source === 'notrecode' ? null : row.path,
 })
 
 const wordPattern = /[\p{L}\p{N}]+(?:[._:/-][\p{L}\p{N}]+)*/gu
@@ -218,7 +218,7 @@ export const makeStore = (sql: SqlClient.SqlClient) => {
     ) =>
       run(
         Effect.asVoid(sql`INSERT INTO sessions_index (key, source, path, fingerprint, title, cwd, started_at, updated_at, messages, indexed_at)
-          VALUES (${session.key}, 'maocode', ${session.path}, ${session.fingerprint}, ${session.title}, ${session.cwd}, ${session.startedAt}, ${session.updatedAt}, 0, ${at})
+          VALUES (${session.key}, 'notrecode', ${session.path}, ${session.fingerprint}, ${session.title}, ${session.cwd}, ${session.startedAt}, ${session.updatedAt}, 0, ${at})
           ON CONFLICT (key) DO NOTHING`),
       ),
 

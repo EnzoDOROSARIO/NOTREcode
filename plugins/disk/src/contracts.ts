@@ -187,7 +187,7 @@ const DiskConfig = Schema.Struct({
       }),
     ),
   ).annotate({
-    description: 'Extra folders to measure (one `path`, optional `label` and `kind` each), beside each thread’s workspace and the caches maocode knows.',
+    description: 'Extra folders to measure (one `path`, optional `label` and `kind` each), beside each thread’s workspace and the caches notrecode knows.',
   }),
   floorBytes: Schema.optionalKey(Bytes).annotate({ description: 'Free space below which `disk.lowSpace` fires. Default 15 GiB.' }),
   percentFloor: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 50 }))).annotate({
@@ -199,7 +199,7 @@ const DiskConfig = Schema.Struct({
   liveWriteMs: Schema.optionalKey(Bytes).annotate({ description: 'A root written this recently counts as live. Default 10 minutes.' }),
   maxFiles: Schema.optionalKey(Bytes).annotate({ description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.' }),
   includeCaches: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Measure the shared caches maocode knows (the pnpm store, the compile cache). Default on.',
+    description: 'Measure the shared caches notrecode knows (the pnpm store, the compile cache). Default on.',
   }),
 })
 export type DiskConfig = typeof DiskConfig.Type
@@ -208,7 +208,7 @@ export const diskUsage = defineOperation({
   id: 'disk.usage',
   kind: 'query',
   description:
-    'What the disk holds for this installation: the volume’s free space and floor, each thread’s workspace with its size, unique bytes, shared bytes, role breakdown and whether it is in use, the shared caches maocode knows, anything nobody claims, the last reclaims and how old the numbers are. Read-only.',
+    'What the disk holds for this installation: the volume’s free space and floor, each thread’s workspace with its size, unique bytes, shared bytes, role breakdown and whether it is in use, the shared caches notrecode knows, anything nobody claims, the last reclaims and how old the numbers are. Read-only.',
   input: Schema.Struct({}),
   output: DiskUsage,
   error: DiskFailure,

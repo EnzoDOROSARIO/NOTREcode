@@ -7,7 +7,7 @@ import { ConfigProvider, Context, Effect, FileSystem, Layer, Ref } from 'effect'
 import { secretStoresPlugin } from '../src/plugin.ts'
 
 /**
- * Booting maocode on Linux must not look for `secret-tool`: a command that never reads a secret (`status`, `threads list`,
+ * Booting notrecode on Linux must not look for `secret-tool`: a command that never reads a secret (`status`, `threads list`,
  * a `repl` before a keyed call) pays nothing for a store it will not touch. The walk over `PATH` happens on the first
  * probe or command, and once per generation: `PATH` may have changed by the time a hot reload builds the next one.
  *
@@ -19,7 +19,7 @@ const session = (options: { readonly bus: boolean }) =>
     // The platform services built once, so the file system the plugin reads is the one that counts the walk.
     const services = yield* Layer.build(NodeServices.layer)
     const fs = Context.get(services, FileSystem.FileSystem)
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-tool-lazy-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-tool-lazy-' })
     const lookups = yield* Ref.make(0)
     const counting: FileSystem.FileSystem = {
       ...fs,

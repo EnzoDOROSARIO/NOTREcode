@@ -84,8 +84,9 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
             yield* Effect.forEach(
               comments,
               comment =>
-                Effect.flatMap(push(item, { _tag: 'Comment', body: `${comment.body}\n\n— ${comment.author.id} via maocode b:${item.id}` }, 'comment'), result =>
-                  backlog.store.setCommentExternal(comment.id, result.externalId ?? `pushed:${comment.id}`),
+                Effect.flatMap(
+                  push(item, { _tag: 'Comment', body: `${comment.body}\n\n— ${comment.author.id} via notrecode b:${item.id}` }, 'comment'),
+                  result => backlog.store.setCommentExternal(comment.id, result.externalId ?? `pushed:${comment.id}`),
                 ),
               { discard: true },
             )
@@ -97,7 +98,7 @@ export const syncSource = (backlog: Backlog, source: TrackerSource) =>
                 {
                   _tag: 'SetState',
                   state: wanted,
-                  comment: wanted === 'closed' ? `${item.status} in maocode (b:${item.id}).` : `Reopened in maocode (b:${item.id}).`,
+                  comment: wanted === 'closed' ? `${item.status} in NOTREcode (b:${item.id}).` : `Reopened in NOTREcode (b:${item.id}).`,
                 },
                 wanted === 'closed' ? 'close' : 'reopen',
               )

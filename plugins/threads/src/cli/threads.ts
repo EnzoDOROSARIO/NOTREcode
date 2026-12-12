@@ -164,7 +164,7 @@ const importThread = (source: string) =>
       Effect.mapError(error =>
         failure(
           `${source} is not a thread export: ${error.message}`,
-          'Pass the file `notre threads export` wrote (format maocode.threads.export).',
+          'Pass the file `notre threads export` wrote (format notrecode.threads.export).',
           'invalid_value',
         ),
       ),

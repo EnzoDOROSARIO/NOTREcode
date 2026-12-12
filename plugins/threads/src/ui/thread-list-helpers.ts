@@ -25,7 +25,7 @@ const projectLabel = (project: string | null): string => (project === null ? 'No
 
 /**
  * What each named project group is headed with when they must be told apart (VISION §10.17). A folder name nobody
- * shares stays short (`maocode`); only the groups whose last segment repeats grow a parent, and only as far as the
+ * shares stays short (`notrecode`); only the groups whose last segment repeats grow a parent, and only as far as the
  * labels stay the same string. `projectNames` names the folder, so a header and a picker row tell two namesakes apart
  * the same way; here the suffix leads, because a header has no room for a muted second run. The keys are untouched: a
  * collapse still remembers the path, never the label.
@@ -146,7 +146,7 @@ const toneOf = (label: string): 0 | 1 | 2 => {
 
 /**
  * A project's initials for its avatar (Discord's server icon without an image): the first letters of its first two
- * words (`petit-port` → `PP`, `maocode` → `MA`).
+ * words (`petit-port` → `PP`, `notrecode` → `MA`).
  */
 const initialsOf = (label: string): string => {
   const words = label.split(/[\s._-]+/).filter(word => word !== '')

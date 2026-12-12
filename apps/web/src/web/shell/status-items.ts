@@ -19,7 +19,7 @@ import { RegionLayout, type RegionPrefs, ShellMessage, type ShellModel } from '.
 const configContracts = loadChunk(() => import('@maocode/config/contracts'))
 
 /** The HTML drag data type a status item carries: its id. */
-const statusDrag = 'application/x-maocode-status-item'
+const statusDrag = 'application/x-notrecode-status-item'
 
 /** The status bar's slot, as plugins fill it. */
 const statusSlot = 'statusbar.items'

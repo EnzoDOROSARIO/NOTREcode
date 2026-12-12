@@ -91,7 +91,7 @@ reports what `where` would have skipped.
 
 ```sh
 notre wake <thread> on timer 30m --message 'Check the deploy.'
-notre wake <thread> on pr astahmer/maocode#12 --event merged     # gh pr view, polled every minute
+notre wake <thread> on pr astahmer/notrecode#12 --event merged     # gh pr view, polled every minute
 notre wake <thread> on script ./check.sh                         # each stdout line wakes the agent
 notre wake <thread> on run <runId>                               # when that run completes/fails
 notre wake <thread> on thread <other thread>                     # when another thread's agent or a person posts
@@ -149,7 +149,7 @@ Runtime built-in `triggers` (on by default), `plugins.builtin.triggers.config`: 
    event produced by another trigger fires at `depth + 1`, refused beyond `maxDepth`. The thread source also skips the
    trigger's own posts and hears humans only by default; rate limits (default 30/hour) are the last guard.
 6. **Webhooks are verified, not trusted.** GitHub `X-Hub-Signature-256`, Linear `Linear-Signature` + `webhookTimestamp`,
-   generic `X-Maocode-Signature` over `<timestamp>.<body>`; HMAC-SHA256 through WebCrypto (`effect/crypto` `Mac`),
+   generic `X-Notrecode-Signature` over `<timestamp>.<body>`; HMAC-SHA256 through WebCrypto (`effect/crypto` `Mac`),
    constant-time compare, stale timestamps `409`, replayed delivery ids `deduped`. Secrets are `secret:ALIAS`, resolved
    server-side by the runtime's `Secrets`. Rejections are history rows with the reason.
 7. **Actions run as the trigger.** Participant `trigger:<id>` (kind `automation`) on behalf of the creator, correlation

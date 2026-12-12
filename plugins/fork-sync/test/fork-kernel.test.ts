@@ -15,16 +15,16 @@ const asAgent = withInvocation(agent('agent:builder', { scope: { thread: 'th-1' 
 describe('fork-sync through the kernel', () => {
   it.effect('refuses a sync an agent asks for, naming who may, and lets an agent read the status', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([forkSyncPlugin({ checkout: '/nonexistent/maocode' })])
+      const kernel = yield* makeKernel([forkSyncPlugin({ checkout: '/nonexistent/notrecode' })])
       const refused = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }).pipe(asAgent))
-      assert.include(refused.message, 'only a person can sync the maocode fork')
+      assert.include(refused.message, 'only a person can sync the NOTREcode fork')
       assert.include(refused._tag === 'ForkSyncFailed' ? refused.hint : '', 'notre fork sync --yes')
       // A person gets past the guard: here the checkout is missing, which the engine says.
       const missing = yield* Effect.flip(kernel.invoke(forkSync, { confirm: true }))
       assert.include(missing.message, 'does not run from a checkout')
       const status = yield* kernel.invoke(forkStatus, {}).pipe(asAgent)
       assert.strictEqual(status.kind, 'none')
-      assert.include(status.next ?? '', '/nonexistent/maocode does not exist')
+      assert.include(status.next ?? '', '/nonexistent/notrecode does not exist')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })

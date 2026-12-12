@@ -27,7 +27,7 @@ const executable = (name: string) =>
   }).pipe(Effect.provide(NodeServices.layer))
 
 /** JJ has no identity on a fresh machine; the child gets one, and no user config can change what it records. */
-const environment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
 
 /** Repository setup through the installed binary: only the adapter's own calls go through the shim. */
 const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>
@@ -57,8 +57,8 @@ describe('checkpoints jj adapter', () => {
         const path = yield* Path.Path
         const real = yield* executable('jj')
         const sh = yield* executable('sh')
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-checkpoint-jj-' })
-        const bench = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-checkpoint-shim-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-checkpoint-jj-' })
+        const bench = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-checkpoint-shim-' })
         const calls = path.join(bench, 'calls')
         const shim = path.join(bench, 'jj')
         yield* fs.writeFileString(

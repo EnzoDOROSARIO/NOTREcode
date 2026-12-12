@@ -17,7 +17,7 @@ describe('a picked project with no list head', () => {
   it.effect('keeps the picker and the filters, and draws no channel head', () =>
     Effect.gen(function* () {
       // The list opens on the project, as a link or the rail leaves it.
-      ListUrl.write({ project: '/h/dev/maocode' })
+      ListUrl.write({ project: '/h/dev/notrecode' })
       const s = yield* HtmlScene.make(ThreadListNoDeps, {})
       s.resolve(LoadThreadsPage, ThreadListMessage.ReceivedPage({ threads: [], next: null, append: false, empty: [] }))
       s.resolve(ReadClock, ThreadListMessage.Ticked({ now: 10_000 }))
@@ -37,7 +37,7 @@ describe('a picked project with no list head', () => {
 describe("an item in the list's head", () => {
   it.effect('passes what it asks on to the page', () =>
     Effect.gen(function* () {
-      const project = '/h/dev/maocode'
+      const project = '/h/dev/notrecode'
       const before = slotSource()
       pageSlots.provide({
         ordered: slot => (slot === 'threads.list-head' ? [{ id: 'demo-head' }] : []),

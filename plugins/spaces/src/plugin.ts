@@ -88,7 +88,7 @@ import { spacesPanel } from './ui-metadata.ts'
  * A page body's draft is being edited by this plugin, so the human checkpoint must not also write a revision. Exported so
  * a test can prove an agent edit carries it and a person's does not: the guard is invisible in the result otherwise.
  */
-export const AgentPageEdit = Context.Reference<boolean>('maocode/spaces/agentPageEdit', { defaultValue: () => false })
+export const AgentPageEdit = Context.Reference<boolean>('notrecode/spaces/agentPageEdit', { defaultValue: () => false })
 
 const boundsOf = (options: SpacesOptions) => ({
   maxPages: options.maxPages ?? defaultsOf.maxPages,
@@ -650,7 +650,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               documents: [
                 ...output.documents,
                 {
-                  path: `maocode:spaces/${thread}`,
+                  path: `notrecode:spaces/${thread}`,
                   scope: 'project' as const,
                   content: text,
                   reason: { _tag: 'GlobalRoot' as const, root: 'spaces' },

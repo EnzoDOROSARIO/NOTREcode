@@ -56,7 +56,7 @@ const call = (worker: DevWorker, target: string, options: CallOptions) =>
   Effect.promise(async () => {
     const headers = new Headers(options.headers ?? {})
     if (options.token !== undefined) headers.set('authorization', `Bearer ${options.token}`)
-    const response = await worker.fetch(target.startsWith('http') ? target : `http://maocode.local${target}`, {
+    const response = await worker.fetch(target.startsWith('http') ? target : `http://notrecode.local${target}`, {
       method: options.method,
       headers,
       body: options.body ?? null,
@@ -157,7 +157,7 @@ export class UploadsObject {
       participantId: 'local-test',
       uploads: {
         bucket: this.env.UPLOADS,
-        bucketName: 'maocode-uploads-local',
+        bucketName: 'notrecode-uploads-local',
         accessKeyId: '${credentials.accessKeyId}',
         secretAccessKey: '${credentials.secretAccessKey}',
         maxBytes: ${String(maxBytes)},
@@ -188,7 +188,7 @@ describe('uploads: presigned R2 PUT on the hosted Worker', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-uploads-workerd-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-uploads-workerd-' })
           const workerApp = yield* path.fromFileUrl(new URL('../src/worker-app.ts', import.meta.url))
           const entry = path.join(directory, 'entry.js')
           yield* fs.writeFileString(entry, entrySource(workerApp))
@@ -199,13 +199,13 @@ describe('uploads: presigned R2 PUT on the hosted Worker', () => {
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-uploads-test',
+              name: 'notrecode-uploads-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,
               durable_objects: { bindings: [{ name: 'THREADS', class_name: 'UploadsObject' }] },
               migrations: [{ tag: 'v1', new_sqlite_classes: ['UploadsObject'] }],
-              r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'maocode-uploads-local' }],
+              r2_buckets: [{ binding: 'UPLOADS', bucket_name: 'notrecode-uploads-local' }],
               vars: { NOTRECODE_TOKEN: token },
             }),
           )
@@ -239,7 +239,7 @@ describe('uploads: presigned R2 PUT on the hosted Worker', () => {
               assert.match(upload.key, /^uploads\/local-test\/[0-9a-f]{32}$/u, 'the key is scoped to the caller')
 
               const signedUrl = new URL(upload.url)
-              assert.strictEqual(signedUrl.host, 'maocode.local', 'without an R2 endpoint the Worker serves the PUT itself')
+              assert.strictEqual(signedUrl.host, 'notrecode.local', 'without an R2 endpoint the Worker serves the PUT itself')
               assert.strictEqual(signedUrl.pathname, `/uploads/local-test/${upload.key.slice(upload.key.lastIndexOf('/') + 1)}`)
               assert.strictEqual(signedUrl.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256')
               assert.isAtMost(Number(signedUrl.searchParams.get('X-Amz-Expires')), 600, 'a presigned URL lives at most ten minutes')

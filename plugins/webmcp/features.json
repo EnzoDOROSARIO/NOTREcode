@@ -42,7 +42,7 @@
     {
       "id": "page-tools",
       "title": "An agent in the browser gets the page's tools",
-      "summary": "A paired tab registers maocode's exposed operations and the web UI's own actions as tools of the page, through WebMCP. page.tools lists what the tab registered and page.call invokes one, so an in-browser assistant runs the operation the person asked for through the same exposure, guards and approvals as a click. A shell action is the page's typed UI command: its call runs through the page controller (one id, its input Schema, its authority and its frame precondition) and answers the resulting UI frame as data -- overlays, focus, rows, composer length and revision, never the text -- or a refusal naming what to read next.",
+      "summary": "A paired tab registers notrecode's exposed operations and the web UI's own actions as tools of the page, through WebMCP. page.tools lists what the tab registered and page.call invokes one, so an in-browser assistant runs the operation the person asked for through the same exposure, guards and approvals as a click. A shell action is the page's typed UI command: its call runs through the page controller (one id, its input Schema, its authority and its frame precondition) and answers the resulting UI frame as data -- overlays, focus, rows, composer length and revision, never the text -- or a refusal naming what to read next.",
       "surfaces": ["cli", "agent"],
       "operations": ["page.tools", "page.call"],
       "settings": ["webmcp.operations"],

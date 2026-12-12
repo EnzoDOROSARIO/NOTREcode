@@ -1,6 +1,6 @@
 # Chat and messaging UX patterns (2026-12-05)
 
-What messaging software does well, and what of it translates to maocode threads, where the other side of most
+What messaging software does well, and what of it translates to NOTREcode threads, where the other side of most
 conversations is an agent. Written for owner round 20, item 3. The reusable rules live in the
 [`chat-ux` skill](../../.agents/skills/chat-ux/SKILL.md); this file keeps the evidence and the translations.
 
@@ -138,7 +138,7 @@ Zulip "collapse a message" and "view as Markdown"; Slack truncates long posts wi
 Campfire bots over a small HTTP API; Telegram buttons in messages, bot-to-bot chats and guest AI bots; Slack slash
 commands and Block Kit buttons _(recall)_. The best bot messages carry their actions as buttons in the message.
 
-## Translations for maocode threads
+## Translations for NOTREcode threads
 
 What exists today (checked in this checkout): threads with fork, tree and full-text search (`plugins/threads`), Steer
 while a turn runs, unread badges from the inbox (`plugins/inbox`, with snooze), presence (`plugins/presence`), side chat
@@ -148,7 +148,7 @@ while a turn runs, unread badges from the inbox (`plugins/inbox`, with snooze), 
 
 Value and cost: H/M/L. Cost assumes the existing seams (operations, inbox, slots).
 
-| #   | What                                         | Seen in                                                                                 | Translation for maocode                                                                                                                                                                                     | Value | Cost |
+| #   | What                                         | Seen in                                                                                 | Translation for NOTREcode                                                                                                                                                                                   | Value | Cost |
 | --- | -------------------------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---- |
 | 1   | Resolve a conversation unit                  | Zulip resolve topic, Linear resolved comment threads                                    | `threads.resolve` / `unresolve`: ✔ in the list, `is:resolved` filter in search and the sidebar URL state, a quiet notice row; auto-archive prefers resolved threads. Distinct from archive (done ≠ hidden). | H     | L    |
 | 2   | Priority triage of what needs you            | Linear Inbox Priority tab, Superhuman split inbox, Slack Catch Up, Codex "Unread chats" | An inbox view split into **Needs you** (approvals, questions, failed runs) and **Updates** (turn ended, notices), J/K + one key per action (open, done, snooze, mark unread), `G I` from anywhere.          | H     | M    |

@@ -160,7 +160,7 @@ describe('notre agents send --via peer between two served installations', () => 
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mail-peer-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mail-peer-' })
         const installationOf = (name: string, port: number, participant: { readonly id: string; readonly kind: string }) =>
           Effect.gen(function* () {
             const home = path.join(root, name, 'home')

@@ -49,7 +49,7 @@ export const hotSource = (
     if (!present[0] || !present[1])
       return yield* new HotSourceFailed({
         message: `--hot serves the TUI's own sources at ${root}, which this build does not have`,
-        hint: 'Run it from the maocode checkout (`node apps/cli/src/start.ts tui --hot`), or drop --hot to use the built-in screens.',
+        hint: 'Run it from the NOTREcode checkout (`node apps/cli/src/start.ts tui --hot`), or drop --hot to use the built-in screens.',
       })
     const vite = yield* Effect.tryPromise({
       try: () => import('vite'),

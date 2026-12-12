@@ -4,7 +4,7 @@ import type { KeyIdentity } from './identity.ts'
 
 /** What one installation provides to its plugins once: its key and the address peers reach it at. */
 export class LocalInstallation extends Context.Service<LocalInstallation, { readonly identity: KeyIdentity; readonly url: string }>()(
-  'maocode/federation/LocalInstallation',
+  'notrecode/federation/LocalInstallation',
 ) {}
 
 export const layerLocalInstallation = (installation: LocalInstallation['Service']) => Layer.succeed(LocalInstallation, installation)
@@ -15,7 +15,7 @@ export const layerLocalInstallation = (installation: LocalInstallation['Service'
  * Keyed by the entry point so a plugin reload keeps the feed, like the threads plugin keeps its own.
  */
 export class FederationEvents extends Context.Service<FederationEvents, { readonly moved: PubSub.PubSub<SignedHostRecord> }>()(
-  'maocode/federation/FederationEvents',
+  'notrecode/federation/FederationEvents',
 ) {}
 
 export const layerFederationEvents: Layer.Layer<FederationEvents> = Layer.effect(

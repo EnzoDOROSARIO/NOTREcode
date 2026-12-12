@@ -19,7 +19,7 @@ export const agentPlanReferences: Check = {
   requires: { env: ['DEEPSEEK_API_KEY'], note: 'needs a real DEEPSEEK_API_KEY (one turn on deepseek/deepseek-flash)' },
   run: context =>
     Effect.gen(function* () {
-      const workspace = yield* Commands.tempDirectory('maocode-verify-agent-plan-')
+      const workspace = yield* Commands.tempDirectory('notrecode-verify-agent-plan-')
       const result = yield* Commands.run({
         command: (yield* Host).execPath,
         args: [agentPlanSmokeScript],

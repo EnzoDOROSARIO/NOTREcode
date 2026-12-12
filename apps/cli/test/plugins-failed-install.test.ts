@@ -5,7 +5,7 @@ import { runCliIn, scratch } from './harness.ts'
 
 /** A plugin whose entry throws as soon as it loads: every install of it is a rejected generation. */
 const brokenFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'broken',
     name: 'Broken',
     description: 'Cannot load.',

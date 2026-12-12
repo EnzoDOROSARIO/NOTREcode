@@ -123,14 +123,14 @@ describe('the run control card draws the run the thread panel publishes', () => 
         pendingApproval: {
           key: 'approval-1',
           reason: 'The agent wants to run shell.run — shell.run runs: rm -rf build (approval mode ask)',
-          request: { tool: 'shell.run', agent: 'builder', cwd: '/var/folders/_p/mx79/T/maocode-composer-mhNLut/outside', digest: 'd-1' },
+          request: { tool: 'shell.run', agent: 'builder', cwd: '/var/folders/_p/mx79/T/notrecode-composer-mhNLut/outside', digest: 'd-1' },
         },
         call: { tool: 'Shell run', summary: 'command rm -rf build', operation: 'shell.run', input: { command: 'rm -rf build' } },
       })
       s.expect(Locator.attr('id', 'approval-title')).toHaveText('Run rm -rf build')
       s.expect(Locator.attr('id', 'approval-risk')).toHaveText('Deletes files')
-      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · …/maocode-composer-mhNLut/outside')
-      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'builder · /var/folders/_p/mx79/T/maocode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveText('builder · …/notrecode-composer-mhNLut/outside')
+      s.expect(Locator.attr('id', 'approval-where')).toHaveAttribute('data-tip', 'builder · /var/folders/_p/mx79/T/notrecode-composer-mhNLut/outside')
       s.expect(Locator.attr('id', 'approval-reason')).toHaveText('shell.run runs: rm -rf build (approval mode ask)')
     }),
   )

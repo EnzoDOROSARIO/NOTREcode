@@ -125,7 +125,7 @@ export const commandGroups: CommandGroupDescriptions = {
   code: 'Code intelligence: language-server diagnostics.',
   mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
-  page: 'An open maocode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
+  page: 'An open NOTREcode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
   fleet: "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`).",
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
   'worker cache':
@@ -140,7 +140,7 @@ export const commandGroups: CommandGroupDescriptions = {
   'accounts provision': 'Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
   watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
-  sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads: local, read only, redacted.',
+  sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `notre-lkg` runs when the main build is broken.',
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',

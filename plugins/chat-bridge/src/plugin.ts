@@ -91,7 +91,7 @@ const failedNote = (runId: string) => `The turn failed. \`notre runs show ${runI
 
 /** The line a parked turn posts above its Approve and Deny buttons: the other two ways to answer, and what it asks. */
 const approvalNote = (runId: string, reason: string | null) =>
-  [`The turn waits for an approval in maocode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
+  [`The turn waits for an approval in notrecode: \`notre runs approve ${runId.slice(0, 8)}\`, or approve it in the web app.`, ...quoted(reason)].join('\n')
 
 const quoted = (reason: string | null) => (reason === null || reason === '' ? [] : [`> ${reason.replaceAll('\n', ' ')}`])
 
@@ -125,9 +125,9 @@ const labelOf = (message: Message) => {
 }
 
 /**
- * The chat bridge, first slice (plans/work/chat-bots.md): mirror one maocode thread into one thread of a configured chat
- * channel. Every text message posted in the maocode thread — the owner's, the agent's — is posted there; what people
- * write there is added to the maocode thread as a `chat-bridge` bot message with its author's chat name. Only the people
+ * The chat bridge, first slice (plans/work/chat-bots.md): mirror one notrecode thread into one thread of a configured chat
+ * channel. Every text message posted in the NOTREcode thread — the owner's, the agent's — is posted there; what people
+ * write there is added to the NOTREcode thread as a `chat-bridge` bot message with its author's chat name. Only the people
  * `chat-bridge.prompters` lists start a turn from chat, and answer its approval from the buttons it posts.
  * Both directions are claimed per message, so a Gateway replay or a second observer relays once.
  */
@@ -184,11 +184,11 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       /** Wakes the timer that ends pauses on their own when one is added or ended. */
       const pausesChanged = yield* Queue.sliding<void>(1)
       /**
-       * Pauses this process ended in the last minute, with when: a message maocode wrote while one held still stays in
-       * maocode when the detached observer reaches it after the resume.
+       * Pauses this process ended in the last minute, with when: a message notrecode wrote while one held still stays in
+       * notrecode when the detached observer reaches it after the resume.
        */
       const recentlyEnded = yield* Ref.make<ReadonlyArray<{ readonly pause: ChatPause; readonly endedAt: number }>>([])
-      /** Whether a pause held this mirror's answers at `at`, the time a maocode message was written. */
+      /** Whether a pause held this mirror's answers at `at`, the time a notrecode message was written. */
       const wasPaused = (binding: ChatBinding, at: number) =>
         Effect.gen(function* () {
           const during = (pause: ChatPause, end: number | null) => ChatPauses.covers(pause, binding) && pause.pausedAt <= at && (end === null || at < end)
@@ -239,7 +239,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         Effect.forever,
       )
 
-      /** Posts leave in the order maocode wrote them, one at a time, outside the `messages.send` that caused them. */
+      /** Posts leave in the order notrecode wrote them, one at a time, outside the `messages.send` that caused them. */
       const outbound = yield* Queue.unbounded<{ readonly binding: ChatBinding; readonly message: Message }>()
       const relayOut = (input: { readonly binding: ChatBinding; readonly message: Message }) =>
         Effect.gen(function* () {
@@ -249,7 +249,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           // A binding ended while the message waited: nothing more is posted.
           const current = yield* store.byThread(input.binding.thread)
           if (current === undefined) return
-          // A paused mirror posts nothing: what maocode writes meanwhile stays in maocode.
+          // A paused mirror posts nothing: what notrecode writes meanwhile stays in notrecode.
           if ((yield* isPaused(current)) || (yield* wasPaused(current, input.message.at))) return
           yield* adapter.post({ place: input.binding.place, text: `**${labelOf(input.message)}**\n${text}` })
         }).pipe(Effect.catchCause(cause => Effect.logWarning(`a message was not mirrored to ${where}: ${Cause.pretty(cause)}`)))
@@ -271,7 +271,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
         }),
       )
 
-      /** Open a chat thread for a maocode thread, record the mirror and post its header. */
+      /** Open a chat thread for a notrecode thread, record the mirror and post its header. */
       const openMirror = (input: {
         readonly thread: string
         readonly title: string
@@ -302,8 +302,8 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
           yield* adapter.post({
             place: binding.place,
             text: first
-              ? `Mirroring the maocode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`
-              : `Mirroring the maocode thread “${input.title}”.`,
+              ? `Mirroring the NOTREcode thread “${input.title}”. Replies here are added to it; only the people this installation lets prompt start the agent.`
+              : `Mirroring the NOTREcode thread “${input.title}”.`,
           })
           return binding
         })
@@ -353,7 +353,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       })
 
       /**
-       * A top-level post in a bound channel from someone allowed to prompt there: a new maocode thread on this server, its
+       * A top-level post in a bound channel from someone allowed to prompt there: a new notrecode thread on this server, its
        * chat thread started from that post. Anything else at the top level is not the bridge's.
        */
       const mirrorFromPost = (inbound: ChatInbound, text: string) =>
@@ -622,12 +622,12 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
       const answerPress = (press: ChatPress) =>
         Effect.gen(function* () {
           const asked = approvalPress.exec(press.button)
-          if (asked === null) return reply('This button is not one this maocode server posted.')
+          if (asked === null) return reply('This button is not one this NOTREcode server posted.')
           const runId = asked[1] ?? ''
           const answer = asked[2] === 'deny' ? 'deny' : 'approve'
           const approval = asked[3]
           const binding = yield* store.byPlace(press.place)
-          if (binding === undefined) return reply('This thread is not mirrored from maocode.')
+          if (binding === undefined) return reply('This thread is not mirrored from notrecode.')
           if (!(yield* mayPrompt(press.authorId, binding.channel)))
             return reply('Only the people this installation lets prompt here (`chat-bridge.prompters`) answer its approvals. Nothing changed.')
           const pending = yield* pendingOf(runId)
@@ -709,7 +709,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             return { _tag: 'Choices', choices: choices.filter(choice => choice.toLowerCase().includes(typed)).slice(0, maxChoices) } as const
           }
           const binding = yield* store.byPlace(command.place)
-          if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from maocode.' } as const
+          if (binding === undefined) return { _tag: 'Reply', text: 'This thread is not mirrored from notrecode.' } as const
           if (!(yield* mayPrompt(command.authorId, binding.channel)))
             return { _tag: 'Reply', text: 'Only the people this installation lets prompt here (`chat-bridge.prompters`) set what its turns run on.' } as const
           const changed = yield* changeRoute({ thread: binding.thread, [fieldOf[command.name]]: command.value })
@@ -747,7 +747,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             yield* adapter
               .post({ place: binding.place, text: `This mirror moved to ${opened.url}; this thread keeps its history.` })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the move pointer was not posted: ${error.message}`)))
-            yield* adapter.post({ place: opened.place, text: `Mirroring the maocode thread “${binding.name}” here now (moved from ${binding.url}).` })
+            yield* adapter.post({ place: opened.place, text: `Mirroring the NOTREcode thread “${binding.name}” here now (moved from ${binding.url}).` })
             return { binding: { ...binding, place: opened.place, channel: opened.channel, guild: opened.guild, url: opened.url }, moved: true }
           }),
       })
@@ -800,7 +800,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             if (binding === undefined || input.confirm !== true) return { binding: binding ?? null, removed: false }
             yield* store.remove(input.thread)
             yield* adapter
-              .post({ place: binding.place, text: 'This thread is no longer mirrored from maocode; its history stays here.' })
+              .post({ place: binding.place, text: 'This thread is no longer mirrored from NOTREcode; its history stays here.' })
               .pipe(Effect.catchTag('ChatAdapterFailed', error => Effect.logWarning(`the closing line was not posted: ${error.message}`)))
             return { binding, removed: true }
           }),

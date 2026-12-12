@@ -13,7 +13,7 @@ const peopleOnly = Effect.gen(function* () {
   const invocation = yield* CurrentInvocation
   if (invocation.participant.kind === 'human') return
   return yield* new ForkSyncFailed({
-    message: `only a person can sync the maocode fork; ${invocation.participant.id} is a ${invocation.participant.kind}`,
+    message: `only a person can sync the NOTREcode fork; ${invocation.participant.id} is a ${invocation.participant.kind}`,
     hint: 'Ask the user to run `notre fork sync --yes` or press Sync in Settings › Fork.',
   })
 })
@@ -28,8 +28,8 @@ const statusLines = [
 ]
 
 /**
- * Forking maocode as a first-class path (owner round 26): what the checkout is, how far it is from upstream and what
- * upstream changed, when to sync, and a previewed sync on a person's request. Off where maocode runs from no checkout:
+ * Forking notrecode as a first-class path (owner round 26): what the checkout is, how far it is from upstream and what
+ * upstream changed, when to sync, and a previewed sync on a person's request. Off where notrecode runs from no checkout:
  * the operations answer `kind: none` and the page draws nothing.
  */
 export const forkSyncPlugin = (options: ForkSyncOptions) =>

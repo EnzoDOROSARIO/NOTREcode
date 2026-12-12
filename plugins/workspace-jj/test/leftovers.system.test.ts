@@ -25,7 +25,7 @@ const executable = (name: string) =>
   }).pipe(Effect.provide(services))
 
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
-const environment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
 const kernelWith = (options: { readonly jj?: string } = {}) =>
@@ -110,7 +110,7 @@ const faultyJj = Effect.gen(function* () {
   const real = yield* executable('jj')
   const sh = yield* executable('sh')
   const sed = yield* executable('sed')
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-faulty-jj-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-faulty-jj-' })
   const command = path.join(directory, 'jj')
   const mode = path.join(directory, 'mode')
   yield* fs.writeFileString(

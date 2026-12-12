@@ -95,7 +95,7 @@ describe('web: a thread run by an external CLI settles to Send', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* scratchOf('maocode-web-external-settle-')
+          const scratch = yield* scratchOf('notrecode-web-external-settle-')
           const shims = path.join(scratch, 'bin')
           // A scratch `HOME` with a Claude Code profile directory: the fixture answers as the `claude` it shims, and the
           // developer's own logins stay out of the test.
@@ -119,8 +119,8 @@ describe('web: a thread run by an external CLI settles to Send', () => {
             },
           })
           const first = yield* open(desktop)
-          const server = yield* meta(first, 'maocode-server')
-          const token = yield* meta(first, 'maocode-token')
+          const server = yield* meta(first, 'notrecode-server')
+          const token = yield* meta(first, 'notrecode-token')
           assert.match(server, /^http:\/\/127\.0\.0\.1:\d+$/u)
           assert.notStrictEqual(token, '')
           const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })

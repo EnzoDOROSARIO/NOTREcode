@@ -1,10 +1,10 @@
-"""Drives a maocode kernel from Python using only the manifest. Prints one JSON report for the TS test to assert on."""
+"""Drives a notrecode kernel from Python using only the manifest. Prints one JSON report for the TS test to assert on."""
 
 import json
 import sys
 import time
 
-from maocode_client import Client, OperationError, SchemaViolation
+from notrecode_client import Client, OperationError, SchemaViolation
 
 
 def main(base_url, calls):

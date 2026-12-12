@@ -11,10 +11,10 @@ export default defineConfig({
   trailingSlash: 'ignore',
   integrations: [
     starlight({
-      title: 'maocode',
+      title: 'notrecode',
       description: 'Plugin-first coding and multi-agent harness: every behavior is an operation plugins replace, guard, decorate or observe.',
       plugins: [starlightLinksValidator({ exclude: ['/builder/', '/builder/**'] })],
-      social: [{ icon: 'github', label: 'maocode on GitHub', href: 'https://github.com/astahmer/maocode' }],
+      social: [{ icon: 'github', label: 'notrecode on GitHub', href: 'https://github.com/astahmer/notrecode' }],
       customCss: ['./src/styles/theme.css'],
       expressiveCode: {
         shiki: {

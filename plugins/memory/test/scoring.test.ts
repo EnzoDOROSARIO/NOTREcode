@@ -12,7 +12,7 @@ const note = (overrides: Partial<Note> = {}): Note => ({
   kind: 'project',
   text: 'Postgres migrations live in db/migrate.',
   tags: [],
-  project: 'maocode',
+  project: 'notrecode',
   thread: null,
   redactions: 0,
   createdAt: now,
@@ -50,8 +50,8 @@ describe('ranking', () => {
   })
 
   it('boosts notes filed from the digest project', () => {
-    expect(MemoryScoring.rankNote({ note: note({ project: 'maocode' }), now, matchScore: 1, project: 'maocode' })).toBeGreaterThan(
-      MemoryScoring.rankNote({ note: note({ project: 'other' }), now, matchScore: 1, project: 'maocode' }),
+    expect(MemoryScoring.rankNote({ note: note({ project: 'notrecode' }), now, matchScore: 1, project: 'notrecode' })).toBeGreaterThan(
+      MemoryScoring.rankNote({ note: note({ project: 'other' }), now, matchScore: 1, project: 'notrecode' }),
     )
   })
 

@@ -9,7 +9,7 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from '.
 /**
  * `notre plugins discover` reads `plugins.catalog` (marketplace-plan D2, chunk M5): the built-ins the build carries, this
  * installation's own switches, and the plugins only the public catalog lists, each with the one command that comes next.
- * Every case drives the real CLI on a scratch home whose index is a static `maocode.catalog.json` served on a local port, so what
+ * Every case drives the real CLI on a scratch home whose index is a static `notrecode.catalog.json` served on a local port, so what
  * it prints is what a person reads and nothing reaches the network.
  */
 
@@ -25,7 +25,7 @@ const index = {
       name: 'Linear sync',
       description: 'Mirror Linear issues into the backlog.',
       pitch: 'Your Linear issues, mirrored into the backlog both ways.',
-      source: 'npm:maocode-linear-sync@1.2.0',
+      source: 'npm:notrecode-linear-sync@1.2.0',
       version: '1.2.0',
       tags: ['integrations'],
       features: [{ id: 'mirror', title: 'Mirror issues', summary: 'Two-way sync of titles, states and comments.', surfaces: ['web', 'cli'] }],
@@ -33,7 +33,7 @@ const index = {
   ],
 }
 
-/** A home whose public catalog is `maocode.catalog.json` on a local port, with reviews switched off by this installation. */
+/** A home whose public catalog is `notrecode.catalog.json` on a local port, with reviews switched off by this installation. */
 const installation = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -46,7 +46,7 @@ const installation = (dirs: Scratch) =>
         plugins: {
           builtin: {
             reviews: { enabled: false },
-            'plugin-manager': { config: { catalog: { url: `${HttpServer.formatAddress(server.address)}/maocode.catalog.json` } } },
+            'plugin-manager': { config: { catalog: { url: `${HttpServer.formatAddress(server.address)}/notrecode.catalog.json` } } },
           },
         },
       })}\n`,
@@ -82,7 +82,7 @@ describe('notre plugins discover', () => {
       assert.include(remote.stdout, '+ Linear sync (linear-sync) 1.2.0 · get')
       assert.include(remote.stdout, 'signature unsigned')
       assert.include(remote.stdout, 'mirror  Mirror issues: Two-way sync')
-      assert.include(remote.stdout, 'next      notre plugins add npm:maocode-linear-sync@1.2.0')
+      assert.include(remote.stdout, 'next      notre plugins add npm:notrecode-linear-sync@1.2.0')
 
       const nothing = yield* run(dirs, ['plugins', 'discover', 'codegen'])
       assert.isTrue(nothing.success, nothing.output)
@@ -131,7 +131,7 @@ describe('notre plugins discover', () => {
       assert.isTrue(one.success, one.output)
       const answer = Schema.decodeUnknownSync(Schema.fromJsonString(DiscoverAnswer))(one.stdout)
       assert.deepStrictEqual(answer.entry.next, {
-        command: 'notre plugins add npm:maocode-linear-sync@1.2.0',
+        command: 'notre plugins add npm:notrecode-linear-sync@1.2.0',
         why: 'the public catalog lists it and this installation does not have it',
       })
     }),

@@ -35,7 +35,7 @@ const configure = (dirs: Scratch, relay: { readonly wsUrl: string }, port: numbe
     const settings = [
       ['relay.enabled', 'true'],
       ['relay.url', relay.wsUrl],
-      ['relay.appUrl', 'https://app.maocode.test/'],
+      ['relay.appUrl', 'https://app.notrecode.test/'],
       ['server.port', String(port)],
       ['server.expose', JSON.stringify(['@default', 'relay.status', 'pairing.offer', 'pairing.requests', 'pairing.decide'])],
     ] as const

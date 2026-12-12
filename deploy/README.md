@@ -30,7 +30,7 @@ alchemy.vps.ts            VPS stack: Command.Exec → scripts/vps-deploy.sh (rsy
 wrangler.jsonc            local workerd run of dist/worker.js only (tests); not used by Alchemy
 wrangler.proof.jsonc      the isolated proof profile: one Worker, one Durable Object class, workers.dev, no cache, no probe
 scripts/vps-deploy.sh     ships the repo over SSH, installs the unit, restarts, waits for the port
-scripts/maocode-threads.service  systemd unit for `node deploy/src/vps.ts`
+scripts/notrecode-threads.service  systemd unit for `node deploy/src/vps.ts`
 ```
 
 ## Relay
@@ -52,7 +52,7 @@ through it in local workerd and checks the bundle stays free of `node:`. Not yet
 | `vpsLayer(options?)`      | `server` profile on `NodeServices`, `project: null`; exports the runtime services. `if (import.meta.main)` launches it.                                             |
 
 Served operations (Worker): the allow-list above over `POST /invoke/<operation id>` with `Authorization: Bearer
-<NOTRECODE_TOKEN>`, plus an unauthenticated `GET /health`. `x-maocode-installation` picks the Durable Object (one isolated
+<NOTRECODE_TOKEN>`, plus an unauthenticated `GET /health`. `x-notrecode-installation` picks the Durable Object (one isolated
 SQLite database per installation; default `default`). With `NOTRECODE_PROBE=1` (or `probe: true`) an unauthenticated
 `GET /probe` runs the kernel probe and returns one `{ name, ok, detail }` per feature. VPS: the runtime's default
 exposure (`threads.*`, `messages.*`, `runs.*`, `runtime.info`, …), same HTTP contract. Both answer `GET /health` with
@@ -68,7 +68,7 @@ return app.handler(request)
 
 ```sh
 # VPS, as the systemd unit runs it
-NOTRECODE_HOME=/var/lib/maocode node deploy/src/vps.ts
+NOTRECODE_HOME=/var/lib/notrecode node deploy/src/vps.ts
 ```
 
 ### VPS without root: release binary + user unit (the simple path)
@@ -85,8 +85,8 @@ scp dist/notre-linux-x64 alice@my-vps.example.com:~/bin/notre     # any PATH dir
 ssh alice@my-vps.example.com 'chmod +x ~/bin/notre && notre serve install --now'
 ```
 
-`notre serve install` writes a systemd user unit to `~/.config/systemd/user/maocode-serve.service` (a launchd agent to
-`~/Library/LaunchAgents/com.maocode.serve.plist` on macOS) that runs this binary's `serve` on the installation's current
+`notre serve install` writes a systemd user unit to `~/.config/systemd/user/notrecode-serve.service` (a launchd agent to
+`~/Library/LaunchAgents/com.notrecode.serve.plist` on macOS) that runs this binary's `serve` on the installation's current
 host and port. What it guarantees, and why:
 
 1. `Restart=on-failure` plus `KillMode=process`: a restart of `notre serve` no longer kills the detached process
@@ -101,8 +101,8 @@ host and port. What it guarantees, and why:
 notre serve install            # write the unit, print it and the next commands, do not start it
 notre serve install --now      # write, `systemctl --user enable --now`, print the linger step when it is off
 notre serve install --remove   # disable and delete the unit, then `notre processes shutdown --yes`
-systemctl --user status maocode-serve.service
-journalctl --user -u maocode-serve.service -f
+systemctl --user status notrecode-serve.service
+journalctl --user -u notrecode-serve.service -f
 ```
 
 The served web UI answers on the bound address. Over plain HTTP on a tailnet or LAN address the browser is not a secure
@@ -134,7 +134,7 @@ authenticates and probes like a deploy would. Deploys do not read that file.
 ## The isolated proof profile, and the check that reads it back
 
 `wrangler.proof.jsonc` is the one thing here that is meant to reach a real account, and it is deliberately small: a
-Worker named `maocode-threads-proof`, the `ThreadsObject` Durable Object class with its SQLite migration, and
+Worker named `notrecode-threads-proof`, the `ThreadsObject` Durable Object class with its SQLite migration, and
 `<name>.<account>.workers.dev`. No Alchemy stack, no cache Worker, no custom domain, no relay, no `NOTRECODE_PROBE`, and no
 credential in the tree — the bearer is a **secret binding**, never a `var`.
 
@@ -145,7 +145,7 @@ credential in the tree — the bearer is a **secret binding**, never a `var`.
    and prints its opaque id. It refuses two markers, and it never runs from a check.
 2. **No `--seed`, every later run.** It reads the marker back by id under `proof-primary`, lists it once, and proves
    `proof-isolation` cannot see it (a `ThreadNotFound` wire error, an empty list) — the same ThreadsObject class, a
-   different `x-maocode-installation` header, therefore a different Durable Object and database. It also checks `GET
+   different `x-notrecode-installation` header, therefore a different Durable Object and database. It also checks `GET
    /health` and that a write without the bearer, and with a known-wrong bearer, is `401`, and that `GET /probe` is `404`.
 
 The periodic check `deploy/cloudflare-live` (`verification/src/checks/deploy.ts`) runs half 2 and nothing else:
@@ -153,7 +153,7 @@ The periodic check `deploy/cloudflare-live` (`verification/src/checks/deploy.ts`
 ```sh
 # The owner's environment, once per machine that should check the deployment:
 export NOTRECODE_VERIFY_CLOUDFLARE=1                       # the opt-in; without it the check skips
-export NOTRECODE_CF_PROOF_URL=https://maocode-threads-proof.<account>.workers.dev
+export NOTRECODE_CF_PROOF_URL=https://notrecode-threads-proof.<account>.workers.dev
 export NOTRECODE_CF_PROOF_THREAD=<the id --seed printed>   # the marker is read, never created
 export NOTRECODE_CF_PROOF_TOKEN=<the deployment bearer, resolved from secret:NOTRECODE_CF_PROOF_TOKEN>
 
@@ -181,8 +181,8 @@ pnpm exec wrangler deploy --config wrangler.proof.jsonc --dry-run   # proves the
 #   { "NOTRECODE_TOKEN": "<the runtime bearer>" }
 pnpm exec wrangler deploy --config wrangler.proof.jsonc --secrets-file "$SECRET_FILE"
 
-NOTRECODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://maocode-threads-proof.<account>.workers.dev --seed
-NOTRECODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://maocode-threads-proof.<account>.workers.dev --thread <the id --seed printed> --json
+NOTRECODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://notrecode-threads-proof.<account>.workers.dev --seed
+NOTRECODE_TOKEN=<the runtime bearer> node src/worker-proof.ts --origin https://notrecode-threads-proof.<account>.workers.dev --thread <the id --seed printed> --json
 ```
 
 Then set the four variables above and run `pnpm run verify:periodic --only deploy/cloudflare-live`.
@@ -191,7 +191,7 @@ The deployment stays deployed for the recurrence: the check is read-only, the ma
 
 Two refusals belong to the owner, not to a script:
 
-1. **An existing name that is not a proven-owned resource.** `maocode-threads-proof` is a fixed name, so a deploy into an
+1. **An existing name that is not a proven-owned resource.** `notrecode-threads-proof` is a fixed name, so a deploy into an
    account that already holds a Worker or a Durable Object of that name overwrites it. Check first (`wrangler deploy
    --dry-run` prints the bindings; the dashboard shows the Worker) and confirm the name is this proof before uploading;
    if it is being updated rather than created, record the previous deployment and version id.
@@ -233,8 +233,8 @@ pnpm exec alchemy deploy --config alchemy.cloudflare.ts --stage prod    # prints
 
 URL=<url printed by deploy>
 curl "$URL/health"
-curl -X POST "$URL/invoke/threads.create" -H "authorization: Bearer $NOTRECODE_TOKEN" -H 'x-maocode-installation: me' -H 'content-type: application/json' -d '{"title":"Fix login","project":"p1"}'
-curl -X POST "$URL/invoke/threads.list"   -H "authorization: Bearer $NOTRECODE_TOKEN" -H 'x-maocode-installation: me' -H 'content-type: application/json' -d '{"project":"p1"}'
+curl -X POST "$URL/invoke/threads.create" -H "authorization: Bearer $NOTRECODE_TOKEN" -H 'x-notrecode-installation: me' -H 'content-type: application/json' -d '{"title":"Fix login","project":"p1"}'
+curl -X POST "$URL/invoke/threads.list"   -H "authorization: Bearer $NOTRECODE_TOKEN" -H 'x-notrecode-installation: me' -H 'content-type: application/json' -d '{"project":"p1"}'
 
 pnpm exec alchemy logs --config alchemy.cloudflare.ts --stage prod
 pnpm exec alchemy destroy --config alchemy.cloudflare.ts --stage prod --yes
@@ -245,7 +245,7 @@ plan allows 3 MB gzip per Worker; this bundle is ~130 KB gzip, so more plugins f
 
 ### Spend limits on the owner's account
 
-The owner's Cloudflare account (the one that runs `maocode-chat-bridge`) caps what Workers and Durable Objects may cost
+The owner's Cloudflare account (the one that runs `notrecode-chat-bridge`) caps what Workers and Durable Objects may cost
 beyond the plan, with [spend policies](https://developers.cloudflare.com/billing/manage/spend-management/) created on
 2026-12-07 with Cloudflare's `cf` CLI (installed through nixfiles; `cf auth login` once per machine). Each product
 emails the account address at $5 of extra usage and blocks new usage at $10, until the next billing period or a change:
@@ -265,14 +265,14 @@ A reached limit stops every Worker or Durable Object on the account, the Discord
 
 ### VPS (Node + node:sqlite + systemd)
 
-`alchemy.vps.ts` binds the `Command.Exec` resource to `scripts/vps-deploy.sh`: rsync the repo to `/opt/maocode`, install
-with pnpm, install `scripts/maocode-threads.service`, restart it and wait for the port. It works with any SSH-reachable
+`alchemy.vps.ts` binds the `Command.Exec` resource to `scripts/vps-deploy.sh`: rsync the repo to `/opt/notrecode`, install
+with pnpm, install `scripts/notrecode-threads.service`, restart it and wait for the port. It works with any SSH-reachable
 host that has Node ≥ 24.11 and pnpm; state is `Alchemy.localState()` (files on the deploying machine), and the command
 re-runs only when a shipped source changes.
 
 On the host (once), write the installation config and the secret env file:
 
-`/var/lib/maocode/config.json` — who may connect, and on which address/port:
+`/var/lib/notrecode/config.json` — who may connect, and on which address/port:
 
 ```json
 {
@@ -284,7 +284,7 @@ On the host (once), write the installation config and the secret env file:
 }
 ```
 
-`/etc/maocode/env` (read by the unit, optional) — only the secret value, never in the repo:
+`/etc/notrecode/env` (read by the unit, optional) — only the secret value, never in the repo:
 
 ```sh
 NOTRECODE_SECRET_VPS=<a long random string>

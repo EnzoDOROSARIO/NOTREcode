@@ -877,7 +877,7 @@ const textField = (
 const runsLine = (form: typeof ServerForm.Type): string => {
   if (form.transport === 'http') return form.url.trim() === '' ? '' : `Connects to ${form.url.trim()}`
   const parsed = ServerModel.parseCommandLine(form.commandLine)
-  return parsed._tag === 'Parsed' ? `Runs ${ServerModel.formatCommandLine(parsed.argv)} on the maocode server` : ''
+  return parsed._tag === 'Parsed' ? `Runs ${ServerModel.formatCommandLine(parsed.argv)} on the NOTREcode server` : ''
 }
 
 const formScreen = McpServersDef.fragment((h, model: McpServersModel) => {

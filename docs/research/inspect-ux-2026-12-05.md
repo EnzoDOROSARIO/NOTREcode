@@ -80,7 +80,7 @@ it, and what the redesign takes from each.
    the hovered and the selected thing.
 5. Facts in one dense block, actions wrapped under them (Figma and DevTools group facts into named sections).
 
-## What maocode takes
+## What notrecode takes
 
 | Take                                                      | From                                | How                                                                                              |
 | --------------------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -103,5 +103,5 @@ it, and what the redesign takes from each.
 3. **A dock panel kind in the layout** (truly docked, like DevTools docked to the side): it would move the page under
    the item being inspected and, on a phone, replace the view. The panel overlays the right edge instead; revisit if
    the owner wants it in the dock tabs.
-4. **Picker ends after one click** (Chrome, VS Code): maocode's mode is a persisted setting, and Figma's "selection
+4. **Picker ends after one click** (Chrome, VS Code): notrecode's mode is a persisted setting, and Figma's "selection
    follows" fits exploring a page better; Esc is the one exit.

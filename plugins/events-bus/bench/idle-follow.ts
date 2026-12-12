@@ -186,7 +186,7 @@ export class BusWatch {
 const busFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-idle-' }), 'bus.db')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-idle-' }), 'bus.db')
 })
 
 interface Opened {

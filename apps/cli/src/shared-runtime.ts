@@ -22,4 +22,4 @@ export interface SharedRuntimeShape {
   readonly context: Context.Context<Kernel | Runtime | Secrets>
 }
 
-export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('maocode/cli/SharedRuntime', { defaultValue: () => undefined })
+export const SharedRuntime = Context.Reference<SharedRuntimeShape | undefined>('notrecode/cli/SharedRuntime', { defaultValue: () => undefined })

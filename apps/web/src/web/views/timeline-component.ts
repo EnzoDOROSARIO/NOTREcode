@@ -94,7 +94,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
 const canCopyImages = (): boolean => {
   if (!('navigator' in globalThis)) return false
   // SAFETY: `navigator.clipboard` is missing outside a secure context, which the `undefined` check handles.
-  // oxlint-disable-next-line maocode/no-secure-context-api -- guarded: only reads whether the API exists
+  // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: only reads whether the API exists
   const clipboard = navigator.clipboard as Clipboard | undefined
   return clipboard !== undefined && 'ClipboardItem' in globalThis && 'write' in clipboard
 }

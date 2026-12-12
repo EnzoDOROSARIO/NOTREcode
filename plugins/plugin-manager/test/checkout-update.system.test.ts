@@ -5,7 +5,7 @@ import { CheckoutUpdate } from '../src/checkout-update.ts'
 import { Sources } from '../src/sources.ts'
 
 /**
- * Update maocode against real git (owner round 9): an "origin" repository that gains revisions and the checkout cloned
+ * Update NOTREcode against real git (owner round 9): an "origin" repository that gains revisions and the checkout cloned
  * from it, as the live server's. The checkout reads what it is behind without fetching, fetches on request, and
  * fast-forwards only when it can do so without touching local work.
  */
@@ -32,7 +32,7 @@ const fixture = (later: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-update-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-update-' })
     const origin = path.join(root, 'origin')
     const checkout = path.join(root, 'checkout')
     yield* fs.makeDirectory(origin)
@@ -53,7 +53,7 @@ const jj = (cwd: string, ...args: ReadonlyArray<string>) =>
 
 const make = (checkout: string | null) => CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main' })
 
-describe('Update maocode: the checkout it runs from', () => {
+describe('Update notrecode: the checkout it runs from', () => {
   it.effect(
     'reads nothing new until fetched, lists the fetched revisions newest first, then fast-forwards onto them',
     () =>
@@ -131,7 +131,7 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.include(status.unavailable ?? '', 'notre upgrade')
         assert.strictEqual((yield* Effect.flip(none.apply())).hint, 'Run `notre upgrade` for this kind of install.')
         // A configured checkout that is not there names the setting that points at it.
-        const gone = yield* (yield* make('/nonexistent/maocode')).status()
+        const gone = yield* (yield* make('/nonexistent/notrecode')).status()
         assert.include(gone.unavailable ?? '', 'notre config set plugin-manager.updates')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,
@@ -148,7 +148,7 @@ describe('Update maocode: the checkout it runs from', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-update-jj-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-update-jj-' })
         const origin = path.join(root, 'origin')
         const checkout = path.join(root, 'checkout')
         yield* fs.makeDirectory(path.join(origin, 'apps', 'cli'), { recursive: true })
@@ -159,7 +159,7 @@ describe('Update maocode: the checkout it runs from', () => {
         yield* jj(root, 'git', 'clone', '--colocate', origin, checkout)
         for (const message of ['feat: one', 'fix: two']) yield* commit(origin, `${message.length}.txt`, message)
 
-        const update = yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', build: ['git', 'config', 'maocode.built', 'yes'] })
+        const update = yield* CheckoutUpdate.make({ checkout, remote: 'origin', branch: 'main', build: ['git', 'config', 'notrecode.built', 'yes'] })
         const fetched = yield* update.fetch()
         assert.strictEqual(fetched.checkout?.vcs, 'jj')
         // jj writes no FETCH_HEAD: the check reads its own fetch from jj's operation log, not "never fetched here".
@@ -171,10 +171,10 @@ describe('Update maocode: the checkout it runs from', () => {
         const applied = yield* update.apply()
         assert.strictEqual(applied.count, 2)
         assert.strictEqual(applied.status.behind, 0)
-        assert.deepStrictEqual(applied.ran, ['git config maocode.built yes'])
+        assert.deepStrictEqual(applied.ran, ['git config notrecode.built yes'])
         assert.isNull(applied.problem)
         assert.deepStrictEqual(applied.next, ['notre serve   # the new build takes the port over; turns in progress finish first'])
-        assert.strictEqual(yield* git(checkout, 'config', 'maocode.built'), 'yes')
+        assert.strictEqual(yield* git(checkout, 'config', 'notrecode.built'), 'yes')
         // The working copy sits on the fetched trunk, empty: jj's own history, not a git fast-forward under it.
         assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@-', '-T', 'commit_id'), yield* git(origin, 'rev-parse', 'HEAD'))
         assert.strictEqual(yield* jj(checkout, 'log', '--no-graph', '-r', '@', '-T', 'empty'), 'true')
@@ -194,7 +194,7 @@ describe('Update maocode: the checkout it runs from', () => {
   )
 
   /**
-   * Panel audit 2026-12-05: a test host ran maocode from an unpacked directory, and the panel's headline was git's raw
+   * Panel audit 2026-12-05: a test host ran notrecode from an unpacked directory, and the panel's headline was git's raw
    * `rev-parse` failure. A directory that is not a checkout answers as `unavailable`, with the setting that names one.
    */
   it.effect(
@@ -202,7 +202,7 @@ describe('Update maocode: the checkout it runs from', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-update-plain-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-update-plain-' })
         const update = yield* make(directory)
         const status = yield* update.status()
         assert.isNull(status.checkout)
@@ -234,11 +234,11 @@ describe('Update maocode: the checkout it runs from', () => {
         assert.isNull(local.commitUrl)
         assert.isNull((yield* (yield* make(checkout)).status()).checkout?.repositoryUrl)
 
-        yield* git(checkout, 'remote', 'set-url', 'origin', 'git@github.com:astahmer/maocode.git')
+        yield* git(checkout, 'remote', 'set-url', 'origin', 'git@github.com:astahmer/notrecode.git')
         const github = yield* make(checkout)
-        assert.strictEqual((yield* github.status()).checkout?.repositoryUrl, 'https://github.com/astahmer/maocode')
+        assert.strictEqual((yield* github.status()).checkout?.repositoryUrl, 'https://github.com/astahmer/notrecode')
         const version = yield* github.version()
-        assert.strictEqual(version.commitUrl, `https://github.com/astahmer/maocode/commit/${head}`)
+        assert.strictEqual(version.commitUrl, `https://github.com/astahmer/notrecode/commit/${head}`)
         assert.match(version.releasedAt ?? '', /^\d{4}-\d{2}-\d{2}T/u)
         assert.match(version.version, /^\d+\.\d+\.\d+/u)
         const none = yield* (yield* make(null)).version()
@@ -250,14 +250,14 @@ describe('Update maocode: the checkout it runs from', () => {
   /** Every shape a checkout's remote takes, and the two that name no GitHub page. */
   it.effect('derives the repository page from the remote a checkout follows, and nothing off GitHub', () =>
     Effect.sync(() => {
-      const page = 'https://github.com/astahmer/maocode'
-      assert.strictEqual(CheckoutUpdate.webRepository('git@github.com:astahmer/maocode.git'), page)
-      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/maocode.git'), page)
-      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/maocode'), page)
-      assert.strictEqual(CheckoutUpdate.webRepository('ssh://git@github.com/astahmer/maocode.git'), page)
-      assert.strictEqual(CheckoutUpdate.webRepository('git://github.com/astahmer/maocode.git/'), page)
-      assert.isNull(CheckoutUpdate.webRepository('git@gitlab.com:astahmer/maocode.git'))
-      assert.isNull(CheckoutUpdate.webRepository('/srv/maocode'))
+      const page = 'https://github.com/astahmer/notrecode'
+      assert.strictEqual(CheckoutUpdate.webRepository('git@github.com:astahmer/notrecode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/notrecode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('https://github.com/astahmer/notrecode'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('ssh://git@github.com/astahmer/notrecode.git'), page)
+      assert.strictEqual(CheckoutUpdate.webRepository('git://github.com/astahmer/notrecode.git/'), page)
+      assert.isNull(CheckoutUpdate.webRepository('git@gitlab.com:astahmer/notrecode.git'))
+      assert.isNull(CheckoutUpdate.webRepository('/srv/notrecode'))
       assert.isNull(CheckoutUpdate.webRepository(''))
     }),
   )

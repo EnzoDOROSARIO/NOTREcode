@@ -1,11 +1,11 @@
 # @maocode/sdk
 
-Drive maocode from code. The SDK is one more channel beside the `notre` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
+Drive notrecode from code. The SDK is one more channel beside the `notre` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
 
 1. `connectLocal(options?)` boots the runtime in this process, lazily (on the first call), with the runtime's built-ins plus models, the agent loop, instructions and memory.
 2. `connect(url, { token })` dials a server (`notre serve`) over [`@maocode/transport`](../transport/README.md). Browser-safe from `@maocode/sdk/client`.
 
-Both return the same `MaocodeClient`.
+Both return the same `NotrecodeClient`.
 
 ## Examples
 
@@ -14,9 +14,9 @@ A local script (Node 24 runs it as is):
 ```ts
 import { connectLocal, errorHint } from '@maocode/sdk'
 
-await using maocode = connectLocal({ project: process.cwd() })
+await using NOTREcode = connectLocal({ project: process.cwd() })
 try {
-  const result = await maocode.chat('new', 'Summarize the open TODOs in this repo', {
+  const result = await notrecode.chat('new', 'Summarize the open TODOs in this repo', {
     onEvent: event => {
       if (event._tag === 'TextDelta') process.stdout.write(event.delta)
     },
@@ -32,9 +32,9 @@ A remote server (token from `server.tokens` in its `config.json`; the operations
 ```ts
 import { connect } from '@maocode/sdk'
 
-const maocode = await connect('http://127.0.0.1:7340', { token: process.env.NOTRECODE_TOKEN ?? '' })
-const thread = await maocode.threads.create({ title: 'Nightly triage' })
-for await (const event of maocode.messages.watch({ thread: thread.id })) {
+const notrecode = await connect('http://127.0.0.1:7340', { token: process.env.NOTRECODE_TOKEN ?? '' })
+const thread = await notrecode.threads.create({ title: 'Nightly triage' })
+for await (const event of notrecode.messages.watch({ thread: thread.id })) {
   if (event._tag === 'Delta') console.log(event.message.parts)
 }
 ```
@@ -44,8 +44,8 @@ A browser (no Node module is imported; the global `WebSocket` is used):
 ```ts
 import { connect } from '@maocode/sdk/client'
 
-const maocode = await connect('wss://maocode.example.com', { token })
-const { threads } = await maocode.threads.list({})
+const notrecode = await connect('wss://notrecode.example.com', { token })
+const { threads } = await notrecode.threads.list({})
 ```
 
 The initial browser chunk is 221 466 B minified, 69 803 B gzip (Rolldown, 2026-11-27). The JSON Schema compiler loads only when a call needs a local contract fingerprint. [The bundle test](test/browser-bundle-size.test.ts) keeps the initial download under 73 000 B gzip and checks every chunk for XState.
@@ -89,9 +89,9 @@ A plugin author types their own operations without touching the SDK:
 
 ```sh
 # against an installation that loads the plugin (or --url ws://… with the token in $NOTRECODE_TOKEN)
-pnpm run sdk:gen --home ~/.notrecode --project . --augment --out src/maocode-operations.ts
+pnpm run sdk:gen --home ~/.notrecode --project . --augment --out src/notrecode-operations.ts
 # narrower: only the plugin's own ids, when the installation exposes more than you want typed
-pnpm run sdk:gen --home ~/.notrecode --project . --only 'notes.*' --augment --out src/maocode-operations.ts
+pnpm run sdk:gen --home ~/.notrecode --project . --only 'notes.*' --augment --out src/notrecode-operations.ts
 ```
 
 The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project. Ids the SDK's own generated registry already declares are skipped — re-declaring one would fail the consumer compile with `TS2430` — and both the file's header and the command's output list them (`skipped N operation ids that @maocode/sdk already exposes: …`), so a stale SDK or an unexpected id is visible instead of silently missing.

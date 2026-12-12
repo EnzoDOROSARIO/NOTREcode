@@ -16,7 +16,7 @@ describe('scratch ownership', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const host = yield* Host
-      const root = yield* fs.makeTempDirectory({ prefix: 'maocode-owner-test-' })
+      const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-owner-test-' })
       yield* Effect.ensuring(
         Effect.gen(function* () {
           const home = path.join(root, 'home')

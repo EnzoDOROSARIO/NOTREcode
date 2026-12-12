@@ -29,7 +29,7 @@ export type CliRequirements = PlatformServices | Stdio.Stdio | Terminal.Terminal
  * baselines provide a fixed, minimal set, so a baseline proves what a command prints and not the built-in list of the
  * day: adding a built-in or one of its settings moves no baseline, while a deliberate printer change still fails one.
  */
-export const ProfileBuiltins = Context.Reference<ReadonlyArray<string> | undefined>('maocode/cli/ProfileBuiltins', {
+export const ProfileBuiltins = Context.Reference<ReadonlyArray<string> | undefined>('notrecode/cli/ProfileBuiltins', {
   defaultValue: () => undefined,
 })
 
@@ -93,7 +93,7 @@ const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: 
  * importing the whole runtime). A one-shot `notre` command lives for one call: a pump forked into it would die with the
  * process and leave its target claimed, so such a boot records durably and starts none.
  */
-const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('maocode/runtime/HostLifetime', {
+const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
   defaultValue: () => ({}),
 })
 

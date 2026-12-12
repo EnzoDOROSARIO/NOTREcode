@@ -30,7 +30,7 @@ and finishes its task; 5 = a reference would not embarrass it.
 | 10  | `side-chat`                                                                                      | 2     | RF1       | The subtitle names the thread by its UUID                                                              | Left: the thread's title                                   |
 | 11  | `portals`                                                                                        | 2     | RF2       | An empty Process select and a raw port field                                                           | Left                                                       |
 | 12  | `pull-request`                                                                                   | 2     | —         | One mono line of `notre config set …` and nothing else                                                 | Left: the kit's empty state with the command to copy       |
-| 13  | `maocode-update`                                                                                 | 2     | —         | The raw `git rev-parse` failure first, "Reading the checkout…" under it (no checkout on the test host) | Left                                                       |
+| 13  | `notrecode-update`                                                                               | 2     | —         | The raw `git rev-parse` failure first, "Reading the checkout…" under it (no checkout on the test host) | Left                                                       |
 | 14  | `subscriptions`                                                                                  | 2     | —         | A thread select whose value reads "Every panel"                                                        | Left                                                       |
 | 15  | `checkpoints`                                                                                    | 3     | —         | One line of text, not the kit's empty state                                                            | Left                                                       |
 | 16  | `task-collab.tasks`, `agent-mail.messages`                                                       | 3     | —         | Empty boxes without a glyph or an action                                                               | Left                                                       |
@@ -52,7 +52,7 @@ rail, outside the crop), `problems` (taken from `r28-img19`). Usage is round-28 
    Enter or a click opens the file at that position; Collapse All. The status bar's error and warning counts open it.
 2. Linear _(recall)_: group headers with a count that fold their rows; empty groups disappear under a filter.
 
-| Element          | Best at                | maocode before         | Verdict                                                                                                                   |
+| Element          | Best at                | notrecode before       | Verdict                                                                                                                   |
 | ---------------- | ---------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Severity filter  | VS Code                | none                   | Copy, as three count toggles (`⊗ 3 ⚠ 1 ⓘ 0`) instead of a menu: one press                                                 |
 | Text filter      | VS Code                | none                   | Copy (message and path)                                                                                                   |
@@ -61,7 +61,7 @@ rail, outside the crop), `problems` (taken from `r28-img19`). Usage is round-28 
 | Open at position | VS Code                | none                   | Copy through `page.hostopen.open { editor, path, line }`                                                                  |
 | Scope            | VS Code: the workspace | opened with no thread  | Adapt: the focused thread; the kind declares `threadId`, so it is never offered without one, and a kept tab follows focus |
 
-Gaps left: no keyboard arrow navigation inside the tree (Tab and Enter work); no "active file only" (maocode has no
+Gaps left: no keyboard arrow navigation inside the tree (Tab and Enter work); no "active file only" (notrecode has no
 active file); a problem opens in the focused thread's workspace, so a panel pinned to another thread opens there.
 
 ### Running elsewhere — Tailscale's Machines, VS Code's Remote Explorer
@@ -123,7 +123,7 @@ policies, portals and side-chat; not re-photographed, so a score that moved sinc
 | `policies`                                                                          | 2      | 2     | RF2: "Operation or agent tool" and "Call input, as JSON" fields still (`policies.ts:333`) |
 | `portals`                                                                           | 2      | 2     | RF2: a process select and a raw port field                                                |
 | `agent-browser`                                                                     | 2      | 2     | RF1: `thread <id>`, `about:blank`, the controls under an empty frame                      |
-| `maocode-update`                                                                    | 2      | 2     | The raw `git rev-parse` failure leads the panel                                           |
+| `notrecode-update`                                                                  | 2      | 2     | The raw `git rev-parse` failure leads the panel                                           |
 | `pull-request`                                                                      | 2      | 2     | One `notre config set …` line and nothing else                                            |
 | `side-chat`                                                                         | 2      | 3 ⚠   | No UUID subtitle found in source any more; not re-photographed                            |
 | `checkpoints`, `task-collab.tasks`, `agent-mail.messages`                           | 3      | 3     | Empty states without the kit's glyph and action                                           |
@@ -144,7 +144,7 @@ opened:
 3. **`agent-browser`** — RF1. Replicate Playwright's trace viewer and Browserbase's session view: the thread's title,
    the page's title and URL as a tab strip, the last screenshot filling the frame, the actions as a timeline beside
    it; an empty session says which agent tool opens one.
-4. **`maocode-update`** — error-first. Replicate VS Code's and Raycast's update panes: the installed version and
+4. **`notrecode-update`** — error-first. Replicate VS Code's and Raycast's update panes: the installed version and
    channel first, "Up to date" or the update with its changelog lines and one Update button; a checkout the panel
    cannot read is one line with the command that fixes it, under that.
 
@@ -152,15 +152,15 @@ Quick win outside the four: `pull-request`'s one mono line becomes the kit's emp
 
 ## Re-score after the next three (2026-12-06)
 
-Portals, Thread browser and Update maocode were rebuilt (`panels-n8-2026-12-06.md`), each from seeded sandbox scenes
+Portals, Thread browser and Update NOTREcode were rebuilt (`panels-n8-2026-12-06.md`), each from seeded sandbox scenes
 photographed at 1280 and 390 (`apps/web/artifacts/scene-{portals,agent-browser,plugin-manager-update}-*`):
 
-| Kind             | Before | After | Note                                                                                                    |
-| ---------------- | ------ | ----- | ------------------------------------------------------------------------------------------------------- |
-| `portals`        | 2      | 4     | Listening ports with Share, port field only on request, ended folded; gap: no OS-level port detection   |
-| `agent-browser`  | 2      | 4     | Thread title, page as a window, blank/off/closed empty states; gaps: no action timeline, opens Chromium |
-| `maocode-update` | 2      | 4     | Version first, non-checkout answers `unavailable`, unreadable is one line with Retry; gap: two cards    |
-| `side-chat`      | 2      | 3 ⚠   | Unchanged: its scenes are not wired into the viewer, so still not re-photographed                       |
+| Kind               | Before | After | Note                                                                                                    |
+| ------------------ | ------ | ----- | ------------------------------------------------------------------------------------------------------- |
+| `portals`          | 2      | 4     | Listening ports with Share, port field only on request, ended folded; gap: no OS-level port detection   |
+| `agent-browser`    | 2      | 4     | Thread title, page as a window, blank/off/closed empty states; gaps: no action timeline, opens Chromium |
+| `notrecode-update` | 2      | 4     | Version first, non-checkout answers `unavailable`, unreadable is one line with Retry; gap: two cards    |
+| `side-chat`        | 2      | 3 ⚠   | Unchanged: its scenes are not wired into the viewer, so still not re-photographed                       |
 
 Next: `policies` (RF2, unchanged), `side-chat` (wire its scenes, then judge), the threads panel, `pull-request`'s one
 mono line.

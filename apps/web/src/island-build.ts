@@ -17,7 +17,7 @@ import { css } from './web/design/css.ts'
  * version, so the open panel loads it (docs/guide/hot-reload.md).
  */
 
-const entryPrefix = '\0maocode-island:'
+const entryPrefix = '\0notrecode-island:'
 
 /** An island did not build: Vite's own message names the file and line. */
 class IslandBuildFailed extends Schema.TaggedError<IslandBuildFailed>()('IslandBuildFailed', {
@@ -119,7 +119,7 @@ const unlent = (code: string): ReadonlyArray<string> =>
 
 /** Keeps the lent modules out of the bundle, then reads them from the page in the rendered island. */
 const lendFromPage = (): Plugin => ({
-  name: 'maocode-island-lend',
+  name: 'notrecode-island-lend',
   enforce: 'pre',
   resolveId: source => (LentModules.isLent(source) ? { id: source, external: true } : null),
   transform(code, id) {
@@ -136,7 +136,7 @@ const lendFromPage = (): Plugin => ({
 
 /** After Vite's CSS plugin emitted the stylesheet: only the island's atoms stay in it (`islandAtoms`). */
 const atomsOnly = (): Plugin => ({
-  name: 'maocode-island-atoms',
+  name: 'notrecode-island-atoms',
   enforce: 'post',
   // yumcss writes the atoms into the sheet in its own `order: 'post'` hook; listed after it, this one runs once they are in.
   generateBundle: {
@@ -153,7 +153,7 @@ const atomsOnly = (): Plugin => ({
 
 /** The island's entry: its view, and the atomic stylesheet of every `css()` call the build reached. */
 const islandEntry = (island: IslandEntry & { readonly file: string }): Plugin => ({
-  name: 'maocode-island-entry',
+  name: 'notrecode-island-entry',
   enforce: 'pre',
   resolveId: source => (source === `${entryPrefix}${island.name}` ? source : null),
   load: id => (id === `${entryPrefix}${island.name}` ? `import 'yumcss:css'\nexport { default } from ${JSON.stringify(island.file)}\n` : null),

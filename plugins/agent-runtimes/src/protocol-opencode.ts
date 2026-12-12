@@ -158,7 +158,7 @@ export const opencodeProtocol: ExternalProtocol = {
   ],
   // OpenCode 2.4 reads OPENCODE_CONFIG_CONTENT as one more config layer in its `--standalone` server (measured 2026-12-07:
   // the background service ignores it). `timeout.startup` covers `notre mcp serve` booting every capability, 5–9 s on a busy
-  // Mac: with the default the first step's catalog was built before the server answered, and the agent saw no maocode.
+  // Mac: with the default the first step's catalog was built before the server answered, and the agent saw no notrecode.
   gatewayEnvironment: gateway => ({
     OPENCODE_CONFIG_CONTENT: JSON.stringify({
       mcp: {

@@ -1,6 +1,6 @@
 # @maocode/federation
 
-Federation for maocode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
+Federation for notrecode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
@@ -140,7 +140,7 @@ installation did, so a signed request accepted on one path is a replay on the ot
 **Envelope versions (VT12).** A signed request carries `protocol: { min, max }` beside `payload` and `signature`
 (`FederationProtocol.supported`, 1–2). It is not inside the signed payload: a version-1 host drops unknown payload keys before it
 verifies, so a signed range would break every call to it; a range changed in flight can only pick another version both
-sides speak. The host answers in the highest common version (`x-maocode-federation-protocol` header), treats a request
+sides speak. The host answers in the highest common version (`x-notrecode-federation-protocol` header), treats a request
 without a range as version 1, and refuses a range it does not serve with `InvalidInput` (400) and a hint naming the side
 to upgrade (`test/protocol.test.ts`, including a host narrowed to 1 called by a 1–2 peer).
 

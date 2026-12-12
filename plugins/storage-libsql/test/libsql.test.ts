@@ -11,7 +11,7 @@ import { SqlClient } from 'effect/sql'
 
 const scratchDirectory = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-libsql-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-libsql-' })
 })
 
 /** Runs `use` on a database the driver opens, closing the connection when it returns. */

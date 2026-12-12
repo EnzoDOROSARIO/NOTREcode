@@ -40,7 +40,7 @@ export class CarrierClosed extends Schema.TaggedError<CarrierClosed>()('CarrierC
 /** The carrier delivered something that is not a record of the end-to-end channel. */
 export class CarrierMalformed extends Schema.TaggedError<CarrierMalformed>()('CarrierMalformed', {
   message: Schema.String,
-  hint: hint('Reconnect on the next call: if it keeps happening, run the same maocode version on the device and the installation.'),
+  hint: hint('Reconnect on the next call: if it keeps happening, run the same notrecode version on the device and the installation.'),
 }) {}
 
 /** A record the carrier could not hand to its peer. */
@@ -127,7 +127,7 @@ export interface RelayCarriersShape {
  * Where a carrier plugin hands its carrier to the relay. A composition root provides it (the runtime does, empty by
  * default); without it the relay knows only its own WebSocket path and nothing changes.
  */
-export class RelayCarriers extends Context.Service<RelayCarriers, RelayCarriersShape>()('maocode/relay/RelayCarriers') {}
+export class RelayCarriers extends Context.Service<RelayCarriers, RelayCarriersShape>()('notrecode/relay/RelayCarriers') {}
 
 export const makeRelayCarriers: Effect.Effect<RelayCarriersShape> = Effect.map(Ref.make<ReadonlyArray<DirectCarrier>>([]), registered => ({
   current: Ref.get(registered),

@@ -198,7 +198,7 @@ const decodeChallenge = (provider: DeviceLoginProvider, shape: DeviceLoginShape,
       next = { ...next, url: shape.verificationUri }
       continue
     }
-    if (announced) return { _tag: 'Refused', host: urlOf(candidate)?.host ?? 'a page maocode does not recognise' }
+    if (announced) return { _tag: 'Refused', host: urlOf(candidate)?.host ?? 'a page notrecode does not recognise' }
   }
   if (next.code === null && (announced || shape.prompt.test(line))) {
     const code = codeOf(shape, line)
@@ -358,7 +358,7 @@ const terminalStep = (options: DeviceLoginOptions, why: string) =>
 const unsupported = (kind: AccountKind) =>
   failed(
     'unsupported',
-    `${kind} has no device-code sign-in in its official CLI, so maocode does not synthesize one`,
+    `${kind} has no device-code sign-in in its official CLI, so notrecode does not synthesize one`,
     'Run `notre accounts login <id>` in that account’s profile on the target, or provision the account to the machine (`notre accounts provision plan`): the device flow exists only for codex and copilot.',
   )
 
@@ -405,7 +405,7 @@ const runLogin = Effect.fn('provider device login run')(function* (options: Devi
     return yield* failed(
       'no-challenge',
       `${tried} exited 0 without printing a device challenge, so nothing proves the account is signed in`,
-      `Run \`${drivers[provider].binary} login ${shape.flag}\` yourself in ${options.profileDir}: if the installed version prints no device code, it has no device-flow sign-in this adapter can read, and maocode needs that release’s shape rather than a guess.`,
+      `Run \`${drivers[provider].binary} login ${shape.flag}\` yourself in ${options.profileDir}: if the installed version prints no device code, it has no device-flow sign-in this adapter can read, and notrecode needs that release’s shape rather than a guess.`,
     )
   const driver = drivers[provider]
   if (driver.statusFromRecorded === true)

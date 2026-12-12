@@ -7,7 +7,7 @@ import { live, startCluster } from './cluster.ts'
 const oldWorkerId = 'old-1'
 
 /**
- * A worker built before streamed commands, as a hand-written WebSocket client: the same `Hello` a pre-streaming maocode
+ * A worker built before streamed commands, as a hand-written WebSocket client: the same `Hello` a pre-streaming notrecode
  * sends (no `streams` capability), then nothing but heartbeats, because that worker answers no request either. Every frame
  * the coordinator writes is kept: the frames such a worker never receives are the claim under test.
  */

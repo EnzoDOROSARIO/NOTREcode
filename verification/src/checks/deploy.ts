@@ -170,7 +170,7 @@ export class CloudflareLive {
       return Checks.failed(
         new CheckFailure({
           message: `the deployment did not hold every phase; ${failed.length > 0 ? `failed: ${failed.join(', ')}` : 'the run reported itself not ok'}`,
-          hint: 'the phase names the claim: `isolation` failing means both installations reached one Durable Object (check that the Worker routes x-maocode-installation), `marker` the seeded thread is gone, `auth` the secret binding accepts more than the deployment bearer',
+          hint: 'the phase names the claim: `isolation` failing means both installations reached one Durable Object (check that the Worker routes x-notrecode-installation), `marker` the seeded thread is gone, `auth` the secret binding accepts more than the deployment bearer',
           evidence,
         }),
       )

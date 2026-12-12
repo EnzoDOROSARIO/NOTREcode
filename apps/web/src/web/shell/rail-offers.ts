@@ -7,7 +7,7 @@ import { Effect, Option, Schema } from 'effect'
  */
 
 /** The storage key holding the kinds this device was already offered. */
-export const railOfferedKey = 'maocode.rail.offered'
+export const railOfferedKey = 'notrecode.rail.offered'
 
 const decodeStored = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.String)))
 

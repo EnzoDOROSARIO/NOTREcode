@@ -28,7 +28,7 @@ describe('the Host panel scenes', () => {
       const kernel = kernelFor('host-monitor-populated')
       const metrics = yield* kernel.client.invoke(hostMetrics, {})
       const processes = yield* kernel.client.invoke(hostProcesses, {})
-      assert.isAbove(metrics.maocode.length, 0)
+      assert.isAbove(metrics.notrecode.length, 0)
       assert.isTrue(
         processes.processes.some(row => row.owner === null),
         'the person’s own process has no owner',

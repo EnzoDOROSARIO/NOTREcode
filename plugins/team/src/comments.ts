@@ -40,11 +40,11 @@ export class Comments {
     return { resource: ResourceIds.of({ owner: options.self, thread: options.thread }), remote: false }
   }
 
-  /** The refusal a comment operation gives when a reference is neither a thread id nor a maocode thread link. */
+  /** The refusal a comment operation gives when a reference is neither a thread id nor a notrecode thread link. */
   static readonly unreadable = (thread: string) =>
     failure(
       'invalid',
-      `${thread} is not a thread id or a maocode thread link`,
+      `${thread} is not a thread id or a notrecode thread link`,
       'Pass the thread id (`notre threads list`) or the `notre://<owner>/thread/<id>` link a commit trailer carries.',
     )
 

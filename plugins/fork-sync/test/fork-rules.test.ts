@@ -2,35 +2,35 @@ import { assert, describe, it } from '@effect/vitest'
 import { ForkRules } from '../src/fork-rules.ts'
 
 /**
- * Owner round 26 (item 5): maocode knows when it runs from a fork (GitHub's fork model: origin is yours, upstream is
+ * Owner round 26 (item 5): notrecode knows when it runs from a fork (GitHub's fork model: origin is yours, upstream is
  * theirs), groups what upstream landed as a changelog, and suggests a sync after a release, a security fix or enough
  * user-visible changes.
  */
-const upstreamUrl = 'https://github.com/astahmer/maocode.git'
+const upstreamUrl = 'https://github.com/astahmer/notrecode.git'
 
 describe('fork-sync: what the checkout is', () => {
   it('reads the same repository through https, ssh and scp-like urls', () => {
-    assert.strictEqual(ForkRules.repositoryOf('git@github.com:Astahmer/maocode.git'), 'github.com/astahmer/maocode')
-    assert.strictEqual(ForkRules.repositoryOf('https://github.com/astahmer/maocode/'), 'github.com/astahmer/maocode')
-    assert.strictEqual(ForkRules.repositoryOf('ssh://git@github.com/astahmer/maocode.git'), 'github.com/astahmer/maocode')
+    assert.strictEqual(ForkRules.repositoryOf('git@github.com:Astahmer/notrecode.git'), 'github.com/astahmer/notrecode')
+    assert.strictEqual(ForkRules.repositoryOf('https://github.com/astahmer/notrecode/'), 'github.com/astahmer/notrecode')
+    assert.strictEqual(ForkRules.repositoryOf('ssh://git@github.com/astahmer/notrecode.git'), 'github.com/astahmer/notrecode')
   })
 
   it('is a fork with an upstream remote beside its own, or with an origin elsewhere', () => {
     const both = ForkRules.classify({
       remotes: [
-        { name: 'origin', url: 'git@github.com:ada/maocode.git' },
+        { name: 'origin', url: 'git@github.com:ada/notrecode.git' },
         { name: 'upstream', url: upstreamUrl },
       ],
       upstreamRemote: 'upstream',
       upstreamUrl,
     })
     assert.deepStrictEqual(both, { kind: 'fork', remote: 'upstream', present: true })
-    const missing = ForkRules.classify({ remotes: [{ name: 'origin', url: 'git@github.com:ada/maocode.git' }], upstreamRemote: 'upstream', upstreamUrl })
+    const missing = ForkRules.classify({ remotes: [{ name: 'origin', url: 'git@github.com:ada/notrecode.git' }], upstreamRemote: 'upstream', upstreamUrl })
     assert.deepStrictEqual(missing, { kind: 'fork', remote: 'upstream', present: false })
   })
 
   it('is a clone when origin is upstream, and local with no remote', () => {
-    const clone = ForkRules.classify({ remotes: [{ name: 'origin', url: 'git@github.com:astahmer/maocode.git' }], upstreamRemote: 'upstream', upstreamUrl })
+    const clone = ForkRules.classify({ remotes: [{ name: 'origin', url: 'git@github.com:astahmer/notrecode.git' }], upstreamRemote: 'upstream', upstreamUrl })
     assert.deepStrictEqual(clone, { kind: 'clone', remote: 'origin', present: true })
     assert.strictEqual(ForkRules.classify({ remotes: [], upstreamRemote: 'upstream', upstreamUrl }).kind, 'local')
   })

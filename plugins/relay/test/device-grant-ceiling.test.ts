@@ -107,7 +107,7 @@ const installation = Effect.gen(function* () {
     threadsPlugin,
     pairingPlugin(),
     catalogPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, adminExposure }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, adminExposure }),
   ])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(

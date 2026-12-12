@@ -58,8 +58,8 @@ describe('web: the thread list sections', () => {
         Effect.gen(function* () {
           const { open, paths, pageErrors } = yield* openSession(script)
           const page = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
-          const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''
-          const token = (yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))) ?? ''
+          const server = (yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))) ?? ''
+          const token = (yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))) ?? ''
           const invoke = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
           // A thread with its first message, as a person's threads are (one nothing was sent in is an empty draft).
           const thread = (title: string) =>

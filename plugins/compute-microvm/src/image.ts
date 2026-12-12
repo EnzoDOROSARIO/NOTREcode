@@ -10,7 +10,7 @@ const systemPath = 'PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"'
 const layoutVersion = 1
 
 /** `notre worker join <url> …` (what the guest init runs) → the bundled worker's `--url <url> …`. */
-const notreWrapper = '#!/bin/sh\nshift 2\nurl=$1\nshift\nexec /opt/maocode/node /opt/maocode/worker.mjs --url "$url" "$@"\n'
+const notreWrapper = '#!/bin/sh\nshift 2\nurl=$1\nshift\nexec /opt/notrecode/node /opt/notrecode/worker.mjs --url "$url" "$@"\n'
 
 const tools = ['busybox', 'node', 'mke2fs', 'ldd'] as const
 
@@ -142,14 +142,14 @@ const build = (input: {
     'trap \'/bin/rm -rf "$work"\' EXIT',
     '/bin/rm -rf "$work"',
     'r="$work/rootfs"',
-    '/bin/mkdir -p "$r/bin" "$r/sbin" "$r/etc" "$r/proc" "$r/sys" "$r/dev" "$r/tmp" "$r/root" "$r/usr/local/bin" "$r/opt/maocode"',
+    '/bin/mkdir -p "$r/bin" "$r/sbin" "$r/etc" "$r/proc" "$r/sys" "$r/dev" "$r/tmp" "$r/root" "$r/usr/local/bin" "$r/opt/notrecode"',
     `ldd=${q(input.inspected.ldd ?? '')}`,
     'copy() { /bin/cp -L "$1" "$2"; if [ -n "$ldd" ]; then for lib in $("$ldd" "$1" 2>/dev/null | grep -oE "/[^ ]+[.]so[^ ]*" | sort -u); do /bin/mkdir -p "$r${lib%/*}"; /bin/cp -L "$lib" "$r$lib"; done; fi; }',
     `copy ${q(input.inspected.busybox ?? '')} "$r/bin/busybox"`,
     '/bin/ln -s busybox "$r/bin/sh"',
-    `copy ${q(input.inspected.node ?? '')} "$r/opt/maocode/node"`,
-    '/bin/ln -s /opt/maocode/node "$r/usr/local/bin/node"',
-    'base64 -d > "$r/opt/maocode/worker.mjs"',
+    `copy ${q(input.inspected.node ?? '')} "$r/opt/notrecode/node"`,
+    '/bin/ln -s /opt/notrecode/node "$r/usr/local/bin/node"',
+    'base64 -d > "$r/opt/notrecode/worker.mjs"',
     ...files.flatMap(writeFile),
     `mkfs=${q(input.inspected.mke2fs ?? 'mke2fs')}`,
     `SOURCE_DATE_EPOCH=1 E2FSPROGS_FAKE_TIME=1 "$mkfs" -q -t ext4 -U ${uuid} -E root_owner=0:0,hash_seed=${uuid} -d "$r" "$work/image.ext4" ${input.recipe.sizeMb ?? 512}M`,

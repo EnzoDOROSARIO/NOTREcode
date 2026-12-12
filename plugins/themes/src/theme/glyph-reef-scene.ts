@@ -1,7 +1,7 @@
 /**
  * Glyph Reef: DSH's dark glyph mosaic (Claude Code `theme-examples` Night Reef, vendored under
  * `../vendor/theme-examples/night-reef.ts`, Apache-2.0, Copyright Anthropic, PBC: its palette, glyphs, manta, turtle and
- * reef maps, its laps) drawn live on a canvas, the second example of maocode's animated theme contract
+ * reef maps, its laps) drawn live on a canvas, the second example of NOTREcode's animated theme contract
  * (`docs/guide/animated-themes.md`). Square tiles on a 20 px grid with a glyph one shade off each; a turtle glides down
  * the right gutter and a manta ray up the left, their rims glowing teal and the turtle's heart smouldering violet,
  * plankton twinkling and drifting around them. Pure Canvas 2D: the worker draws it 60 times a second, the page draws

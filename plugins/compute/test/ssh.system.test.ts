@@ -47,7 +47,7 @@ describe('compute-ssh on a real host', () => {
         // The coordinator listens on every interface; the host dials the address it reached us from.
         const coordinator = { ...fleet, url: fleet.url.replace('0.0.0.0', env.callbackHost) }
         // One root per attempt, and the machine directory nested inside it: the check removes exactly this root.
-        const root = env.root === '' ? '.maocode-verify' : env.root
+        const root = env.root === '' ? '.notrecode-verify' : env.root
         const machines = `${root}/machines`
         const kernel = yield* boot({
           dir,

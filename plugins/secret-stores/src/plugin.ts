@@ -36,7 +36,7 @@ export interface SecretStoresPluginOptions {
 
 /**
  * The doctor's line for the store a new key lands in. A backend's probe location often names the backend itself
- * ("the macOS keychain (service maocode-…)"): wrapping the label around it reads as a stutter.
+ * ("the macOS keychain (service notrecode-…)"): wrapping the label around it reads as a stutter.
  */
 export const secretStoreSummary = (label: string, location: string) =>
   location.includes(label) ? `new keys go to ${location}` : `new keys go to ${label} (${location})`
@@ -52,7 +52,7 @@ const homeOf = Effect.gen(function* () {
     new SecretBackendFailure({
       backend: 'file',
       message: 'neither NOTRECODE_HOME nor HOME is set, so the file store has no home',
-      hint: 'Set NOTRECODE_HOME to the directory maocode keeps its data in, then restart.',
+      hint: 'Set NOTRECODE_HOME to the directory notrecode keeps its data in, then restart.',
     }),
   )
 })

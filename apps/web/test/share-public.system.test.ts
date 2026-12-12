@@ -127,7 +127,7 @@ describe('web: Share reaches a friend outside this computer', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-share-public-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-share-public-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })

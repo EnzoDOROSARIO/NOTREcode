@@ -55,7 +55,7 @@ const withFakeWorker = <A, E, R>(mode: 'forgetful' | 'open', use: (origin: strin
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-proof-${mode}-` })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-proof-${mode}-` })
     const entry = path.join(directory, 'fixture.js')
     yield* fs.writeFileString(entry, fixture)
     yield* bundleWorker({ entry, file: path.join(directory, 'worker.js'), minify: true })
@@ -63,7 +63,7 @@ const withFakeWorker = <A, E, R>(mode: 'forgetful' | 'open', use: (origin: strin
     yield* fs.writeFileString(
       config,
       JSON.stringify({
-        name: `maocode-proof-${mode}`,
+        name: `notrecode-proof-${mode}`,
         main: 'worker.js',
         compatibility_date: '2026-11-01',
         no_bundle: true,
@@ -120,14 +120,14 @@ describe('Cloudflare smoke: authenticated Durable Object writes and per-installa
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const bundle = yield* ensureWorker({ minify: true })
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-proof-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-proof-' })
           yield* fs.copyFile(bundle.path, path.join(directory, 'worker.js'))
           // The real Worker and its real `ThreadsObject`, with no `NOTRECODE_PROBE`: the smoke asserts the probe is absent.
           const config = path.join(directory, 'wrangler.json')
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-worker-proof-test',
+              name: 'notrecode-worker-proof-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,
@@ -148,10 +148,10 @@ describe('Cloudflare smoke: authenticated Durable Object writes and per-installa
           const origin = (yield* Effect.promise(() => worker.url)).origin
 
           // Plain HTTP only for a literal loopback origin; a deployment origin must be https.
-          const insecure = yield* Effect.flip(proofOrigin('http://maocode.example'))
+          const insecure = yield* Effect.flip(proofOrigin('http://notrecode.example'))
           assert.strictEqual(insecure.phase, 'setup', said(insecure))
           assert.strictEqual((yield* proofOrigin(origin)).origin, origin, 'the local workerd origin is literal loopback')
-          assert.strictEqual((yield* proofOrigin('https://maocode-threads.example.workers.dev')).protocol, 'https:')
+          assert.strictEqual((yield* proofOrigin('https://notrecode-threads.example.workers.dev')).protocol, 'https:')
 
           // A periodic run reads; it never seeds, so without the owner's id it stops before the first request.
           const unseeded = yield* Effect.flip(runWorkerProof({ origin, token }))

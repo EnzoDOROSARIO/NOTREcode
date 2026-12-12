@@ -63,7 +63,7 @@ const percentiles = (samples: ReadonlyArray<number>) => {
 const temporaryBusFile = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-cost-' }), 'bus.db')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-cost-' }), 'bus.db')
 })
 
 /** One connection to `filename`, its counted transport, and a bus whose follower waits on it. */

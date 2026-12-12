@@ -21,7 +21,7 @@ export interface DecisionRingShape {
   readonly persisted?: (limit?: number) => Effect.Effect<ReadonlyArray<DecisionEntry>>
 }
 
-export class DecisionRing extends Context.Service<DecisionRing, DecisionRingShape>()('maocode/observability/DecisionRing') {}
+export class DecisionRing extends Context.Service<DecisionRing, DecisionRingShape>()('notrecode/observability/DecisionRing') {}
 
 /** `DecisionEntry` with writable fields, so `approvedBy` is set only on an `Allow` an approval admitted. */
 type DecisionEntryFields = { -readonly [Key in keyof DecisionEntry]: DecisionEntry[Key] }

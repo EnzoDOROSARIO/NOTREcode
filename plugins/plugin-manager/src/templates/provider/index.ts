@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from 'effect'
 /**
  * `plugins.create --template provider`: the scaffold for a CLI this installation does not know yet. The plugin it writes
  * is a *provider adapter* — the same shape `@maocode/agent-runtimes` ships five of — so a team with its own CLI extends
- * maocode by adding a plugin instead of forking one: `src/protocol.ts` decodes the CLI's stream, `src/plugin.ts` hands
+ * notrecode by adding a plugin instead of forking one: `src/protocol.ts` decodes the CLI's stream, `src/plugin.ts` hands
  * that adapter to `externalAgentPlugin`, and `test/<id>.test.ts` proves both before anything is installed.
  *
  * Nothing here is created unless someone asks for it: the account pickers name the command, `plugins.create` runs it.
@@ -17,7 +17,7 @@ const title = (id: string) =>
 
 /**
  * Packages the provider scaffold imports beyond the generic ones: the contract suite its adapter is checked against, and
- * the runtime that drives it. `plugins.create` links them from the maocode that created the plugin when it can find
+ * the runtime that drives it. `plugins.create` links them from the NOTREcode that created the plugin when it can find
  * them, so the scaffold's test runs where it was written.
  */
 export const providerTemplatePackages = ['@maocode/agent-runtime-contracts', '@maocode/agent-runtimes'] as const
@@ -38,7 +38,7 @@ export const providerTemplateFiles = (options: { readonly id: string; readonly d
     const description = options.description
     const adapterSource = yield* fs.readFileString(yield* path.fromFileUrl(new URL('./protocol.ts', import.meta.url)))
     return {
-      'maocode.plugin.json': `${JSON.stringify(
+      'notrecode.plugin.json': `${JSON.stringify(
         {
           id,
           name: title(id),
@@ -53,7 +53,7 @@ export const providerTemplateFiles = (options: { readonly id: string; readonly d
       )}\n`,
       'package.json': `${JSON.stringify(
         {
-          name: `maocode-plugin-${id}`,
+          name: `notrecode-plugin-${id}`,
           version: '0.1.0',
           private: true,
           type: 'module',
@@ -185,7 +185,7 @@ describe('${id} as a provider', () => {
 
 ${description}
 
-An adapter for a CLI maocode does not ship: the plugin adds one agent (\`${id}\`) whose turns run through the official
+An adapter for a CLI notrecode does not ship: the plugin adds one agent (\`${id}\`) whose turns run through the official
 \`${id}\` binary, and nothing reads or copies that CLI's tokens.
 
 ## What to change
@@ -194,11 +194,11 @@ An adapter for a CLI maocode does not ship: the plugin adds one agent (\`${id}\`
 2. \`src/protocol.ts\` — \`args\`, \`stdin\` and \`parseLine\` for your CLI's own stream. \`parseLine\` returns the events a
    line carries (\`Session\`, \`Text\`, \`Reasoning\`, \`ToolCall\`, \`ToolResult\`, \`Usage\`, \`Failure\`, \`RateLimits\`) and
    \`None\` for anything it does not know; the shape is \`ExternalProtocol\` in \`@maocode/agent-runtime-contracts\`.
-3. \`maocode.plugin.json\` — the description, and the permissions your CLI needs.
+3. \`notrecode.plugin.json\` — the description, and the permissions your CLI needs.
 
 ## Test, then install
 
-1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the maocode it was created with).
+1. Test: \`vitest run --root .\` (the scaffold linked \`node_modules\` to the NOTREcode it was created with).
 2. The contract suite, once the runtime is installed: \`protocolCases\` from \`@maocode/agent-runtime-contracts/testing\`
    is what any adapter passes, built-in or third-party.
 3. Install: \`notre plugins install <this directory>\`. The manifest declares the \`process\` permission, because a runtime

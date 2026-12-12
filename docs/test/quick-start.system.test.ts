@@ -107,7 +107,7 @@ export const normalize = (text: string, dirs: Scratch): string =>
     .replace(wrappable(`/private${dirs.project}`), '<project>')
     .replace(wrappable(dirs.home), '<home>')
     .replace(wrappable(dirs.project), '<project>')
-    .replace(/^maocode local · boot \d+ ms$/gmu, 'maocode local · boot <ms> ms')
+    .replace(/^notrecode local · boot \d+ ms$/gmu, 'notrecode local · boot <ms> ms')
     .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gu, '<id>')
     // `notre runs list` prints the first 8 characters of the run and thread ids (e98d80a5f).
     .replace(/^[0-9a-f]{8}(\s+\S+\s+\S+\s+)/gmu, '<id>$1')

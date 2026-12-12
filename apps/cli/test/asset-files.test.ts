@@ -13,7 +13,7 @@ const assetTree = (entries: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-asset-files-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-asset-files-' })
     for (const [relative, contents] of entries.files ?? []) {
       const absolute = path.join(directory, relative)
       yield* fs.makeDirectory(path.dirname(absolute), { recursive: true })

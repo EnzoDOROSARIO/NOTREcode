@@ -10,7 +10,7 @@ import { listOption, openSession, openThreads, platform, seeAttached, seeText, s
  * VISION §10.17: two projects whose folder name is the same must still read as two groups. A person with `/work/alpha/web`
  * and `/work/beta/web` sees one header saying `web` twice, so neither group can be told from the other — on a phone, where
  * the list is the only panel, the two headers are the whole map. Only the groups whose folder name collides grow a parent
- * segment, and only as far as they must: `/work/maocode` stays `maocode`.
+ * segment, and only as far as they must: `/work/notrecode` stays `notrecode`.
  *
  * The group's key never changes with its label: it is still the raw path, which is what a collapse remembers and what
  * `data-project` carries, so folding one group leaves the other open.
@@ -37,23 +37,23 @@ const labelsOf = (projects: ReadonlyArray<string | null>): ReadonlyArray<string>
 describe('two project folders with the same name', () => {
   it('grows a parent segment on exactly the groups whose folder name collides', () => {
     const groups = ThreadRow.projectGroups(
-      [thread('a', '/work/alpha/web', 3), thread('b', '/work/beta/web', 2), thread('c', '/work/maocode', 1), thread('d', null, 4)],
+      [thread('a', '/work/alpha/web', 3), thread('b', '/work/beta/web', 2), thread('c', '/work/notrecode', 1), thread('d', null, 4)],
       [],
     )
     assert.deepStrictEqual(
       groups.map(group => group.label),
-      ['alpha/web', 'beta/web', 'maocode', 'No project'],
+      ['alpha/web', 'beta/web', 'notrecode', 'No project'],
       'the two `web` folders are told apart, the unique folder keeps its name, and the projectless label is unchanged',
     )
     assert.deepStrictEqual(
       groups.map(group => group.key),
-      ['/work/alpha/web', '/work/beta/web', '/work/maocode', ''],
+      ['/work/alpha/web', '/work/beta/web', '/work/notrecode', ''],
       'a label never renames the key a collapse remembers',
     )
   })
 
   it('keeps a folder name that nobody shares short', () => {
-    assert.deepStrictEqual(labelsOf(['/work/alpha/web', '/work/maocode']), ['web', 'maocode'])
+    assert.deepStrictEqual(labelsOf(['/work/alpha/web', '/work/notrecode']), ['web', 'notrecode'])
     assert.strictEqual(ThreadRow.projectLabel('/work/alpha/web'), 'web', 'one path on its own is still named by its folder')
   })
 
@@ -72,7 +72,7 @@ describe('two project folders with the same name', () => {
 const sameNamedProjects = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-labels-web-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-labels-web-' })
   const alpha = path.join(root, 'work', 'alpha', 'web')
   const beta = path.join(root, 'work', 'beta', 'web')
   for (const directory of [alpha, beta]) yield* fs.makeDirectory(directory, { recursive: true })
@@ -87,8 +87,8 @@ const Created = Schema.Struct({ id: Schema.String })
  */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (title: string, project: string) =>

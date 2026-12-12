@@ -41,7 +41,7 @@ const defaultRuntime: CallRuntime = { promise: Effect.runPromise, syncExit: Effe
 
 /**
  * Loads an Extism module for the lifetime of the current scope. No WASI: the module sees no files, clock, environment or
- * network; its only way out is `extism:host/user` `maocode_invoke` (JSON `{ operation, input }` in, `{ ok } | { error }`
+ * network; its only way out is `extism:host/user` `notrecode_invoke` (JSON `{ operation, input }` in, `{ ok } | { error }`
  * out), checked against the grant. Exports: `hello` (no input, the hello document) and one function per contribution,
  * named like it, taking the payload JSON and returning the result JSON. Calls are serialized: Extism resets the module's
  * memory on every call.
@@ -52,7 +52,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
     const extism = yield* Effect.tryPromise({
       try: () => import('@extism/extism'),
       catch: error =>
-        Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall maocode: @extism/extism ships with @maocode/language-host.'),
+        Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall notrecode: @extism/extism ships with @maocode/language-host.'),
     })
     let current: { readonly callbacks: Callbacks; readonly runtime: CallRuntime } | undefined
     /** A call outside a contribution call still answers, on a runtime that belongs to no call. */
@@ -62,7 +62,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
         const decoded = yield* Schema.decodeUnknownEffect(Schema.Struct({ operation: Schema.String, input: Schema.Json }))(request)
         if (current === undefined) return { error: { _tag: 'Defect', message: 'a kernel call outside a contribution call' } } satisfies CallbackReply
         return yield* current.callbacks(decoded)
-      }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'maocode_invoke takes {"operation","input"}' } })))
+      }).pipe(Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'notrecode_invoke takes {"operation","input"}' } })))
     const requestOf = (text: string) => Effect.runSync(Effect.orElseSucceed(decodeJson(text), () => null))
     const invokeMain = (context: CallContext, offset: bigint) => {
       const exit = runtimeOf().syncExit(reply(requestOf(context.read(offset)?.text() ?? '')))
@@ -79,14 +79,14 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
               useWasi: false,
               runInWorker: options.thread === 'worker',
               memory: { maxPages: options.maxPages },
-              functions: { 'extism:host/user': { maocode_invoke: options.thread === 'worker' ? invokeWorker : invokeMain } },
+              functions: { 'extism:host/user': { notrecode_invoke: options.thread === 'worker' ? invokeWorker : invokeMain } },
             },
           ),
         catch: error =>
           Bind.fault(
             plugin,
             `its WebAssembly module did not load: ${String(error)}`,
-            `Rebuild ${plugin} as an Extism plugin that imports only extism:host/env and extism:host/user maocode_invoke.`,
+            `Rebuild ${plugin} as an Extism plugin that imports only extism:host/env and extism:host/user notrecode_invoke.`,
           ),
       }),
       loaded => Effect.promise(() => loaded.close()),

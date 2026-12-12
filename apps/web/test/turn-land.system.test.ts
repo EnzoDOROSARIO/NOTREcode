@@ -17,7 +17,7 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-turn-land-' })
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-turn-land-' })
   yield* jj({ args: ['git', 'init'], cwd: project })
   yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
   yield* jj({ args: ['describe', '-m', 'base'], cwd: project })
@@ -29,8 +29,8 @@ const makeProject = Effect.gen(function* () {
 /** The dev server's door, as the page's own connection calls it. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server: server ?? '', token: token ?? '', operation, input })

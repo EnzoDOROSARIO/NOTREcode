@@ -1,10 +1,10 @@
-"""Quality of what an idle long thread does next: the whole transcript, maocode's summary + kept turns, or pruning.
+"""Quality of what an idle long thread does next: the whole transcript, notrecode's summary + kept turns, or pruning.
 
 For each case (a real root thread cut where it sat idle past the cache lifetime and the user came back):
   full      the whole transcript + the user's next message -> the agent's next move
   summary   the thread's own prefix + the summarizer brief as the last user turn (reads the cached prefix)
   compacted the summary + the last KEEP user turns + the user's next message
-  pruned    the whole transcript with old tool results clipped (maocode's pruner: 4096 head + 1024 tail chars) for a
+  pruned    the whole transcript with old tool results clipped (notrecode's pruner: 4096 head + 1024 tail chars) for a
             subset of cases: the cheap arm that needs no model call besides the answer itself
   judges    each candidate next move is graded 1-5 against what the agent really did next, by every --judges model,
             with candidate labels rotated per case against position bias.
@@ -47,7 +47,7 @@ PRUNE_MIN_CHARS, PRUNE_HEAD, PRUNE_TAIL = 8192, 4096, 1024
 
 
 def pruned_head(head, cut):
-    """Clip tool results longer than maocode's 8 KB floor that sit before the kept turns (its default pruner)."""
+    """Clip tool results longer than notrecode's 8 KB floor that sit before the kept turns (its default pruner)."""
     out, pruned, saved = [], [], 0
     for index, line in enumerate(head):
         if index < cut and line.startswith('Tool result: ') and len(line) > PRUNE_MIN_CHARS:

@@ -1,6 +1,6 @@
 # @maocode/watchtower
 
-Watches the projects maocode competes with or learns from and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8); what to take from each project is in [plans/15-inspiration.md](../../plans/15-inspiration.md).
+Watches the projects notrecode competes with or learns from and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8); what to take from each project is in [plans/15-inspiration.md](../../plans/15-inspiration.md).
 
 | Cohort                      | Projects                                                                |
 | --------------------------- | ----------------------------------------------------------------------- |
@@ -19,7 +19,7 @@ Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`;
 | ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `watchtower.sources`    | query    | Watched projects and when each was last scanned.                                                                                                                                                                                                                                        |
 | `watchtower.scan`       | mutation | Per source: clone/fetch into `<home>/watchtower/sources/<id>` (read-only) or read the local checkout (moved to its remote tip first with `refreshLocal`), run the extractors, store a snapshot, return new commits, the newest changelog section and features detected/lost. `offline`. |
-| `watchtower.featuremap` | query    | Features × projects, `yes`/`partial`/`no`/`unknown` with evidence, plus `ours` from the live operation registry and maocode's plugin READMEs. Curated statuses win; disagreements land in `review`.                                                                                     |
+| `watchtower.featuremap` | query    | Features × projects, `yes`/`partial`/`no`/`unknown` with evidence, plus `ours` from the live operation registry and notrecode's plugin READMEs. Curated statuses win; disagreements land in `review`.                                                                                   |
 | `watchtower.report`     | mutation | Renders COMPARISON.md (matrix, “they have, we don’t” prioritized, “we have, they don’t”, recent notable changes, needs review), records it, writes it when `writeTo` is set.                                                                                                            |
 | `watchtower.diff`       | query    | Since the last recorded report: commits and detected features per project, and feature-map status changes.                                                                                                                                                                              |
 | `watchtower.runs`       | query    | The receipts of the schedule, newest first: each run's start and finish, how many sources it scanned, what the scan added, the report path it wrote and why it failed.                                                                                                                  |
@@ -66,9 +66,9 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 ```
 
 ```xml
-<!-- ~/Library/LaunchAgents/dev.maocode.watchtower.plist; launchctl load it -->
+<!-- ~/Library/LaunchAgents/dev.notrecode.watchtower.plist; launchctl load it -->
 <plist version="1.0"><dict>
-  <key>Label</key><string>dev.maocode.watchtower</string>
+  <key>Label</key><string>dev.notrecode.watchtower</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-lc</string>
     <string>cd ~/dev/maocode &amp;&amp; notre op run runs.start '{"kind":"watchtower.weekly","input":{}}'</string></array>
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer></dict>
@@ -83,7 +83,7 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 | `home`             | `NOTRECODE_HOME`, else `$HOME/.notrecode`                                       | Git cache in `<home>/watchtower/sources`.                                                                                                                                                                                                                                   |
 | `maxCommits`       | 50                                                                              | Commits kept per source per scan.                                                                                                                                                                                                                                           |
 | `commandTimeoutMs` | 60 000                                                                          | Kill a git or `--help` command after this.                                                                                                                                                                                                                                  |
-| `oursRoot`         | unset                                                                           | maocode checkout whose plugin/package READMEs feed the `ours` column next to the registry.                                                                                                                                                                                  |
+| `oursRoot`         | unset                                                                           | NOTREcode checkout whose plugin/package READMEs feed the `ours` column next to the registry.                                                                                                                                                                                |
 | `curated`          | `[]`                                                                            | `{ feature, project, status, evidence }` overrides of the built-in baseline.                                                                                                                                                                                                |
 | `summarize`        | off                                                                             | `{ enabled, model = 'deepseek/deepseek-chat', maxOutputTokens = 400 }`: a `finalize` on `watchtower.scan` that summarizes each changed source through `models.invoke`. Spends tokens, hence off.                                                                            |
 | `advisory`         | `off`                                                                           | `'off'` or `'decide'`: when `decide`, every weak detection (a `partial`, or a `yes` no command or package backs) is put to `decide.ask`, and its verdict is recorded beside the rule's status, never in place of it. Spends a model turn per weak feature, hence off.       |

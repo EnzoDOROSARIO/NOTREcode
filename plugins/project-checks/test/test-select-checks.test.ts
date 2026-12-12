@@ -48,7 +48,7 @@ const withKernel = <A, E>(root: string, body: (kernel: KernelShape) => Effect.Ef
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-select-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-select-' })
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([exposureBase, workspaceAt(root), projectChecksPlugin({})])
       return yield* body(kernel)

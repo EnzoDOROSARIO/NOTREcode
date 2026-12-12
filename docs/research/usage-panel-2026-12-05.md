@@ -41,9 +41,9 @@ where the leaders of the category do better. Method: the `replicate-best` skill.
 11. Tools tab: tiles (calls, success rate, interruptions, wall time, returned tokens, busiest category), calls over
     time, most-used tools, per-tool table.
 
-## Element → best → maocode today → verdict
+## Element → best → notrecode today → verdict
 
-| Element                | Best                             | maocode before            | Verdict                                                                                       |
+| Element                | Best                             | notrecode before          | Verdict                                                                                       |
 | ---------------------- | -------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------- |
 | Tabs and filter bar    | dshfiles                         | breakdown chips, 4 ranges | Copy: four tabs, range + Custom, Grain, Group, Purpose, all in the URL                        |
 | Totals with deltas     | dshfiles                         | one total line            | Copy, plus failures, threads, cache hit and cost per request under "More numbers"             |
@@ -61,7 +61,7 @@ where the leaders of the category do better. Method: the `replicate-best` skill.
 | Drill to hour/minute   | Anthropic                        | none                      | Skip now: Grain covers hours; listed as a gap                                                 |
 | CSV export             | OpenAI, Anthropic                | `notre usage` / MCP       | Skip in the page: every read is a CLI and MCP tool with `--json`                              |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. One read for the page (`usage.dashboard`), so the CLI, MCP and agents get the same figures the charts draw.
 2. Day bars at the reader's midnight (`utcOffsetMinutes`): OpenAI is UTC only.

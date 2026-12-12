@@ -158,7 +158,7 @@ describe('session file formats', () => {
 })
 
 describe('session archive', () => {
-  it.live('indexes nothing from other tools until a source is enabled; maocode threads are on by default', () =>
+  it.live('indexes nothing from other tools until a source is enabled; notrecode threads are on by default', () =>
     archive(({ kernel }) =>
       Effect.gen(function* () {
         const thread = yield* kernel.invoke(threadsCreate, { title: 'Release checklist' })
@@ -167,7 +167,7 @@ describe('session archive', () => {
         assert.strictEqual(before.enabledExternal, 0)
         assert.deepStrictEqual(
           before.sources.map(source => `${source.source}:${source.enabled}`),
-          ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'dsh:false', 'maocode:true'],
+          ['claude:false', 'codex:false', 'opencode:false', 'pi:false', 'dsh:false', 'notrecode:true'],
         )
         assert.include(before.sources[0]?.hint ?? '', 'notre sessions enable claude')
 
@@ -176,8 +176,8 @@ describe('session archive', () => {
         const found = yield* kernel.invoke(sessionsSearch, { query: 'login' })
         assert.deepStrictEqual(
           found.hits.map(hit => hit.session.id),
-          [`maocode:${thread.id}`],
-          'only the maocode thread: the Claude Code file was never read',
+          [`notrecode:${thread.id}`],
+          'only the NOTREcode thread: the Claude Code file was never read',
         )
       }),
     ),
@@ -193,9 +193,9 @@ describe('session archive', () => {
         const found = yield* kernel.invoke(sessionsSearch, { query: 'sticky scroll' })
         assert.deepStrictEqual(
           found.hits.map(hit => hit.session.id),
-          [`maocode:${thread.id}`],
+          [`notrecode:${thread.id}`],
         )
-        assert.deepInclude(found.hits[0]?.session, { title: 'Sticky scroll headers', source: 'maocode', messages: 0 })
+        assert.deepInclude(found.hits[0]?.session, { title: 'Sticky scroll headers', source: 'notrecode', messages: 0 })
         // A rename reaches the archive through an observer, which runs after the call returns: the search waits for it
         // rather than assuming it landed (no fixed sleep, the condition is the one that matters).
         yield* kernel.invoke(threadsRename, { thread: thread.id, title: 'Sticky headers in long files' })
@@ -204,7 +204,7 @@ describe('session archive', () => {
           .pipe(Effect.repeat({ until: answer => answer.hits.length > 0, schedule: Schedule.spaced(Duration.millis(10)) }))
         assert.deepStrictEqual(
           renamed.hits.map(hit => hit.session.id),
-          [`maocode:${thread.id}`],
+          [`notrecode:${thread.id}`],
         )
         // A purged thread leaves the archive with its messages: no hit that no longer opens.
         yield* kernel.invoke(threadsArchive, { thread: thread.id })
@@ -282,7 +282,7 @@ describe('session archive', () => {
         const status = yield* kernel.invoke(sessionsSources, {})
         assert.deepStrictEqual(
           status.sources.map(source => `${source.source}:${source.sessions}`),
-          ['claude:1', 'codex:1', 'opencode:1', 'pi:0', 'dsh:0', 'maocode:0'],
+          ['claude:1', 'codex:1', 'opencode:1', 'pi:0', 'dsh:0', 'notrecode:0'],
         )
 
         yield* kernel.invoke(sessionsEnable, { source: 'claude', enabled: false })
@@ -423,10 +423,10 @@ describe('session archive', () => {
         assert.strictEqual(messages[0]?.author.id, 'alice')
         assert.strictEqual(messages[3]?.author.id, 'agent:codex')
 
-        yield* kernel.invoke(sessionsIndex, { source: 'maocode' })
-        const own = yield* kernel.invoke(sessionsSearch, { query: 'token bucket', source: 'maocode' })
-        assert.strictEqual(own.hits[0]?.session.id, `maocode:${thread.id}`, 'the imported thread is searchable as a maocode thread')
-        assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsImport, { id: `maocode:${thread.id}` })))._tag, 'SessionImportUnsupported')
+        yield* kernel.invoke(sessionsIndex, { source: 'notrecode' })
+        const own = yield* kernel.invoke(sessionsSearch, { query: 'token bucket', source: 'notrecode' })
+        assert.strictEqual(own.hits[0]?.session.id, `notrecode:${thread.id}`, 'the imported thread is searchable as a notrecode thread')
+        assert.strictEqual((yield* Effect.flip(kernel.invoke(sessionsImport, { id: `notrecode:${thread.id}` })))._tag, 'SessionImportUnsupported')
       }),
     ),
   )

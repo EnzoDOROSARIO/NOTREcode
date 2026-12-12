@@ -6,9 +6,9 @@ import { Schema } from 'effect'
  */
 const TrailerKey = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9-]{0,63}$/u, {
-    message: 'a Git trailer key: 1-64 letters, digits or "-", starting with a letter (for example "Maocode-Thread")',
+    message: 'a Git trailer key: 1-64 letters, digits or "-", starting with a letter (for example "Notrecode-Thread")',
   }),
-).annotate({ description: 'The trailer key, for example `Maocode-Thread`.' })
+).annotate({ description: 'The trailer key, for example `Notrecode-Thread`.' })
 
 /** One Git-style trailer line. A value is one bounded line: a trailer block stays part of a commit message. */
 export const Trailer = Schema.Struct({

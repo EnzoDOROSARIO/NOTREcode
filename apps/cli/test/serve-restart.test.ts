@@ -65,36 +65,36 @@ const machine = (host: HostShape, home: string): HostShape => ({
 const home = { platform: 'linux', userHome: '/home/alice', xdgConfigHome: undefined }
 
 describe('serve restart after an update', () => {
-  it('names the unit the service manager reads, or nothing where maocode ships no unit', () => {
+  it('names the unit the service manager reads, or nothing where notrecode ships no unit', () => {
     assert.deepStrictEqual(managedUnit(home), {
       flavor: 'systemd',
-      label: 'maocode-serve.service',
-      file: '/home/alice/.config/systemd/user/maocode-serve.service',
+      label: 'notrecode-serve.service',
+      file: '/home/alice/.config/systemd/user/notrecode-serve.service',
     })
     assert.deepStrictEqual(
       managedUnit({ platform: 'linux', userHome: '/home/alice', xdgConfigHome: '/srv/xdg' })?.file,
-      '/srv/xdg/systemd/user/maocode-serve.service',
+      '/srv/xdg/systemd/user/notrecode-serve.service',
     )
     assert.deepStrictEqual(managedUnit({ platform: 'darwin', userHome: '/Users/alice', xdgConfigHome: undefined }), {
       flavor: 'launchd',
-      label: 'com.maocode.serve',
-      file: '/Users/alice/Library/LaunchAgents/com.maocode.serve.plist',
+      label: 'com.notrecode.serve',
+      file: '/Users/alice/Library/LaunchAgents/com.notrecode.serve.plist',
     })
     assert.isNull(managedUnit({ platform: 'win32', userHome: 'C:\\Users\\alice', xdgConfigHome: undefined }), 'no unit ships for it, so nothing is claimed')
   })
 
   it('restarts the unit through its own service manager', () => {
-    assert.deepStrictEqual(restartCommand({ flavor: 'systemd', uid: '1000' }), ['systemctl', '--user', 'restart', 'maocode-serve.service'])
-    assert.deepStrictEqual(restartCommand({ flavor: 'launchd', uid: '501' }), ['launchctl', 'kickstart', '-k', 'gui/501/com.maocode.serve'])
+    assert.deepStrictEqual(restartCommand({ flavor: 'systemd', uid: '1000' }), ['systemctl', '--user', 'restart', 'notrecode-serve.service'])
+    assert.deepStrictEqual(restartCommand({ flavor: 'launchd', uid: '501' }), ['launchctl', 'kickstart', '-k', 'gui/501/com.notrecode.serve'])
   })
 
   live('drains, then restarts the unit, and the receipt says so', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-restart-' })
-      const file = path.join(root, 'maocode-serve.service')
-      yield* fs.writeFileString(file, '[Unit]\nDescription=maocode server\n')
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-restart-' })
+      const file = path.join(root, 'notrecode-serve.service')
+      yield* fs.writeFileString(file, '[Unit]\nDescription=NOTREcode server\n')
       const order = yield* recorded()
       const receipt = yield* restartManagedService({
         ...home,
@@ -105,16 +105,16 @@ describe('serve restart after an update', () => {
       })
       assert.deepStrictEqual(
         yield* Ref.get(order),
-        ['drain', 'run:systemctl --user restart maocode-serve.service'],
+        ['drain', 'run:systemctl --user restart notrecode-serve.service'],
         'fleet work drains before the service manager stops the server',
       )
       assert.strictEqual(receipt._tag, 'Restarted')
       if (receipt._tag !== 'Restarted') return
-      assert.strictEqual(receipt.command, 'systemctl --user restart maocode-serve.service')
+      assert.strictEqual(receipt.command, 'systemctl --user restart notrecode-serve.service')
       assert.strictEqual(receipt.unit.file, file)
       const lines = receiptLines(receipt)
-      assert.include(lines[0], 'restarted maocode-serve.service (systemd --user) after draining')
-      assert.include(lines[1], 'systemctl --user restart maocode-serve.service')
+      assert.include(lines[0], 'restarted notrecode-serve.service (systemd --user) after draining')
+      assert.include(lines[1], 'systemctl --user restart notrecode-serve.service')
     }),
   )
 
@@ -122,11 +122,11 @@ describe('serve restart after an update', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-restart-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-restart-' })
       const order = yield* recorded()
       const receipt = yield* restartManagedService({
         ...home,
-        file: path.join(root, 'maocode-serve.service'),
+        file: path.join(root, 'notrecode-serve.service'),
         uid: '1000',
         drain: Ref.update(order, seen => [...seen, 'drain']),
         run: argv => Ref.updateAndGet(order, seen => [...seen, `run:${argv.join(' ')}`]).pipe(Effect.as({ code: 0, output: '' })),
@@ -147,8 +147,8 @@ describe('serve restart after an update', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-restart-' })
-      const file = path.join(root, 'com.maocode.serve.plist')
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-restart-' })
+      const file = path.join(root, 'com.notrecode.serve.plist')
       yield* fs.writeFileString(file, '<plist version="1.0"></plist>\n')
       const receipt = yield* restartManagedService({
         platform: 'darwin',
@@ -161,10 +161,10 @@ describe('serve restart after an update', () => {
       })
       assert.strictEqual(receipt._tag, 'NotRestarted')
       if (receipt._tag !== 'NotRestarted') return
-      assert.strictEqual(receipt.unit?.label, 'com.maocode.serve')
-      assert.include(receipt.problem, '`launchctl kickstart -k gui/501/com.maocode.serve` answered 3')
+      assert.strictEqual(receipt.unit?.label, 'com.notrecode.serve')
+      assert.include(receipt.problem, '`launchctl kickstart -k gui/501/com.notrecode.serve` answered 3')
       assert.include(receipt.problem, 'Bootstrap failed')
-      assert.include(receipt.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
+      assert.include(receipt.hint, 'launchctl print gui/$(id -u)/com.notrecode.serve')
       assert.include(receiptLines(receipt)[0], 'not restarted')
     }),
   )
@@ -173,11 +173,11 @@ describe('serve restart after an update', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-service-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-service-' })
       const userHome = path.join(root, 'home')
-      const unit = path.join(userHome, '.config', 'systemd', 'user', 'maocode-serve.service')
+      const unit = path.join(userHome, '.config', 'systemd', 'user', 'notrecode-serve.service')
       yield* fs.makeDirectory(path.dirname(unit), { recursive: true })
-      yield* fs.writeFileString(unit, '[Unit]\nDescription=maocode server\n')
+      yield* fs.writeFileString(unit, '[Unit]\nDescription=NOTREcode server\n')
       const ran = yield* recorded()
       const buffered = yield* bufferedOutput
       const host = machine(yield* Host, userHome)
@@ -192,10 +192,10 @@ describe('serve restart after an update', () => {
 
       // The install kind's own update command, then the service manager: an update that leaves the unit serving the
       // build it started with is not an update.
-      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest', 'systemctl --user restart maocode-serve.service'])
+      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest', 'systemctl --user restart notrecode-serve.service'])
       const text = yield* buffered.text
-      assert.include(text, 'service      restarted maocode-serve.service (systemd --user) after draining')
-      assert.include(text, 'next         `systemctl --user restart maocode-serve.service`')
+      assert.include(text, 'service      restarted notrecode-serve.service (systemd --user) after draining')
+      assert.include(text, 'next         `systemctl --user restart notrecode-serve.service`')
     }),
   )
 
@@ -203,7 +203,7 @@ describe('serve restart after an update', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-service-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-service-' })
       const ran = yield* recorded()
       const buffered = yield* bufferedOutput
 

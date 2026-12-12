@@ -38,7 +38,7 @@ run from the clone.
 
 ## Isolation model, side by side
 
-| Dimension        | maocode `code.run` today                                                                         | psychoscript                                                                                            |
+| Dimension        | notrecode `code.run` today                                                                       | psychoscript                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | Boundary         | Separate `node --permission` process + fresh `vm` context, stdio JSON protocol decoded by Schema | Language subset in the host process; no ambient globals exist to reach                                  |
 | Escape needs     | A V8-context escape, then the Node permission model (no fs/child/worker), then a socket object   | A bug in psychoscript's VM or built-ins (pure TS on the host's V8); a hit lands in the server's process |

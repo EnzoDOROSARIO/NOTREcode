@@ -19,7 +19,7 @@ const fixture = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectory({ prefix: 'maocode-leftovers-owned-' })
+    const dir = yield* fs.makeTempDirectory({ prefix: 'notrecode-leftovers-owned-' })
     const home = path.join(dir, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')
@@ -209,8 +209,8 @@ describe('the ownership ledger', () => {
               detail: 'a scratch verification home',
               owner: { thread: null, by: null, test: true, pid: 999_996, since: 0 },
             }
-            yield* kernel.invoke(leftoversOwn, { ...record, key: marked, path: marked, marker: path.join(marked, '.maocode-owned') })
-            yield* kernel.invoke(leftoversOwn, { ...record, key: unmarked, path: unmarked, marker: path.join(unmarked, '.maocode-owned') })
+            yield* kernel.invoke(leftoversOwn, { ...record, key: marked, path: marked, marker: path.join(marked, '.notrecode-owned') })
+            yield* kernel.invoke(leftoversOwn, { ...record, key: unmarked, path: unmarked, marker: path.join(unmarked, '.notrecode-owned') })
             assert.strictEqual((yield* kernel.invoke(leftoversList, { kinds: ['owned'] })).items.length, 2)
 
             // No marker yet: the doubt keeps both folders.
@@ -223,7 +223,7 @@ describe('the ownership ledger', () => {
             assert.isTrue(yield* fs.exists(unmarked))
 
             // With the marker naming the record, the folder is this record's own and goes.
-            const marker = path.join(marked, '.maocode-owned')
+            const marker = path.join(marked, '.notrecode-owned')
             yield* fs.writeFileString(marker, `owned:scratch/${marked}\n`)
             const removed = yield* kernel.invoke(leftoversRemove, { ids: [`owned:scratch/${marked}`], confirm: true })
             assert.deepStrictEqual(removed.outcomes, [{ id: `owned:scratch/${marked}`, removed: true, message: 'Deleted.' }])

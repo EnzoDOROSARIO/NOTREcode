@@ -17,7 +17,7 @@ import { TestLeaks, TestLeakScanFailed } from './leaks.ts'
  * alive names it and it is older than the grace period: a parallel test run's home is young and has its own processes, so
  * the check never fails a run on someone else's work. Both are still named, as warnings, so they stay visible. A process
  * whose own files sit in another checkout is that run's leak for the same reason: several agents run their web tests in
- * their own worktrees on this machine, and each names a `maocode-web-…` home of the shape ours makes.
+ * their own worktrees on this machine, and each names a `notrecode-web-…` home of the shape ours makes.
  *
  * Every run also makes its temporary directories in a root of its own: setup points TMPDIR (and `NOTRECODE_TEST_RUN_TMPDIR`)
  * at a fresh `mtr-…` directory before any worker or child starts, so a home left in it is this run's, however young, and
@@ -40,7 +40,7 @@ const runRootVariable = 'NOTRECODE_TEST_RUN_TMPDIR'
  * the last teardown removes it. Kept on `globalThis`, not in the environment: a test that starts a nested vitest passes
  * its environment on, and that run must make a root of its own inside this one.
  */
-const runRootKey = Symbol.for('maocode.test-leaks.run-root')
+const runRootKey = Symbol.for('notrecode.test-leaks.run-root')
 interface RunRoot {
   readonly path: string
   users: number

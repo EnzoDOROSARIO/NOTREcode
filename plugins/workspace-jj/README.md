@@ -14,7 +14,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 | `workspaces.list`            | query    | Every recorded workspace, oldest first, optionally only one project's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `workspaces.status`          | query    | `jj status` in the workspace plus the revisions above its base (newest first, empty working-copy changes included).                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `workspaces.diff`            | query    | `jj diff --git --from <base> --to @` in the workspace: everything the thread changed, as a git patch. `maxBytes` (default 60000; the JJ runner keeps at most 64 KiB) cuts at a file boundary and sets `truncated`. The reviews plugin's default `reviews.changes` reads it.                                                                                                                                                                                                                                                                                                              |
-| `workspaces.revision`        | query    | `{ thread }` → `{ changeId, commitId }` of the workspace's `@` (git `HEAD`), read with `jj log` after a working-copy snapshot (the file tools never tell JJ, so a read without one returned the commit before the turn's edits; +10 to 40 ms on the maocode repository), one entry per member repository. Run records store it per agent model step ([runs](../runs/README.md#replay-and-run-records); `plugins/agent-loop/test/workspace-revision.system.test.ts`).                                                                                                                     |
+| `workspaces.revision`        | query    | `{ thread }` → `{ changeId, commitId }` of the workspace's `@` (git `HEAD`), read with `jj log` after a working-copy snapshot (the file tools never tell JJ, so a read without one returned the commit before the turn's edits; +10 to 40 ms on the NOTREcode repository), one entry per member repository. Run records store it per agent model step ([runs](../runs/README.md#replay-and-run-records); `plugins/agent-loop/test/workspace-revision.system.test.ts`).                                                                                                                   |
 | `workspaces.snapshot`        | mutation | `jj describe -m <message>` on the current change, then `jj new`: the described revision is what integrate lands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `workspaces.integrate`       | mutation | Rebases the workspace's revisions onto its base, reports the conflicts inside the thread's own range, then advances the base bookmark when it is clean and the base is a local bookmark. Never pushes or fetches. `description` is given to each revision being integrated that has none (the backlog fills it with `b:<id> <title>`). `land: false` stops after the rebase; `expectedBaseCommits` refuses a base that moved; the result reports `baseCommits`/`baseMoved`.                                                                                                              |
 | `workspaces.stack`           | mutation | Stacks several threads' revisions in order on one scratch bookmark that starts at the base (a batch's staging ref), so a single gate run sees all of them. Each unit is rebased onto the previous unit's tip; a unit whose rebase conflicts is moved back onto the base and reported with its conflicts, and an empty unit reports `upToDate`. `from` names the revision a unit currently sits on (the base by default), which is how a batch restacks the units behind a culprit. The base itself never moves. JJ only: a multi-repo project or a git base is refused with the way out. |
@@ -84,13 +84,13 @@ needs it (`pr-steward` already watches), and a pre-flight "is the branch pushed"
 
 ## Commit trailers in a shell
 
-`plugins/team` stamps `Maocode-Thread: notre://<installation key>/thread/<id>` on the commit a `workspaces.snapshot` or
+`plugins/team` stamps `Notrecode-Thread: notre://<installation key>/thread/<id>` on the commit a `workspaces.snapshot` or
 `workspaces.integrate` writes, by passing it as a `trailers` input; this plugin applies it with `trailers.ts`. A commit an
 agent makes itself — `shell.run "jj commit -m …"` in its thread workspace — passes through neither, so the trailer would be
 missing and `notre thread-of` could not resolve it.
 
 So a shell in a thread workspace starts with an environment that makes jj stamp the same trailer itself: `JJ_CONFIG` gains
-one file holding `templates.commit_trailers = '"Maocode-Thread: notre://…/thread/<id>"'`, which jj 0.46 appends on every
+one file holding `templates.commit_trailers = '"Notrecode-Thread: notre://…/thread/<id>"'`, which jj 0.46 appends on every
 `jj commit`/`jj describe`. The seam is `shell.environment`, not `shell.run`'s `prepare` (prepare rewrites a call's input,
 which carries the command and not the environment), so no command text changes: a pipeline, a wrapper script or a `sudo`
 inside one keep working. The decoration is inert — the environment comes back unchanged — unless the caller is a thread
@@ -350,7 +350,7 @@ const program = Effect.gen(function* () {
 
 program.pipe(
   Effect.scoped,
-  Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: '/tmp/maocode.db' }), Workspace.layer('/code/app'), ShellJobs.layer)),
+  Effect.provide(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: '/tmp/notrecode.db' }), Workspace.layer('/code/app'), ShellJobs.layer)),
 )
 ```
 
@@ -447,7 +447,7 @@ program.pipe(
   discards folder, JJ workspace and record; preview before create, a broken recipe failing before JJ runs,
   `.worktreeinclude` patterns copied, and removal freeing the slot for reuse.
 - `test/shell-trailers.system.test.ts` (real `jj` through `shell.run`, a stand-in for `installation.info` and
-  `config.resolve`): a `jj commit` run in a thread workspace's shell carries the `Maocode-Thread` trailer and the user's
+  `config.resolve`): a `jj commit` run in a thread workspace's shell carries the `Notrecode-Thread` trailer and the user's
   own `JJ_CONFIG` settings stay loaded beside the plugin's file; `NOTRECODE_NO_TRAILERS=1` and `team.commitTrailers` off for
   the thread each leave it untagged; a git workspace's shell environment is untouched.
 - `test/git-guard.test.ts` (in-process, pure): which command-line segments count as destructive, through environment

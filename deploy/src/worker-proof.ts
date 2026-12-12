@@ -9,7 +9,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse
  * proves it against the real `ThreadsObject` in local workerd; this module is what a deployment check runs.
  *
  * Three rules shape it. It writes to exactly two dedicated installations, never a user's, because
- * `x-maocode-installation` picks the Durable Object and therefore the SQLite database. It creates the one
+ * `x-notrecode-installation` picks the Durable Object and therefore the SQLite database. It creates the one
  * `cloudflare-proof` marker only in an explicit `--seed` run, so the periodic on-call check reads and never writes. And a
  * rejected expectation is reported as a phase, a status and a count: no request body, no response body and neither the
  * token nor the deliberately wrong bearer ever leave the process.
@@ -27,7 +27,7 @@ const unknownToken = 'worker-proof-unknown-token'
 /** One request's budget. A smoke that hangs is a failed smoke; the whole run is a handful of requests. */
 const requestBudget = '5 seconds'
 
-const installationHeader = 'x-maocode-installation'
+const installationHeader = 'x-notrecode-installation'
 
 const phases = ['setup', 'health', 'auth', 'probe', 'seed', 'marker', 'isolation'] as const
 type Phase = (typeof phases)[number]
@@ -107,7 +107,7 @@ export const proofOrigin = (value: string) =>
         failure({
           phase: 'setup',
           observed: '--origin is not a URL',
-          hint: 'pass the deployment origin, for example --origin https://maocode-threads.<account>.workers.dev',
+          hint: 'pass the deployment origin, for example --origin https://notrecode-threads.<account>.workers.dev',
           checks: [],
         }),
     })
@@ -213,7 +213,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
             () =>
               new Unmet({
                 observed: 'threads.list did not answer a page of threads',
-                hint: 'point --origin at a maocode Worker: this app serves threads.list over POST /invoke',
+                hint: 'point --origin at a notrecode Worker: this app serves threads.list over POST /invoke',
               }),
           ),
         )
@@ -234,7 +234,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
             () =>
               new Unmet({
                 observed: 'threads.get did not answer a thread',
-                hint: 'point --origin at a maocode Worker: this app serves threads.get over POST /invoke',
+                hint: 'point --origin at a notrecode Worker: this app serves threads.get over POST /invoke',
               }),
           ),
         )
@@ -347,7 +347,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
                       () =>
                         new Unmet({
                           observed: 'threads.create did not answer a thread',
-                          hint: 'point --origin at a maocode Worker: this app serves threads.create over POST /invoke',
+                          hint: 'point --origin at a notrecode Worker: this app serves threads.create over POST /invoke',
                         }),
                     ),
                   )).id
@@ -400,7 +400,7 @@ export const runWorkerProof = (options: WorkerProofOptions) =>
         if (response.status === 200)
           return yield* new Unmet({
             observed: 'threads.get answered 200 for the proof-isolation installation',
-            hint: 'the two installations share one database: check that the Worker routes x-maocode-installation to its own Durable Object',
+            hint: 'the two installations share one database: check that the Worker routes x-notrecode-installation to its own Durable Object',
           })
         if (response.status !== 422)
           return yield* new Unmet({

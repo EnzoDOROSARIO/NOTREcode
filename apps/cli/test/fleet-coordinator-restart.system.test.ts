@@ -27,11 +27,11 @@ import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 
  */
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
-  JJ_USER: 'Maocode Test',
+  JJ_USER: 'Notrecode Test',
   JJ_EMAIL: 'test@maocode.local',
 }
 
@@ -212,7 +212,7 @@ describe('the persistent fleet coordinator lane', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-lane-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lane-' }))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         const dirs = { home, project }

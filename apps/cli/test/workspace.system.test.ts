@@ -14,7 +14,7 @@ import { Effect, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const parse = <A>(text: string): A => JSON.parse(text)
 

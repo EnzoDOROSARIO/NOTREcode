@@ -2,7 +2,7 @@
 
 The owner, looking at his own install:
 
-1. "Why are harnesses showing as Agents?" The Agents panel listed maocode and didi beside vibe, pi, opencode, copilot,
+1. "Why are harnesses showing as Agents?" The Agents panel listed notrecode and didi beside vibe, pi, opencode, copilot,
    commandcode, codex and claude-code: the CLI runtimes `agent-runtimes` registers.
 2. "These tool profiles should just be agent profiles (or All tools)." The composer's tools picker listed Designer,
    Drawer, Executor… with no place to edit them, and hovering shifted the popover.
@@ -24,7 +24,7 @@ The owner, looking at his own install:
 | On the owner's install: `defaultModel` = `opencode-go/deepseek-v4.1-flash`, `defaultAgent` = `codex` | `notre config get` (read-only)                                                                          |
 | An API-key account read "API key" as its kind in Settings and the picker's group titles              | `plugins/ai-accounts/src/ui/parts.ts:47-54,211`, `apps/web/src/web/views/picker.ts:173`                 |
 
-## Round 1 (neutral, no maocode names)
+## Round 1 (neutral, no notrecode names)
 
 Prompt: [round1-prompt.txt](agents-profiles-2026-12-06/round1-prompt.txt). Answers verbatim:
 [Opus](agents-profiles-2026-12-06/round1-opus.md), [Sol](agents-profiles-2026-12-06/round1-sol.md),
@@ -44,7 +44,7 @@ Decision (lead, 2026-12-06): profiles reference the reusable policy object (Opus
 
 ## What was built, and from where
 
-| Element                       | Taken from                                             | maocode now                                                                                    |
+| Element                       | Taken from                                             | notrecode now                                                                                  |
 | ----------------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | Profile names its engine      | opencode agents, Claude Code subagents (`model` field) | `agent-loop.agents[].harness`; the loop hands the turn to that runtime                         |
 | Engines out of the agent list | Zed external agents, all three seats                   | one Harnesses row at the end of the list, opening Settings › Harnesses                         |
@@ -58,7 +58,7 @@ Decision (lead, 2026-12-06): profiles reference the reusable policy object (Opus
 
 ## Visual council
 
-Pairs (ours shuffled A/B against DSH's agents directory and DSH's model picker as maocode ports it): `p1` panel 1280,
+Pairs (ours shuffled A/B against DSH's agents directory and DSH's model picker as notrecode ports it): `p1` panel 1280,
 `p2` panel 390, `p3` fallback 1280, `p4` fallback 390, `p5` composer 1280, `p6` composer 390. Contact sheets:
 `apps/web/artifacts/r51-agents/sheet-*.png`.
 
@@ -81,7 +81,7 @@ desktop directory to open an editor instead of the "Pick an agent" placeholder; 
 
 ## Gaps left, with their reason
 
-1. A profile on an external harness runs on the CLI's own model and login: its maocode routes and brief do not reach the
+1. A profile on an external harness runs on the CLI's own model and login: its notrecode routes and brief do not reach the
    CLI yet (the CLI catalog read is a process start; the picker already offers CLI models per account).
 2. The owner's `defaultAgent: codex` keeps working as before (the runtime serves its own id); turning it into
    "@default on the codex harness" needs a config migration step nobody runs yet.

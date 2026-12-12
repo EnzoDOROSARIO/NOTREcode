@@ -50,7 +50,7 @@ export const subagentWorkingItem = {
 } satisfies UiContribution
 
 /**
- * DSH's per-turn subagent rows (owner item 2): under a finished turn, every subagent it started — a maocode delegation
+ * DSH's per-turn subagent rows (owner item 2): under a finished turn, every subagent it started — a notrecode delegation
  * or the external CLI's own `Agent` call — with its state, its task and its outcome or elapsed time; a press opens it.
  */
 export const turnSubagentsItem = {

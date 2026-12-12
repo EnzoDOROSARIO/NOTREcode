@@ -20,7 +20,7 @@ export type DeclaredAccount = typeof DeclaredAccount.Type
  * runtime (a plugin's own tests) still sets up.
  */
 export class RuntimeProfile extends Context.Service<RuntimeProfile, { readonly accounts: ReadonlyArray<DeclaredAccount> } | null>()(
-  'maocode/runtime/RuntimeProfile',
+  'notrecode/runtime/RuntimeProfile',
 ) {}
 
 /**
@@ -29,5 +29,5 @@ export class RuntimeProfile extends Context.Service<RuntimeProfile, { readonly a
  * plugin. Read it with `Effect.serviceOption`: a kernel built without a runtime still sets up.
  */
 export class RuntimeLocations extends Context.Service<RuntimeLocations, { readonly home: string; readonly project: string | null } | null>()(
-  'maocode/runtime/RuntimeLocations',
+  'notrecode/runtime/RuntimeLocations',
 ) {}

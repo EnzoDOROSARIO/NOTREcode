@@ -199,7 +199,7 @@ export const makeSupervisorClient = (options: SupervisorClientOptions) =>
           : `protocol ${registration.protocol}; this build speaks protocol ${supervisorProtocol}`
         return yield* new SupervisorUnavailable({
           home: paths.home,
-          message: `a supervisor from an older maocode build ${what} for this home (pid ${registration.pid}, ${which})`,
+          message: `a supervisor from an older notrecode build ${what} for this home (pid ${registration.pid}, ${which})`,
           hint: 'Restart the supervisor: `notre processes shutdown --yes` stops it and what it runs, and the next terminal, preview or process call starts a current one.',
           outdated: { pid: registration.pid, protocol: registration.protocol, build: registration.build ?? null, running: running ?? null },
         })

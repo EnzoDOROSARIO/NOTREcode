@@ -25,13 +25,13 @@ describe('notre compute over notre serve', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cp4-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cp4-' })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
           JSON.stringify({
             // The on-demand workers these commands drive; the local adapter is billed one dollar an hour, so the session
             // reads in dollars.
-            // Machine homes go inside this home, not the shared `$TMPDIR/maocode-compute` default, so nothing outlives the test.
+            // Machine homes go inside this home, not the shared `$TMPDIR/notrecode-compute` default, so nothing outlives the test.
             fleet: { enabled: true, compute: { enabled: true, local: { enabled: true, costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } } },
             server: { tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }] },
           }),

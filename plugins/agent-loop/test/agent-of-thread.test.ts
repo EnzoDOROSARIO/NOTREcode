@@ -27,7 +27,7 @@ describe('agents.ofThread', () => {
           Effect.gen(function* () {
             const kernel = yield* Kernel
             const thread = (yield* kernel.invoke(threadsCreate, { title: 'pairing' })).id
-            assert.deepStrictEqual(yield* kernel.invoke(agentsOfThread, { thread }), { id: 'default', name: 'maocode', glyph: '', tone: null })
+            assert.deepStrictEqual(yield* kernel.invoke(agentsOfThread, { thread }), { id: 'default', name: 'notrecode', glyph: '', tone: null })
             yield* kernel.invoke(configSet, { key: 'agent-loop.defaultAgent', value: 'builder', scope: 'thread', thread })
             const builder = yield* kernel.invoke(agentsOfThread, { thread })
             assert.deepStrictEqual(builder, { id: 'builder', name: 'Builder', glyph: 'B', tone: 2 }, 'never the prompt, the model or the tools')

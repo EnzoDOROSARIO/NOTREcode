@@ -65,7 +65,7 @@ dependency findings left are held by caps (`deploy 3`, `agent-loop 2`, `agent-ru
 `knip.jsonc` sets `includeEntryExports`, as dshfiles does through its `include`. On main that reported 976 exports and
 types no other file imports, against 47 under knip's default, and `caps.json` recorded 887 of them across 67 workspaces:
 729 in a plugin's `src/index.ts` re-exports, 138 in its `contracts`, `settings-contracts` and `ports` modules, the rest in
-the `evals`, `docs`, `deploy` and `apps` entry scripts. For a re-export the question is whether anything in maocode
+the `evals`, `docs`, `deploy` and `apps` entry scripts. For a re-export the question is whether anything in NOTREcode
 should import the name rather than reach it through the plugin's barrel: nothing does today, and knip's
 string-reference heuristic (a literal naming an export) hides some of them from the report (measured on 153 of the 976).
 A cap that rises means a new declaration nothing imports: delete it, or import it from where it belongs.

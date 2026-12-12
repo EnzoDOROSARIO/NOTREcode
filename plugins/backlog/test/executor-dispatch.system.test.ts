@@ -80,7 +80,7 @@ const laneOf = (orders: ReadonlyArray<OrderInput>, overrides: { readonly base?: 
     },
     digest: overrides.digest ?? digest,
     base: overrides.base ?? base,
-    project: '/work/maocode',
+    project: '/work/notrecode',
     orders: orders.map(order => ({ key: order.key, execution: { workerId: 'w1', account: 'vibe-w1', model: 'deepseek-v4.1-flash' } })),
   }
 }
@@ -224,7 +224,7 @@ const harness = (input: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dispatch-' }), 'dispatch.db')
+    const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dispatch-' }), 'dispatch.db')
     const services = yield* Layer.build(SqlitePlatform.node({ filename }))
     const fixtures: Fixtures = {
       preview: yield* Ref.make(previewOf(input.orders)),

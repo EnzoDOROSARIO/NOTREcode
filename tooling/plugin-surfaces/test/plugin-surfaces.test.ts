@@ -39,11 +39,11 @@ const writePlugin = (
     }
     const manifest =
       screen === undefined
-        ? { name: `@fixture/${name}`, exports: { './cli/hello': './src/cli/hello.ts' }, maocode: value }
+        ? { name: `@fixture/${name}`, exports: { './cli/hello': './src/cli/hello.ts' }, notrecode: value }
         : {
             name: `@fixture/${name}`,
             exports: { './cli/hello': './src/cli/hello.ts', './tui/health': './src/tui/health.ts' },
-            maocode: value,
+            notrecode: value,
           }
     yield* fs.writeFileString(path.join(folder, 'package.json'), JSON.stringify(manifest))
     return folder

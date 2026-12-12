@@ -223,8 +223,8 @@ describe('the activity and trigger choices live in the address bar', () => {
           const { open, pageErrors } = yield* openSession('[]')
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server, 'the page carries its transport URL')
             assert.isNotNull(token, 'the page carries its token')
             const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

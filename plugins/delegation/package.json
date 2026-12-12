@@ -31,7 +31,7 @@
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "delegation",
     "tui": [
       {

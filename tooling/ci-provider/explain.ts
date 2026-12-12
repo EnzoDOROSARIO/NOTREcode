@@ -22,8 +22,8 @@ class LaneReportFailed extends Schema.TaggedError<LaneReportFailed>()('LaneRepor
 
 const repoOf = () =>
   Effect.gen(function* () {
-    const repo = yield* Config.String('GITHUB_REPOSITORY').pipe(Config.withDefault('astahmer/maocode'))
-    return repo === '' ? 'astahmer/maocode' : repo
+    const repo = yield* Config.String('GITHUB_REPOSITORY').pipe(Config.withDefault('astahmer/notrecode'))
+    return repo === '' ? 'astahmer/notrecode' : repo
   })
 
 /** Where the owner creates or stores the secret or variable a lane needs, by its env var name. */

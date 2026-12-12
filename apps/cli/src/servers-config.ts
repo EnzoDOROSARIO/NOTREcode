@@ -1,5 +1,5 @@
 import { PairedServers, WebServer } from '@maocode/runtime-contracts/servers'
-import type { MaocodeConfig } from '@maocode/runtime'
+import type { NotrecodeConfig } from '@maocode/runtime'
 import { Effect, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
@@ -11,7 +11,7 @@ import { cliErrors, type CliFailure } from './errors.ts'
  * The shape comes from `@maocode/runtime-contracts/servers`, so a `--server` call decodes a pairing without loading the
  * web app: the plugin owns the setting, the contract owns the shape.
  */
-export const serversOf = (config: MaocodeConfig): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>
+export const serversOf = (config: NotrecodeConfig): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>
   Schema.decodeUnknownEffect(PairedServers)(config.plugins.builtin['web-app']?.config ?? {}).pipe(
     Effect.map(options => options.servers ?? []),
     Effect.mapError(error =>

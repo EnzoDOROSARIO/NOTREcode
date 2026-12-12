@@ -115,7 +115,7 @@ const fullPlan = [
   'sshd-service',
   'sshd-firewall',
   'authorized-key',
-  'maocode',
+  'notrecode',
   'reboot',
 ]
 
@@ -149,8 +149,8 @@ describe.skipIf(found === undefined)('the Windows one-line setup', () => {
       assert.include(plan.output, 'dry run', 'the first line says nothing runs')
       assert.include(detailOf(steps, 'wsl-feature'), 'dism /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux')
       assert.include(detailOf(steps, 'sshd-firewall'), 'New-NetFirewallRule', 'the port 22 rule the SSH server needs')
-      assert.include(detailOf(steps, 'maocode'), 'cli/install.sh', 'the installer runs inside WSL, the same one-line sh script')
-      assert.include(detailOf(steps, 'maocode'), 'wsl', 'and it runs there, not on Windows')
+      assert.include(detailOf(steps, 'notrecode'), 'cli/install.sh', 'the installer runs inside WSL, the same one-line sh script')
+      assert.include(detailOf(steps, 'notrecode'), 'wsl', 'and it runs there, not on Windows')
     }),
   )
 
@@ -176,14 +176,14 @@ describe.skipIf(found === undefined)('the Windows one-line setup', () => {
     }),
   )
 
-  live('leaves out the SSH server and the maocode install when they are switched off', runner =>
+  live('leaves out the SSH server and the NOTREcode install when they are switched off', runner =>
     Effect.gen(function* () {
-      const plan = yield* run({ runner, args: ['-DryRun', '-NoSshd', '-NoMaocode'] })
+      const plan = yield* run({ runner, args: ['-DryRun', '-NoSshd', '-NoNotrecode'] })
       assert.strictEqual(plan.exitCode, 0, plan.output)
       const names = namesOf(stepsOf(plan.output))
       assert.deepStrictEqual(
         names,
-        fullPlan.filter(name => !name.startsWith('sshd-') && name !== 'authorized-key' && name !== 'maocode'),
+        fullPlan.filter(name => !name.startsWith('sshd-') && name !== 'authorized-key' && name !== 'notrecode'),
       )
     }),
   )

@@ -201,13 +201,13 @@ describe('settings plan', () => {
     assert.include(unsupported?.reason ?? '', 'notre policies save')
   })
 
-  it('reports allow and ask entries unsupported: maocode has no allowlist', () => {
+  it('reports allow and ask entries unsupported: notrecode has no allowlist', () => {
     const items = itemsOf(settingsOf({ allowAsk: ['Bash(npm test)', 'Edit(**)'] }))
     assert.deepStrictEqual(
       items.map(item => `${item.status}:${item.name}:${item.reason}`),
       [
-        'unsupported:claude: Bash(npm test):maocode has no allowlist; approvals.mode decides',
-        'unsupported:claude: Edit(**):maocode has no allowlist; approvals.mode decides',
+        'unsupported:claude: Bash(npm test):notrecode has no allowlist; approvals.mode decides',
+        'unsupported:claude: Edit(**):notrecode has no allowlist; approvals.mode decides',
       ],
     )
   })

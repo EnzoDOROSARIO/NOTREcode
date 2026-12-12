@@ -22,7 +22,7 @@ export const fakeChannel = (): FakeChannel => ({ id: 'channel-1', messages: [] }
 /** The bot user every fake answers `/users/@me` with. */
 export const fakeBotId = 'bot-1'
 
-/** A maocode server as the single-listener lock names it. */
+/** A NOTREcode server as the single-listener lock names it. */
 export const testInstance = (home = '/scratch/a', host = 'test-host') => ({ host, home, id: `${home}-pid` })
 
 const messagePath = /^\/channels\/([^/]+)\/messages(?:\/([^/]+))?$/u

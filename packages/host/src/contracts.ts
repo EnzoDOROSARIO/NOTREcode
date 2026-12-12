@@ -1,6 +1,6 @@
 import { Effect, Schema, type Stream } from 'effect'
 
-/** The signals maocode sends or listens to. */
+/** The signals notrecode sends or listens to. */
 export type HostSignal = 'SIGINT' | 'SIGTERM' | 'SIGKILL' | 'SIGHUP' | 'SIGUSR2'
 
 /**

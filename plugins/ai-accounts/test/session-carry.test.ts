@@ -12,7 +12,7 @@ const project = '-work-thread-1'
 const profiles = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-session-carry-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-session-carry-' })
   const from = path.join(root, 'claude-a')
   const to = path.join(root, 'claude-b')
   yield* fs.makeDirectory(path.join(from, 'projects', project, 'sess-1', 'subagents'), { recursive: true })

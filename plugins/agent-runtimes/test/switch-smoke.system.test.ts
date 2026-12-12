@@ -59,7 +59,7 @@ interface Dirs {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-switch-smoke-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-switch-smoke-' })
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(home, { recursive: true })

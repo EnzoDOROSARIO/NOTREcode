@@ -40,7 +40,7 @@ const writePlugin = (root: string, directory: string, path: string, moduleText: 
     const manifest = {
       name: `@maocode/${directory}`,
       exports: { [`./cli/${path}`]: `./src/cli/${path}.ts` },
-      maocode: { id: directory, cli: [cliRow(path, `./cli/${path}`)] },
+      notrecode: { id: directory, cli: [cliRow(path, `./cli/${path}`)] },
     }
     yield* fs.writeFileString(path_.join(folder, 'package.json'), JSON.stringify(manifest))
   })
@@ -66,7 +66,7 @@ const fixture = Effect.gen(function* () {
   yield* fs.writeFileString(
     path.join(root, 'packages', 'runtime', 'distribution.json'),
     JSON.stringify({
-      format: 'maocode.distribution',
+      format: 'notrecode.distribution',
       version: 1,
       packages: ['@maocode/a'],
       profile: { format: 'notrecode.profile', version: 1, name: 'fixture', config: {} },

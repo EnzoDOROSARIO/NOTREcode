@@ -8,7 +8,7 @@ import { type DiscoveryOptions, type DiscoveryView, makeDiscovery, type ProjectT
 export type InstructionsOptions = Partial<DiscoveryOptions>
 
 const defaults: Omit<DiscoveryOptions, 'home'> = {
-  globalRoots: ['~/.config/maocode'],
+  globalRoots: ['~/.config/notrecode'],
   fileNames: ['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md'],
   ruleDirectories: ['.claude/rules'],
   workspaceMarkers: ['.jj', '.git'],

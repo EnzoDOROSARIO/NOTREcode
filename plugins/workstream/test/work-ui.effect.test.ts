@@ -21,10 +21,10 @@ const now = Date.UTC(2026, 11, 7, 12, 0, 0)
 const hour = 3_600_000
 
 const row = (over: Partial<Omit<BoardRow, 'title' | 'label' | 'note'>> & Pick<BoardRow, 'id' | 'text' | 'stage'>): BoardRow => ({
-  key: `${over.project ?? '/dev/maocode'}:${over.id}`,
+  key: `${over.project ?? '/dev/notrecode'}:${over.id}`,
   mark: 'idle',
   stageText: over.stage === 'in-progress' ? 'In progress' : `${over.stage.slice(0, 1).toUpperCase()}${over.stage.slice(1)}`,
-  project: '/dev/maocode',
+  project: '/dev/notrecode',
   kind: 'item',
   state: 'open',
   workstream: { id: 'ws000001', title: 'Files panel' },
@@ -90,14 +90,14 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const board: BoardView = {
   projects: [
-    { root: '/dev/maocode', name: 'maocode', error: null },
+    { root: '/dev/notrecode', name: 'notrecode', error: null },
     { root: '/dev/other', name: 'other', error: null },
   ],
   rows,
   groups: [],
   changelog: [
     {
-      project: '/dev/maocode',
+      project: '/dev/notrecode',
       commit: 'aaaaaaaa1111',
       title: 'feat(editor): highlight',
       area: 'Editor',
@@ -106,7 +106,7 @@ const board: BoardView = {
       change: 'zxqwtlpkrmvn',
     },
     {
-      project: '/dev/maocode',
+      project: '/dev/notrecode',
       commit: 'cccccccc1111',
       title: 'feat(files): reveal',
       area: 'Files',
@@ -309,9 +309,9 @@ describe('Workstreams panel', () => {
         'at most three, nearest by line, back in plan order',
       )
       assert.deepStrictEqual(WorkRows.placeOf(ledger, chosen), { position: 3, label: 'plan' })
-      const ask = row({ id: 'ak000010', kind: 'ask', text: 'An ask', stage: 'queued', plan: null, path: '/dev/maocode/plans/work/asks.md' })
+      const ask = row({ id: 'ak000010', kind: 'ask', text: 'An ask', stage: 'queued', plan: null, path: '/dev/notrecode/plans/work/asks.md' })
       assert.deepStrictEqual(WorkRows.placeOf([ask, ...ledger], ask), { position: 1, label: 'Files panel' })
-      assert.strictEqual(WorkRows.placeOf([chosen], row({ ...chosen, key: '/dev/maocode:missing', id: 'missing' })), null)
+      assert.strictEqual(WorkRows.placeOf([chosen], row({ ...chosen, key: '/dev/notrecode:missing', id: 'missing' })), null)
     }),
   )
 
@@ -408,7 +408,7 @@ describe('Workstreams panel', () => {
     Effect.gen(function* () {
       const described = rows.map(each => (each.id === 'tm000003' ? { ...each, body: 'Draw a minimap beside the file.\nIt follows the scroll.' } : each))
       const s = yield* HtmlScene.make(WorkNoDeps, {})
-      s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:tm000003' })
+      s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: described }, now }))
         .expect(Locator.inside(Locator.attr('data-work-section', 'description'), Locator.attr('data-work-detail-body')))
@@ -427,7 +427,7 @@ describe('Workstreams panel', () => {
       const longRows = rows.map(each => (each.id === 'tm000003' ? { ...each, body: long } : each))
       const folded = yield* HtmlScene.make(WorkNoDeps, {})
       folded
-        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:tm000003' })
+        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: longRows }, now }))
         .expect(Locator.attr('data-work-detail-body'))
@@ -442,7 +442,7 @@ describe('Workstreams panel', () => {
       // An item with no description says so, quietly, instead of leaving the sheet's body empty.
       const bare = yield* HtmlScene.make(WorkNoDeps, {})
       bare
-        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:tm000002' })
+        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000002' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-detail-body', 'none'))
@@ -452,7 +452,7 @@ describe('Workstreams panel', () => {
         .toBeAbsent()
       const dated = yield* HtmlScene.make(WorkNoDeps, {})
       dated
-        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:tm000001' })
+        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000001' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-changed'))
@@ -556,7 +556,7 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-thread', 't-1'))
         .toExist()
       // An unheld item has no Owner in its strip at all (council round 16): no dash, no empty tile.
-      const unheld = yield* opened({ item: '/dev/maocode:tm000003' })
+      const unheld = yield* opened({ item: '/dev/notrecode:tm000003' })
       unheld.expect(Locator.attr('data-work-fact', 'owner')).toBeAbsent()
     }),
   )
@@ -676,7 +676,7 @@ describe('Workstreams panel', () => {
         .expect(second)
         .toHaveAttribute('data-caret', 'true')
         .keydown(second, 'Enter')
-        .expectHas(workUrl.save({ ...workUrl.defaults, item: '/dev/maocode:tm000002' }))
+        .expectHas(workUrl.save({ ...workUrl.defaults, item: '/dev/notrecode:tm000002' }))
         .resolve(workUrl.writing, undefined)
         .expect(Locator.attr('data-work-detail', 'tm000002'))
         .toExist()
@@ -725,7 +725,7 @@ describe('Workstreams panel', () => {
       )
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '' }).length, 12)
-      assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '/dev/maocode:nw000033' }).length, 34, 'the open row stays drawn')
+      assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '/dev/notrecode:nw000033' }).length, 34, 'the open row stays drawn')
       const s = yield* HtmlScene.make(WorkNoDeps, {})
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -798,14 +798,14 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-collapse', 'built'))
         // The caret's row is folded away: j goes on below its group, not back to the top of the list.
         .keydown(Locator.attr('data-work-collapse', 'built'), 'j')
-      assert.deepStrictEqual(focusing(s.pending), ['WorkRow-/dev/maocode:ld000001'])
+      assert.deepStrictEqual(focusing(s.pending), ['WorkRow-/dev/notrecode:ld000001'])
       s.resolve(HtmlCommand.Focus, { found: true })
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
         .expect(Locator.attr('data-work-row', 'ld000001'))
         .toHaveAttribute('data-caret', 'true')
       const stretched = yield* HtmlScene.make(WorkNoDeps, {})
       stretched
-        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/maocode:bt000020' })
+        .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:bt000020' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
         .expect(Locator.attr('data-work-row', 'bt000020'))
@@ -1215,7 +1215,7 @@ describe('Workstreams panel', () => {
       c.expect(Locator.attr('data-work-entry')).toBeAbsent()
       c.expect(Locator.attr('data-work-changelog')).toHaveText(/Editor: Highlighted lines stay lit/u)
       c.expect(Locator.attr('data-work-area', 'Editor')).toExist()
-      c.expect(Locator.inside(Locator.attr('data-work-changelog'), Locator.text('maocode'))).toBeAbsent()
+      c.expect(Locator.inside(Locator.attr('data-work-changelog'), Locator.text('notrecode'))).toBeAbsent()
       c.click(Locator.attr('data-work-revs'))
         .expectHas(workUrl.save({ ...workUrl.defaults, view: 'changelog', revs: 'yes' }))
         .resolve(workUrl.writing, undefined)
@@ -1277,7 +1277,7 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-footer-action', 'close-ask'))
         .type(Locator.attr('data-work-words'), 'Works in Finder now')
         .click(Locator.attr('data-work-action', 'confirm-resolve'))
-        .expectHas(ResolveAsk.make({ root: '/dev/maocode', id: 'ak000001', state: 'closed-by-owner', words: 'Works in Finder now' }))
+        .expectHas(ResolveAsk.make({ root: '/dev/notrecode', id: 'ak000001', state: 'closed-by-owner', words: 'Works in Finder now' }))
         .resolve(ResolveAsk, WorkMessage.Resolved({ id: 'ak000001', state: 'closed-by-owner' }))
         .expectHas(LoadBoard.make({ window: '7d' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))

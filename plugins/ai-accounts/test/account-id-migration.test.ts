@@ -52,7 +52,7 @@ const config = (account: string) => `{"plugins":{"builtin":{"models":{"config":{
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-account-ids-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-account-ids-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })

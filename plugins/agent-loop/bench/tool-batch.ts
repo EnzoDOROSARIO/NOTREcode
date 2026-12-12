@@ -112,7 +112,7 @@ const program = Effect.gen(function* () {
   const rounds = Number(args[0] ?? 5)
   const calls = Number(args[1] ?? 10)
   const mebibytes = Number(args[2] ?? 4)
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tool-batch-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tool-batch-' })
   const file = `${dir}/read.txt`
   yield* fs.writeFileString(file, 'the quick brown fox jumps over the lazy dog\n'.repeat(Math.ceil((mebibytes * 1024 * 1024) / 45)))
   const size = Number((yield* fs.stat(file)).size)

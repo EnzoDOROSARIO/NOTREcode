@@ -110,7 +110,7 @@ export const namedMedia = Effect.fn('artifacts named media setup')(function* (op
           refused: `${named} is ${megabytes(Number(info.value.size))}, over the ${megabytes(options.maxBytes)} a message's pictures may copy: raise it with \`notre config set artifacts.namedMedia.maxBytes\`, or attach a smaller file.`,
         }
       const chunks = yield* fs.stream(file, { bytesToRead: options.maxBytes + 1 }).pipe(Stream.runCollect, Effect.option)
-      if (Option.isNone(chunks)) return { refused: `${where} could not be read on the server: check it is readable by the user maocode runs as.` }
+      if (Option.isNone(chunks)) return { refused: `${where} could not be read on the server: check it is readable by the user notrecode runs as.` }
       const bytes = new Uint8Array(chunks.value.reduce((total, chunk) => total + chunk.length, 0))
       let offset = 0
       for (const chunk of chunks.value) {

@@ -51,7 +51,7 @@ interface Machine {
 const machineWith = (input: { readonly name: string; readonly home: string }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const file = path.join(input.home, '.cache/maocode/signer.json')
+    const file = path.join(input.home, '.cache/notrecode/signer.json')
     yield* writeSignerFile({ file, signer: yield* generateMachineKey({ name: input.name }) })
     const stored = yield* readSignerFile(file)
     const signerFile = Option.getOrThrow(stored)

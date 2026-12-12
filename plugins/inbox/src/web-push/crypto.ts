@@ -62,7 +62,7 @@ export interface VapidAuthorizationOptions {
   readonly jwk: KeyFormat.JsonWebKey
   /** The push service's origin: VAPID's `aud` and the audience the JWT is signed for. */
   readonly audience: string
-  /** `mailto:` or `https:` URL the push service can contact if maocode misbehaves. */
+  /** `mailto:` or `https:` URL the push service can contact if notrecode misbehaves. */
   readonly subject: string
   /** Seconds since the epoch; the caller decides (VAPID allows at most 24 hours). */
   readonly expiresAt: number

@@ -14,7 +14,7 @@ const writeVault = (directory: string) =>
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
-      path.join(directory, 'maocode.plugin.json'),
+      path.join(directory, 'notrecode.plugin.json'),
       JSON.stringify({
         id: 'vault',
         name: 'Vault',
@@ -42,7 +42,7 @@ describe('Settings > Plugins > Install asks for permissions', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-grants-' })
+          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-grants-' })
           const source = path.join(sources, 'vault')
           yield* writeVault(source)
           // The plugin these panels install runs isolated and is granted no `net`: on a host that cannot take the network

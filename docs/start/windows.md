@@ -37,7 +37,7 @@ Re-running the line is the repair path: every step whose result is already there
    `https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/windows/keys/k7m2qd.pub`. Without a published key the step says
    so and the machine keeps password logins only, which is also what `-NoSshd` chooses outright.
 
-A machine that only needs WSL, or only the SSH server, says so: `-NoSshd` or `-NoMaocode`.
+A machine that only needs WSL, or only the SSH server, says so: `-NoSshd` or `-NoNotrecode`.
 
 ## Read the plan first
 
@@ -54,7 +54,7 @@ $s = irm https://pub-03b1bc87d4bf4953be2823797a4755e0.r2.dev/cli/windows.ps1
 step 1/12 windows-build: Windows 10 build 19041 or newer, because WSL 2 refuses to start on anything older
 step 3/12 wsl-feature: dism /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
 step 6/12 distro: wsl --install -d Ubuntu --no-launch --web-download, then wsl --set-default-version 2
-step 11/12 maocode: inside WSL: wsl -d Ubuntu -- sh -lc 'curl -fsSL …/cli/install.sh | NOTRE_NO_SETUP=1 sh', then …
+step 11/12 notrecode: inside WSL: wsl -d Ubuntu -- sh -lc 'curl -fsSL …/cli/install.sh | NOTRE_NO_SETUP=1 sh', then …
 ```
 
 ## After the setup

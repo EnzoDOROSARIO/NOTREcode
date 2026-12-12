@@ -6,7 +6,7 @@ import { hostname, networkInterfaces, totalmem } from 'node:os'
 import { type HostAddress, type HostShape, type HostSignal, HostSignalFailed } from './contracts.ts'
 
 /**
- * The Node adapter, and the single place in maocode source that touches `globalThis.process`: Effect has no service
+ * The Node adapter, and the single place in NOTREcode source that touches `globalThis.process`: Effect has no service
  * that lists the environment, signals a foreign pid, measures memory, listens to signals or sets the exit code. It is read through
  * `globalThis` rather than a `node:*` import, so Bun runs it too, and every read tolerates a runtime without
  * `process` (workerd, the browser), where it reports an empty environment and no live pids.

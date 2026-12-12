@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
-/** A DSH/dshx contribution that became a maocode one: what it was, and what it is now. */
+/** A DSH/dshx contribution that became a notrecode one: what it was, and what it is now. */
 export const MappedRow = Schema.Struct({
   kind: Schema.Literals(['tool', 'setting', 'guard', 'event', 'typert', 'profile', 'patch']),
   from: Schema.String,
@@ -12,7 +12,7 @@ export const MappedRow = Schema.Struct({
 })
 export type MappedRow = typeof MappedRow.Type
 
-/** A DSH/dshx contribution maocode does not carry, with the reason and what to do instead. */
+/** A DSH/dshx contribution notrecode does not carry, with the reason and what to do instead. */
 export const SkippedRow = Schema.Struct({
   kind: Schema.Literals(['tool', 'service', 'command', 'prompt', 'client', 'event', 'setting', 'patch', 'api', 'package']),
   name: Schema.String,
@@ -30,7 +30,7 @@ export type DshState = typeof DshState.Type
  */
 export const DshReport = Schema.Struct({
   package: Schema.Struct({ name: Schema.String, version: Schema.String, root: Schema.String }),
-  /** The maocode plugin id an import installs (`dsh-<package>`). */
+  /** The notrecode plugin id an import installs (`dsh-<package>`). */
   pluginId: Schema.String,
   state: DshState,
   /** True when an import would serve at least one operation or guard. */
@@ -63,7 +63,7 @@ export const dshInspect = defineOperation({
   id: 'dsh.inspect',
   kind: 'query',
   description:
-    'Load one DSH/Cordis plugin package (a directory with package.json and dist/, e.g. ~/dev/dshfiles/plugins/@dshfiles/policies) unmodified in a confined process and report what maps onto maocode (tools → operations, settings → config Schema, tool guards → admit, events → events.publish) and what is skipped and why. Changes nothing. `profile` names a DSH profile directory whose row for this package supplies the settings.',
+    'Load one DSH/Cordis plugin package (a directory with package.json and dist/, e.g. ~/dev/dshfiles/plugins/@dshfiles/policies) unmodified in a confined process and report what maps onto notrecode (tools → operations, settings → config Schema, tool guards → admit, events → events.publish) and what is skipped and why. Changes nothing. `profile` names a DSH profile directory whose row for this package supplies the settings.',
   input: Schema.Struct({
     path: Schema.NonEmptyString,
     profile: Schema.optionalKey(Schema.NonEmptyString),
@@ -103,7 +103,7 @@ const ImportResult = Schema.Struct({
   report: DshReport,
   /** The installed plugin, or null when nothing was installed (dry run, or nothing importable). */
   installed: Schema.NullOr(Schema.Struct({ id: Schema.String, version: Schema.String, directory: Schema.String })),
-  /** A native maocode plugin replaces this package; for policies with a profile, the rules it would convert (preview). */
+  /** A native notrecode plugin replaces this package; for policies with a profile, the rules it would convert (preview). */
   nativePort: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, hint: Schema.String, policies: Schema.NullOr(PolicyConversion) })),
 })
 type ImportResult = typeof ImportResult.Type
@@ -112,7 +112,7 @@ export const dshImport = defineOperation({
   id: 'dsh.import',
   kind: 'mutation',
   description:
-    'Import one DSH/Cordis plugin package as a maocode plugin: inspect it (dsh.inspect), write a generated plugin directory and install it with plugins.install, so it runs isolated with exactly `grant` (none by default) and its tools become operations on every channel. `profile` takes the settings from that DSH profile; `guard` lists other operations its tool guards also admit. Runs only when the user asked.',
+    'Import one DSH/Cordis plugin package as a notrecode plugin: inspect it (dsh.inspect), write a generated plugin directory and install it with plugins.install, so it runs isolated with exactly `grant` (none by default) and its tools become operations on every channel. `profile` takes the settings from that DSH profile; `guard` lists other operations its tool guards also admit. Runs only when the user asked.',
   input: Schema.Struct({
     path: Schema.NonEmptyString,
     profile: Schema.optionalKey(Schema.NonEmptyString),
@@ -156,9 +156,9 @@ export const ProfileRow = Schema.Struct({
   /** The package the row loads (`@dshfiles/policies`, `@deepseek-ai/dsh-tool-bash`). */
   package: Schema.String,
   enabled: Schema.Boolean,
-  /** `import`: a DSH plugin package found under `pluginsRoot`; `native`: a DSH built-in with a maocode equivalent; `skip`: neither. */
+  /** `import`: a DSH plugin package found under `pluginsRoot`; `native`: a DSH built-in with a notrecode equivalent; `skip`: neither. */
   action: Schema.Literals(['import', 'native', 'skip']),
-  /** The package directory to import, or the maocode equivalent of a native row. */
+  /** The package directory to import, or the NOTREcode equivalent of a native row. */
   target: Schema.String,
   /** Setting keys of the row (values are never shown); secret-looking keys are listed and never imported. */
   configKeys: Schema.Array(Schema.String),
@@ -170,7 +170,7 @@ export const dshProfile = defineOperation({
   id: 'dsh.profile',
   kind: 'query',
   description:
-    'Read a DSH profile directory (cordis.yml plus its cordis.patch.yml rows), compose it the way DSH does, and map each Loader row onto maocode: a DSH plugin package to import (with the dsh.import command), a native DSH plugin with its maocode built-in equivalent, or skipped. Shows setting keys, never values. Changes nothing.',
+    'Read a DSH profile directory (cordis.yml plus its cordis.patch.yml rows), compose it the way DSH does, and map each Loader row onto notrecode: a DSH plugin package to import (with the dsh.import command), a native DSH plugin with its notrecode built-in equivalent, or skipped. Shows setting keys, never values. Changes nothing.',
   input: Schema.Struct({
     profile: Schema.NonEmptyString,
     /** Where `@dshfiles/<name>` packages live (default: the dshfiles checkout, ~/dev/dshfiles/plugins/@dshfiles). */
@@ -184,7 +184,7 @@ export const dshPolicies = defineOperation({
   id: 'dsh.policies',
   kind: 'mutation',
   description:
-    'Convert the deny rules a DSH profile configures for @dshfiles/policies into native maocode policies: renames DSH tools to operation ids (bash → shell.run, apply_patch → fs.applyPatch, mcp__x → mcp.x) and lists rules it cannot convert. Without apply it only previews. `apply: true` needs `confirm: true`, saves each rule with policies.save (a person only) and runs only when the user asked.',
+    'Convert the deny rules a DSH profile configures for @dshfiles/policies into native notrecode policies: renames DSH tools to operation ids (bash → shell.run, apply_patch → fs.applyPatch, mcp__x → mcp.x) and lists rules it cannot convert. Without apply it only previews. `apply: true` needs `confirm: true`, saves each rule with policies.save (a person only) and runs only when the user asked.',
   input: Schema.Struct({
     profile: Schema.NonEmptyString,
     apply: Schema.optionalKey(Schema.Boolean),

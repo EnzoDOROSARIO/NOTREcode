@@ -252,7 +252,7 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
         planTtlMs: decoded.updatePlanTtlMs ?? 10 * minute,
         nixFlake: decoded.nixFlake,
       })
-      // Installing a CLI maocode is missing is its own seam: the plan names the vendor's documented step, the install
+      // Installing a CLI notrecode is missing is its own seam: the plan names the vendor's documented step, the install
       // runs it once after one approval, and the CLI signs in itself afterwards.
       const install = yield* makeHarnessInstall()
       // The accounts the active user profile declares: references only, reconciled into this store on first use.

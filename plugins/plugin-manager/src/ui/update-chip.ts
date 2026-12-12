@@ -15,11 +15,11 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { UpdateSignal } from './update-signal.ts'
 
 /**
- * The status bar's `Update · N` (owner round 9, dshfiles' `UpdateStatusItem`): how many revisions the maocode checkout
+ * The status bar's `Update · N` (owner round 9, dshfiles' `UpdateStatusItem`): how many revisions the NOTREcode checkout
  * is behind its remote branch as last fetched (`installation.updates`), and nothing at all while it is not behind, a
- * read this page may not make, or a maocode that runs from no checkout. A press opens a popover against the status bar
+ * read this page may not make, or a notrecode that runs from no checkout. A press opens a popover against the status bar
  * (owner round 18, as DSH's status items open theirs; VS Code's update notification): what is new, Check for updates
- * and Update… in place, and Open details for the Update maocode panel, which keeps the facts, the impact and the
+ * and Update… in place, and Open details for the Update NOTREcode panel, which keeps the facts, the impact and the
  * commands to update by hand.
  *
  * It never fetches and never polls: one read at mount, one when the popover opens, then whatever the panel or the
@@ -123,7 +123,7 @@ export class ApplyFromChip extends Command.Service<ApplyFromChip>()('update-chip
 /** How many incoming revisions the popover lists before "and N more": the panel lists them all. */
 const shownRevisions = 5
 
-const chipId = 'maocode-update-chip'
+const chipId = 'notrecode-update-chip'
 
 const styles = {
   /**
@@ -250,7 +250,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
     ConfirmedApply: $ => $.run(ApplyFromChip.make()),
     CancelledApply: $ => $.evolve({ busy: '' }),
     Applied: ($, { applied }) => $.evolve({ applied, status: applied.status, behind: applied.status.behind, busy: '' }),
-    ClickedDetails: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'maocode-update', params: {} })),
+    ClickedDetails: $ => $.evolve({ open: false }).emit(IslandEvents.OpenPanel({ kind: 'notrecode-update', params: {} })),
   },
   view: (h, model: UpdateChipModel) => {
     // An update made here leaves the chip at 0: the popover stays to say what to run next.
@@ -265,9 +265,9 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
             .attr('role', 'status')
             .attr('data-update-popover', 'headline')
             .children(`Updated ${model.applied.from} → ${model.applied.to}`),
-          h.p.class(styles.note).children('Restart maocode to run the new code; Open details has the commands.'),
+          h.p.class(styles.note).children('Restart NOTREcode to run the new code; Open details has the commands.'),
         ]
-      if (status === null) return [h.p.class(styles.note).children('Reading the maocode checkout…')]
+      if (status === null) return [h.p.class(styles.note).children('Reading the NOTREcode checkout…')]
       const tracking = status.checkout === null ? '' : `${status.checkout.remote}/${status.checkout.branch}`
       const fetched = status.fetchedAt === null ? 'never fetched here' : `fetched ${TextKit.age({ now: model.now, at: status.fetchedAt, style: 'detail' })}`
       return [
@@ -300,10 +300,10 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
       ]
     }
     const popover = Popover(h, {
-      key: 'maocode-update-popover',
+      key: 'notrecode-update-popover',
       props: {
         open: model.open,
-        id: 'maocode-update-popover',
+        id: 'notrecode-update-popover',
         triggerId: chipId,
         anchor: chipId,
         side: 'top',
@@ -322,7 +322,7 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
                   parts.positioner(h.div.class(styles.floating)).children(
                     parts
                       .popup(h.div.class(styles.popover))
-                      .attr('aria-label', 'Update maocode')
+                      .attr('aria-label', 'Update NOTREcode')
                       .attr('aria-busy', String(busy))
                       .attr('data-update-popover', 'popup')
                       .children(
@@ -360,10 +360,10 @@ export const UpdateChipNoDeps = UpdateChipDef.make({
         : h.button
             .attr('type', 'button')
             .attr('id', chipId)
-            .attr('data-maocode-update', 'chip')
+            .attr('data-notrecode-update', 'chip')
             .attr('aria-haspopup', 'dialog')
             .attr('aria-expanded', String(model.open))
-            .attr('aria-label', `${TextKit.plural({ count: model.behind, one: 'new maocode revision' })}: review them`)
+            .attr('aria-label', `${TextKit.plural({ count: model.behind, one: 'new notrecode revision' })}: review them`)
             .class(styles.chip)
             .on('click', UpdateChipMessage.Clicked())
             .children(h.span.class(styles.icon).attr('aria-hidden', 'true'), `Update · ${model.behind}`),

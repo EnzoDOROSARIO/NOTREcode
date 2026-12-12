@@ -28,7 +28,7 @@ type Namespaces = { readonly [Name in keyof Surfaces]: { readonly [Method in key
 type RegisteredId = Extract<keyof OperationRegistry, string>
 type Registered<K extends RegisteredId> = OperationRegistry[K]
 
-export interface MaocodeClient extends Namespaces {
+export interface NotrecodeClient extends Namespaces {
   readonly channel: 'local' | 'remote'
   /** Who calls run as. Locally this boots the runtime. */
   readonly participant: () => Promise<Participant>
@@ -66,7 +66,7 @@ export const runPromise = <A, E>(effect: Effect.Effect<A, E>, options?: { readon
 const emptyInput = (input: ReadonlyArray<unknown>) => (input.length === 0 || input[0] === undefined ? {} : input[0])
 
 /** Builds the Promise client over either channel; `connect` and `connectLocal` call it. */
-export const makeClient = (connection: Connection): MaocodeClient => {
+export const makeClient = (connection: Connection): NotrecodeClient => {
   const callOperation = <I>(operation: AnyOperation, input: I) => {
     if (isUnaryOperation(operation)) return runPromise(connection.invoke(operation, input))
     if (isStreamingOperation(operation)) return Stream.toAsyncIterable(connection.stream(operation, input))
@@ -103,9 +103,9 @@ export const makeClient = (connection: Connection): MaocodeClient => {
     channel: connection.channel,
     participant: () => runPromise(connection.participant),
     // SAFETY: the overloads are typed views of one implementation that dispatches on a contract object or an id.
-    call: call as MaocodeClient['call'],
+    call: call as NotrecodeClient['call'],
     // SAFETY: as for `call`.
-    stream: stream as MaocodeClient['stream'],
+    stream: stream as NotrecodeClient['stream'],
     chat: (target, text, options = {}) =>
       runPromise(chatEffect(connection, target, text, options), options.signal === undefined ? {} : { signal: options.signal }),
     effect: connection,

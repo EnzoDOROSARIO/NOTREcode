@@ -74,10 +74,10 @@ describe('dev UI source map (V3)', () => {
   })
 
   it('runs in the dev server only, so a production build carries no source path', () => {
-    const plugin = pluginNamed(webViteConfig({ root }), 'maocode:ui-sources')
+    const plugin = pluginNamed(webViteConfig({ root }), 'notrecode:ui-sources')
     assert.isDefined(plugin)
     assert.strictEqual(plugin?.apply, 'serve')
-    assert.isUndefined(pluginNamed(webViteConfig({ root, env: { NOTRECODE_UI_SOURCES: '0' } }), 'maocode:ui-sources'), 'NOTRECODE_UI_SOURCES=0 turns it off')
+    assert.isUndefined(pluginNamed(webViteConfig({ root, env: { NOTRECODE_UI_SOURCES: '0' } }), 'notrecode:ui-sources'), 'NOTRECODE_UI_SOURCES=0 turns it off')
   })
 
   it('resolves a DOM element to its file:line, its component chain and its part', () => {

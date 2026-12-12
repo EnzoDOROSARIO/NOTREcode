@@ -90,7 +90,7 @@ const textPart = (message: Message) => message.parts.flatMap(part => (part._tag 
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-child-settled-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-child-settled-' })
 })
 
 /**

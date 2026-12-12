@@ -11,7 +11,7 @@ import { deviceStore } from './device-store.ts'
 export const KnownKinds = Schema.Record(Schema.String, Schema.Struct({ title: Schema.String, icon: Schema.optionalKey(Schema.String) }))
 type KnownKinds = typeof KnownKinds.Type
 
-const store = deviceStore('maocode.panel-kinds', KnownKinds, {})
+const store = deviceStore('notrecode.panel-kinds', KnownKinds, {})
 
 /** The registry's kinds as this cache keeps them, each under the title it draws (the person's name for it, if any). */
 const of = (kinds: ReadonlyArray<{ readonly id: string; readonly title: string; readonly icon?: string | undefined }>): KnownKinds =>

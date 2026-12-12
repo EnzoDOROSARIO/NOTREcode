@@ -38,7 +38,7 @@ report names it (`darwin arm64`). Everything the check asserts is platform-neutr
 
 `crash-schedule.log`, `FAULTS_RUNS=240`, 1 passing test (`15.5 s`): the property over Effect 4.1's `Arbitrary` — up to
 two crashes, up to three duplicate signals, up to three clock jumps (1 s / 1 h / 1 day), an optional cancel clamped
-before the first jump, and a lease steal — **240 generated schedules from `FAULTS_SEED=maocode-faults-1`**. The normal
+before the first jump, and a lease steal — **240 generated schedules from `FAULTS_SEED=notrecode-faults-1`**. The normal
 suite runs the same seed with `FAULTS_RUNS=8`; `FAULTS_RUNS=300` is the plan's idle-machine run and was not run here.
 
 Both logs are verbatim except for the `Actor durable-run received event "resume" in state … with no matching

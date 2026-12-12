@@ -5,7 +5,7 @@ import { exposeTools } from '@maocode/mcp'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { generateFromClient } from '../src/generate.ts'
-import { connectLocal, type MaocodeClient } from '../src/index.ts'
+import { connectLocal, type NotrecodeClient } from '../src/index.ts'
 import { scratch, scoped } from './harness.ts'
 
 /**
@@ -37,7 +37,7 @@ const notesPlugin = definePlugin({
 })
 
 const consumer = (input: string) =>
-  `import type { MaocodeClient } from '@maocode/sdk/client'\n\ndeclare const client: MaocodeClient\n\nexport const list = () => client.call('notes.list', ${input})\n`
+  `import type { NotrecodeClient } from '@maocode/sdk/client'\n\ndeclare const client: NotrecodeClient\n\nexport const list = () => client.call('notes.list', ${input})\n`
 
 /** A consumer project inside this package, so `@maocode/sdk` and `effect` resolve as they do for a user of the package. */
 const project = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly root: string }) =>
@@ -60,7 +60,7 @@ const project = (options: { readonly fs: FileSystem.FileSystem; readonly path: P
           verbatimModuleSyntax: true,
           types: [],
         },
-        include: ['consumer.ts', 'maocode-operations.ts'],
+        include: ['consumer.ts', 'notrecode-operations.ts'],
       }),
     )
     return directory
@@ -99,7 +99,7 @@ describe('sdk:gen --augment', () => {
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         yield* fs.makeDirectory(root, { recursive: true })
 
-        const client: MaocodeClient = yield* scoped(() => connectLocal({ home: dirs.home, project: null, plugins: [notesPlugin] }))
+        const client: NotrecodeClient = yield* scoped(() => connectLocal({ home: dirs.home, project: null, plugins: [notesPlugin] }))
         // No `--only`: the generator must skip what `@maocode/sdk/registry` already declares, or the consumer's
         // declaration merging fails with TS2430 on the first duplicated id.
         const generated = yield* Effect.promise(() => generateFromClient(client, { mode: 'augment' }))
@@ -112,7 +112,7 @@ describe('sdk:gen --augment', () => {
         assert.include(augment, '"threads.list"', 'the header note lists the skipped ids')
 
         const directory = yield* project({ fs, path, root })
-        yield* fs.writeFileString(path.join(directory, 'maocode-operations.ts'), augment)
+        yield* fs.writeFileString(path.join(directory, 'notrecode-operations.ts'), augment)
 
         yield* writeConsumer(directory, '{ limit: 2 }')
         const good = yield* compile(directory)

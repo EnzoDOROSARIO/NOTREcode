@@ -238,10 +238,10 @@ describe('client identification', () => {
           Effect.provideService(Kernel, kernel),
           Effect.provide(layerStaticTokens(tokens)),
         )
-        const client = yield* connect(server.wsUrl, { token: 'alice-token', client: { kind: 'web', name: 'maocode web' } })
+        const client = yield* connect(server.wsUrl, { token: 'alice-token', client: { kind: 'web', name: 'NOTREcode web' } })
         yield* client.invoke(whoami, {})
         const record = registry.snapshot()[0]
-        assert.deepStrictEqual(record?.client, { kind: 'web', name: 'maocode web' })
+        assert.deepStrictEqual(record?.client, { kind: 'web', name: 'NOTREcode web' })
         assert.strictEqual(record?.transport, 'websocket')
         assert.strictEqual(record?.via, 'token')
         assert.strictEqual(record?.calls, 1)
@@ -258,7 +258,7 @@ describe('http client header', () => {
         HttpClientRequest.bodyText('{}', 'application/json'),
         HttpClientRequest.setHeader('authorization', 'Bearer alice-token'),
       )
-      const sent = options.header === undefined ? request : HttpClientRequest.setHeader(request, 'x-maocode-client', options.header)
+      const sent = options.header === undefined ? request : HttpClientRequest.setHeader(request, 'x-notrecode-client', options.header)
       const response = yield* client.execute(sent)
       assert.strictEqual(response.status, 200)
     }).pipe(Effect.orDie)

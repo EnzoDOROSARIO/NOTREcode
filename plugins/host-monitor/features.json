@@ -4,14 +4,14 @@
     {
       "id": "metrics",
       "title": "Read the machine",
-      "summary": "CPU, memory, load, disk and network with their history, and what maocode causes, per owner.",
+      "summary": "CPU, memory, load, disk and network with their history, and what notrecode causes, per owner.",
       "surfaces": ["cli", "agent", "server"],
       "operations": ["host.metrics", "peers.host.metrics"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/host-monitor/test/host-monitor.test.ts",
-          "test": "reads this machine and names the process running the kernel as the maocode server"
+          "test": "reads this machine and names the process running the kernel as the NOTREcode server"
         },
         {
           "kind": "unit",
@@ -29,7 +29,7 @@
     },
     {
       "id": "processes",
-      "title": "Processes with their maocode owner",
+      "title": "Processes with their notrecode owner",
       "summary": "Every process with CPU, memory and CPU time, naming the server, supervisor, supervised process and thread, harness CLI, test run or worker that owns it.",
       "surfaces": ["cli", "agent", "server"],
       "operations": ["host.processes", "peers.host.processes"],
@@ -55,8 +55,8 @@
     },
     {
       "id": "kill",
-      "title": "End a process maocode owns",
-      "summary": "A person ends one process maocode started, after a confirm; the server, the supervisor and the person's own processes are refused.",
+      "title": "End a process notrecode owns",
+      "summary": "A person ends one process notrecode started, after a confirm; the server, the supervisor and the person's own processes are refused.",
       "surfaces": ["cli", "server", "web"],
       "operations": ["host.kill"],
       "proof": [
@@ -87,14 +87,14 @@
     {
       "id": "panel",
       "title": "Host panel",
-      "summary": "Tiles with live history for CPU, memory, load, disk and network, maocode's usage per owner, and a sortable, filterable process table, on desktop and phone.",
+      "summary": "Tiles with live history for CPU, memory, load, disk and network, notrecode's usage per owner, and a sortable, filterable process table, on desktop and phone.",
       "surfaces": ["web"],
       "operations": ["host.metrics", "host.processes", "host.kill"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/host-monitor/test/ui.effect.test.ts",
-          "test": "scene: five tiles over their history, what maocode causes, and the processes with their owners"
+          "test": "scene: five tiles over their history, what notrecode causes, and the processes with their owners"
         },
         {
           "kind": "screenshot",

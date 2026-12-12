@@ -8,14 +8,14 @@ export const copyUrlCommand = {
   _tag: 'PageCommand',
   plugin: 'web-app',
   id: 'page.webapp.copyurl',
-  title: 'Copy the maocode URL',
+  title: 'Copy the NOTREcode URL',
   description: "Puts this server's address (`runtime.info` server.url) on the page's clipboard, for an agent or another machine to reach it.",
   // An empty Struct's JSON Schema is `{ not: null }`, which the page cannot read back: the object is spelled out.
   input: { type: 'object', properties: {}, additionalProperties: false },
   authority: 'human',
   readOnly: true,
   run: { _tag: 'Copy', operation: 'runtime.info', input: {}, field: 'server.url' },
-  palette: [{ label: 'Copy the maocode URL', keywords: 'link address share agents server', input: {} }],
+  palette: [{ label: 'Copy the NOTREcode URL', keywords: 'link address share agents server', input: {} }],
 } satisfies UiContribution
 
 /**
@@ -27,7 +27,7 @@ export const copyUrlLauncher = {
   plugin: 'web-app',
   slot: 'shell.rail-foot',
   id: 'copy-url',
-  title: 'Copy the maocode URL',
+  title: 'Copy the NOTREcode URL',
   icon: 'link',
   rank: 540,
   source: { _tag: 'Island', module: '@maocode/web-app/ui/copy-url' },

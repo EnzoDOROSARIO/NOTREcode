@@ -24,32 +24,38 @@ const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => (
 })
 
 const items: ReadonlyArray<Leftover> = [
-  leftover({ id: 'workspace:t1', title: 'agent-web-ux-r84', path: '/dev/maocode-threads/agent-web-ux-r84', project: '/dev/maocode', sizeBytes: 2_400_000_000 }),
   leftover({
-    id: 'jj-workspace:/dev/maocode|agent-x',
+    id: 'workspace:t1',
+    title: 'agent-web-ux-r84',
+    path: '/dev/notrecode-threads/agent-web-ux-r84',
+    project: '/dev/notrecode',
+    sizeBytes: 2_400_000_000,
+  }),
+  leftover({
+    id: 'jj-workspace:/dev/notrecode|agent-x',
     kind: 'jj-workspace',
     title: 'agent-x',
-    path: '/dev/maocode/.jj-workspaces/agent-x',
-    project: '/dev/maocode',
+    path: '/dev/notrecode/.jj-workspaces/agent-x',
+    project: '/dev/notrecode',
     commits: 2,
     removable: false,
     blocker: 'Land its changes first.',
     sizeBytes: 1_200_000_000,
   }),
   leftover({
-    id: 'jj-workspace:/dev/maocode|agent-y',
+    id: 'jj-workspace:/dev/notrecode|agent-y',
     kind: 'jj-workspace',
     title: 'agent-y',
-    path: '/dev/maocode/.jj-workspaces/agent-y',
-    project: '/dev/maocode',
+    path: '/dev/notrecode/.jj-workspaces/agent-y',
+    project: '/dev/notrecode',
     ignoredFiles: 1,
     sizeBytes: 860_000_000,
   }),
   leftover({
     id: 'workspace:t3',
     title: 'agent-busy',
-    path: '/dev/maocode-threads/agent-busy',
-    project: '/dev/maocode',
+    path: '/dev/notrecode-threads/agent-busy',
+    project: '/dev/notrecode',
     inUse: { by: 'node', pid: 4321 },
     sizeBytes: 1_800_000_000,
   }),
@@ -73,8 +79,8 @@ const detail = {
   output: {
     details: [
       {
-        id: 'jj-workspace:/dev/maocode|agent-x',
-        path: '/dev/maocode/.jj-workspaces/agent-x',
+        id: 'jj-workspace:/dev/notrecode|agent-x',
+        path: '/dev/notrecode/.jj-workspaces/agent-x',
         target: 'leftovers/agent-x',
         commits: [
           {
@@ -119,7 +125,7 @@ const preview = {
       {
         id: 'workspace:t1',
         title: 'agent-web-ux-r84',
-        path: '/dev/maocode-threads/agent-web-ux-r84',
+        path: '/dev/notrecode-threads/agent-web-ux-r84',
         outcome: 'will',
         commits: 0,
         files: 0,
@@ -127,9 +133,9 @@ const preview = {
         note: null,
       },
       {
-        id: 'jj-workspace:/dev/maocode|agent-x',
+        id: 'jj-workspace:/dev/notrecode|agent-x',
         title: 'agent-x',
-        path: '/dev/maocode/.jj-workspaces/agent-x',
+        path: '/dev/notrecode/.jj-workspaces/agent-x',
         outcome: 'blocked',
         commits: 2,
         files: 0,

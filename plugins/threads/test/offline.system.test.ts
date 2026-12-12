@@ -114,7 +114,7 @@ describe.skipIf(unavailable !== undefined)(
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const entryPath = yield* path.fromFileUrl(entry)
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-offline-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-offline-' })
           const first = path.join(home, 'turns.json')
           const second = path.join(home, 'turns-again.json')
           yield* fs.writeFileString(first, JSON.stringify([{ text: ['offline answer'] }]))

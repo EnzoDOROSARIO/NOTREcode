@@ -7,7 +7,7 @@ import { Configure, Copy, CopyUrlMessage, CopyUrlNoDeps, ReadUrl, Settle } from 
 
 const url = 'http://192.168.1.44:7340'
 
-describe('Copy the maocode URL', () => {
+describe('Copy the NOTREcode URL', () => {
   it('the rail foot link (DSH’s Copy URL for agents) is the plugin’s island, right before the QR; the palette keeps its Copy command', () => {
     assert.deepStrictEqual(copyUrlLauncher.source, { _tag: 'Island', module: '@maocode/web-app/ui/copy-url' })
     assert.strictEqual(copyUrlLauncher.slot, 'shell.rail-foot')
@@ -25,7 +25,7 @@ describe('Copy the maocode URL', () => {
       s.resolve(Configure, CopyUrlMessage.Configured({ compact: true }))
         .resolve(ReadUrl, CopyUrlMessage.Read({ url }))
         .expect(Locator.attr('data-copy-url', 'idle'))
-        .toHaveAttribute('aria-label', 'Copy the maocode URL')
+        .toHaveAttribute('aria-label', 'Copy the NOTREcode URL')
         .click(Locator.attr('id', 'copy-url'))
         .expectExact(Copy.make({ url }))
         .resolve(Copy, CopyUrlMessage.Copied({ ok: true, url }))
@@ -44,7 +44,7 @@ describe('Copy the maocode URL', () => {
       s.resolve(Configure, CopyUrlMessage.Configured({ compact: false }))
         .resolve(ReadUrl, CopyUrlMessage.Read({ url }))
         .expect(Locator.attr('id', 'copy-url'))
-        .toHaveText('Copy the maocode URL')
+        .toHaveText('Copy the NOTREcode URL')
         .click(Locator.attr('id', 'copy-url'))
         .resolve(Copy, CopyUrlMessage.Copied({ ok: true, url }))
         .expect(Locator.attr('id', 'copy-url'))

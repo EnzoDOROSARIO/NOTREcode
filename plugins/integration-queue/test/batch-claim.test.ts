@@ -58,7 +58,7 @@ describe('integration queue claim batches', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-claims-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-claims-' })
         const filename = path.join(directory, 'integrations.db')
         const target = 'project#main'
         yield* withConnection(filename, winner =>

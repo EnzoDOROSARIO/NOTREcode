@@ -7,7 +7,7 @@ import { SceneRenderer } from './render.ts'
 /**
  * The scene worker: owns the backdrop canvas (transferred from the page) and draws the compiled scene on it at the
  * display's frame rate, capped by `sceneFrameRate`. The page only tells it what to draw, the view, and whether to run,
- * so a busy page never makes the scene stutter and the scene never takes the page's main thread. maocode adds
+ * so a busy page never makes the scene stutter and the scene never takes the page's main thread. notrecode adds
  * `AdaptiveResolution`: frames that stay over budget draw on a smaller canvas, which the page scales to fill.
  */
 declare const self: DedicatedWorkerGlobalScope

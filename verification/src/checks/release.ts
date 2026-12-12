@@ -79,8 +79,8 @@ export const foreignBinaries: Check = {
     Effect.gen(function* () {
       const path = yield* Path.Path
       const fs = yield* FileSystem.FileSystem
-      const home = yield* Commands.tempDirectory('maocode-foreign-home-')
-      const out = path.join(yield* Commands.tempDirectory('maocode-foreign-dist-'), 'dist')
+      const home = yield* Commands.tempDirectory('notrecode-foreign-home-')
+      const out = path.join(yield* Commands.tempDirectory('notrecode-foreign-dist-'), 'dist')
       const expected = ReleaseBinaries.versionOf(
         yield* Commands.asCheck(fs.readFileString(path.join(context.repoRoot, 'apps', 'cli', 'src', 'version.ts')), 'could not read apps/cli/src/version.ts'),
       )

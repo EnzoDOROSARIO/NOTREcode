@@ -43,7 +43,7 @@ export interface ConfigStoreShape {
   readonly remove: (target: ConfigTarget) => Effect.Effect<void, ConfigStoreFailure>
 }
 
-export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>()('maocode/runtime/ConfigStore') {}
+export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>()('notrecode/runtime/ConfigStore') {}
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 

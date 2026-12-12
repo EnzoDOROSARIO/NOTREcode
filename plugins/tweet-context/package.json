@@ -17,7 +17,7 @@
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "tweet-context",
     "name": "Tweet context",
     "description": "tweets.context (a public X post with its photos, quote, same-author thread and sampled video frames) and animations.frames (the timing and key frames of a local video or GIF), with images stored as artifacts for vision models.",

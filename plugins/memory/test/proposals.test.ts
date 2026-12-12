@@ -27,7 +27,7 @@ describe('memory.archive and memory.unarchive', () => {
       assert.strictEqual(archived?.archiveReason, 'The gateway was retired.')
 
       assert.deepStrictEqual(yield* kernel.invoke(memorySearch, { query: 'gateway' }), [], 'retrieval skips an archived note')
-      assert.strictEqual((yield* kernel.invoke(memoryDigest, { project: 'maocode' })).notes, 0, 'the digest skips it too')
+      assert.strictEqual((yield* kernel.invoke(memoryDigest, { project: 'notrecode' })).notes, 0, 'the digest skips it too')
       assert.deepStrictEqual(yield* kernel.invoke(memoryList, {}), [], 'the default list shows active notes')
       assert.deepStrictEqual(
         (yield* kernel.invoke(memoryList, { status: 'archived' })).map(listed => listed.id),
@@ -95,7 +95,7 @@ describe('memory proposals', () => {
       // The CLI's --yes sends `all` with every call: picked items still win over it.
       const applied = yield* kernel
         .invoke(memoryApply, { proposal: proposal.id, items: [first.id, second.id], all: true })
-        .pipe(withInvocation(alice('maocode')))
+        .pipe(withInvocation(alice('notrecode')))
       assert.strictEqual(applied.applied, 2)
       assert.deepStrictEqual(
         applied.proposal.items.map(item => item.state),

@@ -132,7 +132,7 @@ const ok = (ran: Ran) => (ran.code === 0 ? Effect.succeed(ran) : Effect.die(new 
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-k29-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-k29-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
@@ -177,7 +177,7 @@ describe('a reference task on the real CLI', () => {
         const context = yield* json(Context)(
           (yield* ok(yield* notre(home, ['ops', 'run', 'agent.context', JSON.stringify({ threadId: thread.id }), '--json']))).stdout,
         )
-        assert.include(context.instructions, `maocode:references/${thread.id}`, 'the reference document is in the thread’s instructions')
+        assert.include(context.instructions, `notrecode:references/${thread.id}`, 'the reference document is in the thread’s instructions')
         assert.include(context.system, `- api-note: ${reference.path} — the partner API note`, 'the agent finds the note by the path it was attached with')
         assert.notInclude(context.system, 'retry_count', 'the prompt names where to read, not what the note says')
 

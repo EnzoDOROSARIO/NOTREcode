@@ -67,7 +67,7 @@ A `SlotItem` in `thread.header.actions` (`contributeUi`), source `ui/watching.js
 
 ## Where an agent comes from (owner round 41)
 
-An agent is not just a name: its avatars' hover card, the "Following <agent>" tag (the shell's follow frame and the replay scrubber) and every row of the people list read `maocode · on mac-1 · alex` — the agent, the machine that runs it, and the person whose installation it works for. That is `Watcher.origin`, answered by every presence view.
+An agent is not just a name: its avatars' hover card, the "Following <agent>" tag (the shell's follow frame and the replay scrubber) and every row of the people list read `notrecode · on mac-1 · alex` — the agent, the machine that runs it, and the person whose installation it works for. That is `Watcher.origin`, answered by every presence view.
 
 | Fact      | Where it comes from                                                                                                                                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -94,4 +94,4 @@ Browser proof: [`apps/web/test/presence.system.test.ts`](../../apps/web/test/pre
 
 1. 2026-11-25: contracts, lease store, plugin, exposures, chip module, runtime built-in (on by default), 10 tests green.
 2. 2026-11-25 (round 2): `presence.list` folds the threads plugin's `messages.watch` subscribers and answers `attended`/`unattended`; `presence.get` unexposed (runtime `@default` lists `presence.list` in its place, harness exposure Internal); the chip leaves on hide/unload and watches again on show; 13 tests.
-3. Owner round 41: `Watcher.origin` (machine + owner, `you` for the reader's own), recorded per lease (`host`, `owner` columns, migration 005) and read from a run's own record; the chip names an agent `maocode · on mac-1 · alex` in its hover card, its people list and the follow tag. `presence.test.ts` (2) and `watching-ui.test.ts` (4) prove it.
+3. Owner round 41: `Watcher.origin` (machine + owner, `you` for the reader's own), recorded per lease (`host`, `owner` columns, migration 005) and read from a run's own record; the chip names an agent `notrecode · on mac-1 · alex` in its hover card, its people list and the follow tag. `presence.test.ts` (2) and `watching-ui.test.ts` (4) prove it.

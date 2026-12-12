@@ -263,7 +263,7 @@ const sendDrop = (options: DropSendOptions) =>
         if (found.key === null)
           return yield* failure(
             `${chosen.label} has no key for a secret`,
-            'Open maocode once on that device so it registers a key, then retry; a text or a file always goes through.',
+            'Open NOTREcode once on that device so it registers a key, then retry; a text or a file always goes through.',
           )
         // The row id and expiry are chosen here so the sealed header carries them: the server keeps a box it cannot open.
         dropId = `drp_${dropsBase32(crypto.getRandomValues(new Uint8Array(16)))}`

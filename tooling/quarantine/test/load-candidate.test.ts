@@ -198,7 +198,7 @@ const written = (text: string) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectory({ prefix: 'maocode-load-candidate-' })
+      const directory = yield* fs.makeTempDirectory({ prefix: 'notrecode-load-candidate-' })
       const file = path.join(directory, 'receipt.json')
       yield* fs.writeFileString(file, text)
       return { directory, file }

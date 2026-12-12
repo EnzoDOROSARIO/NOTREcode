@@ -127,7 +127,7 @@ describe('questions: links (op 5)', () => {
         const thread = yield* createThread(kernel)
         const { asking, question } = yield* asked(kernel, thread.id, 'Keep the old API?', 'run-api')
         const cases = [
-          { kind: 'commit' as const, value: 'https://github.com/maocode/maocode/pull/412', says: 'at least 4 letters or digits' },
+          { kind: 'commit' as const, value: 'https://github.com/notrecode/notrecode/pull/412', says: 'at least 4 letters or digits' },
           { kind: 'pr' as const, value: '#412', says: 'change-request number' },
           { kind: 'plan' as const, value: 'plans/work', says: 'plans/<file>.md' },
           { kind: 'check' as const, value: '^WH30', says: 'letters, digits' },

@@ -25,7 +25,7 @@ const round = (value: number) => Math.round(value * 1000) / 1000
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-preset-bench-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-preset-bench-' })
   const directory = path.join(home, 'agents')
   yield* fs.makeDirectory(directory, { recursive: true })
   const instructions = 'Read the changelog first. '.repeat(40)

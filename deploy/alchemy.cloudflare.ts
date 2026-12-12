@@ -5,14 +5,14 @@ import { keepSideEffects } from './src/bundle.ts'
 
 /**
  * Cloudflare profile: one async Worker routes every installation to its own `ThreadsObject` Durable Object, which hosts
- * the maocode kernel with the threads plugin on the object's SQLite database and serves the transport over Fetch.
+ * the NOTREcode kernel with the threads plugin on the object's SQLite database and serves the transport over Fetch.
  *
  * `main` is a plain module (no Alchemy imports at runtime), so the same file is bundled by `src/build-worker.ts` for the
  * local workerd test. `build.input.treeshake` mirrors that build: without it the transport barrel keeps `node:http`.
  *
  * Nothing here runs against a real account without credentials. See README.md for the exact commands.
  */
-const ThreadsWorker = Cloudflare.Worker('MaocodeThreads', {
+const ThreadsWorker = Cloudflare.Worker('NotrecodeThreads', {
   main: './src/worker.ts',
   compatibility: { date: '2026-11-01' },
   build: { input: { treeshake: { moduleSideEffects: keepSideEffects } } },
@@ -27,7 +27,7 @@ const ThreadsWorker = Cloudflare.Worker('MaocodeThreads', {
 })
 
 export default Alchemy.Stack(
-  'maocode-cloudflare',
+  'notrecode-cloudflare',
   { providers: Cloudflare.providers(), state: Cloudflare.state() },
   Effect.gen(function* () {
     const worker = yield* ThreadsWorker

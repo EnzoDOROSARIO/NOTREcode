@@ -146,7 +146,7 @@ describe('animations.frames', () => {
       const dir = yield* scratch
       const fs = yield* FileSystem.FileSystem
       yield* fs.writeFileString(dir.file('clip.gif'), 'GIF89a')
-      const kernel = yield* tweetKernel({ scratch: dir, plugin: { config: { ffmpeg: ['maocode-test-no-such-ffmpeg'] } } })
+      const kernel = yield* tweetKernel({ scratch: dir, plugin: { config: { ffmpeg: ['notrecode-test-no-such-ffmpeg'] } } })
       const missing = failureOf(yield* Effect.exit(kernel.invoke(animationsFrames, { path: dir.file('clip.gif') })))
       assert.deepInclude(missing, { _tag: 'AnimationFramesFailed', reason: 'ffmpeg-missing' })
       assert.include(missing._tag === 'AnimationFramesFailed' ? missing.hint : '', '["comma","ffmpeg"]')

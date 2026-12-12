@@ -125,7 +125,7 @@ const overlaps = (diagnostic: RawDiagnostic, range: ReturnType<typeof rangeOf>):
 
 /** A decoded action that cannot be applied, with the reason the server gave (a command is never executed). */
 const blockedReason = (action: CodeAction): string | undefined => {
-  if (action.command !== undefined) return 'runs a server command that maocode does not execute'
+  if (action.command !== undefined) return 'runs a server command that notrecode does not execute'
   if (action.disabled !== undefined) return action.disabled.reason
   return undefined
 }
@@ -420,7 +420,7 @@ export class Refactor {
         changes: [],
         fullFile: new Set(),
       })
-      if (isCommand(value)) return notApplicable('runs a server command that maocode does not execute', null, false)
+      if (isCommand(value)) return notApplicable('runs a server command that notrecode does not execute', null, false)
       const kind = value.kind ?? null
       const preferred = value.isPreferred === true
       const blocked = blockedReason(value)

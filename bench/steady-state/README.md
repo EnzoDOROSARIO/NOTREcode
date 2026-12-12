@@ -1,6 +1,6 @@
 # Steady-state benches
 
-What maocode costs while it runs, not while it starts: long streamed turns, hot reloads, long threads. Each script
+What notrecode costs while it runs, not while it starts: long streamed turns, hot reloads, long threads. Each script
 prints one JSON line and never asserts on time; a regression test beside the fixed code holds what a test can hold.
 
 ```sh

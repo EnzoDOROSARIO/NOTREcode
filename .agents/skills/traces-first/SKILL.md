@@ -17,7 +17,7 @@ a span name is a string in the code that owns it. Read the trace before guessing
 Tracing ships off (`plugins.builtin.tracing.enabled`). An empty list means nothing was recorded, not that nothing was
 slow. The settings and retention are in [the tracing doc](../../../docs/catalog/tracing.md); do not enable tracing or
 restart the app behind the user's back. To reproduce a slow path, use the scripted scratch instance of
-[verify-maocode](../verify-maocode/SKILL.md) instead of the live home.
+[verify-notrecode](../verify-notrecode/SKILL.md) instead of the live home.
 
 ## 1. Find the trace
 
@@ -67,7 +67,7 @@ Search the exact string; a span name is a literal in the plugin that owns it.
 1. No span covers the slow part: that work is missing a span. Add one at the work-unit boundary the next time that
    code changes (identities and counts only, per [AGENTS.md](../../../AGENTS.md) "Writing plugins"), with a test that
    would fail without it — never add a span to every call "just in case".
-2. Browser time (render, long tasks, a slow chunk) has no spans: prove it with [verify-maocode](../verify-maocode/SKILL.md)
+2. Browser time (render, long tasks, a slow chunk) has no spans: prove it with [verify-notrecode](../verify-notrecode/SKILL.md)
    and the shared `performance-optimization` measurement loop.
 3. Tokens and cost over days: `notre usage report`, not traces; the trace store is retention-bounded.
 4. A refusal with no failure: `notre ops run decisions.recent` lists guard verdicts. A `✗` with no refusal is a real

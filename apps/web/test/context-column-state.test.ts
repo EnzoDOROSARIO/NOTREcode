@@ -13,11 +13,11 @@ describe('the context column on this device', () => {
   })
 
   it('reads what this browser kept, and the default for nothing or a value that is not ours', () => {
-    globalThis.localStorage.removeItem('maocode.context-column')
+    globalThis.localStorage.removeItem('notrecode.context-column')
     assert.deepStrictEqual(readContextColumn(), contextColumnDefault)
-    globalThis.localStorage.setItem('maocode.context-column', JSON.stringify({ open: false, folded: ['delegation.subagents'] }))
+    globalThis.localStorage.setItem('notrecode.context-column', JSON.stringify({ open: false, folded: ['delegation.subagents'] }))
     assert.deepStrictEqual(readContextColumn(), { open: false, folded: ['delegation.subagents'] })
-    globalThis.localStorage.setItem('maocode.context-column', '{"open":"yes"}')
+    globalThis.localStorage.setItem('notrecode.context-column', '{"open":"yes"}')
     assert.deepStrictEqual(readContextColumn(), contextColumnDefault)
   })
 })

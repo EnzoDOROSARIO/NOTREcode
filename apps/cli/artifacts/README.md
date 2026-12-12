@@ -3,7 +3,7 @@
 Every user-visible feature ships with proof. For the CLI that proof is a plain-text transcript in this directory: the
 command a person types, and exactly what `notre` printed beneath it. The transcripts are the evidence the plans, READMEs
 and the feature map
-([`.agents/skills/verify-maocode/references/feature-map.md`](../../../.agents/skills/verify-maocode/references/feature-map.md))
+([`.agents/skills/verify-notrecode/references/feature-map.md`](../../../.agents/skills/verify-notrecode/references/feature-map.md))
 link to.
 
 ## Format

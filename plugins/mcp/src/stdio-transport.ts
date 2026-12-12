@@ -110,7 +110,7 @@ export const stdioTransport = Effect.fn('mcp stdio connect')(function* (options:
   return {
     transport,
     notifications,
-    request: (method, params) => exchange({ jsonrpc: '2.0', id: `maocode-${nextRawId++}`, method, params }),
+    request: (method, params) => exchange({ jsonrpc: '2.0', id: `notrecode-${nextRawId++}`, method, params }),
     closed: Deferred.await(closed).pipe(
       Effect.flip,
       Effect.map(error => error.message),

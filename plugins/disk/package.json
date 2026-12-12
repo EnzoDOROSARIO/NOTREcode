@@ -29,7 +29,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "disk"
   }
 }

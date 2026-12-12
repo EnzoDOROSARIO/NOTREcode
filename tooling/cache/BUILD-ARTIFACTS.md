@@ -25,7 +25,7 @@ A built directory is not one document, so it travels the REAPI way — an action
 3. The wire is the existing Turborepo `/v8/artifacts/:hash` API in front of R2 — no new service, no new credential type.
    Manifests are stored under `bundle-v1-<lane>-<hex>` and blobs by digest, so an artifact never collides with a verdict.
 
-Everything lives in a distinct namespace: `<NOTRECODE_CACHE_DIR>/bundle` (`~/.cache/maocode/task-cache/bundle` by default),
+Everything lives in a distinct namespace: `<NOTRECODE_CACHE_DIR>/bundle` (`~/.cache/notrecode/task-cache/bundle` by default),
 manifests under `<aa>/<key>.json` and blobs under `blobs/<aa>/<digest>.bin`, or the remote the task cache already reads.
 
 ## The key

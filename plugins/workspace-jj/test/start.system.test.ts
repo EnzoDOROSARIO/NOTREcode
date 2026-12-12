@@ -32,9 +32,9 @@ describe.concurrent('new-thread start options', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-git-' })
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-git-' })
         yield* initGitRepo(gitRoot)
-        const plain = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-plain-' })
+        const plain = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-plain-' })
         const kernel = yield* autoWorkspaceKernel()
         const git = yield* kernel.invoke(workspacesStartOptions, { project: gitRoot })
         assert.strictEqual(git.vcs, 'git')
@@ -57,7 +57,7 @@ describe.concurrent('new-thread start options', () => {
       Effect.gen(function* () {
         const { root, jj } = yield* initRepo
         const fs = yield* FileSystem.FileSystem
-        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-remote-' })
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-remote-' })
         const { git } = yield* initGitRepo(`${remote}/seed`)
         yield* git.text(['init', '--bare', `${remote}/origin.git`], { cwd: remote })
         yield* jj.text(['git', 'remote', 'add', 'origin', `${remote}/origin.git`], { cwd: root })
@@ -94,7 +94,7 @@ describe.concurrent('new-thread start options', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-git-' })
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-git-' })
         const { git } = yield* initGitRepo(gitRoot)
         yield* git.text(['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: gitRoot })
         const tree = `${gitRoot}-trees/fix`
@@ -134,7 +134,7 @@ describe.concurrent('new-thread start options', () => {
         assert.notStrictEqual(started.workspace.path, root)
         assert.isTrue(yield* fs.exists(`${started.workspace.path}/README.md`), 'the workspace is a checkout of the project')
         // A git thread branch is the thread's own, never a base the next thread is offered.
-        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-git-' })
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-git-' })
         yield* initGitRepo(gitRoot)
         yield* Effect.addFinalizer(() => fs.remove(`${gitRoot}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
         yield* kernel.invoke(workspacesStartThread, { title: 'In git', project: gitRoot })
@@ -151,7 +151,7 @@ describe.concurrent('new-thread start options', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const plain = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-plain-' })
+        const plain = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-plain-' })
         const kernel = yield* autoWorkspaceKernel()
         const exit = yield* Effect.exit(kernel.invoke(workspacesStartThread, { title: 'Nowhere', project: plain }))
         assert.isTrue(Exit.isFailure(exit))

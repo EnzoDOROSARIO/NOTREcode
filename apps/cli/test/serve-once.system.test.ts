@@ -25,7 +25,7 @@ describe('notre serve: a home that already serves', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const script = yield* path.fromFileUrl(main)
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-once-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-once-' })
         const home = path.join(root, 'home')
         const other = path.join(root, 'other')
         // HOME is the scratch root: the default `~/.notrecode` is never the developer's own installation.

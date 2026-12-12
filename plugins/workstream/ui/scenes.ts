@@ -13,8 +13,8 @@ const at = 1_796_490_000_000
 const hour = 3_600_000
 
 const row = (over: Partial<Omit<BoardRow, 'title' | 'label' | 'note'>> & Pick<BoardRow, 'id' | 'text' | 'stage' | 'stageText' | 'mark'>): BoardRow => ({
-  key: `/dev/maocode:${over.id}`,
-  project: '/dev/maocode',
+  key: `/dev/notrecode:${over.id}`,
+  project: '/dev/notrecode',
   kind: 'item',
   state: 'open',
   workstream: { id: 'ws000001', title: 'Files panel' },
@@ -108,14 +108,14 @@ const rows: ReadonlyArray<BoardRow> = [
 
 const populated: BoardView = {
   projects: [
-    { root: '/dev/maocode', name: 'maocode', error: null },
+    { root: '/dev/notrecode', name: 'notrecode', error: null },
     { root: '/dev/site', name: 'site', error: null },
   ],
   rows,
   groups: WorkstreamBoard.groups(rows),
   changelog: [
     {
-      project: '/dev/maocode',
+      project: '/dev/notrecode',
       commit: 'aaaaaaaa1111',
       title: 'feat(files): keep highlighted lines lit',
       area: 'Files',
@@ -123,7 +123,7 @@ const populated: BoardView = {
       lines: ['Highlighted lines stay lit while you scroll'],
     },
     {
-      project: '/dev/maocode',
+      project: '/dev/notrecode',
       commit: 'cccccccc1111',
       title: 'feat(files): reveal a file in Finder',
       area: 'Files',
@@ -131,7 +131,7 @@ const populated: BoardView = {
       lines: ['Reveal a file in Finder from its row', "Copy a file's path"],
     },
     {
-      project: '/dev/maocode',
+      project: '/dev/notrecode',
       commit: 'eeeeeeee1111',
       title: 'feat(composer): keep pictures with the draft',
       area: 'Composer',
@@ -144,7 +144,7 @@ const populated: BoardView = {
 }
 
 const empty: BoardView = {
-  projects: [{ root: '/dev/maocode', name: 'maocode', error: null }],
+  projects: [{ root: '/dev/notrecode', name: 'notrecode', error: null }],
   rows: [],
   groups: [],
   changelog: [],

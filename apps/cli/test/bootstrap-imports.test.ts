@@ -56,16 +56,16 @@ const crossings = (root: string, files: Effect.Effect<ReadonlyArray<SourceFile>,
 
 /** The `entries` record of one plugin's manifest: the modules a host may load from it by name. */
 const Manifest = Schema.fromJsonString(
-  Schema.Struct({ maocode: Schema.optionalKey(Schema.Struct({ entries: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })) }),
+  Schema.Struct({ notrecode: Schema.optionalKey(Schema.Struct({ entries: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })) }),
 )
 
-/** Every `maocode.entries` row the workspace's plugins declare: what the generated table must hold, and no more. */
+/** Every `notrecode.entries` row the workspace's plugins declare: what the generated table must hold, and no more. */
 const declaredEntries = (root: string) =>
   Effect.gen(function* () {
     const plugins = yield* CompositionWorkspace.packages(root)
     const manifests = yield* Effect.forEach(plugins, plugin => read(root, `${plugin.directory}/package.json`), { concurrency: 'unbounded' })
     return manifests.flatMap(manifest =>
-      Object.entries(Schema.decodeUnknownSync(Manifest)(manifest.text).maocode?.entries ?? {}).map(([name, module]) => ({
+      Object.entries(Schema.decodeUnknownSync(Manifest)(manifest.text).notrecode?.entries ?? {}).map(([name, module]) => ({
         file: manifest.path,
         name,
         module,

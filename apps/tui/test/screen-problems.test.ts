@@ -83,7 +83,7 @@ describe('the problems screen', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const home = yield* scratchHome(config)
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-problems-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-problems-' })
         yield* fs.makeDirectory(path.join(root, 'src', 'lib'), { recursive: true })
 
         const connection = localConnection({
@@ -171,7 +171,7 @@ describe('the problems screen', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const home = yield* scratchHome(config)
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-problems-quiet-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-problems-quiet-' })
         yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
 
         // Its one write comes back clean, so the screen has a file and nothing to report in it.

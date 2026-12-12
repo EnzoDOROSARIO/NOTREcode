@@ -154,7 +154,7 @@ export interface Reviewed {
 const worktree = (revision: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-' })
     yield* git(repository, ['worktree', 'add', '--detach', root, revision])
     yield* Effect.addFinalizer(() =>
       git(repository, ['worktree', 'remove', '--force', root]).pipe(Effect.andThen(git(repository, ['worktree', 'prune'])), Effect.ignore),
@@ -240,7 +240,7 @@ const contextOf = (input: {
 }) =>
   ({
     cwd: input.machine.root,
-    stores: [Stores.localStore(input.machine.store), Stores.httpStore({ url: input.url, token: input.token, team: 'maocode', canWrite: true })],
+    stores: [Stores.localStore(input.machine.store), Stores.httpStore({ url: input.url, token: input.token, team: 'notrecode', canWrite: true })],
     trust: 'signed',
     trusted: input.trusted,
     signer: input.machine.key.signer,
@@ -326,7 +326,7 @@ describe('a worker holding a reviewed checkout', () => {
           assert.strictEqual(stale.code, 8, 'a SHA this checkout is not at is refused before anything runs')
           assert.include(stale.stderr, 'f'.repeat(40))
           // A dirty tree is refused on a fixture, where the fixture gate's marker proves no process started.
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-d-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-d-' })
           const key = yield* machineKey({ name: 'vibe-linux-d', home })
           const reviewed = yield* review({
             base: head,
@@ -361,7 +361,7 @@ describe('a worker holding a reviewed checkout', () => {
           const base = yield* (yield* Host).env
           const writeToken = 'worker-token-91bd'
           const ownerToken = 'owner-token-5c02'
-          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-cache-' })
+          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-cache-' })
           const home = path.join(installation, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(
@@ -392,8 +392,8 @@ describe('a worker holding a reviewed checkout', () => {
             const runtime = yield* Runtime
             const running = Option.getOrThrow(runtime.server)
             // Two machines, one reviewed pin, two enrolled scratch keys, two local stores, one coordinator.
-            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-a-' })
-            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-b-' })
+            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-a-' })
+            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-b-' })
             const keyA = yield* machineKey({ name: 'vibe-linux-a', home: homeA })
             const keyB = yield* machineKey({ name: 'vibe-linux-b', home: homeB })
             const enrolled = [keyA, keyB].map(machine => ({ name: machine.name, publicKey: machine.publicKey }))
@@ -478,7 +478,7 @@ describe('a worker holding a reviewed checkout', () => {
           const path = yield* Path.Path
           const base = yield* (yield* Host).env
           const writeToken = 'worker-token-4e17'
-          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-gate-' })
+          const installation = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-gate-' })
           const home = path.join(installation, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(
@@ -503,8 +503,8 @@ describe('a worker holding a reviewed checkout', () => {
           yield* Effect.gen(function* () {
             const runtime = yield* Runtime
             const running = Option.getOrThrow(runtime.server)
-            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-a-' })
-            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-b-' })
+            const homeA = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-a-' })
+            const homeB = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-b-' })
             const keyA = yield* machineKey({ name: 'vibe-linux-a', home: homeA })
             const keyB = yield* machineKey({ name: 'vibe-linux-b', home: homeB })
             const enrolled = [keyA, keyB].map(machine => ({ name: machine.name, publicKey: machine.publicKey }))
@@ -556,7 +556,7 @@ describe('a unit run nothing proved', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vibe-linux-u-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vibe-linux-u-' })
           const key = yield* machineKey({ name: 'vibe-linux-u', home })
           const reviewed = yield* review({
             base: (yield* git(repository, ['rev-parse', 'HEAD'])).stdout.trim(),

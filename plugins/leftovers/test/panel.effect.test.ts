@@ -30,18 +30,18 @@ const leftover = (over: Partial<Leftover> & Pick<Leftover, 'id'>): Leftover => (
 const safeCopy = leftover({
   id: 'workspace:t1',
   title: 'agent-web-ux-r84',
-  path: '/dev/maocode-threads/agent-web-ux-r84',
-  project: '/dev/maocode',
+  path: '/dev/notrecode-threads/agent-web-ux-r84',
+  project: '/dev/notrecode',
   sizeBytes: 2_400_000_000,
   commits: 0,
   ignoredFiles: 0,
 })
 const holdingWork = leftover({
-  id: 'jj-workspace:/dev/maocode|agent-x',
+  id: 'jj-workspace:/dev/notrecode|agent-x',
   kind: 'jj-workspace',
   title: 'agent-x',
-  path: '/dev/maocode/.jj-workspaces/agent-x',
-  project: '/dev/maocode',
+  path: '/dev/notrecode/.jj-workspaces/agent-x',
+  project: '/dev/notrecode',
   commits: 2,
   ignoredFiles: 0,
   removable: false,
@@ -49,11 +49,11 @@ const holdingWork = leftover({
   sizeBytes: 1_200_000_000,
 })
 const holdingFiles = leftover({
-  id: 'jj-workspace:/dev/maocode|agent-y',
+  id: 'jj-workspace:/dev/notrecode|agent-y',
   kind: 'jj-workspace',
   title: 'agent-y',
-  path: '/dev/maocode/.jj-workspaces/agent-y',
-  project: '/dev/maocode',
+  path: '/dev/notrecode/.jj-workspaces/agent-y',
+  project: '/dev/notrecode',
   commits: 0,
   ignoredFiles: 1,
   sizeBytes: 800_000_000,
@@ -61,8 +61,8 @@ const holdingFiles = leftover({
 const inUse = leftover({
   id: 'workspace:t3',
   title: 'agent-busy',
-  path: '/dev/maocode-threads/agent-busy',
-  project: '/dev/maocode',
+  path: '/dev/notrecode-threads/agent-busy',
+  project: '/dev/notrecode',
   inUse: { by: 'node', pid: 4321 },
 })
 
@@ -101,7 +101,7 @@ const receipt: LeftoverPreview = {
   ],
   bytes: 2_400_000_000,
   counts: { will: 1, blocked: 1, skipped: 0 },
-  token: 'workspace:t1:token|jj-workspace:/dev/maocode|agent-x:token',
+  token: 'workspace:t1:token|jj-workspace:/dev/notrecode|agent-x:token',
   blocked: null,
 }
 
@@ -311,8 +311,8 @@ describe('the Leftovers panel', () => {
       items.map(item => [item.id, item.commits ?? 0, item.ignoredFiles ?? 0, item.inUse ?? null]),
       [
         ['workspace:t1', 0, 0, null],
-        ['jj-workspace:/dev/maocode|agent-x', 2, 0, null],
-        ['jj-workspace:/dev/maocode|agent-y', 0, 1, null],
+        ['jj-workspace:/dev/notrecode|agent-x', 2, 0, null],
+        ['jj-workspace:/dev/notrecode|agent-y', 0, 1, null],
         ['workspace:t3', 0, 0, { by: 'node', pid: 4321 }],
       ],
     )

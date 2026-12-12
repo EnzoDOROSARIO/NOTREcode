@@ -7,7 +7,7 @@ import type { Jj } from './jj.ts'
 import type { WorkspaceStore } from './store.ts'
 
 /**
- * The commit trailer on a commit an agent makes itself. `trailers.ts` stamps `Maocode-Thread: notre://…` on the commit a
+ * The commit trailer on a commit an agent makes itself. `trailers.ts` stamps `Notrecode-Thread: notre://…` on the commit a
  * `workspaces.snapshot` or `workspaces.integrate` writes; a `jj commit` an agent runs through `shell.run` in its thread
  * workspace never passes through either, so it lands untagged and `notre thread-of` cannot resolve it.
  *
@@ -29,7 +29,7 @@ import type { WorkspaceStore } from './store.ts'
  */
 
 /** The trailer key and its two switches, owned by `@maocode/team` (`plugins/team/src/settings.ts`). A plugin may not import another plugin's module, so the three names are repeated here. */
-const threadTrailerKey = 'Maocode-Thread'
+const threadTrailerKey = 'Notrecode-Thread'
 const commitTrailersSetting = 'team.commitTrailers'
 const noTrailersEnv = 'NOTRECODE_NO_TRAILERS'
 

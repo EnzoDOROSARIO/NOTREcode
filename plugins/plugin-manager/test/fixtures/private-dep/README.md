@@ -2,7 +2,7 @@
 
 Two halves of one claim: a plugin that imports a package no registry publishes, and the package itself.
 
-- `greeting/` — `maocode-private-greeting`, a bare ESM package (`index.js.tmpl` → `index.js`). Nothing installs it from
+- `greeting/` — `notrecode-private-greeting`, a bare ESM package (`index.js.tmpl` → `index.js`). Nothing installs it from
   a registry: like a user's private package, it exists only in the plugin's own `node_modules`.
 - `plugin/` — `private-greeter` (`3.1.0`), whose entry (`src/greeter.mjs.tmpl` → `src/greeter.mjs`) imports that
   package and serves `private-greeter.greet` with it.

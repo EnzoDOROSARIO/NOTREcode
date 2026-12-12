@@ -114,7 +114,7 @@ const body = Def.fragment((h, model: Model) => {
   if (pairing === null)
     return [h.span.class(styles.placeholder).attr('aria-hidden', 'true'), h.p.class(styles.note).attr('aria-busy', 'true').children('Making a pairing code…')]
   return [
-    qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this maocode' }).attr('data-pair-phone', 'qr'),
+    qrView(h, { code: pairing.qr, label: 'QR code that signs a phone in to this notrecode' }).attr('data-pair-phone', 'qr'),
     h.p.class(styles.note).children(`Scan it once with the phone's camera. It expires in ${minutesLeft(pairing.expiresAt, model.now)} min.`),
     h.code.class(styles.link).attr('data-pair-phone', 'link').children(pairing.link),
     pairing.warnings.length === 0

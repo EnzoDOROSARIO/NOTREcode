@@ -18,7 +18,7 @@ import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
  * A tab that is not a thread offers what applies to any tab: Pin, Close… and Layout; a sidebar's rail item adds Collapse,
  * Remove from strip and Organize rail…
  *
- * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: maocode has no thread side panel to show
+ * DSH's "Show plugin in thread panel" and "Show in thread panel" are not here: notrecode has no thread side panel to show
  * a plugin or a thread in (a thread tab is the thread panel); Layout › moves a tab into a sidebar instead.
  *
  * A child of the shell root and a chunk of its own, loaded with the first menu a person opens, so ui-kit's Menu and its

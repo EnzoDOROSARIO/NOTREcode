@@ -50,7 +50,7 @@ const notes = [
     kind: 'project',
     text: 'Never reach for `as unknown as`.\nNarrow at the boundary and take the decoded type inside.',
     tags: ['antislop'],
-    project: 'maocode',
+    project: 'notrecode',
     redactions: 1,
   }),
   note({
@@ -59,7 +59,7 @@ const notes = [
     kind: 'reference',
     text: 'The Effect 4.1 reference checkout is ~/.references/effect-4.1.0.',
     tags: ['effect'],
-    project: 'maocode',
+    project: 'notrecode',
   }),
   note({
     id: 'note-team-review',

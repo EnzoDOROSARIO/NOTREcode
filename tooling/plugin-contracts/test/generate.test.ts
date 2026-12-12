@@ -9,7 +9,7 @@ const root = new URL('../../../', import.meta.url)
 const tree = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-contracts-' })
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-contracts-' })
   yield* fs.makeDirectory(path.join(scratch, 'packages/runtime'), { recursive: true })
   yield* fs.makeDirectory(path.join(scratch, 'apps/cli'), { recursive: true })
   yield* fs.makeDirectory(path.join(scratch, 'plugins/threads/src'), { recursive: true })

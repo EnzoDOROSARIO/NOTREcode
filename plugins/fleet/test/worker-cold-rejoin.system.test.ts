@@ -163,7 +163,7 @@ describe('fleet worker cold rejoin', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cold-rejoin-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cold-rejoin-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 100 })
@@ -235,7 +235,7 @@ describe('fleet worker cold rejoin', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-revoked-credential-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-revoked-credential-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
           // The credential is bound to the coordinator's origin, port included, so the restart must answer on the same port.
@@ -280,7 +280,7 @@ describe('fleet worker cold rejoin', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-kept-credential-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-kept-credential-' })
           const home = path.join(root, 'worker')
           const file = credentialPath(path, home)
           const greeting = yield* greetingCoordinator({ heartbeatMs: 1_000, endFirst: true })
@@ -329,7 +329,7 @@ describe('fleet worker cold rejoin', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-refused-credential-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-refused-credential-' })
           /** A join that must fail on its record: the URL answers nothing, so dialling it would be a different error. */
           const refusal = (home: string, workerId: string) =>
             joinWorker({ url: 'ws://127.0.0.1:1', workerId, home }).pipe(

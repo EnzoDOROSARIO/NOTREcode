@@ -21,8 +21,8 @@ describe('web: the phone model chip', () => {
         Effect.gen(function* () {
           const { open, pageErrors } = yield* openSession('[]')
           const page = yield* open({ name: 'phone', width: 390, height: 844, touch: true })
-          const server = yield* meta(page, 'maocode-server')
-          const token = yield* meta(page, 'maocode-token')
+          const server = yield* meta(page, 'notrecode-server')
+          const token = yield* meta(page, 'notrecode-token')
           yield* Effect.promise(async () => {
             const response = await fetch(`${server}/invoke/config.set`, {
               method: 'POST',

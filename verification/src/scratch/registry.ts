@@ -24,7 +24,7 @@ const cliJson = <S extends Schema.Top>(options: { readonly args: ReadonlyArray<s
         message: `${command}: ${message}`,
         hint: `Run \`node apps/cli/src/main.ts ${options.args.join(' ')}\` in an empty NOTRECODE_HOME and fix what it reports.`,
       })
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-verify-registry-' }).pipe(Effect.mapError(error => failed(error.message)))
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-verify-registry-' }).pipe(Effect.mapError(error => failed(error.message)))
     if (options.config !== undefined)
       yield* fs.writeFileString(path.join(home, 'config.json'), options.config).pipe(Effect.mapError(error => failed(error.message)))
     const handle = yield* spawner

@@ -177,16 +177,16 @@ describe('the watching chip on Effect UI', () => {
 })
 
 describe('an agent says which machine and whose installation it runs on (owner round 41)', () => {
-  const maocode = (origin: { readonly machine: string | null; readonly owner: string | null }) => ({
+  const notrecode = (origin: { readonly machine: string | null; readonly owner: string | null }) => ({
     ...watcher('run:r1'),
     runId: 'r1',
-    name: 'maocode',
+    name: 'notrecode',
     origin,
   })
   const here = (origin: { readonly machine: string | null; readonly owner: string | null }) => ({
     ...fakeView,
     watching: 2,
-    watchers: [watcher('alice'), maocode(origin)],
+    watchers: [watcher('alice'), notrecode(origin)],
   })
 
   it.live('the avatar stack’s hover card and its people-list row read the agent, its machine and whose installation it runs on', () =>
@@ -194,10 +194,10 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'alex' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const stack = yield* appeared(shown, '#presence-chip')
-      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode · on mac-1 · alex')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'notrecode · on mac-1 · alex')
       press(stack)
       const row = yield* appeared(shown, '[aria-label="Watching this thread"] button[data-follow="run:r1"]')
-      assert.include(row.textContent ?? '', 'maocode · on mac-1 · alex', 'the people list names the same origin')
+      assert.include(row.textContent ?? '', 'notrecode · on mac-1 · alex', 'the people list names the same origin')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -212,7 +212,7 @@ describe('an agent says which machine and whose installation it runs on (owner r
         Effect.timeout(Duration.seconds(5)),
         Effect.map(() => chip.events.at(-1)),
       )
-      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'run:r1', name: 'maocode · on mac-1 · alex' } })
+      assert.deepStrictEqual(asked, { _tag: 'RunCommand', command: 'presence.follow', input: { participant: 'run:r1', name: 'notrecode · on mac-1 · alex' } })
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -221,7 +221,7 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: 'mac-1', owner: 'you' })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const stack = yield* appeared(shown, '#presence-chip')
-      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode · on mac-1 · you')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'notrecode · on mac-1 · you')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 
@@ -230,7 +230,7 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const chip = yield* chipOf(() => Effect.succeed(here({ machine: null, owner: null })))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
       const stack = yield* appeared(shown, '#presence-chip')
-      assert.strictEqual(stack.getAttribute('data-tip'), 'maocode')
+      assert.strictEqual(stack.getAttribute('data-tip'), 'notrecode')
     }).pipe(Effect.scoped, Effect.provide(database)),
   )
 })
@@ -454,10 +454,10 @@ describe('the header’s avatar stack is one control', () => {
       const plain = {
         ...watcher('run:r2'),
         runId: 'r2',
-        name: 'maocode',
+        name: 'notrecode',
         source: 'run',
         activity: 'running',
-        agent: { id: 'default', name: 'maocode', glyph: '', tone: null },
+        agent: { id: 'default', name: 'notrecode', glyph: '', tone: null },
       }
       const chip = yield* chipOf(() => Effect.succeed({ ...people, watchers: [watcher('alice'), didi, plain] }))
       const shown = yield* chip.mount(watching, { threadId: 't1' })
@@ -469,7 +469,7 @@ describe('the header’s avatar stack is one control', () => {
       const initialed = yield* appeared(shown, '#presence-chip [data-watcher="run:r2"]')
       assert.strictEqual(initialed.textContent, 'M', 'no glyph: its name’s first letter, as the agent directory’s tile')
       assert.match(initialed.getAttribute('data-tone') ?? '', /^[0-5]$/u, 'no chosen tone: the directory’s hashed slot')
-      assert.include(shown.querySelector('#presence-chip')?.getAttribute('data-tip') ?? '', 'maocode')
+      assert.include(shown.querySelector('#presence-chip')?.getAttribute('data-tip') ?? '', 'notrecode')
       for (const node of shown.querySelectorAll('[data-tip]')) assert.notMatch(node.getAttribute('data-tip') ?? '', /^Agent\b/u)
     }).pipe(Effect.scoped, Effect.provide(database)),
   )

@@ -9,7 +9,7 @@ is that the parser keeps reading bytes the service really produced, not a page s
 - **Command**, exactly the request `plugins/web-tools/src/providers.ts` sends for the DuckDuckGo provider:
 
   ```
-  curl -sS -A 'Mozilla/5.0 (compatible; maocode web.search)' \
+  curl -sS -A 'Mozilla/5.0 (compatible; NOTREcode web.search)' \
     'https://html.duckduckgo.com/html/?q=effect+typescript+library' \
     -o duckduckgo-html-2026-11-30.html
   ```

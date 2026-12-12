@@ -15,13 +15,13 @@ are kept verbatim in [agent-routes-and-harnesses-2026-12-07/](agent-routes-and-h
 
 ### References (recall, not re-checked against today's docs)
 
-| Product                           | What it does best                                                                                             | Verdict                                                                   |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Portkey configs                   | A `fallback` or `loadbalance` strategy over targets, nestable: ordered models whose targets are pools of keys | Copy the shape: an ordered route list, each route a set of payers         |
-| LiteLLM Router                    | Several deployments under one model name, picked by usage, with cooldowns; cross-model `fallbacks` on top     | Copy "every account of a model before the next model", and skipping spent |
-| OpenRouter provider routing       | Default needs no config; `order`, `allow_fallbacks`, `only`/`ignore` only when you want to pin                | Copy "omitted = any, best first"; a named list only when needed           |
-| Cursor / Zed model pickers        | One-click model choice                                                                                        | Copy only the one-click add; they have no account routing                 |
-| DSH model picker (maocode's port) | Accounts with their quota beside each model                                                                   | Keep the account names and quota words in the popover rows                |
+| Product                             | What it does best                                                                                             | Verdict                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Portkey configs                     | A `fallback` or `loadbalance` strategy over targets, nestable: ordered models whose targets are pools of keys | Copy the shape: an ordered route list, each route a set of payers         |
+| LiteLLM Router                      | Several deployments under one model name, picked by usage, with cooldowns; cross-model `fallbacks` on top     | Copy "every account of a model before the next model", and skipping spent |
+| OpenRouter provider routing         | Default needs no config; `order`, `allow_fallbacks`, `only`/`ignore` only when you want to pin                | Copy "omitted = any, best first"; a named list only when needed           |
+| Cursor / Zed model pickers          | One-click model choice                                                                                        | Copy only the one-click add; they have no account routing                 |
+| DSH model picker (notrecode's port) | Accounts with their quota beside each model                                                                   | Keep the account names and quota words in the popover rows                |
 
 ### What was there
 

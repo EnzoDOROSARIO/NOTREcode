@@ -13,7 +13,7 @@ import { SqlClient } from 'effect/sql'
 import { GoalRules, goalsBlock, goalsComplete, goalsCreate, goalsExtend, goalsGet, goalsPause, goalsResume } from '../src/index.ts'
 import { afterTool, agentIn, goalWhere, roundOf, runEnded, session, supervise } from './harness.ts'
 
-const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-goals-' }))
+const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-' }))
 
 /** Distinct work each round, and `goals_complete` with evidence on round `doneAt`. */
 const completesAt =

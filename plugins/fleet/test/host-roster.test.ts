@@ -202,7 +202,7 @@ describe('fleet host roster', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const rejoinFile = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-forget-' }), 'fleet', 'rejoin-tokens.json')
+          const rejoinFile = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-forget-' }), 'fleet', 'rejoin-tokens.json')
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000, rejoinFile })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           yield* kernel.invoke(fleetEnroll, { workerId: 'old-mac' })
@@ -231,7 +231,7 @@ describe('fleet host roster', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-hosts-' }), 'fleet', 'hosts.json')
+          const file = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-hosts-' }), 'fleet', 'hosts.json')
           const first = yield* HostRoster.make({ file })
           yield* first.set('emi', { name: undefined, weight: 1, note: 'at most one suite; never lands', pauseMinutes: undefined, resume: undefined }, 5)
           const second = yield* HostRoster.make({ file })

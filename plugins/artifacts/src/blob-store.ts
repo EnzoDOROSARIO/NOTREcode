@@ -27,7 +27,7 @@ export interface ArtifactStoreShape {
 /** What a store with no file per blob (SQLite, a bucket) answers to `locate`. */
 export const noLocalFile = (): Effect.Effect<Option.Option<string>> => Effect.succeed(Option.none())
 
-export class ArtifactStore extends Context.Service<ArtifactStore, ArtifactStoreShape>()('maocode/artifacts/ArtifactStore') {}
+export class ArtifactStore extends Context.Service<ArtifactStore, ArtifactStoreShape>()('notrecode/artifacts/ArtifactStore') {}
 
 const failure = (operation: BlobStoreFailure['operation'], key: string) => (cause: { readonly message: string }) =>
   new BlobStoreFailure({ operation, key, message: cause.message })

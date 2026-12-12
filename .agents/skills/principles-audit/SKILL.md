@@ -1,6 +1,6 @@
 ---
 name: principles-audit
-description: Audit one part of maocode (a plugin, package, feature or the kernel) against PRINCIPLES.md (axioms, corollaries, decision test) and the AGENTS.md golden rules — run the mechanical `pnpm run audit <path>` checks, review the rest by hand, produce a findings table (rule → status → evidence path:line → fix), fix the cheap ones and file the rest in plans/14-gap-audit.md. Use when asked to audit, review or check a part against the principles, before landing a new plugin, or when a gap list needs evidence.
+description: Audit one part of NOTREcode (a plugin, package, feature or the kernel) against PRINCIPLES.md (axioms, corollaries, decision test) and the AGENTS.md golden rules — run the mechanical `pnpm run audit <path>` checks, review the rest by hand, produce a findings table (rule → status → evidence path:line → fix), fix the cheap ones and file the rest in plans/14-gap-audit.md. Use when asked to audit, review or check a part against the principles, before landing a new plugin, or when a gap list needs evidence.
 ---
 
 # Principles audit

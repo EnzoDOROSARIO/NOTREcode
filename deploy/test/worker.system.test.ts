@@ -38,16 +38,16 @@ type JsonBody = Schema.Json
 
 const call = (worker: DevWorker, path: string, body: JsonBody, options: { readonly installation?: string; readonly authorization?: string } = {}) =>
   Effect.promise(async () => {
-    const headers = new Headers({ 'content-type': 'application/json', 'x-maocode-installation': options.installation ?? 'default' })
+    const headers = new Headers({ 'content-type': 'application/json', 'x-notrecode-installation': options.installation ?? 'default' })
     if (options.authorization !== undefined) headers.set('authorization', options.authorization)
-    const response = await worker.fetch(`http://maocode.local${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
+    const response = await worker.fetch(`http://notrecode.local${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
     return { status: response.status, json: await response.json() }
   })
 
 /** `GET /probe`, mounted only because `wrangler.jsonc` sets NOTRECODE_PROBE=1. */
 const probe = (worker: DevWorker) =>
   Effect.promise(async () => {
-    const response = await worker.fetch('http://maocode.local/probe')
+    const response = await worker.fetch('http://notrecode.local/probe')
     return { status: response.status, json: await response.json() }
   })
 
@@ -64,7 +64,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
           assert.notMatch(source, /["'](node|cloudflare):/, 'the workerd bundle imports nothing from node: or cloudflare:')
           const path = yield* Path.Path
           const config = path.join(yield* path.fromFileUrl(new URL('..', import.meta.url)), 'wrangler.jsonc')
-          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workerd-' })
+          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workerd-' })
 
           const created = yield* withWorkerd({ config, persist }, worker =>
             Effect.gen(function* () {
@@ -102,7 +102,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
             Effect.gen(function* () {
               const listed = yield* call(worker, '/invoke/threads.list', { project: 'p1' }, { authorization: `Bearer ${token}` })
               const health = yield* Effect.promise(async () => {
-                const response = await worker.fetch('http://maocode.local/health')
+                const response = await worker.fetch('http://notrecode.local/health')
                 return { status: response.status, json: await response.json() }
               })
               assert.deepStrictEqual(health, { status: 200, json: { status: 'ok' } }, 'the same /health body as the VPS (the transport answers it)')
@@ -130,7 +130,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
           expectTypeOf<[Request]>().toExtend<Parameters<ReturnType<typeof makeWorkerApp>['handler']>>()
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hosted-workerd-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hosted-workerd-' })
           const entry = yield* path.fromFileUrl(new URL('./fixtures/hosted-worker.ts', import.meta.url))
           const file = path.join(directory, 'worker.js')
           const bundle = yield* bundleWorker({ entry, file, minify: true })
@@ -138,7 +138,7 @@ describe('Cloudflare profile: Worker + Durable Object SQLite in workerd', () => 
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-hosted-test',
+              name: 'notrecode-hosted-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,

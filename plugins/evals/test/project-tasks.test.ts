@@ -6,7 +6,7 @@ import type { EvalTask } from '../src/options.ts'
 import { makeScorers } from '../src/scorers.ts'
 import { loadTaskFiles } from '../src/task-files.ts'
 
-/** This repository's own eval tasks: the ones that compare maocode's roles. */
+/** This repository's own eval tasks: the ones that compare notrecode's roles. */
 const directory = new URL('../../../.notrecode/evals', import.meta.url).pathname
 
 const ShellCall = Schema.Struct({

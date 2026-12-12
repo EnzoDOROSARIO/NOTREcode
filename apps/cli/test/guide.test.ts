@@ -45,7 +45,7 @@ describe('notre guide: where to start and how a profile layers', () => {
 
         const mcp = yield* notre('guide', 'mcp')
         assert.isTrue(mcp.success, mcp.output)
-        assert.include(mcp.stdout, 'claude mcp add maocode -- notre mcp serve')
+        assert.include(mcp.stdout, 'claude mcp add notrecode -- notre mcp serve')
         assert.include(mcp.stdout, 'notre help mcp')
         assert.include(mcp.stdout, 'tools/list')
         assert.include(mcp.stdout, 'approval')

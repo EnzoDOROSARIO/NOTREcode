@@ -53,7 +53,7 @@ const snapshot: Snapshot = {
 }
 
 describe('comparison report', () => {
-  it('ranks “they have, we don’t” by priority and lists what only maocode has', () => {
+  it('ranks “they have, we don’t” by priority and lists what only notrecode has', () => {
     assert.deepStrictEqual(
       Comparison.theyHaveWeDont(map).map(entry => entry.id),
       ['first', 'common', 'late'],
@@ -69,7 +69,7 @@ describe('comparison report', () => {
     const ours = (id: string) => {
       const feature = catalog.find(candidate => candidate.id === id)
       if (feature === undefined) throw new Error(`no catalog feature ${id}`)
-      return feature.curated.maocode?.[0]
+      return feature.curated.notrecode?.[0]
     }
     assert.strictEqual(ours('doctor-completions'), 'yes', '`notre doctor` shipped: it cannot be a gap any more')
     assert.strictEqual(ours('traces'), 'yes', 'traces and run inspection shipped: they cannot be a gap any more')
@@ -79,11 +79,11 @@ describe('comparison report', () => {
   it('renders the matrix, gaps, unique features and notable changes deterministically', () => {
     const markdown = Comparison.renderReport({ map, snapshots: [snapshot] })
     assert.strictEqual(markdown, Comparison.renderReport({ map, snapshots: [snapshot] }))
-    assert.include(markdown, '| Feature | maocode | A | B |')
+    assert.include(markdown, '| Feature | notrecode | A | B |')
     assert.include(markdown, '| Feature first | ◐ ours first | ✗ evidence | ✓ evidence |')
     assert.include(markdown, '| Feature nobody | ✗ ours nobody | ✗ evidence | ? |')
-    assert.include(markdown, '1. **Feature first** (tools) — maocode ◐ ours first. Have it: B.')
-    assert.include(markdown, '3. **Feature late** (tools) — maocode ✗ ours late. Have it: A, B.')
+    assert.include(markdown, '1. **Feature first** (tools) — notrecode ◐ ours first. Have it: B.')
+    assert.include(markdown, '3. **Feature late** (tools) — notrecode ✗ ours late. Have it: A, B.')
     const unique = markdown.slice(markdown.indexOf('## We have; full counterpart not confirmed in watched projects'))
     assert.include(unique, '1. **Feature ours-only** — ours ours-only (partial elsewhere: A)')
     assert.include(unique, '2. **Feature checked-once** — ours checked-once (not verified in: B)', 'a peer nobody read is named')
@@ -109,8 +109,8 @@ describe('comparison report', () => {
     const markdown = Comparison.renderReport({ map: cohorts, snapshots: [], gapLimit: 2 })
     assert.include(markdown, '| Project | Cohort | Read at | Scanned |')
     assert.include(markdown, '## Capability matrix: Harnesses')
-    assert.include(markdown, '| Feature | maocode | A |\n')
-    assert.include(markdown, '## Capability matrix: Orchestrators\n\n| Group | Feature | maocode | B |')
+    assert.include(markdown, '| Feature | notrecode | A |\n')
+    assert.include(markdown, '## Capability matrix: Orchestrators\n\n| Group | Feature | notrecode | B |')
     assert.include(markdown, '| tools | Feature late | ✗ | ✓ |\n|  | Feature first | ◐ | ✓ |')
     assert.notInclude(markdown, '| Feature nobody | ✗ | ? |', 'an all-unknown row is left out of a compact table')
     assert.include(markdown, '1 lower-priority gap(s) more: see the matrix.')

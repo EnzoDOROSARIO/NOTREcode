@@ -9,7 +9,7 @@ const fakeHome = (layout: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-' })
     for (const directory of layout) {
       yield* fs.makeDirectory(path.join(home, directory), { recursive: true })
       yield* fs.writeFileString(path.join(home, directory, '.credentials.json'), JSON.stringify({ token: sentinel }))

@@ -18,7 +18,7 @@ import { makeTestCoordinator } from '../src/testing.ts'
  */
 
 const PluginManifest = Schema.Struct({
-  maocode: Schema.Struct({ cli: Schema.Array(Schema.Struct({ path: Schema.Array(Schema.String) })) }),
+  notrecode: Schema.Struct({ cli: Schema.Array(Schema.Struct({ path: Schema.Array(Schema.String) })) }),
 })
 
 const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(PluginManifest))
@@ -28,7 +28,7 @@ const declaredPaths = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const manifest = yield* decodeManifest(yield* fs.readFileString(yield* path.fromFileUrl(new URL('../package.json', import.meta.url))))
-  return manifest.maocode.cli.map(row => row.path)
+  return manifest.notrecode.cli.map(row => row.path)
 })
 
 /** Every `notre …` command a hint names, as the words after `notre`. A hint names one in backticks, as a person would type it. */
@@ -49,8 +49,8 @@ const placedCluster = Effect.gen(function* () {
   const placements = yield* makeWorkspacePlacements({ coordinator })
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-placement-hint-home-' })
-  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-placement-hint-workers-' })
+  const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-placement-hint-home-' })
+  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-placement-hint-workers-' })
   const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(localRoot), ShellJobs.layer, Layer.succeed(WorkspacePlacements, placements)))
   const kernel: KernelShape = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(services))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

@@ -414,7 +414,7 @@ export type AdvisoryMode = (typeof advisoryModes)[number]
 /** A hand-checked status that replaces the built-in curated one (or fills a gap) for one feature × project. */
 export const CuratedOverride = Schema.Struct({
   feature: Schema.String,
-  /** A source id, or `maocode` for the `ours` column. */
+  /** A source id, or `notrecode` for the `ours` column. */
   project: Schema.String,
   status: FeatureStatus,
   evidence: Schema.String,
@@ -442,9 +442,9 @@ export const WatchtowerOptions = Schema.Struct({
   commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))).annotate({
     description: 'A git or `--help` command still running after this long is killed. Default 60 s.',
   }),
-  /** maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs). */
+  /** notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs). */
   oursRoot: Schema.optionalKey(Schema.String).annotate({
-    description: "maocode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
+    description: "notrecode's own checkout, read for the `ours` column next to the live registry (plugin and package READMEs).",
   }),
   /** Hand-checked statuses that replace a built-in curated one (or fill a gap) for one feature × project. */
   curated: Schema.optionalKey(Schema.Array(CuratedOverride)).annotate({

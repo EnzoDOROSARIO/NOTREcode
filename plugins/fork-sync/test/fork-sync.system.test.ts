@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { ForkSync } from '../src/fork-sync.ts'
 
 /**
- * Owner round 26 (item 5): a maocode fork against real git and jj. Upstream gains a release, a security fix and a feature
+ * Owner round 26 (item 5): a notrecode fork against real git and jj. Upstream gains a release, a security fix and a feature
  * after the fork was made; the fork has work of its own. The checkout reads as a fork, compares nothing until upstream
  * is fetched, previews the sync with its conflicts, and syncs (a merge for git, a rebase for jj) only when nothing
  * conflicts.
@@ -59,7 +59,7 @@ const commit = (repository: string, file: string, message: string, text = messag
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fork-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fork-' })
   const upstream = path.join(root, 'upstream')
   const fork = path.join(root, 'fork.git')
   const checkout = path.join(root, 'checkout')
@@ -166,7 +166,7 @@ describe('fork-sync against real git', () => {
   )
 
   it.effect(
-    'fast-forwards a clone of upstream, refuses uncommitted edits, and is off where maocode runs from no checkout',
+    'fast-forwards a clone of upstream, refuses uncommitted edits, and is off where notrecode runs from no checkout',
     () =>
       Effect.gen(function* () {
         const { root, upstream, moveOn } = yield* fixture

@@ -218,7 +218,7 @@ export const artifactsReveal = defineOperation({
   id: 'artifacts.reveal',
   kind: 'mutation',
   description:
-    "Show one artifact's file in the file manager of the machine maocode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's own user may run it, and only with the filesystem store; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+    "Show one artifact's file in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows). Only the installation's own user may run it, and only with the filesystem store; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
   input: Schema.Struct({ id: ArtifactAddress }),
   output: Schema.Struct({ id: ArtifactId, path: Schema.String }),
   error: Schema.Union([ArtifactNotFound, ArtifactIdInvalid, ArtifactRevealRefused, ArtifactStorageFailure]),

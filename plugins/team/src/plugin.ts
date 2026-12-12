@@ -822,7 +822,7 @@ export const teamPlugin = definePlugin({
           : failure(
               'storage',
               `the thread ${thread} could not be read: ${error.message ?? error._tag}`,
-              error.hint ?? 'Retry; if it keeps failing, check that the maocode data directory is writable.',
+              error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
             )
 
     /** Every local thread of one project, page by page: the team's visibility applies to all of them, not to one page. */
@@ -1380,7 +1380,7 @@ export const teamPlugin = definePlugin({
           ],
         }),
       ),
-      // The commit link: a workspace snapshot or integrate stamps `Maocode-Thread: notre://<this installation>/thread/<id>`.
+      // The commit link: a workspace snapshot or integrate stamps `Notrecode-Thread: notre://<this installation>/thread/<id>`.
       ...CommitLinks.contributions({ owner: local.identity.did }),
       whenLoaded(
         exposeTools({

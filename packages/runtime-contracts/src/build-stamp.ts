@@ -1,5 +1,5 @@
 /**
- * What this build of maocode is: its version, and the commit and commit time `apps/cli/build.ts` stamps into a bundle.
+ * What this build of NOTREcode is: its version, and the commit and commit time `apps/cli/build.ts` stamps into a bundle.
  * Import-free, so the CLI's entry inlines it and `notre --version` loads no chunk; `system.version` reads the same values.
  */
 declare global {
@@ -14,7 +14,7 @@ declare global {
 }
 
 /** The release version: a release bumps it here (`chore(release): version x.y.z`). */
-export const maocodeVersion = '0.0.3'
+export const notrecodeVersion = '0.0.3'
 
 /** The repository releases are published from: a commit's page is `<sourceRepository>/commit/<sha>`. */
-export const sourceRepository = 'https://github.com/astahmer/maocode'
+export const sourceRepository = 'https://github.com/astahmer/notrecode'

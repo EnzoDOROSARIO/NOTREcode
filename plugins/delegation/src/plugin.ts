@@ -761,7 +761,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                       : oneLine(answer)
                 const detail = state === 'failed' ? (reason ?? answer) : answer
                 const child: TurnChild = {
-                  source: 'maocode',
+                  source: 'notrecode',
                   id: row.run_id,
                   name: row.title,
                   task: oneLine(row.task),

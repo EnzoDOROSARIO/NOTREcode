@@ -57,7 +57,7 @@ describe('bun dist/notre.mjs serve', () => {
           if (Option.isNone(bunVersion)) return context.skip('environment: bun is not on PATH (install Bun 1.4+, or `nix run nixpkgs#bun -- …`)')
 
           const project = yield* path.fromFileUrl(root)
-          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-l13-' })
+          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-l13-' })
           const dist = path.join(work, 'dist')
           const home = path.join(work, 'home')
           const bundle = path.join(dist, 'notre.mjs')

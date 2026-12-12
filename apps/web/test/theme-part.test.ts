@@ -50,7 +50,7 @@ describe('web: the theme part with contributed themes', () => {
   })
 
   it("a reload paints the contributed theme's rules it kept before the page connects", () => {
-    localStorage.setItem('maocode.theme.css', ':root[data-theme="moss"][data-scheme="light"]{--notre-color-bg:#f9fcf6;}')
+    localStorage.setItem('notrecode.theme.css', ':root[data-theme="moss"][data-scheme="light"]{--notre-color-bg:#f9fcf6;}')
     PageTheme.apply({ mode: 'light', name: 'moss' })
     expect(document.documentElement.dataset['theme']).toBe('moss')
     expect(document.getElementById('notre-theme-contributed')?.textContent).toContain('--notre-color-bg:#f9fcf6;')

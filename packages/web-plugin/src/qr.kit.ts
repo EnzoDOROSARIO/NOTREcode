@@ -2,7 +2,7 @@ import type { KitEntry } from './kit.ts'
 import { qrView } from './qr.ts'
 import { encodeQr } from './qr-encode.ts'
 
-const pairing = encodeQr('https://maocode.local:7340/pair?code=K3F9-7QX2')
+const pairing = encodeQr('https://notrecode.local:7340/pair?code=K3F9-7QX2')
 
 export const qrKit: KitEntry = {
   id: 'qr',
@@ -23,7 +23,7 @@ export const qrKit: KitEntry = {
       id: 'pairing',
       label: 'A pairing link',
       states: ['default'],
-      code: "qrView(h, { code: encodeQr('https://maocode.local:7340/pair?code=K3F9-7QX2'), label: 'Pairing code for this server' })",
+      code: "qrView(h, { code: encodeQr('https://notrecode.local:7340/pair?code=K3F9-7QX2'), label: 'Pairing code for this server' })",
       render: h => qrView(h, { code: pairing, label: 'Pairing code for this server' }),
     },
   ],

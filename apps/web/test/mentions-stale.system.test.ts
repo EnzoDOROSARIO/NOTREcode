@@ -23,7 +23,7 @@ interface ProbeState {
 
 declare global {
   /** The probe the page keeps for one case, from the install to the assertion that reads what it saw. */
-  var maocodeMentionsProbe: ProbeState | undefined
+  var notrecodeMentionsProbe: ProbeState | undefined
 }
 
 /** One row of the list, as `MentionRows` shapes it: the kind, the label and what the inserted token points at. */
@@ -53,7 +53,7 @@ const installProbe = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(operations => {
       const state: ProbeState = { armed: false, held: [], painted: [] }
-      globalThis.maocodeMentionsProbe = state
+      globalThis.notrecodeMentionsProbe = state
       const send = WebSocket.prototype.send
       WebSocket.prototype.send = function (this: WebSocket, frame: Parameters<WebSocket['send']>[0]) {
         if (state.armed && typeof frame === 'string' && operations.some(operation => frame.includes(operation))) {
@@ -82,7 +82,7 @@ const installProbe = (page: Page) =>
 const withhold = (page: Page, armed: boolean) =>
   Effect.promise(() =>
     page.evaluate(value => {
-      const state = globalThis.maocodeMentionsProbe
+      const state = globalThis.notrecodeMentionsProbe
       if (state !== undefined) state.armed = value
     }, armed),
   )
@@ -91,7 +91,7 @@ const withhold = (page: Page, armed: boolean) =>
 const release = (page: Page, count: number) =>
   Effect.promise(() =>
     page.evaluate(limit => {
-      const state = globalThis.maocodeMentionsProbe
+      const state = globalThis.notrecodeMentionsProbe
       if (state === undefined) return 0
       state.armed = false
       const send = WebSocket.prototype.send
@@ -101,7 +101,7 @@ const release = (page: Page, count: number) =>
   )
 
 /** Every list the page painted, in order, with the draft the field held at that paint. */
-const painted = (page: Page) => Effect.promise(() => page.evaluate(() => globalThis.maocodeMentionsProbe?.painted ?? []))
+const painted = (page: Page) => Effect.promise(() => page.evaluate(() => globalThis.notrecodeMentionsProbe?.painted ?? []))
 
 /** The list's own busy flag, or `null` while no list is on the page: `'true'` while its rows answer an earlier draft. */
 const busy = (page: Page) => Effect.promise(() => page.evaluate(selector => document.querySelector(selector)?.getAttribute('aria-busy') ?? null, '#mentions'))

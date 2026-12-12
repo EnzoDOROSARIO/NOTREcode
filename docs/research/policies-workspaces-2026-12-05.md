@@ -18,7 +18,7 @@ in two text fields (RF2).
 3. GitHub rulesets _(recall)_: one row per ruleset with its enforcement status (Active, Disabled) and its target; the
    bypass list and targets are chosen from pickers.
 
-| Element            | Best at                | maocode before                 | Verdict                                                                                      |
+| Element            | Best at                | notrecode before               | Verdict                                                                                      |
 | ------------------ | ---------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
 | Rule line          | Cloudflare             | `demo.* · /push/ · saved · on` | Copy: "When `demo.*` runs · input matches `/push/`", then a Deny / Off chip and its source   |
 | Enforcement status | GitHub                 | `on` / `off` in the facts      | Copy as the chip (Deny when on, Off when off)                                                |
@@ -42,7 +42,7 @@ Before: each row titled `thread-<uuid>`, the absolute path and a raw `jj status`
    marked.
 3. Tower / GitKraken _(recall)_: a branch's commits ahead of its base as a list, the file changes per selection.
 
-| Element       | Best at | maocode before       | Verdict                                                                  |
+| Element       | Best at | notrecode before     | Verdict                                                                  |
 | ------------- | ------- | -------------------- | ------------------------------------------------------------------------ |
 | Row title     | VS Code | `thread-<uuid>`      | Adapt: the thread's title (`threads.get`), the workspace name as tooltip |
 | Base and work | VS Code | `jj · base main · …` | Keep, with the project's name first                                      |
@@ -56,7 +56,7 @@ files), parsed by one `FileChanges` module that `vcs.show` shares.
 ## Phone tab menu — iOS Safari's and Chrome Android's tab switchers
 
 Safari on iOS and Chrome on Android open a tab's menu on a long press of the tab _(recall)_: Close, Close other tabs,
-Pin, Rename where the browser has tab groups. maocode's phone switcher had no menu at all. Taken: the held touch (the
+Pin, Rename where the browser has tab groups. notrecode's phone switcher had no menu at all. Taken: the held touch (the
 page's own row long-press gesture: 500 ms within 10 px, the release's click swallowed), Android's context menu and
 Shift+F10 open the shell's desktop tab menu, hung from the switcher item; Edit title draws its field in place of the
 item, as on a desktop tab.

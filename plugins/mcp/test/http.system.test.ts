@@ -440,7 +440,7 @@ const initialize = {
   jsonrpc: '2.0' as const,
   id: 1,
   method: 'initialize',
-  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'maocode', version: '0' } },
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'notrecode', version: '0' } },
 }
 const initialized = { jsonrpc: '2.0' as const, method: 'notifications/initialized' }
 const toolsListed = (id: number) => ({ jsonrpc: '2.0' as const, id, method: 'tools/list' })

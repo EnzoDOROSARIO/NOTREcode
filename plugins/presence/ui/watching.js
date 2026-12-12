@@ -35,7 +35,7 @@ const originWords = watcher => {
   const machine = typeof origin.machine === 'string' && origin.machine !== '' ? `on ${origin.machine}` : ''
   return [machine, typeof origin.owner === 'string' ? origin.owner : ''].filter(Boolean).join(' · ')
 }
-/** `maocode` becomes `maocode · on mac-1 · alex`: an agent’s name carries where it runs wherever presence names it. */
+/** `notrecode` becomes `notrecode · on mac-1 · alex`: an agent’s name carries where it runs wherever presence names it. */
 const withOrigin = (text, watcher) => {
   const words = originWords(watcher)
   return words === '' ? text : `${text} · ${words}`
@@ -583,7 +583,7 @@ const effectUi = api => {
       if (others.length === 0) return h.span.attr('data-presence', 'alone')
       const people = distinct(others)
       const count = `${state.view.watching} watching`
-      // An agent is named with where it comes from (`maocode · on mac-1 · alex`), then where it is in the thread.
+      // An agent is named with where it comes from (`notrecode · on mac-1 · alex`), then where it is in the thread.
       const named = watcher => withOrigin(labelOf(watcher), watcher)
       const placed = watcher => (whereOf(watcher) === '' ? named(watcher) : `${named(watcher)} · ${whereOf(watcher)}`)
       // The title names where each person is (Figma and Linear avatars on the object), so the list button says what they see.

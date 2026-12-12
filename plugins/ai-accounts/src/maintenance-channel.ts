@@ -7,7 +7,7 @@ import type { MaintenancePeer } from './maintenance-contract.ts'
 import { MaintenanceChannelFailure, MaintenancePeers, type MaintenancePeerOperation, type MaintenancePeersShape } from './maintenance.ts'
 
 /**
- * The channel to enrolled machines over the transport every maocode already serves: the peer's `notre serve` address and the
+ * The channel to enrolled machines over the transport every notrecode already serves: the peer's `notre serve` address and the
  * token this installation authenticates with there. The peer sees the principal its own channel authenticated, so the
  * fleet's grant check compares a real caller and no input can claim to be someone else. Nothing here runs an installer:
  * the peer runs its own `harness.update`, after its own grant check.
@@ -49,7 +49,7 @@ const ofWire = (peer: MaintenancePeer, operation: MaintenancePeerOperation, erro
       peer,
       'refused',
       `${peer.peerId} answered something this version cannot read: ${error.message}`,
-      'Update maocode on that machine, then plan again.',
+      'Update NOTREcode on that machine, then plan again.',
     )
   const words = wordsIn(error)
   const said = words.message ?? words.reason

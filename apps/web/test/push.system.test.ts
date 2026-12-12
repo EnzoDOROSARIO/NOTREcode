@@ -23,7 +23,7 @@ const vapidJwk = Effect.gen(function* () {
 const projectWithWebPush = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-push-project-' })
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-push-project-' })
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(
     path.join(project, '.notrecode', 'config.json'),
@@ -121,7 +121,7 @@ describe('Settings › Notifications: Web Push', () => {
             )
           }
 
-          // `notificationclick`: the notification is closed and its URL opened when no maocode window is open. `clients` is
+          // `notificationclick`: the notification is closed and its URL opened when no notrecode window is open. `clients` is
           // read-only in the worker scope, so the no-window case is defined over it (what a closed app looks like).
           const click = yield* Effect.promise(() =>
             worker.evaluate<{ closed: number; opened: Array<string> }>(`(async () => {

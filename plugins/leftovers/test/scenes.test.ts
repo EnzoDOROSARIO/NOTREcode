@@ -29,7 +29,7 @@ describe('the Leftovers panel scenes', () => {
       const listed = yield* kernel.client.invoke(leftoversList, {})
       assert.deepStrictEqual(
         listed.items.map(item => item.id),
-        ['workspace:t1', 'jj-workspace:/dev/maocode|agent-x', 'jj-workspace:/dev/maocode|agent-y', 'workspace:t3', 'process:orphan-tsc'],
+        ['workspace:t1', 'jj-workspace:/dev/notrecode|agent-x', 'jj-workspace:/dev/notrecode|agent-y', 'workspace:t3', 'process:orphan-tsc'],
       )
       assert.deepStrictEqual(
         listed.kinds.map(kind => `${kind.kind}:${kind.count}`),

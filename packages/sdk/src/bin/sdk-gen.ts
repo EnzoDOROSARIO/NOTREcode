@@ -89,7 +89,7 @@ const program = Effect.gen(function* () {
   if (args.augment && args.out === undefined)
     return yield* new UsageError({
       message: '--augment needs --out',
-      hint: 'Write the augmentation into your own project, e.g. --out src/maocode-operations.ts.',
+      hint: 'Write the augmentation into your own project, e.g. --out src/notrecode-operations.ts.',
     })
   const out =
     args.out === undefined
@@ -108,7 +108,7 @@ const program = Effect.gen(function* () {
       return yield* Effect.tryPromise({ try: () => connect(url, { token: token.value }), catch: failed(`cannot connect to ${url}`) })
     }
     if (args.home === undefined && args.project === undefined)
-      return connectLocal(firstPartyOptions(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sdk-gen-' })))
+      return connectLocal(firstPartyOptions(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sdk-gen-' })))
     return connectLocal({ ...(args.home === undefined ? {} : { home: args.home }), project: args.project ?? null })
   })
   const client = yield* Effect.acquireRelease(open, opened => Effect.promise(() => opened.close()))

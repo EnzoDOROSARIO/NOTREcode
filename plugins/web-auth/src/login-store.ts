@@ -6,7 +6,7 @@ import { Option, Schema } from 'effect'
  * records an extension in it, and Settings › Signed-in browsers reads the session's own id from it; the service worker
  * never caches it.
  */
-const storageKey = 'maocode.session'
+const storageKey = 'notrecode.session'
 
 const LoginParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 

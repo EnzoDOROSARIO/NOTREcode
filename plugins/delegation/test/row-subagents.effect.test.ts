@@ -16,7 +16,7 @@ import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../sr
 const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task', parent: null, depth: 0 } as const
 const child = (id: string, over: Partial<TurnChild>): TurnChild => ({
   ...base,
-  source: 'maocode',
+  source: 'notrecode',
   id,
   name: id,
   state: 'running',

@@ -20,7 +20,7 @@ then `node apps/cli/src/main.ts acp` is the same program.
 
 ## From an ACP registry
 
-[`plugins/acp/registry/maocode.json`](../../plugins/acp/registry/maocode.json) is NOTREcode's registry entry: the file a
+[`plugins/acp/registry/notrecode.json`](../../plugins/acp/registry/notrecode.json) is NOTREcode's registry entry: the file a
 registry index lists per agent. In Zed, `zed: acp registry` (or Agent Settings, `agent: open settings`, **External
 Agents**, `Add Agent`, `Install from Registry`) reads such an index, downloads the entry's archive for the machine,
 verifies its `sha256` and starts `cmd` with `args`.
@@ -29,7 +29,7 @@ What the entry declares, and why nothing else is in it:
 
 | field                                    | value                                                       |
 | ---------------------------------------- | ----------------------------------------------------------- |
-| `id`, `name`                             | `maocode`                                                   |
+| `id`, `name`                             | `notrecode`                                                 |
 | `version`                                | the release it pins, `0.0.2`                                |
 | `description`, `repository`, `authors`   | one line, the repository, the author                        |
 | `license`, `license_url`                 | MIT, linking the license text the registry requires         |
@@ -48,7 +48,7 @@ An editor that reads no registry takes the same declaration in its settings. Zed
 ```json
 {
   "agent_servers": {
-    "maocode": {
+    "notrecode": {
       "type": "custom",
       "command": "notre",
       "args": ["acp"],

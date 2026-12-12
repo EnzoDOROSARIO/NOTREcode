@@ -24,7 +24,7 @@ import {
 } from '../src/ui/harnesses.ts'
 
 /**
- * Settings › Harnesses as scenes: one row per CLI, a button only where maocode can drive the installer, and two presses
+ * Settings › Harnesses as scenes: one row per CLI, a button only where notrecode can drive the installer, and two presses
  * between wanting an update and running it — the first names what will run, the second approves exactly that plan.
  */
 
@@ -69,7 +69,7 @@ const codex = target({
   fingerprint: 'fp-codex',
   argv: ['/usr/local/bin/npm', 'install', '--global', '--ignore-scripts', '@openai/codex@0.160.0'],
 })
-// A Nix store path: maocode never writes it, so the row explains the step a person runs instead.
+// A Nix store path: notrecode never writes it, so the row explains the step a person runs instead.
 const nix = target({
   provider: 'opencode',
   installOwner: 'nix',
@@ -77,7 +77,7 @@ const nix = target({
   targetVersion: null,
   argv: [],
   lockKey: null,
-  hint: 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
+  hint: 'The executable resolves inside the Nix store, which notrecode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
   fingerprint: 'fp-opencode',
 })
 const current = target({ provider: 'vibe', state: 'current', fromVersion: '1.2.3', targetVersion: '1.2.3', argv: [], fingerprint: 'fp-vibe' })
@@ -195,7 +195,7 @@ describe('Harnesses on Effect UI', () => {
         .toBeAbsent()
         .expect(byId('harnesses-hint-opencode'))
         .toHaveText(
-          'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
+          'The executable resolves inside the Nix store, which notrecode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
         )
         .expect(byId('harnesses-update-vibe'))
         .toBeAbsent()

@@ -18,17 +18,17 @@ export const HarnessUpdateTarget = Schema.Struct({
   targetVersion: Schema.NullOr(Schema.String),
   channel: Schema.NullOr(Schema.String),
   manager: Schema.NullOr(Schema.Literals(['npm'])),
-  /** The exact argv maocode runs: the resolved manager, fixed words, and one `package@version`. No shell, ever. */
+  /** The exact argv notrecode runs: the resolved manager, fixed words, and one `package@version`. No shell, ever. */
   argv: Schema.Array(Schema.String),
   /** What running it changes on this machine, and what it does not. */
   effects: Schema.String,
-  /** How to undo it, or that maocode will not. */
+  /** How to undo it, or that notrecode will not. */
   rollback: Schema.String,
   /** The physical install an update locks: two CLIs from one npm prefix are never written at once. */
   lockKey: Schema.NullOr(Schema.String),
   /** The immutable decision, compared again just before the side effect: any change means reapproval. */
   fingerprint: Schema.String,
-  /** One actionable sentence: the exact step a person runs, or why maocode refuses. */
+  /** One actionable sentence: the exact step a person runs, or why notrecode refuses. */
   hint: Schema.String,
 })
 export type HarnessUpdateTarget = typeof HarnessUpdateTarget.Type

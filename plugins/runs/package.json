@@ -39,7 +39,7 @@
     "@maocode/events-bus": "workspace:*",
     "@maocode/kernel-test": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "runs",
     "cli": [
       {

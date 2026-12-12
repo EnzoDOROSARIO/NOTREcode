@@ -45,7 +45,7 @@ const usage = `node tooling/cache/main.ts <command>
   --no-read                     run everything, still storing results (the uncached baseline)
   --trust signed                count only entries a key in trusted-keys.json signed (what a gate uses)
 
-Environment: NOTRECODE_CACHE_DIR (default ~/.cache/maocode/task-cache), NOTRECODE_CACHE_URL + NOTRECODE_CACHE_TOKEN
+Environment: NOTRECODE_CACHE_DIR (default ~/.cache/notrecode/task-cache), NOTRECODE_CACHE_URL + NOTRECODE_CACHE_TOKEN
 (+ NOTRECODE_CACHE_TEAM) for a Turborepo-API remote, NOTRECODE_CACHE_SIGNER_FILE for this machine's key,
 NOTRECODE_CACHE_SIGNER + NOTRECODE_CACHE_SIGNING_KEY to sign from the environment instead (CI), and
 NOTRECODE_CACHE_SIGNED_ONLY=1 to refuse an unsigned local entry the way --trust signed does.`
@@ -57,7 +57,7 @@ const options = Config.all({
   dir: Config.String('NOTRECODE_CACHE_DIR').pipe(Config.withDefault('')),
   url: Config.String('NOTRECODE_CACHE_URL').pipe(Config.withDefault('')),
   token: Config.String('NOTRECODE_CACHE_TOKEN').pipe(Config.withDefault('')),
-  team: Config.String('NOTRECODE_CACHE_TEAM').pipe(Config.withDefault('maocode')),
+  team: Config.String('NOTRECODE_CACHE_TEAM').pipe(Config.withDefault('notrecode')),
   signer: Config.String('NOTRECODE_CACHE_SIGNER').pipe(Config.withDefault('')),
   seed: Config.String('NOTRECODE_CACHE_SIGNING_KEY').pipe(Config.withDefault('')),
   signerFile: Config.String('NOTRECODE_CACHE_SIGNER_FILE').pipe(Config.withDefault('')),
@@ -97,7 +97,7 @@ const contextOf = (args: ReadonlyArray<string>) =>
     const config = yield* options
     const host = yield* Host
     const signer = yield* signerFor(config, path)
-    const stores: Array<Store> = [Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/maocode/task-cache') : config.dir)]
+    const stores: Array<Store> = [Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir)]
     if (config.url !== '') stores.push(Stores.httpStore({ url: config.url, token: config.token, team: config.team, canWrite: signer !== undefined }))
     const trustedText = yield* fs.readFileString(path.join(import.meta.dirname, trustedKeysFile))
     const trusted = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TrustedKeys))(trustedText)

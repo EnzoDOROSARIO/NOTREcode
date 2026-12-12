@@ -42,7 +42,7 @@ export const keepAwakeStatus = defineOperation({
   id: 'keepAwake.status',
   kind: 'query',
   description:
-    'What keeps this machine awake right now: the OS inhibitor maocode holds, and the work holding it (a run in flight, a fleet command, a test run), oldest first. Empty holders mean nothing holds it; `unavailable` says why the platform tool could not start.',
+    'What keeps this machine awake right now: the OS inhibitor notrecode holds, and the work holding it (a run in flight, a fleet command, a test run), oldest first. Empty holders mean nothing holds it; `unavailable` says why the platform tool could not start.',
   input: Schema.Struct({}),
   output: KeepAwakeStatus,
 })

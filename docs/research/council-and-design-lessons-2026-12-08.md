@@ -71,7 +71,7 @@ past threads. Scores are our side's, out of 10. "Held" means the advice landed a
 
 | Date  | Subject                                                         | Seats                            | Rounds | Medians                                          | Outcome                                                                                                                                                      |
 | ----- | --------------------------------------------------------------- | -------------------------------- | ------ | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 12-06 | [Six questions about maocode](blind-council-2026-12-06.md)      | Sol, Opus, Flash (4 of 6 failed) | 1 each | 6.25, 6.75, 5, 5.5, 6.25, 6.25                   | folded into six plans; found VISION 1.30 marked ○ while built, which started [plan-truth-check](../../plans/work/plan-truth-check.md)                        |
+| 12-06 | [Six questions about notrecode](blind-council-2026-12-06.md)    | Sol, Opus, Flash (4 of 6 failed) | 1 each | 6.25, 6.75, 5, 5.5, 6.25, 6.25                   | folded into six plans; found VISION 1.30 marked ○ while built, which started [plan-truth-check](../../plans/work/plan-truth-check.md)                        |
 | 12-07 | Sync engine design on the code snapshot (r76, `seats/blind1–7`) | Sol, Opus, Flash, Vibe           | 7      | **5** → 5.5 → 4.5–5 → 6.25 → 6.25 → 6.75 → 7.125 | held slices B2–B4 for four design revisions; named stale A→B→A edits, power-loss on a committed `sending` row, edge wiring the knowledge rounds never raised |
 
 ## 2. Recurring advice, per seat
@@ -154,7 +154,7 @@ Each of these was asked by at least two seats in at least two councils, or by th
    found defects the knowledge seats could not see because they never opened the code: an A→B→A edit leaving a stale
    send queued, a committed row lost to WAL on power loss, edge wiring missing. The queue held slices B2–B4 on the
    blind score, not the council's.
-2. **On "how good is maocode at X", blind is the only honest read.** The 12-06 blind council scored 5–6.75 where our own
+2. **On "how good is notrecode at X", blind is the only honest read.** The 12-06 blind council scored 5–6.75 where our own
    plans told a better story, and found plans out of date with main.
 3. **On a screen, blinding the sides matters less than the pictures.** Shuffled A/B pairs and labelled main | after |
    reference sheets landed at the same medians (r44 and the header council were labelled; r49 and r50 shuffled). What
@@ -170,7 +170,7 @@ Each of these was asked by at least two seats in at least two councils, or by th
 | Which option, which product to copy, before anything is built             | `ask-rephrased` round 1, then `ask-council` round 2 on our default; read findings, not scores     |
 | A new or redesigned screen, before it lands                               | `replicate-best` §5 visual council: Opus plus two other providers, real pictures, `council:check` |
 | A design that touches storage, protocols, concurrency or existing modules | `blind-council` on the snapshot plus the design text, repeated per revision until ≥ 7             |
-| How maocode compares from outside (composability, theming, UI quality)    | `blind-council`, one question per run                                                             |
+| How notrecode compares from outside (composability, theming, UI quality)  | `blind-council`, one question per run                                                             |
 | A diff or a plan already written                                          | `ask-council` with read access to the diff                                                        |
 | A small, reversible choice                                                | none: the lead decides and records it                                                             |
 

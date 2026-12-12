@@ -7,13 +7,13 @@ typed operation, `ciThrottle.tick`, on a durable timer. The policy is unchanged:
 credits read and the UTC budget ledger, and the tick runs exactly that file, so `--once` and the timer can never
 disagree about what was spent.
 
-| Piece                   | What it does                                                                                                                |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `ciThrottle.tick`       | One decision: hold the state lock, read this period's credits, start at most one pipeline, answer the receipt or a hold.    |
-| the timer trigger       | The durable clock: one `timer` source firing every 15 minutes, whose whole action is `Invoke ciThrottle.tick`.              |
-| the state file          | The ledger: `~/.cache/maocode/ci-throttle.json` unless you point `stateFile` elsewhere. It is the same file `--once` wrote. |
-| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets directory or a backend.   |
-| the policy              | At most one dispatch an hour, a 15-minute debounce on a young `main`, and the day's run count against the month's credits.  |
+| Piece                   | What it does                                                                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `ciThrottle.tick`       | One decision: hold the state lock, read this period's credits, start at most one pipeline, answer the receipt or a hold.      |
+| the timer trigger       | The durable clock: one `timer` source firing every 15 minutes, whose whole action is `Invoke ciThrottle.tick`.                |
+| the state file          | The ledger: `~/.cache/notrecode/ci-throttle.json` unless you point `stateFile` elsewhere. It is the same file `--once` wrote. |
+| `secret:CIRCLECI_TOKEN` | The credential, resolved host-side at each tick from the runner's environment, the home's secrets directory or a backend.     |
+| the policy              | At most one dispatch an hour, a 15-minute debounce on a young `main`, and the day's run count against the month's credits.    |
 
 The tick refuses a caller that is not the owner, before the credential is resolved or the network is touched: an agent, a
 guest, a paired device and a peer are turned away with the command the owner runs instead. A timer is checked against the
@@ -44,7 +44,7 @@ import { ciThrottlePlugin } from '../../../tooling/ci-circleci/notre-throttle.ts
 // repository, another CircleCI project or another endpoint.
 export default ciThrottlePlugin({
   repo: process.cwd(),
-  stateFile: `${process.env.HOME}/.cache/maocode/ci-throttle.json`,
+  stateFile: `${process.env.HOME}/.cache/notrecode/ci-throttle.json`,
   apiBase: 'https://circleci.com',
 })
 ```
@@ -61,8 +61,8 @@ project:
 
 1. **Stop the shell loop first.** Remove the cron entry, launchd job or `auto-import.sh` line that runs
    `throttle.ts --once` — whichever ran it — so only one scheduler exists at any moment.
-2. **Keep the same state file.** The tick defaults to `~/.cache/maocode/ci-throttle.json`, the file `--once` wrote; if
-   you point `stateFile` somewhere else, copy the old file there first (`cp ~/.cache/maocode/ci-throttle.json <new>`),
+2. **Keep the same state file.** The tick defaults to `~/.cache/notrecode/ci-throttle.json`, the file `--once` wrote; if
+   you point `stateFile` somewhere else, copy the old file there first (`cp ~/.cache/notrecode/ci-throttle.json <new>`),
    never start from an empty ledger: a reset forgets the runs this hour and this day already paid for.
 3. **Run one tick by hand** and read the receipt before trusting the timer:
    `node tooling/ci-circleci/throttle.ts --once` (the shell command, unchanged) and then `notre ci-throttle tick --yes`;

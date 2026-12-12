@@ -9,7 +9,7 @@
       "fingerprint": "0afba52db9746eee",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.create/input",
+        "$id": "notrecode:operation/notes.create/input",
         "type": "object",
         "properties": {
           "title": {
@@ -31,7 +31,7 @@
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.create/output",
+        "$id": "notrecode:operation/notes.create/output",
         "$ref": "#/$defs/Note",
         "$defs": {
           "Slug": {
@@ -73,7 +73,7 @@
       },
       "error": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.create/error",
+        "$id": "notrecode:operation/notes.create/error",
         "$ref": "#/$defs/NoteRejectedEncoded",
         "$defs": {
           "NoteRejectedEncoded": {
@@ -100,7 +100,7 @@
       "fingerprint": "03caf40d096f0afa",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.list/input",
+        "$id": "notrecode:operation/notes.list/input",
         "type": "object",
         "properties": {
           "tag": {
@@ -111,7 +111,7 @@
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.list/output",
+        "$id": "notrecode:operation/notes.list/output",
         "type": "array",
         "items": {
           "$ref": "#/$defs/Note"
@@ -163,14 +163,14 @@
       "onGenerationChange": "restart",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.watch/input",
+        "$id": "notrecode:operation/notes.watch/input",
         "not": {
           "type": "null"
         }
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/notes.watch/output",
+        "$id": "notrecode:operation/notes.watch/output",
         "type": "array",
         "items": {
           "$ref": "#/$defs/Note"
@@ -221,7 +221,7 @@
       "fingerprint": "eb4d7b076dc0b31f",
       "input": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/text.slugify/input",
+        "$id": "notrecode:operation/text.slugify/input",
         "type": "object",
         "properties": {
           "text": {
@@ -234,7 +234,7 @@
       },
       "output": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "maocode:operation/text.slugify/output",
+        "$id": "notrecode:operation/text.slugify/output",
         "type": "object",
         "properties": {
           "slug": {

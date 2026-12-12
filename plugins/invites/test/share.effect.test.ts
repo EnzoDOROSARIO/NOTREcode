@@ -359,7 +359,7 @@ describe('Share', () => {
       const s = yield* openSheetWith(fromThisComputer)
       const reach = Locator.attr('data-share', 'reach')
       s.expect(reach).toHaveAttribute('data-reach', 'off')
-      s.expect(reach).toHaveText(/Make reachable from the internet\s*Tailscale Funnel gives this server a public https address until maocode stops\s*Turn on/)
+      s.expect(reach).toHaveText(/Make reachable from the internet\s*Tailscale Funnel gives this server a public https address until notrecode stops\s*Turn on/)
       s.click(Locator.attr('data-share', 'make-reachable'))
       s.expectHas(SetReach.make({ on: true, provider: 'tailscale-funnel' }))
       s.resolve(SetReach, ShareMessage.Reached({ reach: online }))

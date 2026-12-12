@@ -72,11 +72,11 @@ const rulesJudge = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; re
 
 /** The jj and git identity every spawned command gets: a fresh repository configures none of its own. */
 const environment = {
-  JJ_USER: 'Maocode Test',
+  JJ_USER: 'Notrecode Test',
   JJ_EMAIL: 'test@maocode.local',
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -160,7 +160,7 @@ const timeoutOnlyReport = [
 const marker = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-flake-advice-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-flake-advice-' })
   const report = path.join(directory, 'timeout-report.txt')
   yield* fs.writeFileString(report, timeoutOnlyReport)
   return { marker: path.join(directory, 'marker'), report }

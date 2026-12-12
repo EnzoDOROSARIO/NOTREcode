@@ -1,4 +1,4 @@
-import { maocodePreset, themeNames } from '@maocode/design/preset'
+import { notrecodePreset, themeNames } from '@maocode/design/preset'
 import { Schema } from 'effect'
 import type { KitToken, KitTokenGroup } from './contracts.ts'
 
@@ -49,8 +49,8 @@ const groupOrder = [
 ]
 
 /** The preset's groups as data: its catalog also carries builder methods, which are not tokens. */
-const tokens = Schema.decodeUnknownSync(Groups)(Object.fromEntries(Object.entries(maocodePreset.tokens).filter(([, value]) => typeof value === 'object')))
-const variables = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String)))(maocodePreset.tokenVariables)
+const tokens = Schema.decodeUnknownSync(Groups)(Object.fromEntries(Object.entries(notrecodePreset.tokens).filter(([, value]) => typeof value === 'object')))
+const variables = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.String)))(notrecodePreset.tokenVariables)
 
 /** `colors.$tone-10` or `shadows.raised-light` → the raw value; a plain value is itself. */
 const resolve = (reference: string): string => {

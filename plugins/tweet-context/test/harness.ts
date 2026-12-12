@@ -13,7 +13,7 @@ import { tweetContextPlugin, type TweetContextOptions } from '../src/index.ts'
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tweet-context-test-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tweet-context-test-' })
   yield* fs.makeDirectory(path.join(dir, 'workspace'))
   return { dir, file: (...parts: ReadonlyArray<string>) => path.join(dir, ...parts) }
 })

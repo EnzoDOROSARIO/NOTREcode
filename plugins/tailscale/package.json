@@ -19,7 +19,7 @@
     "@maocode/web-app": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "tailscale"
   }
 }

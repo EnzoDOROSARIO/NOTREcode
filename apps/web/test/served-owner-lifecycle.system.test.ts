@@ -51,7 +51,7 @@ describe('web: a built scratch server dies with the test that launched it', () =
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const host = yield* Host
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-owner-lifecycle-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-owner-lifecycle-' })
           /** One isolated home and the empty directory the server runs from, as the other served proofs build them. */
           const place = (name: string) =>
             Effect.gen(function* () {

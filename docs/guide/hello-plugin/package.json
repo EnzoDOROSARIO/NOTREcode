@@ -1,8 +1,8 @@
 {
-  "name": "maocode-plugin-hello",
+  "name": "notrecode-plugin-hello",
   "version": "1.0.0",
   "private": true,
-  "description": "The hello-world plugin of the maocode plugin-author guide (docs/guide/plugin-author.md).",
+  "description": "The hello-world plugin of the NOTREcode plugin-author guide (docs/guide/plugin-author.md).",
   "type": "module",
   "peerDependencies": {
     "@maocode/kernel": "*",

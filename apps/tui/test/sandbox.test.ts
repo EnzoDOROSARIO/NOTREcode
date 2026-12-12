@@ -112,7 +112,7 @@ describe('the TUI scene picker', () => {
   it('draws one header per screen, the selected scene marked, and the keys', () => {
     const frame = picker({ selected: 3 })
     const drawn = lines(frame)
-    assert.strictEqual(drawn[0], 'maocode TUI scenes · 2 screens · 10 scenes')
+    assert.strictEqual(drawn[0], 'notrecode TUI scenes · 2 screens · 10 scenes')
     assert.include(frame, '  Health  /health')
     assert.match(frame, /^ {4}› health-populated +populated +Background failures, one of them recovered/mu)
     assert.include(frame, '    (no scenes declared)')
@@ -136,7 +136,7 @@ describe('the TUI scene picker', () => {
     const narrow = picker({ columns: 40 })
     const widest = Math.max(...lines(narrow).map(line => Array.from(line).length))
     assert.isAtMost(widest, 40, 'every line is cut to the terminal width')
-    assert.include(narrow, 'maocode TUI scenes', 'the header survives the cut')
+    assert.include(narrow, 'notrecode TUI scenes', 'the header survives the cut')
   })
 })
 
@@ -173,7 +173,7 @@ describe('the terminal scene browser', () => {
 
         // The first frame is the whole list: every plugin screen a scene names (Health among them) and the core ones.
         const first = yield* nextPicker(pickers)
-        const counted = /maocode TUI scenes · (\d+) screens · (\d+) scenes/u.exec(first)
+        const counted = /notrecode TUI scenes · (\d+) screens · (\d+) scenes/u.exec(first)
         assert.isNotNull(counted, 'the header counts the screens and the scenes')
         const scenes = Number(counted?.[2] ?? 0)
 
@@ -237,7 +237,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const project = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
-        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sandbox-bundle-' })
+        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sandbox-bundle-' })
         const bundled = (entry: string, name: string) =>
           Effect.promise(() => bundleTui({ entry: path.join(project, entry), outDir: path.join(work, name), write: false }))
 
@@ -279,7 +279,7 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
         // subpath that could name the viewer.
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(PackageManifest))(yield* fs.readFileString(path.join(project, 'apps/tui/package.json')))
         assert.deepStrictEqual(Object.keys(manifest.exports), ['.', './first-paint'])
-        assert.deepStrictEqual(manifest.bin, { 'maocode-tui': './src/main.ts' })
+        assert.deepStrictEqual(manifest.bin, { 'notrecode-tui': './src/main.ts' })
 
         // And the script that runs it is a repository script, not a `notre` command.
         const scripts = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) })))(

@@ -21,8 +21,8 @@ const prelude = (script: string) => `
 dofile, loadfile, load, require = nil, nil, nil, nil
 local plugin = (function() ${script}
 end)()
-maocode = {}
-function maocode.invoke(ctx, operation, input)
+notrecode = {}
+function notrecode.invoke(ctx, operation, input)
   local reply = ctx.__invoke(operation, input):await()
   if reply.error ~= nil then return nil, reply.error end
   return reply.ok
@@ -32,8 +32,8 @@ for _, contribution in ipairs(plugin.contributions or {}) do
   handlers[contribution.name] = contribution.run
   contribution.run = nil
 end
-__maocode_hello = plugin
-function __maocode_dispatch(name, payload, ctx)
+__notrecode_hello = plugin
+function __notrecode_dispatch(name, payload, ctx)
   local handler = handlers[name]
   if handler == nil then error('no handler named ' .. tostring(name)) end
   return handler(payload, ctx)
@@ -69,7 +69,7 @@ const emptyTablesAsLists = (value: Schema.Json): Schema.Json => {
 /**
  * A Lua script run by wasmoon (official Lua compiled to WebAssembly) for the lifetime of the current scope. The script
  * returns its hello table whose contributions each hold `run = function(payload, ctx)`; a handler returns the result, or
- * `nil, error` for the operation's typed error; `error(...)` is a fault. `maocode.invoke(ctx, id, input)` calls the
+ * `nil, error` for the operation's typed error; `error(...)` is a fault. `notrecode.invoke(ctx, id, input)` calls the
  * kernel (checked against the grant) and returns `value` or `nil, error`. Each call runs in its own coroutine, so a
  * handler waiting on the kernel does not block the others.
  */
@@ -78,7 +78,7 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
     const plugin = options.plugin
     const wasmoon = yield* Effect.tryPromise({
       try: () => import('wasmoon'),
-      catch: error => Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall maocode: wasmoon ships with @maocode/language-host.'),
+      catch: error => Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @maocode/language-host.'),
     })
     const engine = yield* Effect.acquireRelease(
       Effect.tryPromise({
@@ -93,7 +93,7 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
     const loaded = yield* Effect.try({
       try: () => {
         engine.doStringSync(prelude(options.script))
-        return helloOf(global.get('__maocode_hello'))
+        return helloOf(global.get('__notrecode_hello'))
       },
       catch: error =>
         Bind.fault(
@@ -127,7 +127,7 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
               const thread = global.newThread()
               const ref = lua.luaL_ref(global.address, registry)
               try {
-                lua.lua_getglobal(thread.address, '__maocode_dispatch')
+                lua.lua_getglobal(thread.address, '__notrecode_dispatch')
                 thread.pushValue(request.contribution.name)
                 thread.pushValue(request.payload)
                 thread.pushValue(ctx)

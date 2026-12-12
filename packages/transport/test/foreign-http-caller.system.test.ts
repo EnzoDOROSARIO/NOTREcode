@@ -4,7 +4,7 @@ import { Deferred, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * A caller in another language reaches maocode operations over HTTP (VISION 2.20). `notre serve` binds the real product
+ * A caller in another language reaches notrecode operations over HTTP (VISION 2.20). `notre serve` binds the real product
  * on a scratch installation; a Python fixture (`fixtures/foreign/client.py`, standard library only, run as
  * `python3 -I`) reads the describe document over HTTP, rebuilds each contract fingerprint from the served JSON Schemas,
  * calls a read-only operation, is refused a write with no token, and refuses a call whose contract drifted before it
@@ -85,7 +85,7 @@ describe.skipIf(python === undefined)('a caller in another language over HTTP', 
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-foreign-' }))
+        const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-foreign-' }))
         yield* fs.writeFileString(path.join(home, 'config.json'), installation())
 
         const server = yield* spawner.spawn(

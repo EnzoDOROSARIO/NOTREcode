@@ -15,7 +15,7 @@ const fixtureHost = (options: { readonly brewFails?: boolean; readonly aptOwnsGi
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const bin = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-host-' }))
+    const bin = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-host-' }))
     const versionFile = path.join(bin, 'git.version')
     const tool = (name: string, body: string) =>
       Effect.andThen(fs.writeFileString(path.join(bin, name), `#!/bin/sh\n${body}\n`), fs.chmod(path.join(bin, name), 0o755))

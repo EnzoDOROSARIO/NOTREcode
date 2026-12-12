@@ -23,7 +23,7 @@ const metrics: HostMetrics = {
   disk: { path: '/Users/me/.notrecode', totalBytes: 994 * gib, availableBytes: 24 * gib },
   network: null,
   history: [],
-  maocode: [],
+  notrecode: [],
   threads: [],
   unavailable: [],
 }

@@ -78,14 +78,14 @@ const bootWorkerd = Effect.gen(function* () {
   const spawn = yield* start
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-runtimes-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-runtimes-' })
   const entry = path.join(yield* path.fromFileUrl(new URL('./fixtures/runtimes/worker.ts', import.meta.url)))
   const file = path.join(directory, 'worker.js')
   const bundle = yield* bundleWorker({ entry, file, minify: true })
   // The bundle the Worker runs imports nothing: the fixture uses workerd's own globals and Effect, nothing else.
   assert.deepStrictEqual(bundle.imports, [], 'the workerd bundle has no external imports')
   const config = path.join(directory, 'wrangler.json')
-  yield* fs.writeFileString(config, JSON.stringify({ name: 'maocode-runtimes', main: 'worker.js', compatibility_date: '2026-11-01', no_bundle: true }))
+  yield* fs.writeFileString(config, JSON.stringify({ name: 'notrecode-runtimes', main: 'worker.js', compatibility_date: '2026-11-01', no_bundle: true }))
   // The CLI shim `deploy`'s own tests run the harness through; wrangler is that workspace's dependency, not this one's.
   const wrangler = path.join(yield* path.fromFileUrl(new URL('../../../deploy/node_modules/.bin/wrangler', import.meta.url)))
   const running = yield* spawn(

@@ -89,7 +89,7 @@ const worstOf = (findings: ReadonlyArray<DoctorFindingView>): 'ok' | 'warn' | 'f
   findings.some(finding => finding.status === 'fail') ? 'fail' : findings.some(finding => finding.status === 'warn') ? 'warn' : 'ok'
 
 /**
- * Keeps the machine awake while maocode works on it: one OS assertion, reference-counted over the operations that mean
+ * Keeps the machine awake while notrecode works on it: one OS assertion, reference-counted over the operations that mean
  * work is in flight, released when the last piece ends, when the plugin's scope closes and when this process exits.
  * It observes those operations, so it never changes what they do: a hold that cannot start is recorded for
  * `keepAwake.status` and `notre doctor` and the work continues.

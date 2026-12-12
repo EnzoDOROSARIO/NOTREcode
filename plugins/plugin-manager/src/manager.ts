@@ -255,15 +255,15 @@ export const makeManager = (options: ManagerOptions) =>
       const declared = collected.known.filter(each => enabledIds.has(each.id)).flatMap(each => each.manifest.capabilities?.operations ?? [])
       const operations = (requires?.operations ?? []).filter(id => !collected.registered.has(id) && !declared.some(pattern => matchesOperation(pattern, id)))
       const runtime: ReadonlyArray<Requirement> =
-        requires?.maocode === undefined || satisfiesRange({ version: pluginApiVersion, range: requires.maocode })
+        requires?.notrecode === undefined || satisfiesRange({ version: pluginApiVersion, range: requires.notrecode })
           ? []
           : [
               {
                 kind: 'runtime',
-                id: 'maocode',
-                wanted: requires.maocode,
+                id: 'notrecode',
+                wanted: requires.notrecode,
                 found: pluginApiVersion,
-                fix: `update maocode, or install a release of ${known.id} written for plugin API ${pluginApiVersion}`,
+                fix: `update notrecode, or install a release of ${known.id} written for plugin API ${pluginApiVersion}`,
               },
             ]
       return [
@@ -288,7 +288,7 @@ export const makeManager = (options: ManagerOptions) =>
               found: found ?? 'unknown',
               fix:
                 target?.kind === 'builtin'
-                  ? `this maocode ships ${each.id} ${found ?? 'unknown'}; update maocode or ask the author of ${known.id} to widen the range`
+                  ? `this notrecode ships ${each.id} ${found ?? 'unknown'}; update notrecode or ask the author of ${known.id} to widen the range`
                   : `update it: notre plugins update ${each.id} (or install a version matching ${each.range})`,
             },
           ]
@@ -363,7 +363,7 @@ export const makeManager = (options: ManagerOptions) =>
               id: `binary:${binary.name}`,
               wanted: 'on PATH',
               found: 'missing',
-              fix: `install ${binary.name} and put it on the PATH maocode starts with`,
+              fix: `install ${binary.name} and put it on the PATH notrecode starts with`,
             })),
           ...variables
             .filter(variable => !variable.set)
@@ -372,7 +372,7 @@ export const makeManager = (options: ManagerOptions) =>
               id: `env:${variable.name}`,
               wanted: 'set',
               found: 'not set',
-              fix: `set ${variable.name} in the environment maocode starts from (or in the shell that runs notre serve)`,
+              fix: `set ${variable.name} in the environment notrecode starts from (or in the shell that runs notre serve)`,
             })),
           ...memory,
         ]
@@ -508,7 +508,7 @@ export const makeManager = (options: ManagerOptions) =>
         const placed =
           placement === 'local' || status !== 'enabled'
             ? loadingDiagnostics
-            : [...loadingDiagnostics, `declares placement ${placement}; this maocode runs it local (no ${placement} loader yet: plans/14 K6)`]
+            : [...loadingDiagnostics, `declares placement ${placement}; this notrecode runs it local (no ${placement} loader yet: plans/14 K6)`]
         const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
         const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known), state) : []
         const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
@@ -846,7 +846,7 @@ export const makeManager = (options: ManagerOptions) =>
           return yield* Store.failed(
             known.id === managerId
               ? 'the plugin manager cannot disable itself: nothing would be left to enable it again'
-              : `${known.id} is a core plugin: maocode cannot run without it`,
+              : `${known.id} is a core plugin: notrecode cannot run without it`,
             `Set plugins.builtin.${known.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
           )
         const enabled = enabledSet(collected)
@@ -973,7 +973,7 @@ export const makeManager = (options: ManagerOptions) =>
 
     /** Reads the lockfile only when `parse` asks, and matches the id as an own key: nothing inherited, nothing fuzzy. */
     const installedIdHint = (id: string) =>
-      Store.orFail('Check the permissions of the maocode home directory and that plugins.lock.json is readable.')(
+      Store.orFail('Check the permissions of the NOTREcode home directory and that plugins.lock.json is readable.')(
         Effect.map(Store.readLock(lockFile), lock => Object.hasOwn(lock.plugins, id)),
       )
 
@@ -1015,7 +1015,7 @@ export const makeManager = (options: ManagerOptions) =>
           return { manifest, entry }
         }),
       ).pipe(
-        Store.orFail('Check the source and the permissions of the maocode home directory.'),
+        Store.orFail('Check the source and the permissions of the NOTREcode home directory.'),
         Effect.withSpan('plugin stage', { attributes: { source: request.source._tag } }),
       )
 
@@ -1432,7 +1432,7 @@ export const makeManager = (options: ManagerOptions) =>
               missing: [],
               note:
                 known.kind === 'builtin'
-                  ? 'a built-in: part of maocode, runs in-process'
+                  ? 'a built-in: part of NOTREcode, runs in-process'
                   : 'a plugin file in a trusted source: runs in-process like code you wrote; install it as a plugin to isolate it',
             }
           const granted = Grants.merge(known.lock?.grant)

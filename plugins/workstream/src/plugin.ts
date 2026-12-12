@@ -207,7 +207,7 @@ const exposures = exposeTools({
 })
 
 const noRoot = new WorkstreamFailure({
-  message: 'no repository to read: maocode runs outside a project and no root was given',
+  message: 'no repository to read: notrecode runs outside a project and no root was given',
   hint: 'Pass --root <repository>, or run `notre` from inside the jj repository.',
 })
 

@@ -180,7 +180,7 @@ export const restart = <A, E, R>(options: {
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-runs-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-runs-' })
   return { db: path.join(dir, 'runs.sqlite'), file: path.join(dir, 'out.txt') }
 })
 

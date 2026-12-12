@@ -105,7 +105,7 @@ const program = Effect.gen(function* () {
       hint: 'Run `node --expose-gc bench/memory/growth.ts --turns 40 --baseline-round 10`.',
     })
 
-  const home = yield* fs.makeTempDirectory({ prefix: 'maocode-growth-' })
+  const home = yield* fs.makeTempDirectory({ prefix: 'notrecode-growth-' })
   const client = connectLocal({
     home,
     project: null,

@@ -6,7 +6,7 @@ deltas, and what the skill did not cover at the time (now folded into `SKILL.md`
 - Source: `~/dev/dshfiles/plugins/@dshfiles/prompt-stash`, package `@dshfiles/prompt-stash@0.1.0`, license MIT (no
   `LICENSE` file in that package; the repository carries the license for its packages).
 - Target: `plugins/prompt-stash/`, package `@maocode/prompt-stash`.
-- Date: 2026-11-24. maocode kernel at `packages/kernel`, Effect 4.1.5, Foldkit not involved in this migration.
+- Date: 2026-11-24. notrecode kernel at `packages/kernel`, Effect 4.1.5, Foldkit not involved in this migration.
 
 ## Why this plugin
 
@@ -16,7 +16,7 @@ Four candidates were read (`turn-summary`, `btw`, `prompt-stash`, `goal-tool`, p
 | -------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------- |
 | `prompt-stash` | durable shared prompt library + prompt-history read                                      | Yes: `state`/`save`/`remove` are a query + two mutations with revision CAS, bounds, storage        | **chosen**                 |
 | `turn-summary` | session projection (`ctx.inject(['sessionProjections'])`) + a pure fold over turn events | Mostly: the fold is a query; the projection registry has no seam, and the payoff is a React footer | deferred                   |
-| `btw`          | client machine + `sessions.fork`/rename/archive ports (Host behavior lives in DSH)       | Needs a `threads.fork` operation maocode does not have                                             | deferred to that operation |
+| `btw`          | client machine + `sessions.fork`/rename/archive ports (Host behavior lives in DSH)       | Needs a `threads.fork` operation notrecode does not have                                           | deferred to that operation |
 | `goal-tool`    | native fork of DSH's goal tools + an authority delta                                     | It is a fork of `@deepseek-ai/dsh-tool-goal`; porting the delta belongs with the goal operations   | not a first migration      |
 | `schedule`     | native client fork (one catalog-revision gate)                                           | UI only; proves the fork-policy lesson, not the operation mapping                                  | not applicable             |
 
@@ -57,7 +57,7 @@ Config: `PromptStashOptions { maxPrompts?: 1..1000, maxLibraryCharacters?: 1000.
    `prompts.save`/`prompts.remove`. The client's cmdk matcher moved into the operation so the CLI and agents search like
    the composer did.
 2. **The operation owns identity and time.** The dshx client minted prompt ids, per-prompt revisions and `updatedAt`.
-   In maocode the plugin mints `id` (when omitted), a fresh `revision` per applied write, and `updatedAt` from
+   In notrecode the plugin mints `id` (when omitted), a fresh `revision` per applied write, and `updatedAt` from
    `Clock.currentTimeMillis`; a caller passes only `expectedRevision`. This is what makes the operation usable by agents
    and safe behind a transport.
 3. **The library revision is persisted.** Upstream derived it from the stored edits and the process start time, so a
@@ -76,7 +76,7 @@ Config: `PromptStashOptions { maxPrompts?: 1..1000, maxLibraryCharacters?: 1000.
    storage failures are typed errors. This preserves the dshx client contract and keeps the UI's recovery simple.
 8. **Storage is a plugin-owned table, not a domain service.** `defineDomain`/`StorageDomain` disappear; the migration and
    the rows belong to this plugin, so a Bun or Durable Object entry point can load it unchanged.
-9. **Not migrated**: prompt history (another plugin's index), live settings (no live settings provider in maocode),
+9. **Not migrated**: prompt history (another plugin's index), live settings (no live settings provider in NOTREcode),
    the React client and its local-library migration, and the `prompt_history_search` tool.
 
 ## What was missing from the skill (found here, now added)

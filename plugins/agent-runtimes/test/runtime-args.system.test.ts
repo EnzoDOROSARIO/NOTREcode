@@ -133,7 +133,7 @@ describe.concurrent('a runtime passes its own args to the CLI', () => {
         const dirs = yield* scratch
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
-        // A sibling project the person added to maocode, while the thread itself runs in `workspace`: a CLI's tools start
+        // A sibling project the person added to NOTREcode, while the thread itself runs in `workspace`: a CLI's tools start
         // confined to their working directory, so without `--add-dir` a read there was refused (daily-drive 2026-12-06).
         const other = path.join(path.dirname(dirs.workspace), 'discord-status')
         yield* fs.makeDirectory(other, { recursive: true })

@@ -4,7 +4,7 @@ import { colorTokens, spacingTokens, themeColorPairs } from './tokens.ts'
 export { semanticColors, themeNames, type ThemeName } from './tokens.ts'
 
 /**
- * The maocode design system as data: every `css()` call in the web UI is checked against these tokens and conditions.
+ * The notrecode design system as data: every `css()` call in the web UI is checked against these tokens and conditions.
  * The raw values and the semantic color table live in `tokens.ts`, which has no build-time dependency, so another
  * renderer (the TUI's paint adapter) resolves the same numbers without loading YumCSS. Views use the semantic names,
  * which follow `prefers-color-scheme`. The values and their reasons are in apps/web/DESIGN.md; the Foldkit theme knobs
@@ -154,7 +154,7 @@ const config: CsstypePreset['_config'] = {}
 const color = { $tokens: 'semantic' } as const
 const space = { $tokens: 'spacing' } as const
 
-export const maocodePreset = define.preset(
+export const notrecodePreset = define.preset(
   define.theme({ config, tokens: themed }),
   {
     conditions: {

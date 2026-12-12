@@ -25,7 +25,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "terminal"
   }
 }

@@ -47,7 +47,7 @@ const inGuardKernel = <A, E>(root: string, body: (kernel: KernelShape) => Effect
 const colocatedRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-colocated-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-colocated-' })
   const jj = yield* makeJj({ command: 'jj', environment })
   yield* jj.text(['git', 'init', '--colocate'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'a.txt'), 'one')
@@ -60,7 +60,7 @@ const colocatedRepo = Effect.gen(function* () {
 const plainGitRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plain-git-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plain-git-' })
   const git = yield* makeGit({ command: 'git', environment })
   yield* git.text(['init', '-b', 'main'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'a.txt'), 'one')

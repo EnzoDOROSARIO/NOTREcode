@@ -168,7 +168,7 @@ describe('web: requesting access from the sign-in page', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-access-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-access-' })
           // Not `$HOME/.notrecode`: the waiting page must hint at the other home without naming it.
           const home = path.join(scratch, 'server-home')
           yield* fs.makeDirectory(home, { recursive: true })
@@ -218,7 +218,7 @@ describe('web: requesting access from the sign-in page', () => {
 
             yield* connected(page)
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
-            const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session') !== null))
+            const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') !== null))
             assert.isTrue(stored, 'the approved session is kept like a redeemed link')
             // QA remote #6: an approved request lands on the thread list, never back on the sign-in screen.
             yield* Effect.promise(() => page.locator('[data-thread-empty="true"]').first().waitFor({ state: 'attached', timeout: 0 }))

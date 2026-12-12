@@ -56,13 +56,13 @@ describe('installable app (PWA)', () => {
             yield* Effect.promise(() => page.waitForFunction(() => navigator.serviceWorker.controller !== null, undefined, { timeout: 0 }))
 
             // The cached shell is the page without its secret: no token meta tag, no token value.
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(token)
             yield* Effect.promise(() =>
               page.waitForFunction(
                 () =>
                   caches
-                    .open('maocode-shell-v1')
+                    .open('notrecode-shell-v1')
                     .then(cache => cache.match('/'))
                     .then(found => found !== undefined),
                 undefined,
@@ -74,13 +74,13 @@ describe('installable app (PWA)', () => {
             const cached = yield* Effect.promise(() =>
               page.evaluate(() =>
                 caches
-                  .open('maocode-shell-v1')
+                  .open('notrecode-shell-v1')
                   .then(cache => cache.match('/'))
                   .then(found => found?.text() ?? ''),
               ),
             )
             assert.include(cached, 'data-offline-shell')
-            assert.notInclude(cached, 'maocode-token')
+            assert.notInclude(cached, 'notrecode-token')
             assert.notInclude(cached, token ?? 'no token', 'the transport token is never cached')
 
             // Offline, the shell still starts: the cached page with its offline notice.
@@ -97,7 +97,7 @@ describe('installable app (PWA)', () => {
               page.evaluate(() => {
                 const offer = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
                   prompt: () => {
-                    Object.assign(globalThis, { maocodePrompted: true })
+                    Object.assign(globalThis, { notrecodePrompted: true })
                     return Promise.resolve()
                   },
                   userChoice: Promise.resolve({ outcome: 'accepted' }),
@@ -109,7 +109,7 @@ describe('installable app (PWA)', () => {
             yield* Effect.promise(() => page.locator('#install-app').waitFor({ timeout: 0 }))
             yield* paths.shoot(page, `pwa-${viewport.name}-02-install.png`)
             yield* Effect.promise(() => page.locator('#install-app').click())
-            yield* Effect.promise(() => page.waitForFunction(() => 'maocodePrompted' in globalThis, undefined, { timeout: 0 }))
+            yield* Effect.promise(() => page.waitForFunction(() => 'notrecodePrompted' in globalThis, undefined, { timeout: 0 }))
             yield* Effect.promise(() => page.locator('#install-app').waitFor({ state: 'detached', timeout: 0 }))
             yield* Effect.promise(() => page.close())
           }

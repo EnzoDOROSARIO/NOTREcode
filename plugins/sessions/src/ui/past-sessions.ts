@@ -17,7 +17,7 @@ import { SessionSources } from './session-sources.ts'
 
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions Claude Code, Codex, opencode and pi already recorded,
- * found with `sessions.search`, read again with `sessions.show`, and turned into a real maocode thread by
+ * found with `sessions.search`, read again with `sessions.show`, and turned into a real notrecode thread by
  * `sessions.import` behind a confirmation. Until this section the archive had a CLI and an agent surface only, so a
  * browser could not reach a session it had recorded in another tool.
  *
@@ -380,7 +380,7 @@ export const PastSessionsNoDeps = PastSessionsDef.make({
       return $.evolve({ pending: id, notice: '' }).run(
         AskConfirm.make({
           title: `Import “${name}” as a thread?`,
-          body: `Its messages become a maocode thread, its tool calls and results as typed parts, redacted; ${row?.path === null ? 'the source' : 'its raw file'} stays as it is.`,
+          body: `Its messages become a notrecode thread, its tool calls and results as typed parts, redacted; ${row?.path === null ? 'the source' : 'its raw file'} stays as it is.`,
           confirmLabel: 'Import',
           danger: false,
         }),

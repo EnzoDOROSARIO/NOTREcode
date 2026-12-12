@@ -1,4 +1,4 @@
-# maocode-plugin-hello
+# NOTREcode-plugin-hello
 
 The hello-world plugin of the [plugin-author guide](../plugin-author.md): every step of the guide is a file here.
 

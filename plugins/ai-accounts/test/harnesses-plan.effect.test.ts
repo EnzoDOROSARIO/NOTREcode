@@ -57,7 +57,7 @@ const fleetOf = (): FleetPlan => ({
 })
 
 const claude = target({ provider: 'claude' })
-// A Nix store path: maocode never writes it, so the row keeps the step a person runs.
+// A Nix store path: notrecode never writes it, so the row keeps the step a person runs.
 const nix = target({
   provider: 'opencode',
   installOwner: 'nix',
@@ -66,7 +66,7 @@ const nix = target({
   manager: null,
   argv: [],
   lockKey: null,
-  hint: 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
+  hint: 'The executable resolves inside the Nix store, which notrecode never modifies: change the flake input or package pin that installs it, run nixapply, then re-read.',
   fingerprint: 'fp-opencode',
 })
 

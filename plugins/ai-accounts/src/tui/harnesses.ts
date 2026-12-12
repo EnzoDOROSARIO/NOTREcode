@@ -35,7 +35,7 @@ const glyphs = { ready: '↑', current: '●', manual: '!', missing: '○' } sat
 const stateLabels = {
   ready: 'can update now',
   current: 'up to date',
-  manual: 'nothing maocode runs',
+  manual: 'nothing notrecode runs',
   missing: 'not installed',
 } satisfies Record<HarnessUpdateTarget['state'], string>
 
@@ -61,7 +61,7 @@ const machineLabels = {
 
 /**
  * One row per CLI this machine has, and a row for each it does not: a missing CLI is the row where a person learns it,
- * and the version is what the CLI reports now, never a path maocode read it from.
+ * and the version is what the CLI reports now, never a path notrecode read it from.
  */
 const cliRows = (plan: HarnessUpdatePlan, planId: string | null): ReadonlyArray<ScreenRow> =>
   plan.targets.map(target => ({

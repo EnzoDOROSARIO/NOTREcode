@@ -25,6 +25,6 @@ export interface CliSettingsShape {
   readonly stderrIsTerminal?: boolean
 }
 
-export const CliSettings = Context.Reference<CliSettingsShape>('maocode/cli/CliSettings', {
+export const CliSettings = Context.Reference<CliSettingsShape>('notrecode/cli/CliSettings', {
   defaultValue: () => ({ json: false, quiet: false, verbose: false, color: false }),
 })

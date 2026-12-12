@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Result } from 'effect'
 import { KnipGate } from '../gate.ts'
 
 /**
- * The issue kinds dshfiles fails on and maocode only plumbed: a dependency a file imports without declaring it, a binary
+ * The issue kinds dshfiles fails on and notrecode only plumbed: a dependency a file imports without declaring it, a binary
  * a script runs without a package providing it, and an import that resolves to nothing. Each fixture is planted in a
  * repository knip can scan (a root workspace, one package, one reached file), because knip reports nothing for a file
  * nothing imports and skips workspaces that configure none. The config also sets `includeEntryExports`, as the
@@ -101,7 +101,7 @@ describe('knip gate: the kinds dshfiles fails on', () => {
         const path = yield* Path.Path
         const knip = path.join(repositoryRoot, 'node_modules/.bin/knip')
         for (const fixture of fixtures) {
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-knip-kinds-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-knip-kinds-' })
           yield* plant({ root, fixture })
           const result = yield* Effect.result(KnipGate.check({ root, capsPath: path.join(root, 'caps.json'), knip, write: false }))
           assert.isTrue(Result.isFailure(result))

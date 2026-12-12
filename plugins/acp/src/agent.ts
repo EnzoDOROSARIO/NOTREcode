@@ -21,11 +21,11 @@ import {
 const invalidParams = (issue: { readonly message: string }) => new AcpRpcError({ code: -32602, message: `invalid params: ${issue.message}` })
 
 const notFoundSession = (sessionId: string) =>
-  new AcpRpcError({ code: -32602, message: `no session ${sessionId}; list the sessions maocode serves with session/list` })
+  new AcpRpcError({ code: -32602, message: `no session ${sessionId}; list the sessions notrecode serves with session/list` })
 
 const unsupportedContent = new AcpRpcError({
   code: -32602,
-  message: "image prompts are not supported by maocode's ACP agent yet; paste text or a file link",
+  message: "image prompts are not supported by NOTREcode's ACP agent yet; paste text or a file link",
 })
 
 export interface AcpAgentOptions {
@@ -49,12 +49,12 @@ const inside = (path: Path.Path, root: string, candidate: string): boolean => {
   return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))
 }
 
-/** ACP says agents MUST support stdio MCP servers; maocode serves its own catalog, so v1 ignores the editor's list. */
+/** ACP says agents MUST support stdio MCP servers; notrecode serves its own catalog, so v1 ignores the editor's list. */
 const ignoreMcpServers = (servers: ReadonlyArray<Schema.Json>) =>
   servers.length === 0
     ? Effect.void
     : Console.error(
-        `acp: ignoring ${servers.length} MCP server(s) the editor passed to session/new: maocode serves its own tool catalog, and attaching editor servers per session needs a session-scoped seam in plugins/mcp (follow-up task)`,
+        `acp: ignoring ${servers.length} MCP server(s) the editor passed to session/new: notrecode serves its own tool catalog, and attaching editor servers per session needs a session-scoped seam in plugins/mcp (follow-up task)`,
       )
 
 const initializeResponse = {
@@ -64,7 +64,7 @@ const initializeResponse = {
     promptCapabilities: { image: false, audio: false, embeddedContext: true },
     sessionCapabilities: { list: {} },
   },
-  agentInfo: { name: 'maocode', title: 'maocode', version: '0.1.0' },
+  agentInfo: { name: 'notrecode', title: 'NOTREcode', version: '0.1.0' },
   authMethods: [],
 }
 
@@ -146,7 +146,7 @@ const partsOf = (blocks: ReadonlyArray<ContentBlock>) =>
   })
 
 /**
- * Builds the ACP method handlers for one connection. Sessions are maocode threads, prompts are `messages.send` +
+ * Builds the ACP method handlers for one connection. Sessions are notrecode threads, prompts are `messages.send` +
  * `agent.run` turns (see `prompt-turn.ts`), and every behavior runs as an existing kernel operation: ACP adds a channel,
  * not a business operation.
  */
@@ -177,7 +177,7 @@ export const makeAgentHandlers = (options: AcpAgentOptions): AcpAgentHandlers =>
       if (!inside(options.path, project, cwd))
         return yield* new AcpRpcError({
           code: -32602,
-          message: `maocode serves ${project}; start \`notre acp\` from ${project} or set NOTRECODE_PROJECT (the editor asked for ${cwd})`,
+          message: `notrecode serves ${project}; start \`notre acp\` from ${project} or set NOTRECODE_PROJECT (the editor asked for ${cwd})`,
         })
       const thread = yield* options.kernel.invoke(threadsCreate, { title: 'ACP session', project }).pipe(Effect.mapError(rpcErrorOf))
       return { sessionId: thread.id }

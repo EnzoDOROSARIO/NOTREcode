@@ -22,7 +22,7 @@ export const scriptsMenu = {
 
 /**
  * `page.projectscripts.run { id }`: run one script in the focused thread's workspace. A person decides it (`human`): it
- * starts a process on the machine maocode runs on. The palette's rows come from `projectScripts.list`, one per script.
+ * starts a process on the machine notrecode runs on. The palette's rows come from `projectScripts.list`, one per script.
  */
 export const runScriptCommand = {
   _tag: 'PageCommand',

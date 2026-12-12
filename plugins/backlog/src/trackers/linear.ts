@@ -88,7 +88,7 @@ export const makeLinearTracker = (options: { readonly resolveSecret: ResolveSecr
         if (options.resolveSecret === undefined)
           return yield* fail(
             'no secret resolver is available in this runtime',
-            'run the backlog through the maocode runtime, which resolves secret: references',
+            'run the backlog through the NOTREcode runtime, which resolves secret: references',
           )
         const token = yield* options
           .resolveSecret(source.token)

@@ -71,7 +71,7 @@ describe('scene discovery', () => {
 
     it.effect('reads a root with no plugins folder as an empty index, not an error', () =>
       Effect.gen(function* () {
-        assert.deepStrictEqual(yield* SceneIndex.discover('/nonexistent-maocode-root'), [])
+        assert.deepStrictEqual(yield* SceneIndex.discover('/nonexistent-notrecode-root'), [])
       }),
     )
 

@@ -39,7 +39,7 @@ Recorded CLI sessions: [`apps/cli/artifacts/config-session.txt`](../../apps/cli/
 
 ```json
 {
-  "format": "maocode.config",
+  "format": "notrecode.config",
   "version": 1,
   "exportedAt": "2026-11-24T09:35:00.099Z",
   "selection": { "plugins": null, "keys": null },
@@ -190,7 +190,7 @@ is shared, the personal copy is not. A built-in id the running entry point does 
 profile serves the CLI, the web app and a worker.
 
 A hand-edited profile file applies live: the file store watches `<home>/profiles` and `<project>/.notrecode/profiles` next
-to `config.json`, so a save reaches the running runtime without a write through maocode (the next generation keeps the
+to `config.json`, so a save reaches the running runtime without a write through notrecode (the next generation keeps the
 previous one serving if the edit is rejected). Recorded: [`apps/cli/artifacts/profile-live.txt`](../../apps/cli/artifacts/profile-live.txt).
 
 `full` turns on tracing, budgets, backlog, task-collab, prompt-stash, policies, references and agent-plan. Left out on
@@ -236,7 +236,7 @@ refusal: a plugin that cannot be rebuilt is reported, never silently half-applie
 ### This repository's `alex` profile
 
 [`.notrecode/profiles/alex.json`](../../.notrecode/profiles/alex.json) maps the user's DSH web profile (`~/.dsh/profiles/web`,
-read for names and non-secret settings only) onto maocode: extends `full`, approvals `full-access` (DSH preset
+read for names and non-secret settings only) onto notrecode: extends `full`, approvals `full-access` (DSH preset
 `danger-full-access`), backlog, reviews, budgets, goals, self-improve, policies, references, agent-plan, prompt-stash and
 tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop notifications, theme `light`. The accounts
 (Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.notrecode/profiles/alex.json`, which layers over this

@@ -1,10 +1,10 @@
 // The deployed result-cache Worker. `wrangler.cache.jsonc` is the local workerd fixture with plaintext test tokens; this
 // one binds the real bucket and no vars: both tokens are Worker secrets (`wrangler secret put`), never in this file.
 {
-  "name": "maocode-cache",
+  "name": "notrecode-cache",
   "main": "dist/cache-worker.js",
   "compatibility_date": "2026-11-01",
   "no_bundle": true,
   "workers_dev": true,
-  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "maocode-cache" }],
+  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "notrecode-cache" }],
 }

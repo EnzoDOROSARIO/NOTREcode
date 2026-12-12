@@ -1996,7 +1996,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
           each: 'hits',
           lines: ['{session.id}\t{session.updatedAt|time}\t{session.title}', '\t{snippet}'],
           empty:
-            'no sessions matched. `notre sessions index` adds the threads and session files that changed since (a maocode thread is searchable by its title as soon as it exists); `notre sessions sources` names what is indexed.',
+            'no sessions matched. `notre sessions index` adds the threads and session files that changed since (a notrecode thread is searchable by its title as soon as it exists); `notre sessions sources` names what is indexed.',
         },
         { status: '{indexing|yes:an index pass is still running; results may grow.}' },
       ],
@@ -2009,7 +2009,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       _tag: 'Text',
       lines: [
         '{session.title}',
-        '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:maocode thread}',
+        '{session.id} · {session.messages} messages · {session.cwd|default:(no directory)} · {session.path|default:notrecode thread}',
         { each: 'messages', lines: ['\n[{seq}] {role}[[ · {at|time}]]\n{text}'] },
         { status: '[[more: `notre sessions show {session.id} --offset {next}`]]' },
       ],

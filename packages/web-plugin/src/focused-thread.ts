@@ -34,7 +34,7 @@ export const focusedThread = {
   switches: <A>(toMessage: (thread: string) => A): Stream.Stream<A> => changes.pipe(Stream.drop(1), Stream.map(toMessage)),
 }
 
-export class FocusedThread extends Context.Service<FocusedThread, typeof focusedThread>()('maocode/web/FocusedThread') {
+export class FocusedThread extends Context.Service<FocusedThread, typeof focusedThread>()('notrecode/web/FocusedThread') {
   /** The page's focused thread, for a component that follows it: provided with its other Commands. */
   static readonly layer = Layer.succeed(FocusedThread, focusedThread)
 }

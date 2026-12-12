@@ -23,7 +23,7 @@ const aliceOnA = as({ id: 'alice', kind: 'human' }, 'alice-a')
 const twoInstallations = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-participants-peer-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-participants-peer-' })
   const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeParticipantsPlugin()] })
   const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [makeParticipantsPlugin()] })
   return { a, b }

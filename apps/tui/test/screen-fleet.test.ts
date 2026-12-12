@@ -61,7 +61,7 @@ describe('the fleet screen', () => {
         // SAFETY: `fleet.enroll` answers `{ url, token, expiresInMs }`; this test reads the two a worker dials with.
         const enrollment = (yield* connection.invokeEncoded('fleet.enroll', {})) as { readonly url: string; readonly token: string }
         const fs = yield* FileSystem.FileSystem
-        const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-tui-worker-' })
+        const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-tui-worker-' })
         const joined = yield* Deferred.make<void>()
         yield* Effect.forkScoped(
           Effect.scoped(

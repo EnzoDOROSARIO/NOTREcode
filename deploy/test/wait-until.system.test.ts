@@ -32,7 +32,7 @@ const withWorkerd = <A, E>(options: { readonly config: string; readonly persist:
 /** Calls one operation through the transport's authenticated HTTP surface, as a deployed client would. */
 const invoke = (worker: DevWorker, id: string, body: Schema.Json) =>
   Effect.promise(async () => {
-    const response = await worker.fetch(`http://maocode.local/invoke/${id}`, {
+    const response = await worker.fetch(`http://notrecode.local/invoke/${id}`, {
       method: 'POST',
       headers: new Headers({ 'content-type': 'application/json', authorization: `Bearer ${token}` }),
       body: JSON.stringify(body),
@@ -43,7 +43,7 @@ const invoke = (worker: DevWorker, id: string, body: Schema.Json) =>
 /** A separate request that only reads the Durable Object's storage, made after the operation returned. */
 const marker = (worker: DevWorker) =>
   Effect.promise(async () => {
-    const response = await worker.fetch('http://maocode.local/marker')
+    const response = await worker.fetch('http://notrecode.local/marker')
     return response.json()
   }).pipe(Effect.flatMap(decodeMarker))
 
@@ -56,7 +56,7 @@ const markerOnceWritten = (worker: DevWorker, attempts = 100) =>
   Effect.gen(function* () {
     let body = yield* marker(worker)
     for (let attempt = 1; attempt < attempts && body.marker === null; attempt++) {
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- workerd runs the tap on its own timer; no signal reaches this process
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- workerd runs the tap on its own timer; no signal reaches this process
       yield* Effect.sleep('25 millis')
       body = yield* marker(worker)
     }
@@ -71,7 +71,7 @@ describe('Cloudflare profile: a detached observe tap outlives its response', () 
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wait-until-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wait-until-' })
           const entry = yield* path.fromFileUrl(new URL('./fixtures/wait-until/worker.ts', import.meta.url))
           const file = path.join(directory, 'worker.js')
           yield* bundleWorker({ entry, file, minify: true })
@@ -79,7 +79,7 @@ describe('Cloudflare profile: a detached observe tap outlives its response', () 
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-wait-until-test',
+              name: 'notrecode-wait-until-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,

@@ -57,7 +57,7 @@ The same plugin holds the helper's half of the reverse direction: someone helps 
    `curl` the `notre` asset for the host's `uname -s -m` into a temp dir, check it against the SHA256 **embedded in the line**
    (all four assets, since the helper cannot see the host's platform), run `notre get-help --join <blob> --temporary-home`,
    remove the temp directory. `--temporary-home` keeps the session's installation (config, keys, database) in a scoped
-   temporary home deleted when the session ends; a host with maocode installed that runs `notre get-help --join` itself
+   temporary home deleted when the session ends; a host with NOTREcode installed that runs `notre get-help --join` itself
    keeps its own home. No install, no sudo, and a tampered download is refused instead of run
    (`plugins/assist/test/invite.test.ts` proves both outcomes against a local file server, and that the line's directory
    is gone afterwards).

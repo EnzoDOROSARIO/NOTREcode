@@ -10,7 +10,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * `detectInstallation` reads where the code runs, so a bundle under `<prefix>/lib/node_modules/…` is an npm install and a
  * bundle under `<…>/pnpm/global/5/node_modules/…` is a pnpm one.
  *
- * Two traps decide the shape. The temp prefix must not sit under a maocode checkout, or `Checkout.find` walks up from the
+ * Two traps decide the shape. The temp prefix must not sit under a NOTREcode checkout, or `Checkout.find` walks up from the
  * bundle and calls the install `source` (the system temp directory is outside every checkout). And each layout gets its
  * own copy: reusing one path with `/pnpm/` in it would answer the pnpm command twice and prove half the claim.
  *
@@ -47,7 +47,7 @@ describe('notre upgrade --run from a real install layout', () => {
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
           // A system temp directory: no `apps/cli/build.ts` above it, so the bundle is not mistaken for a checkout.
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-kinds-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-kinds-' })
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'work')
           const bin = path.join(scratch, 'bin')

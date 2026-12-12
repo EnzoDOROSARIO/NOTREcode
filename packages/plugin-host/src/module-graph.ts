@@ -74,7 +74,7 @@ export const makeModuleGraph = (options: ModuleGraphOptions): Effect.Effect<Modu
       catch: failure =>
         new ModuleGraphFailed({
           reason: `plugins.imports is 'closure', which loads plugin files through Vite, and Vite could not be imported: ${failure instanceof Error ? failure.message : String(failure)}`,
-          hint: "Install the workspace dependencies (`pnpm install`) and run maocode from its checkout, or set plugins.imports to 'file'.",
+          hint: "Install the workspace dependencies (`pnpm install`) and run notrecode from its checkout, or set plugins.imports to 'file'.",
         }),
     })
     const server = yield* Effect.tryPromise({

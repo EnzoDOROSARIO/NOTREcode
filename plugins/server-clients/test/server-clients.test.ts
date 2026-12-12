@@ -164,7 +164,7 @@ describe('server clients', () => {
         transport: 'relay',
         participant: person('alice'),
         remoteAddress: 'relay:did:mac',
-        client: { kind: 'web', name: 'maocode web', host: 'mac-studio' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'mac-studio' },
       })
       loopback.started({ requestId: 'corr-owner', operation: 'agent.run', kind: 'stream', input: { thread: 't1' } })
       relayed.started({ requestId: 'r2', operation: 'threads.get', kind: 'invoke', input: {} })
@@ -255,7 +255,7 @@ describe('server clients', () => {
         })
         const history = yield* eventually(kernel.invoke(serverHistory, {}), view => view.sessions.length === 2)
         assert.deepStrictEqual(history.sessions.map(session => session.id).sort(), ['a', 'b'])
-        // The Clients panel names a device after its platform ("maocode web on Mac"): a closed session keeps it.
+        // The Clients panel names a device after its platform ("NOTREcode web on Mac"): a closed session keeps it.
         assert.strictEqual(history.sessions.find(session => session.id === 'a')?.client?.platform, 'MacIntel')
         assert.lengthOf((yield* kernel.invoke(inboxList, {}).pipe(withInvocation(as('root')))).items, 1, 'the second session is not news')
       }).pipe(Effect.scoped, Effect.provide(database)),
@@ -583,7 +583,7 @@ describe('clients.disconnect and clients.revoke', () => {
 })
 
 describe('clients.rename', () => {
-  const web = { kind: 'web' as const, name: 'maocode web' }
+  const web = { kind: 'web' as const, name: 'NOTREcode web' }
 
   it.effect('names the caller’s own browser for its login, so its other tabs, its next connection and a restart keep it', () =>
     Effect.gen(function* () {

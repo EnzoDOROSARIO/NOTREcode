@@ -21,7 +21,7 @@ _(recall)_; the rest is from the linked pages.
 
 ## Element by element
 
-| Element                   | Best at it     | maocode before       | Verdict                                                                             |
+| Element                   | Best at it     | notrecode before     | Verdict                                                                             |
 | ------------------------- | -------------- | -------------------- | ----------------------------------------------------------------------------------- |
 | One row per secret name   | GitHub, Vercel | no Secrets page      | **Copy**: alias in mono, set/missing and its store under it                         |
 | Access column on the row  | GitHub         | —                    | **Copy** as "Shared with": one chip per machine · run kind, "Not shared" otherwise  |
@@ -33,7 +33,7 @@ _(recall)_; the rest is from the linked pages.
 | Stop access               | GitHub (edit)  | —                    | **Adapt**: × on the chip, a preview naming the running processes that stop, confirm |
 | Output concealment        | `op run`       | federation redaction | **Copy**: `[masked:ALIAS]`, also across chunk boundaries                            |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. A grant is per run kind, not per environment, and only a person approves it; an agent may propose.
 2. Revoking ends the live leases, and the worker stops the process that holds one.

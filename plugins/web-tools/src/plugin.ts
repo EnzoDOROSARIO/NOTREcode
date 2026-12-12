@@ -84,7 +84,7 @@ const exposures = exposeTools({
   ],
 })
 
-const defaultUserAgent = 'Mozilla/5.0 (compatible; maocode-web-tools/0.1; +https://github.com/astahmer/maocode)'
+const defaultUserAgent = 'Mozilla/5.0 (compatible; notrecode-web-tools/0.1; +https://github.com/astahmer/notrecode)'
 
 /**
  * `web.fetch`, `web.search` and `web.providers`, plus one `web.provider.<id>` operation per configured built-in

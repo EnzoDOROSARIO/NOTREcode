@@ -262,7 +262,7 @@ describe('macOS pressure, on this machine', () => {
         const host = yield* Host
         const fs = yield* FileSystem.FileSystem
         const source = yield* DarwinProbes.live
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pressure-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pressure-' })
         const sample = yield* HostPressure.measure(source, { scratchPath: scratch })
         if (host.platform !== 'darwin') {
           // `kern.memorystatus_vm_pressure_level` is a macOS sysctl: elsewhere the sample says so instead of guessing.

@@ -5,7 +5,7 @@ import { CopilotAccountProof, type CopilotAccountReceipt } from '../src/copilot-
  * VISION 9.13: "Copilot and Vibe promise one account each until a second real login is proven." plans/17 A5 asks the
  * same question for Copilot. A second login is only evidenced by a receipt that says, in sanitized terms, that two
  * scratch config homes each signed in, that the two authenticated identities visibly differ (the owner's own
- * attestation: maocode never enumerates an identifier), that A still answers after B, and that a third config home
+ * attestation: notrecode never enumerates an identifier), that A still answers after B, and that a third config home
  * answers signed out. Each test below is one way such a receipt can be empty: shared identity, unknown identity, a
  * negative control that is logged in, evidence from the wrong profile, or a field nobody wrote.
  */

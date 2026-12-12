@@ -129,7 +129,7 @@ const alice = human('alice', { correlationId: 'test' })
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-stagger-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-stagger-' })
 })
 
 /** Every test's outer scope: a temp home, and the notice a test waiting on the scheduler needs. */

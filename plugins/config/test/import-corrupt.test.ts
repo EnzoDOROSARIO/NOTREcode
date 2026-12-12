@@ -20,7 +20,7 @@ import { ConfigShare, ConfigStores, makeConfigService, SettingsCatalog } from '.
 const configService = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-corrupt-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-corrupt-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })

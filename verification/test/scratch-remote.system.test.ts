@@ -107,7 +107,7 @@ const runScratch = (options: { readonly cwd: string; readonly env: Record<string
 const install = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'maocode-remote-shot-' }))
+  const dir = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'notrecode-remote-shot-' }))
   yield* Effect.addFinalizer(() => fs.remove(dir, { recursive: true }).pipe(Effect.ignore))
   const home = path.join(dir, 'home')
   const user = path.join(dir, 'user')
@@ -220,7 +220,7 @@ describe('shot --url against a real notre serve', () => {
         expect(smoke.stdout).not.toContain(token)
         expect(smoke.code, smoke.stderr).toBe(0)
         expect(smoke.stdout).toContain('runtime.info as')
-        expect(smoke.stdout).toContain('threads.create made "verify-maocode remote smoke"')
+        expect(smoke.stdout).toContain('threads.create made "verify-notrecode remote smoke"')
         expect(smoke.stdout).toContain('threads.get reads the created thread back')
         expect(smoke.stdout).toContain('threads.archive put it away')
 

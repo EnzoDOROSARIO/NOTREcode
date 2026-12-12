@@ -18,7 +18,7 @@ const SnapshotRequest = Context.Reference<
       readonly seed: ReadonlyArray<ContextInjection>
     }
   | undefined
->('maocode/agent-loop/ContextInjection/SnapshotRequest', { defaultValue: () => undefined })
+>('notrecode/agent-loop/ContextInjection/SnapshotRequest', { defaultValue: () => undefined })
 
 export const contextInjectionContributions = [
   contribute(agentContextInject).admit({

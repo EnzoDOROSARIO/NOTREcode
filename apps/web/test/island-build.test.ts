@@ -25,11 +25,11 @@ export default { component: () => label, events: Schema.Struct({}), params: Isla
 
 describe('a prebuilt plugin island', () => {
   it('rewrites each shape of a lent import into a read from the page, and leaves the others', () => {
-    const load = (specifier: string) => `(await globalThis.__maocodeWebApi.load("${specifier}"))`
+    const load = (specifier: string) => `(await globalThis.__notrecodeWebApi.load("${specifier}"))`
     assert.strictEqual(rewriteLentImports('import{Schema as e,Effect}from"effect";'), `const {Schema: e, Effect} = ${load('effect')};`)
     assert.strictEqual(rewriteLentImports('import * as h from "@effect/ui/html";'), `const h = ${load('@effect/ui/html')};`)
     assert.strictEqual(rewriteLentImports('import "@maocode/web-plugin/panel";'), `${load('@maocode/web-plugin/panel')};`)
-    assert.strictEqual(rewriteLentImports('import("@maocode/web-plugin/icons")'), 'globalThis.__maocodeWebApi.load("@maocode/web-plugin/icons")')
+    assert.strictEqual(rewriteLentImports('import("@maocode/web-plugin/icons")'), 'globalThis.__notrecodeWebApi.load("@maocode/web-plugin/icons")')
     assert.strictEqual(rewriteLentImports('import{a}from"three";'), 'import{a}from"three";', 'a module the page does not lend stays in the bundle')
   })
 

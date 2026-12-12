@@ -52,7 +52,7 @@ const makeFixture = Effect.fn('claude profile fixture')(function* (input: {
 }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-claude-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-claude-worker-' })
   const secretsDir = path.join(home, 'secrets')
   yield* fs.makeDirectory(secretsDir, { recursive: true, mode: 0o700 })
   const secretFile = path.join(secretsDir, profileAlias)

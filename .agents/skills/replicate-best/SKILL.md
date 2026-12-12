@@ -1,6 +1,6 @@
 ---
 name: replicate-best
-description: Build a feature by finding the software that already solved it best, studying exactly how, and replicating it in maocode before adding anything of our own. Research the products with the best UX for that need, whoever makes them, write down what each does with screenshots and measurements, pick what to copy, build it, and compare side by side until it holds up. Use for every new panel, page, dashboard, flow or redesign, and whenever the owner says "look at existing software", "replicate", "get inspired" or "this is bad".
+description: Build a feature by finding the software that already solved it best, studying exactly how, and replicating it in NOTREcode before adding anything of our own. Research the products with the best UX for that need, whoever makes them, write down what each does with screenshots and measurements, pick what to copy, build it, and compare side by side until it holds up. Use for every new panel, page, dashboard, flow or redesign, and whenever the owner says "look at existing software", "replicate", "get inspired" or "this is bad".
 ---
 
 # Replicate the best
@@ -30,22 +30,22 @@ Write `docs/research/<topic>-<date>.md`, starting with a `# ` heading that names
 1. For each reference: the screen's anatomy (regions, hierarchy), measurements (row height, paddings, radii, type
    sizes), states (empty, loading, error, huge, narrow, phone), interactions (keys, hover, drag, undo), and what
    data it shows.
-2. A table: element → which product does it best → what maocode does today → verdict (copy, adapt, skip, and why).
-3. What none of them do that maocode needs, kept short.
+2. A table: element → which product does it best → what notrecode does today → verdict (copy, adapt, skip, and why).
+3. What none of them do that notrecode needs, kept short.
 
 ## 3. Build the replica first
 
 1. Copy the chosen structure faithfully: same regions, same density, same interactions. Adapt only where
-   maocode's rules require it (plugins, operations on every channel, typed page commands, phone 390 px, 44 px
+   notrecode's rules require it (plugins, operations on every channel, typed page commands, phone 390 px, 44 px
    targets, DSH's small radii).
-2. Reuse what maocode already has instead of a second copy (golden rule 15): the thread composer, the Settings
+2. Reuse what notrecode already has instead of a second copy (golden rule 15): the thread composer, the Settings
    renderer, the kit Popover and Menu, the shared Markdown renderer, `TextKit.age`.
 3. Name the references and what you took in each revision description.
 
 ## 4. Compare side by side
 
 1. Seed realistic data (never an empty scratch screen for a proof).
-2. Screenshot maocode at 1280 and 390 next to the reference screenshots, look at both, list every visible gap,
+2. Screenshot notrecode at 1280 and 390 next to the reference screenshots, look at both, list every visible gap,
    fix, repeat until the remaining gaps are deliberate.
 3. Check the hard states: empty, one item, hundreds, very long text, narrow dock, phone, keyboard only.
 
@@ -63,7 +63,7 @@ actually see is not a round:
    never loaded, a list with no rows yet) voids the round, and it happened in five councils. Crop to the change, keep
    sandbox chrome out, and match the reference's device pixel ratio.
 4. **Our capture shows our screen only.** The panel, not the harness: no sandbox chrome, no harness pill, no devtools,
-   nothing that names maocode or the round. Seed realistic data and capture the hard states of §4 (1280 and 390).
+   nothing that names notrecode or the round. Seed realistic data and capture the hard states of §4 (1280 and 390).
 5. Pair each of our captures with the reference capture of the same screen. Name the files neutrally (`a-1280.png`,
    `b-1280.png`) and shuffle which side is ours, so a seat cannot tell where possible.
 6. **Seats (owner, 2026-12-08):** Claude Opus 5.5 (always one Opus seat), DeepSeek Flash on two accounts (mathias,

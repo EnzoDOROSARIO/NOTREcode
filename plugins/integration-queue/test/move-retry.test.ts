@@ -41,7 +41,7 @@ const withQueue = <A, E>(body: (kernel: KernelShape) => Effect.Effect<A, E, SqlC
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-move-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-move-' })
     const database = SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([runsPlugin(), workspaces, integrationQueuePlugin({ paused: true })])

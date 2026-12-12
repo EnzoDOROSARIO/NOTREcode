@@ -70,7 +70,7 @@ describe('fleet worker reconnect', () => {
       live(
         Effect.gen(function* () {
           const coordinator = yield* lossyCoordinator(1_000)
-          const home = yield* workerHome('maocode-reconnect-worker-')
+          const home = yield* workerHome('notrecode-reconnect-worker-')
           const joins = yield* Ref.make(0)
           const rejoined = yield* Deferred.make<void>()
           const statuses = yield* Queue.unbounded<string>()
@@ -115,7 +115,7 @@ describe('fleet worker reconnect', () => {
           const port = Number(first.url.slice(first.url.lastIndexOf(':') + 1))
           const kernel = yield* makeKernel([fleetPlugin({ coordinator: first })])
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
-          const home = yield* workerHome('maocode-reconnect-refused-')
+          const home = yield* workerHome('notrecode-reconnect-refused-')
           const joined = yield* Deferred.make<void>()
           const refusal = yield* Deferred.make<{ readonly hint: string }>()
           yield* Effect.forkScoped(

@@ -21,7 +21,7 @@ const fixture = [`${group}.alpha`, `${group}.beta`] as const
  * channel reads, so a channel that lists the group without the ids has drifted from the catalog.
  */
 const fixtureFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'surface',
     name: 'Surface fixture',
     description: 'Two exposed operations, one per channel in the surface-parity check.',
@@ -129,7 +129,7 @@ describe('the installed surface reaches every channel', () => {
           const path = yield* Path.Path
           const root = path.resolve(import.meta.dirname, '..', '..', '..')
           const node = globalThis.process.execPath
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-surface-parity-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-surface-parity-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           const source = path.join(scratch, 'surface')

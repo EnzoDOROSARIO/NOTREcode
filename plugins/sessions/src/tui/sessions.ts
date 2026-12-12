@@ -6,7 +6,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * The Sessions screen: the archive of other harnesses' sessions. `/sessions` lists every source with whether it is on and
  * how many of its sessions are indexed, `e` turns one on after a second press, `r` reads its files again, `/` searches
  * the archive (`sessions.search`, whose hits replace the sources while the line holds words), Enter shows the picked
- * session as `sessions.show` returns it and `i` — twice — imports it as a maocode thread, so a session from another tool
+ * session as `sessions.show` returns it and `i` — twice — imports it as a notrecode thread, so a session from another tool
  * can be continued here. Every key runs an operation the kernel exposes, so the screen works on a remote connection that
  * offers them.
  */
@@ -77,7 +77,7 @@ const labels = new Map([
   ['codex', 'Codex'],
   ['opencode', 'opencode'],
   ['pi', 'pi'],
-  ['maocode', 'maocode threads'],
+  ['notrecode', 'notrecode threads'],
 ])
 const labelOf = (source: string) => labels.get(source) ?? source
 
@@ -106,7 +106,7 @@ const detailOf = (status: Schema.Schema.Type<typeof SourceStatus>, now: number):
         : `indexed ${TextKit.age({ now, at: status.lastIndexedAt, style: 'detail' })} · r re-reads`,
   ].join(' · ')
 
-/** One row per source, in the order the plugin declares them, with maocode's own threads among them. */
+/** One row per source, in the order the plugin declares them, with NOTREcode's own threads among them. */
 const sourceRows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> =>
   ScreenSpecs.decode(Sources, output).sources.map(status => ({
     key: status.source,

@@ -8,7 +8,7 @@ import { LayoutDevice } from './layout-device.ts'
 import { ShellLayout } from './shell-layout.ts'
 
 /** A guest's layout lives in this browser under this prefix, per participant: `@guest` cannot save to the kernel. */
-const guestLayoutKeyPrefix = 'maocode.layout'
+const guestLayoutKeyPrefix = 'notrecode.layout'
 
 /**
  * A guest's layout is this browser's: `@guest` has no `docklayout.set` (an invitation guest reads the installation, it
@@ -37,7 +37,7 @@ const withThreadUrl = (kernel: LayoutStoreShape, options: { readonly reuseBlank:
 
 /**
  * An owner's layout lives in the kernel (`docklayout.*`, per device, presets per user), so every channel sees it and a
- * reinstalled browser profile restores its presets. Nothing keeps a copy in this browser: the shared `maocode.layout`
+ * reinstalled browser profile restores its presets. Nothing keeps a copy in this browser: the shared `notrecode.layout`
  * key an older build wrote is retired, neither read nor cleared here.
  */
 export const layoutStoreLayer = Layer.effect(

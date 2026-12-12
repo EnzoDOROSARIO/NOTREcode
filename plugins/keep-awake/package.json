@@ -24,7 +24,7 @@
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "keep-awake",
     "tui": [
       {

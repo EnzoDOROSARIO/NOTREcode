@@ -13,7 +13,7 @@ import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
 import { cacheRoute } from './cache-mount.ts'
 import type { CacheTokens } from './cache-tokens.ts'
-import { invalidConfig, type MaocodeConfig } from './config.ts'
+import { invalidConfig, type NotrecodeConfig } from './config.ts'
 import { type LocalCredential, type LocalMode, LocalSignIn } from './local-sign-in.ts'
 import { adminOperations, exposureOf, toolsExposure } from './exposure.ts'
 import { mcpEndpoint } from './mcp-endpoint.ts'
@@ -38,7 +38,7 @@ export interface MountedRoute {
 }
 
 export interface ServerSettings {
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   /** Extra apps mounted on the same address (federation), path-split before the transport sees the request. */
   readonly mounts?: ReadonlyArray<MountedRoute>
   /** Operation ids a hosted plugin serves (the fleet coordinator), added to `server.expose`. */
@@ -53,7 +53,7 @@ export interface ServerSettings {
 }
 
 export const routesFor = (options: {
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   readonly kernel: KernelShape
   readonly federation: ReadonlyArray<MountedRoute>
   /** The resolved cache tokens (`cache-tokens.ts`), or `undefined` when the cache built-in is off: no route is mounted. */
@@ -121,7 +121,7 @@ export interface ServerControl {
 }
 
 /** Resolves every `server.tokens` reference; a missing secret or a reused value stops the server from starting. */
-const tokenTable = (config: MaocodeConfig) =>
+const tokenTable = (config: NotrecodeConfig) =>
   Effect.gen(function* () {
     const configFile = (yield* Path.Path).join(config.home, 'config.json')
     if (config.server.tokens.length === 0)
@@ -196,7 +196,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
   servesWebApp(request, path) && (request.headers.accept ?? '').includes('text/html')
     ? HttpServerResponse.text(
         `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>maocode · web UI off</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>notrecode · web UI off</title></head>
 <body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
 <h1>The web UI is turned off</h1>
 <p>This server runs, but the <code>web-app</code> plugin that serves this page is off.</p>
@@ -208,7 +208,7 @@ const noPageServed = (request: HttpServerRequest.HttpServerRequest, path: string
     : undefined
 
 /** `http://host:port` → `host:port`; `None` for a wildcard bind, which `web.login` refuses to print as an origin. */
-const browserAddress = (config: MaocodeConfig, bound: RunningServer): Option.Option<string> =>
+const browserAddress = (config: NotrecodeConfig, bound: RunningServer): Option.Option<string> =>
   wildcardHosts.has(config.server.host) ? Option.none() : Option.some(bound.url.replace(/^https?:\/\//u, ''))
 
 const ToolIds = Schema.Struct({ operations: Schema.Array(Schema.String) })
@@ -325,7 +325,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
   })
   /** The MCP app for one path, built once per path: its tokens are the live table, like the transport's. */
   const mcpApps = new Map<string, MountedApp>()
-  const mcpRoute = (path: `/${string}`, participant: MaocodeConfig['participant']) =>
+  const mcpRoute = (path: `/${string}`, participant: NotrecodeConfig['participant']) =>
     Effect.gen(function* () {
       const existing = mcpApps.get(path)
       if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
@@ -335,7 +335,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
       return { prefix: path, app: built } satisfies MountedRoute
     })
 
-  const bind = (config: MaocodeConfig, web: WebAppMountShape | undefined) =>
+  const bind = (config: NotrecodeConfig, web: WebAppMountShape | undefined) =>
     Effect.gen(function* () {
       const scope = yield* Scope.make()
       const bound = yield* Effect.gen(function* () {

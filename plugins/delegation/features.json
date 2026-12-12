@@ -107,7 +107,7 @@
     {
       "id": "turn-rows",
       "title": "See the subagents each turn started, under that turn",
-      "summary": "Under a turn, every subagent it started (under its Working line while it runs, under the turn once it ended), a maocode delegation or the Claude Code CLI's own Agent call alike: a summary in DSH's run-fold words (3 subagents · 1 failed · 2 succeeded), then one row each with a glyph by state, its task, and its outcome, or for a running one the tool call it is on (Running · shell.run sleep 30), with its elapsed time. A press anywhere on a row opens it in place to its whole task and closing message, with Open thread for a delegation; each row's own ↗ opens a delegation's thread or reveals a CLI subagent's Agent call. A subagent that started its own subagents says how many beside its name and opens to them one level in, right under it, a failure under it turning its chevron red. delegation.turnChildren is the read, on every channel.",
+      "summary": "Under a turn, every subagent it started (under its Working line while it runs, under the turn once it ended), a notrecode delegation or the Claude Code CLI's own Agent call alike: a summary in DSH's run-fold words (3 subagents · 1 failed · 2 succeeded), then one row each with a glyph by state, its task, and its outcome, or for a running one the tool call it is on (Running · shell.run sleep 30), with its elapsed time. A press anywhere on a row opens it in place to its whole task and closing message, with Open thread for a delegation; each row's own ↗ opens a delegation's thread or reveals a CLI subagent's Agent call. A subagent that started its own subagents says how many beside its name and opens to them one level in, right under it, a failure under it turning its chevron red. delegation.turnChildren is the read, on every channel.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["delegation.turnChildren"],
       "proof": [
@@ -170,7 +170,7 @@
     {
       "id": "running-rows",
       "title": "See a working thread's subagents under its row in the thread list",
-      "summary": "Under a thread whose turn works, the subagents that turn started so far, a maocode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first, each with a glyph by state, its name and its model, three shown then N more… and Show less · N finished. A delegation opens its own thread; a CLI subagent opens the parent thread, where its call is a row. delegation.running is the read for a whole list, on every channel.",
+      "summary": "Under a thread whose turn works, the subagents that turn started so far, a notrecode delegation or the Claude Code CLI's own Agent call alike, as dshfiles lists them: the running ones first, each with a glyph by state, its name and its model, three shown then N more… and Show less · N finished. A delegation opens its own thread; a CLI subagent opens the parent thread, where its call is a row. delegation.running is the read for a whole list, on every channel.",
       "surfaces": ["web", "cli", "agent"],
       "operations": ["delegation.running"],
       "proof": [

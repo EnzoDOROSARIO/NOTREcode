@@ -5,7 +5,7 @@ import { Effect, Schema } from 'effect'
  * Declared project checks (typecheck, lint, test…) run on demand or after an agent turn, each run stored as a receipt:
  * "done means checks passed" is a query reviews, backlog and goals can require. Ported from `@dshfiles/project-checks`
  * 0.1.0 (trusted actions, completion receipts, verify-before-complete) and `@dshfiles/test-runs` 0.1.0 (the Vitest
- * results card), MIT, astahmer/dshfiles; reimplemented on maocode operations.
+ * results card), MIT, astahmer/dshfiles; reimplemented on NOTREcode operations.
  */
 
 export const maxChecks = 32

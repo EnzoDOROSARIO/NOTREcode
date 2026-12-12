@@ -24,7 +24,7 @@ node tooling/cache/main.ts audit --since 24h                # rerun what the sto
 
 | Variable                                                               | Meaning                                                                                                |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `NOTRECODE_CACHE_DIR`                                                  | local store, default `~/.cache/maocode/task-cache`                                                     |
+| `NOTRECODE_CACHE_DIR`                                                  | local store, default `~/.cache/notrecode/task-cache`                                                   |
 | `NOTRECODE_CACHE_URL`, `NOTRECODE_CACHE_TOKEN`, `NOTRECODE_CACHE_TEAM` | a remote speaking Turborepo's `/v8/artifacts/:hash` API (e.g. ducktors/turborepo-remote-cache over R2) |
 | `NOTRECODE_CACHE_SIGNER`, `NOTRECODE_CACHE_SIGNING_KEY`                | this writer's name and Ed25519 seed; without them nothing is signed or uploaded                        |
 

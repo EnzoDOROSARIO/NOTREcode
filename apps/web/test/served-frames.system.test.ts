@@ -132,7 +132,7 @@ describe('web: plugin frames on the served UI', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-frames-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-frames-' })
           const home = path.join(scratch, 'home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')

@@ -122,7 +122,7 @@ export const Trigger = Schema.Struct({
   creator: Schema.optionalKey(ParticipantSchema),
   createdAt: Schema.Number,
   updatedAt: Schema.Number,
-  /** What the source said about itself when the trigger was created (`every 30 minutes`, `PR astahmer/maocode#12`). */
+  /** What the source said about itself when the trigger was created (`every 30 minutes`, `PR astahmer/notrecode#12`). */
   summary: Schema.String,
   fires: Schema.Number,
   lastFiredAt: Schema.NullOr(Schema.Number),

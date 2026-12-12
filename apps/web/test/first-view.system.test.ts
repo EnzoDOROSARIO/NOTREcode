@@ -51,7 +51,7 @@ const pristineInstallation = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-web-first-view-${name}-` })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-web-first-view-${name}-` })
     const loginHome = path.join(scratch, 'home')
     const shims = path.join(scratch, 'bin')
     yield* fs.makeDirectory(path.join(loginHome, '.codex'), { recursive: true })
@@ -123,7 +123,7 @@ describe('the first screen', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-view-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-first-view-' })
           const home = path.join(scratch, 'home')
           const shims = path.join(scratch, 'bin')
           yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })

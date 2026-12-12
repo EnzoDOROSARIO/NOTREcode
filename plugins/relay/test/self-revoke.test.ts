@@ -40,7 +40,7 @@ const provided = <A, E, R extends Layer.Success<typeof environment> | Scope.Scop
 
 const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
-  const kernel = yield* makeKernelWithBus([threadsPlugin, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure })])
+  const kernel = yield* makeKernelWithBus([threadsPlugin, relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure })])
   const connected = yield* Deferred.make<void>()
   yield* kernel.stream(relayServe, {}).pipe(
     Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),

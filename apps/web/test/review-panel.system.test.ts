@@ -61,7 +61,7 @@ const baseFiles = {
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-review-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
@@ -81,8 +81,8 @@ const CreatedWorkspace = Schema.Struct({ path: Schema.String })
 /** The dev server's door as the page's own connection calls it, for the fixture writes and the assertions below. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

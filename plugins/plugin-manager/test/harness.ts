@@ -73,7 +73,7 @@ export const writeFixture = (options: {
     const version = options.version ?? '1.0.0'
     yield* fs.makeDirectory(options.directory, { recursive: true })
     yield* fs.writeFileString(
-      path.join(options.directory, 'maocode.plugin.json'),
+      path.join(options.directory, 'notrecode.plugin.json'),
       JSON.stringify(
         {
           id: options.id,
@@ -121,7 +121,7 @@ export const writeGreeter = (options: {
     const path = yield* Path.Path
     yield* fs.makeDirectory(options.directory, { recursive: true })
     yield* fs.writeFileString(
-      path.join(options.directory, 'maocode.plugin.json'),
+      path.join(options.directory, 'notrecode.plugin.json'),
       JSON.stringify(
         {
           id: 'greeter',

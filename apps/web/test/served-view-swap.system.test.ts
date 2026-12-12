@@ -223,7 +223,7 @@ describe('web: a new build swaps the views it can, in place', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-view-swap-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-view-swap-' })
           const own = path.join(scratch, 'build-a')
           yield* buildWeb(own)
           yield* nextBuild({ from: own, to: path.join(scratch, 'build-view'), id: 'viewswap' })

@@ -38,7 +38,7 @@ const scout = (request: ModelRequest) => {
 
 const linksChannel = Effect.fnUntraced(function* (kernel: Parameters<Parameters<typeof session>[1]>[0]['kernel']) {
   const fs = yield* FileSystem.FileSystem
-  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-links-' })
+  const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-links-' })
   yield* serving(kernel)
   yield* kernel.invoke(chatBridgeChannelsAdd, { channels: ['channel-2'], mode: 'links' })
   yield* kernel.invoke(chatBridgeChannelsSet, { channel: 'channel-2', profile: 'scout', project })

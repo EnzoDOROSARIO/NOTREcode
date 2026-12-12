@@ -41,8 +41,8 @@ const mp4 = (): Uint8Array => {
 /** The app's own door, as the page's connection calls it: the fixture is written through operations, never a fixture file. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -129,7 +129,7 @@ describe('Spaces panel: media', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-spaces-media-' })
+          const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-spaces-media-' })
           const { paths, open, openAt, pageErrors } = yield* openSession('[]')
           // The captures this order owns, next to the feature: written only under `NOTRECODE_SCREENSHOTS=1`.
           yield* fs.makeDirectory(`${paths.artifacts}/spaces-media`, { recursive: true })

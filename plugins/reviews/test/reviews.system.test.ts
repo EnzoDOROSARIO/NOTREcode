@@ -9,7 +9,7 @@ import { ChildProcess } from 'effect/process'
 import { reviewsAccept, reviewsComment, reviewsGet, reviewsList } from '../src/index.ts'
 import { scratch, session, startThread, untilState } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Runs `jj` in `cwd` and returns its stdout (the same `jj` the plugin spawns). */
 const jj = (cwd: string, args: ReadonlyArray<string>) =>
@@ -26,7 +26,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
 const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-reviews-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-reviews-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(root, ['git', 'init'])
@@ -111,7 +111,7 @@ describe('review gates on a multi-repo thread workspace', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-reviews-multi-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-reviews-multi-' })
         const project = path.join(root, 'workspace')
         yield* fs.makeDirectory(project, { recursive: true })
         yield* initRepoAt(path.join(project, 'api'))

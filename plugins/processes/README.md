@@ -163,7 +163,7 @@ Evidence: [desktop](../../apps/web/artifacts/preview-desktop.png), [phone](../..
    source checkout (it used to wait 15 s and point at a `supervisor.log` nobody wrote; dogfooding F17). A supervisor that
    exits before logging is reported with the command to run it by hand instead of the log.
 2. **No owner handoff ticket.** The plugin reattaches through the registration without proving who owns the
-   installation; a second maocode process with the same `NOTRECODE_HOME` shares the supervisor deliberately. Giving one
+   installation; a second notrecode process with the same `NOTRECODE_HOME` shares the supervisor deliberately. Giving one
    caller exclusive ownership (opencode's handoff ticket) is not implemented.
 3. **`orphaned` is a dead end for output.** Children left by a supervisor crash keep running but their pipes are gone;
    the record says so and `stop` can end them, but their output is lost. Re-adopting a pid's stdout is not possible

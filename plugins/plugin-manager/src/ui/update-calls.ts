@@ -7,7 +7,7 @@ import { installationFetchUpdates, installationUpdate, installationUpdates } fro
 import { UpdateSignal } from './update-signal.ts'
 
 /**
- * The calls Update maocode makes, shared by its panel and the status bar's popover: every answer also tells the chip
+ * The calls Update NOTREcode makes, shared by its panel and the status bar's popover: every answer also tells the chip
  * (`UpdateSignal`), so `Update · N` follows a check or an update made from either.
  */
 export class UpdateCalls {
@@ -30,7 +30,7 @@ export class UpdateCalls {
   ) =>
     askPerson<Message>(dialogs, {
       plugin: 'plugin-manager',
-      title: `Update maocode to ${TextKit.plural({ count: options.behind, one: 'new revision' })}?`,
+      title: `Update NOTREcode to ${TextKit.plural({ count: options.behind, one: 'new revision' })}?`,
       body: `Moves the checkout onto ${options.branch}, keeping nothing it would overwrite, then installs and rebuilds it. Nothing is pushed and the server restarts only when you press Restart server.`,
       confirmLabel: 'Update',
       tone: 'primary',

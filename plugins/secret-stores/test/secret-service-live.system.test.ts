@@ -133,7 +133,7 @@ const sessionBus = () =>
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     if (bus === undefined) return yield* Effect.die(new Error(install))
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-service-live-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-service-live-' })
     const data = path.join(home, '.local', 'share')
     yield* fs.makeDirectory(data, { recursive: true })
     const config = yield* busConfig
@@ -162,7 +162,7 @@ const startDaemon = (options: { readonly bus: Bus; readonly unlock: boolean }) =
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     if (daemon === undefined) return yield* Effect.die(new Error(install))
-    const password = `maocode-test-${globalThis.crypto.randomUUID()}`
+    const password = `notrecode-test-${globalThis.crypto.randomUUID()}`
     const handle = yield* spawner.spawn(
       ChildProcess.make(daemon, [...(options.unlock ? ['--unlock'] : []), '-f', '-c', 'secrets'], {
         stdin: options.unlock ? Stream.make(new TextEncoder().encode(`${password}\n`)) : 'ignore',
@@ -198,8 +198,8 @@ const plugins = (options: { readonly home: string; readonly backend: SecretBacke
     return { kernel, secrets }
   })
 
-/** The `maocode-test-<hex>` service this case uses, so no item of another installation or test is read. */
-const testNamespace = () => `maocode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+/** The `notrecode-test-<hex>` service this case uses, so no item of another installation or test is read. */
+const testNamespace = () => `notrecode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
 
 /**
  * `keyrings/login.keyring` in the scratch home: the collection `--unlock` creates, and the one a daemon started without

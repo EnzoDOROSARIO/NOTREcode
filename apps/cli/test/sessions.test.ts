@@ -24,7 +24,7 @@ describe('notre sessions', () => {
         const before = yield* notre(['sessions', 'sources'])
         assert.isTrue(before.success, before.output)
         assert.match(before.stdout, /^claude\tdisabled\t0 sessions\tnever indexed$/m)
-        assert.match(before.stdout, /^maocode\tenabled\t/m)
+        assert.match(before.stdout, /^notrecode\tenabled\t/m)
 
         for (const source of ['claude', 'codex', 'opencode', 'pi']) assert.isTrue((yield* notre(['sessions', 'enable', source])).success)
         const indexed = yield* notre(['sessions', 'index'])
@@ -79,7 +79,7 @@ describe('notre sessions', () => {
         const created = yield* notre(['threads', 'new', 'Sticky scroll headers', '--json'])
         assert.isTrue(created.success, created.output)
         const found = yield* notre(['sessions', 'search', 'sticky scroll'])
-        assert.match(found.stdout, /^maocode:\S+\t.*\tSticky scroll headers$/m)
+        assert.match(found.stdout, /^notrecode:\S+\t.*\tSticky scroll headers$/m)
         yield* recordOutput({ name: 'sessions-search-empty', command: "notre sessions search 'nothing-ever-indexed'", text: empty.output, replace })
         yield* recordOutput({ name: 'sessions-search-new-thread', command: "notre sessions search 'sticky scroll'", text: found.output, replace })
       }),

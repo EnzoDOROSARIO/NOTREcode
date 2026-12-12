@@ -45,7 +45,7 @@ describe('notre upgrade (built bundle)', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-' })
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-' })
           const home = path.join(tmp, 'home')
           const elsewhere = path.join(tmp, 'elsewhere')
           yield* fs.makeDirectory(elsewhere, { recursive: true })

@@ -43,7 +43,7 @@ interface CatalogSource {
 /** How many ids one page asks for: bounded so the read stays one short exchange with a large plan. */
 const catalogPageLimit = 50
 
-const catalogRequestId = 'maocode-models'
+const catalogRequestId = 'notrecode-models'
 
 /**
  * Codex's app-server lists its own models: `model/list` takes a page limit and answers `data` (each entry's `id`, hidden
@@ -68,7 +68,7 @@ const decodeCodexModelList = Schema.decodeUnknownOption(Schema.fromJsonString(Co
 const codexCatalog: CatalogSource = {
   args: ['app-server'],
   stdin: [
-    JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'maocode', version: '0.1.0' } } }),
+    JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'notrecode', version: '0.1.0' } } }),
     JSON.stringify({ id: catalogRequestId, method: 'model/list', params: { limit: catalogPageLimit } }),
   ],
   done: line => line.includes(`"id":"${catalogRequestId}"`),
@@ -78,7 +78,7 @@ const codexCatalog: CatalogSource = {
       if (line === undefined || !line.includes(`"id":"${catalogRequestId}"`)) continue
       const decoded = decodeCodexModelList(line)
       if (Option.isNone(decoded))
-        return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update maocode' })
+        return Option.some({ ids: [], state: 'unavailable', detail: 'the CLI answered its model list in a shape this version does not know; update notrecode' })
       // A hidden model is not one its own picker offers: showing it would advertise a route the CLI keeps for itself.
       const ids = dedupe(decoded.value.result.data.filter(model => model.hidden !== true).map(model => model.id))
       return Option.some({

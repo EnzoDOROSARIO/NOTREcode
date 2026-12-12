@@ -43,7 +43,7 @@ interface ReportLine {
 const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-accounts-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-smoke-accounts-' })
   const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'accounts.db') }), envSecrets))
   const kernel = yield* makeKernel([aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles') })]).pipe(Effect.provideContext(services))
   const report: Array<ReportLine> = []

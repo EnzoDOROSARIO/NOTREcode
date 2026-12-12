@@ -383,7 +383,7 @@ describe('mouse setting', () => {
   })
 
   it.layer(NodeServices.layer)(it => {
-    it.effect('the standalone maocode-tui reads tui.mouse from --home, else NOTRECODE_HOME', () =>
+    it.effect('the standalone notrecode-tui reads tui.mouse from --home, else NOTRECODE_HOME', () =>
       Effect.gen(function* () {
         const path = yield* Path.Path
         const mouseOf = (home: string | undefined, env: Readonly<Record<string, string>>) =>

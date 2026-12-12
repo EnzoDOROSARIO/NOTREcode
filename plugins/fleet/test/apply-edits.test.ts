@@ -9,7 +9,7 @@ import { live } from './cluster.ts'
 const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-edits-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-edits-' })
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
   yield* fs.writeFileString(path.join(root, 'kept.md'), 'kept base\n')
   yield* fs.writeFileString(path.join(root, 'same.md'), 'same base\n')
@@ -84,7 +84,7 @@ describe('the files a run changed are applied to the workspace it was snapshotte
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const root = yield* workspace
-          const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-edits-outside-' })
+          const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-edits-outside-' })
           yield* fs.symlink(outside, path.join(root, 'link'))
           const snapshot = yield* takeSnapshot(root)
           const failure = yield* Effect.flip(

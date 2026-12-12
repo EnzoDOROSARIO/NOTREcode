@@ -2,13 +2,13 @@ import { captureProcess } from '@maocode/kernel/bounded-output'
 import { checkoutOf } from '@maocode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { maocodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
+import { notrecodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
 import type { IncomingRevision, InstallationVersion, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
 import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
- * Updating the maocode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):
+ * Updating the NOTREcode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):
  * read how far the checkout is behind its remote branch as last fetched, fetch on a person's request, and move onto it:
  * a git checkout fast-forwards, a jj one starts a new working-copy revision on the fetched trunk (`jj new main@origin`,
  * what nixfiles' `notre-update` does). Then it installs when the lockfile changed and rebuilds the bundle, leaving the
@@ -88,7 +88,7 @@ const unavailableStatus = (unavailable: string): UpdateStatus => ({
 })
 
 const notCheckout =
-  'This maocode does not run from a checkout, so there is nothing to fetch here: `notre upgrade` names the command that updates this kind of install.'
+  'This notrecode does not run from a checkout, so there is nothing to fetch here: `notre upgrade` names the command that updates this kind of install.'
 
 /** The owner and repository a GitHub remote names, from any of the URL shapes git accepts; `null` for another host. */
 const githubPath = (remote: string): string | null => {
@@ -118,7 +118,7 @@ const nameSome = (items: ReadonlyArray<string>) =>
 const restart = 'notre serve   # the new build takes the port over; turns in progress finish first'
 
 /**
- * The checkout reader and updater. `checkout` is the directory maocode runs from (`null`: not a checkout); `remote` and
+ * The checkout reader and updater. `checkout` is the directory notrecode runs from (`null`: not a checkout); `remote` and
  * `branch` are what it follows (`origin`, `main`).
  */
 const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options: {
@@ -268,7 +268,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
       } satisfies UpdateStatus
     })
 
-  const pointAt = `point Update maocode at the checkout with \`notre config set plugin-manager.updates '{"checkout":"<directory>"}'\``
+  const pointAt = `point Update NOTREcode at the checkout with \`notre config set plugin-manager.updates '{"checkout":"<directory>"}'\``
 
   /** Whether git sees a work tree there: an unpacked release or a copied directory is not one, and git's error is no answer. */
   const isWorkTree = (directory: string) =>
@@ -341,7 +341,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
     if (options.checkout === null) return yield* Store.failed(notCheckout, 'Run `notre upgrade` for this kind of install.')
     const directory = options.checkout
     const missing = yield* missingOf(directory)
-    if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the maocode checkout, then Check for updates.')
+    if (missing !== null) return yield* Store.failed(missing, 'Set plugin-manager.updates.checkout to the NOTREcode checkout, then Check for updates.')
     const before = yield* statusIn(directory, true)
     if (before.behind === 0) return yield* Store.failed(`The checkout is already at ${tracking}.`, 'Check for updates first: there is nothing to apply.')
     if (before.blocked !== null) return yield* Store.failed(before.blocked, before.commands.join(' && '))
@@ -367,7 +367,7 @@ const makeCheckoutUpdate = Effect.fn('checkout updates make')(function* (options
    * The build stamp when a release binary carries one, else the checkout's own HEAD; `unknown` when neither answers.
    * Read on the first ask and kept: a checkout that moves later does not change the code this process already runs.
    */
-  const readVersion = Effect.fn('maocode version read')(function* () {
+  const readVersion = Effect.fn('notrecode version read')(function* () {
     const stamped = globalThis.NOTRE_SOURCE_COMMIT
     // A release binary has no checkout: the repository it was built from, as its build stamp names it.
     if (stamped !== undefined) return versionOf(stamped, globalThis.NOTRE_SOURCE_TIME ?? null, 'build', sourceRepository)
@@ -391,7 +391,7 @@ const versionOf = (
   source: InstallationVersion['source'],
   repository: string | null,
 ): InstallationVersion => ({
-  version: maocodeVersion,
+  version: notrecodeVersion,
   commit,
   commitUrl: commit === null || repository === null ? null : `${repository}/commit/${commit}`,
   releasedAt,

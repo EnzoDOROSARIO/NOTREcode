@@ -22,7 +22,7 @@ export type ProductionBuildMessage =
  * nor the app's config.
  */
 export const setup = (project: TestProject) => {
-  const name = `maocode-web-build-${process.pid}`
+  const name = `notrecode-web-build-${process.pid}`
   const channel = new BroadcastChannel(name)
   const scope = Effect.runSync(Scope.make())
   const answer = Effect.runSync(

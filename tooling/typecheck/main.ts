@@ -39,7 +39,7 @@ const usage = [
   '  NOTRECODE_TYPECHECK_BASE      the revision the changed files are read against (default: origin/main, then main)',
   '  NOTRECODE_TYPECHECK_CHECKERS  tsrs checker threads, 1 to 32 (default: 4)',
   '  NOTRECODE_TYPECHECK_LOCK      off: skip the one-typecheck-per-machine wait (CI, a machine with memory to spare)',
-  '  NOTRECODE_TYPECHECK_LOCK_DIR  where that lock lives (default: $XDG_CACHE_HOME/maocode, then ~/.cache/maocode)',
+  '  NOTRECODE_TYPECHECK_LOCK_DIR  where that lock lives (default: $XDG_CACHE_HOME/notrecode, then ~/.cache/notrecode)',
 ].join('\n')
 
 class UsageError extends Schema.TaggedError<UsageError>()('UsageError', { message: Schema.String, hint: Schema.String }) {
@@ -63,7 +63,7 @@ const repoRoot = Effect.gen(function* () {
 const storeOf = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    return path.join(root, 'node_modules', '.cache', 'maocode-typecheck')
+    return path.join(root, 'node_modules', '.cache', 'notrecode-typecheck')
   })
 
 /** A command's stdout, or `None` when it exits non-zero: a repository this cannot read is a run that covers everything. */

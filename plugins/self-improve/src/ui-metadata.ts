@@ -10,7 +10,7 @@ export const improveSettingsSection = {
   category: 'advanced',
   icon: 'plan',
   keywords: 'improve friction proposals retro review',
-  description: 'Friction maocode recorded, and what to change.',
+  description: 'Friction notrecode recorded, and what to change.',
   rank: 12,
   source: { _tag: 'Island', module: '@maocode/self-improve/ui/improve' },
 } satisfies UiContribution

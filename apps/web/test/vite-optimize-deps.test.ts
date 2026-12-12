@@ -16,7 +16,7 @@ const config = webViteConfig({ root })
 const optimizerDependencies = (options: { readonly discover: boolean }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const cacheDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vite-scan-' })
+    const cacheDir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vite-scan-' })
     const server = yield* Effect.acquireRelease(
       Effect.promise(() =>
         createServer({

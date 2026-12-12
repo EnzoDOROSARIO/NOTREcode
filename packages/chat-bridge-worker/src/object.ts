@@ -69,7 +69,7 @@ const runtime = ManagedRuntime.make(FetchHttpClient.layer)
 
 /**
  * One object per bot. It reads each watched place's history on an adaptive alarm, receives Discord's signed HTTP
- * interactions from the Worker, and keeps an outbox the owner's maocode server drains over a hibernatable WebSocket (or
+ * interactions from the Worker, and keeps an outbox the owner's NOTREcode server drains over a hibernatable WebSocket (or
  * HTTP pulls). It holds no Gateway socket, so between alarms and requests it is evicted and billed nothing.
  */
 export class ChatBridgeObject {

@@ -66,7 +66,7 @@ describe('activity.list over triggers', () => {
         const body = JSON.stringify({ summary: 'deploy finished' })
         const now = yield* Clock.currentTimeMillis
         const fired = yield* deliver(
-          { 'X-Maocode-Timestamp': String(now), 'X-Maocode-Signature': `sha256=${yield* sign(now, body)}`, 'X-Maocode-Delivery': 'd-1' },
+          { 'X-Notrecode-Timestamp': String(now), 'X-Notrecode-Signature': `sha256=${yield* sign(now, body)}`, 'X-Notrecode-Delivery': 'd-1' },
           body,
         )
         assert.strictEqual(fired.fire?.outcome, 'fired')
@@ -75,9 +75,9 @@ describe('activity.list over triggers', () => {
         const forgedAt = yield* Clock.currentTimeMillis
         const rejected = yield* deliver(
           {
-            'X-Maocode-Timestamp': String(forgedAt),
-            'X-Maocode-Signature': `sha256=${yield* sign(forgedAt, '{"summary":"evil"}')}`,
-            'X-Maocode-Delivery': 'd-2',
+            'X-Notrecode-Timestamp': String(forgedAt),
+            'X-Notrecode-Signature': `sha256=${yield* sign(forgedAt, '{"summary":"evil"}')}`,
+            'X-Notrecode-Delivery': 'd-2',
           },
           body,
         )
@@ -127,7 +127,7 @@ describe('activity.list over triggers', () => {
             const signature = yield* Effect.provide(hmacHex(secretValue, `${now}.${body}`), macLayer)
             return yield* kernel.invoke(triggersWebhook, {
               id: trigger.id,
-              headers: { 'X-Maocode-Timestamp': String(now), 'X-Maocode-Signature': `sha256=${signature}`, 'X-Maocode-Delivery': delivery },
+              headers: { 'X-Notrecode-Timestamp': String(now), 'X-Notrecode-Signature': `sha256=${signature}`, 'X-Notrecode-Delivery': delivery },
               body,
             })
           })

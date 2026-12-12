@@ -126,7 +126,7 @@ describe('the lander drops a package directory the tree no longer owns', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectory({ prefix: 'maocode-stale-pkgdirs-' })
+        const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-stale-pkgdirs-' })
         // A failed assertion must not leave the fixture tree behind: the leak check names it and the next run pays for it.
         return yield* caseOfStaleDirs({ fs, path, root }).pipe(Effect.ensuring(fs.remove(root, { recursive: true }).pipe(Effect.ignore)))
       }).pipe(Effect.provide(NodeServices.layer)),

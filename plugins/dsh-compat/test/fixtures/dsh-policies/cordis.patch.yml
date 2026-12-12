@@ -38,7 +38,7 @@
         tool: mcp__github__*
         match: ''
         reason: MCP writes bypass review
-      # DSH's image reader: maocode has no operation for it, so this one is listed instead of converted.
+      # DSH's image reader: notrecode has no operation for it, so this one is listed instead of converted.
       - name: screenshots stay tiny
         tool: read_image
         reason: image reads cost tokens; ask before attaching one

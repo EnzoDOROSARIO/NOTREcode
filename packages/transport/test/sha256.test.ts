@@ -61,8 +61,8 @@ describe('sha256', () => {
 
   it.effect('hashes as lowercase hex with or without WebCrypto', () =>
     Effect.gen(function* () {
-      const webcrypto = yield* sha256Hex('maocode contract fingerprint', crypto.subtle)
-      const pure = yield* sha256Hex('maocode contract fingerprint', undefined)
+      const webcrypto = yield* sha256Hex('notrecode contract fingerprint', crypto.subtle)
+      const pure = yield* sha256Hex('notrecode contract fingerprint', undefined)
       assert.strictEqual(pure, webcrypto, 'the fallback hashes exactly what WebCrypto hashes')
       assert.match(pure, /^[0-9a-f]{64}$/u)
     }),

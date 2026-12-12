@@ -20,7 +20,7 @@ const NoConfig = Schema.Struct({})
 const listedThrough = (options: EvalOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-eval-models-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-eval-models-' })
     const runtime = local({
       project: null,
       pluginLoad: 'off',
@@ -42,7 +42,7 @@ describe('eval runner', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-eval-results-' })
+        const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-eval-results-' })
         const outcome = yield* runEval({
           // The default `--model` of `src/main.ts`; that module runs the CLI on import, so the id is spelled here.
           model: 'deepseek/deepseek-flash',
@@ -114,7 +114,7 @@ describe('eval runner', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-eval-results-' })
+        const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-eval-results-' })
         const outcome = yield* runEval({
           model: 'deepseek/deepseek-flash',
           dry: true,

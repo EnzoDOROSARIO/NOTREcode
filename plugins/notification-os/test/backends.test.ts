@@ -70,7 +70,7 @@ describe('OS notification adapters', () => {
       { _tag: 'NotifySend', command: 'notify-send', actions: false },
       { title: '--help', message: '<b>x</b> & y', actions: event.actions },
     )
-    assert.deepStrictEqual(call.args, ['--app-name=maocode', '--urgency=critical', '--', '--help', '&lt;b&gt;x&lt;/b&gt; &amp; y'])
+    assert.deepStrictEqual(call.args, ['--app-name=notrecode', '--urgency=critical', '--', '--help', '&lt;b&gt;x&lt;/b&gt; &amp; y'])
     assert.isUndefined(clickedAction({ _tag: 'NotifySend', command: 'notify-send', actions: true }, 'unknown', event.actions))
   })
 })

@@ -20,7 +20,7 @@ const hasDshfiles = await Effect.runPromise(
 const demoEcho = defineOperation({
   id: 'demo.echo',
   kind: 'mutation',
-  description: 'Echoes a command; stands in for a maocode operation a DSH tool guard admits.',
+  description: 'Echoes a command; stands in for a notrecode operation a DSH tool guard admits.',
   input: Schema.Struct({ command: Schema.String }),
   output: Schema.String,
 })
@@ -88,7 +88,7 @@ const served = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-home-' }))
+    const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-home-' }))
     const profile = path.join(home, 'profiles', 'test')
     yield* fs.makeDirectory(profile, { recursive: true })
     yield* fs.writeFileString(path.join(profile, 'cordis.patch.yml'), profileYaml)
@@ -113,7 +113,7 @@ const served = Layer.effect(
       Effect.gen(function* () {
         const root = path.join(home, 'dsh-compat', report.pluginId)
         const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ManifestCommand))(
-          yield* fs.readFileString(path.join(root, 'maocode.plugin.json')),
+          yield* fs.readFileString(path.join(root, 'notrecode.plugin.json')),
         )
         return { id: manifest.id, version: manifest.version, kind: 'stdio', root, entry: manifest.command, grant: noGrant } satisfies LanguagePluginSpec
       }),
@@ -198,7 +198,7 @@ describe.skipIf(!hasDshfiles)('dsh-compat: real dshfiles plugins, unmodified', (
       }),
     )
 
-    it.effect('services + events (apply-patch): an unsupported shape is a clear report naming the services and the maocode equivalents', () =>
+    it.effect('services + events (apply-patch): an unsupported shape is a clear report naming the services and the NOTREcode equivalents', () =>
       Effect.gen(function* () {
         const { compat } = yield* Served
         const report = yield* compat.invoke(dshInspect, { path: `${dshfiles}/apply-patch` })
@@ -228,7 +228,7 @@ describe.skipIf(!hasDshfiles)('dsh-compat: real dshfiles plugins, unmodified', (
       }),
     )
 
-    it.effect('a DSH profile maps onto maocode: imports, native equivalents, unresolved bundle patches; keys, never values', () =>
+    it.effect('a DSH profile maps onto notrecode: imports, native equivalents, unresolved bundle patches; keys, never values', () =>
       Effect.gen(function* () {
         const { compat, profile } = yield* Served
         const plan = yield* compat.invoke(dshProfile, { profile })

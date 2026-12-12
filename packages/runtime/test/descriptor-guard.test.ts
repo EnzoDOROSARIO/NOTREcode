@@ -157,7 +157,7 @@ describe('Descriptors.free', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-procfs-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-procfs-' })
       yield* fs.makeDirectory(path.join(root, 'fd'))
       yield* fs.writeFileString(
         path.join(root, 'limits'),

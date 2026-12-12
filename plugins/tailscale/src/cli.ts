@@ -63,7 +63,7 @@ export const makeTailscaleCli = (options: { readonly binary: string }) => {
           return { exitCode: Number(exitCode), stdout, stderr }
         }),
       ).pipe(
-        Effect.mapError(error => failed('not-installed', `maocode could not run ${options.binary}: ${describePlatformError(error)}`, notInstalledHint)),
+        Effect.mapError(error => failed('not-installed', `notrecode could not run ${options.binary}: ${describePlatformError(error)}`, notInstalledHint)),
         Effect.timeoutOption(Duration.seconds(call.timeoutSeconds)),
         Effect.flatMap(output =>
           output._tag === 'Some'

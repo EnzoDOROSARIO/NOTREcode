@@ -24,7 +24,7 @@ const projectNames = (project: { readonly repos: ReadonlyArray<{ readonly name: 
 const folderProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-multirepo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-multirepo-' })
   const project = path.join(root, 'workspace')
   yield* fs.makeDirectory(project, { recursive: true })
   const api = yield* initRepoAt(path.join(project, 'api'))

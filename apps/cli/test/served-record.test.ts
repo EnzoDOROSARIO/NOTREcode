@@ -19,7 +19,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, FileSystem.
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-record-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-record-' })
   const home = path.join(root, 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   return { fs, path, home, recordFile: path.join(home, 'servers', 'served.json') }

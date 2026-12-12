@@ -17,7 +17,7 @@ export class PluginPackageMissing extends Schema.TaggedError<PluginPackageMissin
 }
 
 /** The one recovery path for a package a build ships and the installation lost. */
-export const packageMissingHint = 'Reinstall maocode or run notre doctor'
+export const packageMissingHint = 'Reinstall notrecode or run notre doctor'
 
 /**
  * One on-demand import as a typed effect: a generated loader (`plugin-loaders.gen.ts`) or a dynamic `import()` of a

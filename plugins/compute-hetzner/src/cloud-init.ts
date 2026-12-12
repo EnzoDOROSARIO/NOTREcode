@@ -25,10 +25,10 @@ export const userData = (input: {
   readonly flags: ReadonlyArray<string>
   readonly token: Redacted.Redacted<string>
 }) => {
-  const home = `/opt/maocode/${input.machineId}`
+  const home = `/opt/notrecode/${input.machineId}`
   const unit = [
     '[Unit]',
-    'Description=maocode fleet worker',
+    'Description=notrecode fleet worker',
     'After=network-online.target',
     'Wants=network-online.target',
     '[Service]',
@@ -49,11 +49,11 @@ export const userData = (input: {
     `printf 'NOTRECODE_ENROLLMENT_TOKEN=%s\\n' ${Shell.quote(Redacted.value(input.token))} > worker.env`,
     'export PATH="/usr/local/bin:$PATH"',
     input.install,
-    `cat > /etc/systemd/system/maocode-worker.service <<'NOTRECODE_UNIT'`,
+    `cat > /etc/systemd/system/notrecode-worker.service <<'NOTRECODE_UNIT'`,
     unit,
     'NOTRECODE_UNIT',
     'systemctl daemon-reload',
-    'systemctl start maocode-worker.service',
+    'systemctl start notrecode-worker.service',
     'rm -f worker.env',
     '',
   ].join('\n')

@@ -36,7 +36,7 @@ const served = Layer.effect(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-stdio-' }))
+    const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-stdio-' }))
     const writable = path.join(scratch, 'granted')
     yield* fs.makeDirectory(writable)
     const server = yield* NodeSocketServer.make({ host: '127.0.0.1', port: 0 })
@@ -144,7 +144,7 @@ describe.skipIf(goBinary === undefined)(`stdio plugins: Go (${goBinary ?? 'no go
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const source = path.join(yield* Effect.orDie(path.fromFileUrl(new URL('../examples', import.meta.url))), 'go')
-        const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-go-' })
+        const out = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-go-' })
         const binary = path.join(out, 'hash-tools')
         const exit = yield* spawner.exitCode(ChildProcess.make(goBinary ?? 'go', ['build', '-o', binary, '.'], { cwd: source, extendEnv: true }))
         assert.strictEqual(exit, 0)

@@ -48,7 +48,7 @@ const portal = (change: Partial<PortalListed> & Pick<PortalListed, 'id'>): Porta
 const process = (name: string, over: Partial<Process> = {}): Process => ({
   name,
   command: 'pnpm run dev',
-  cwd: '/p/maocode',
+  cwd: '/p/notrecode',
   thread: null,
   env: {},
   ports: { web: 5173 },

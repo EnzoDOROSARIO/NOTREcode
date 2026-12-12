@@ -132,7 +132,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const installDir = path.join(dir, 'bin')
       const target = assetOf(process.platform, process.arch)
       const stub = encode(stubBinary)
@@ -154,7 +154,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const marker = path.join(dir, 'ran')
       const installDir = path.join(dir, 'bin')
       const target = assetOf(process.platform, process.arch)
@@ -184,7 +184,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const marker = path.join(dir, 'ran')
       const installDir = path.join(dir, 'bin')
       const target = assetOf(process.platform, process.arch)
@@ -209,7 +209,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const marker = path.join(dir, 'ran')
       const installDir = path.join(dir, 'bin')
       // A `uname` this repo's release has no asset for: the installer asks the machine, so the machine answers.
@@ -239,7 +239,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const marker = path.join(dir, 'ran')
       const installDir = path.join(dir, 'bin')
       const target = assetOf(process.platform, process.arch)
@@ -278,7 +278,7 @@ describe('the install one-liner', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-' })
       const marker = path.join(dir, 'ran')
       const installDir = path.join(dir, 'bin')
       const target = assetOf(process.platform, process.arch)

@@ -3,7 +3,7 @@
 Measure, not guess, whether an agent configuration pays: the same small deterministic tasks under several
 configurations (model, agent preset), each run isolated, cost-gated and recorded, so "Flash with the executor preset
 passes as often as Terra at a fifth of the cost" is a row in a table with a command behind it. Inspect AI's task / solver
-/ scorer split on maocode's own CLI ([plan](../../plans/work/agent-profiles-and-evals.md) §5).
+/ scorer split on NOTREcode's own CLI ([plan](../../plans/work/agent-profiles-and-evals.md) §5).
 
 **Off by default**: a real eval spends tokens, money and machine time. Turn it on with `notre plugins enable evals`.
 
@@ -50,7 +50,7 @@ A configuration names a `model`, and may add a `preset`, an `agent` (`codex`, `o
 on the run's account copy, with full access inside the scratch workspace), a role `template` (`notre agents templates`:
 its brief opens the prompt, its preset applies unless `preset` is set) and `price`, the API-equivalent rate (µ$ per million input and output tokens) of a subscription model `notre models list`
 does not price, so its runs can be estimated and gated. The brief rides in the prompt because a CLI agent
-gets no maocode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
+gets no notrecode system prompt or tools (`agent-runtimes`); its preset therefore restricts only the native agent.
 
 `plugins` and `settings` change what each run's scratch home loads before the turn: `plugins: ["codemode"]` runs
 `notre plugins enable codemode`, `settings: { "codemode.toolMode": "codemode" }` runs `notre config set` per key. A setting
@@ -67,7 +67,7 @@ one. `subagents` counts the threads other than the turn's own that spent tokens 
 | `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
 | `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
 
-This repository's own tasks, the ones that compare maocode's roles, live in [`.notrecode/evals/`](../../.notrecode/evals):
+This repository's own tasks, the ones that compare notrecode's roles, live in [`.notrecode/evals/`](../../.notrecode/evals):
 `refactor-split-module` (a multi-file refactor its tests guard), `fix-failing-test` (a bug a failing test shows, plus
 a held-out check), `plan-lockout` (a plan judged by rubric, no file may change) and `ui-copy` (copy rules checked by
 JSON Schema and greps, then judged by rubric). Five more compare code mode with plain tools: `rename-across-files`,
@@ -130,7 +130,7 @@ run's thread. Each row records the judge model and what it spent, apart from the
 | ------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tasks`       | the three above           | Replaces the task set whole.                                                                                                                                                                                                                                  |
 | `accounts`    | none                      | `{ id, kind, credentials }` per subscription account a run signs in with (`codex`, `opencode`, `claude`; `credentials` is the CLI's credential file). An API-key account is `{ id, kind: "api", provider, secret: "secret:ALIAS" }`, registered by reference. |
-| `cli`         | `{ command: "notre" }`    | How a run starts maocode in its scratch home.                                                                                                                                                                                                                 |
+| `cli`         | `{ command: "notre" }`    | How a run starts notrecode in its scratch home.                                                                                                                                                                                                               |
 | `scratchRoot` | the system temp directory | Where runs make their scratch directories.                                                                                                                                                                                                                    |
 
 ## Reuse

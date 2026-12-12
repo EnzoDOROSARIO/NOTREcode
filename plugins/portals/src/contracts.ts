@@ -98,7 +98,7 @@ export type PortalEvent = typeof PortalEvent.Type
 
 /**
  * Why a portal call failed, with the recovery path every refusal carries. `not-listening` is a port nobody answers on,
- * `reserved` maocode's own server or transport port, `expired`/`closed` a dead portal, `forbidden` a missing right,
+ * `reserved` notrecode's own server or transport port, `expired`/`closed` a dead portal, `forbidden` a missing right,
  * `members-off` a non-owner while membership is off, `invalid` a request the plugin cannot carry out (no port to
  * resolve, a TTL over the maximum).
  */

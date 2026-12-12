@@ -3,8 +3,8 @@
 Owner, 2026-12-11: "seems like i cant see subagents at all?? ongoing/finished etc", then: not "just like dshfiles";
 look at dshfiles, t3code, Claude Code's desktop app, Cursor background agents, and note where each puts them.
 
-What maocode shows today (main, batch `l-subagents-r4`): under each turn, a list of the subagents it started
-(maocode delegations and Claude Code `Agent` calls) with a state glyph, the task, a duration and the outcome; a
+What notrecode shows today (main, batch `l-subagents-r4`): under each turn, a list of the subagents it started
+(notrecode delegations and Claude Code `Agent` calls) with a state glyph, the task, a duration and the outcome; a
 "N subagents ↗" link on the composer's Working line. A Claude Code subagent had no live step, nothing to open and,
 when it ran in the background on a warm session, could read **Failed** after it succeeded (fixed by `l-x1-wake-answer`).
 
@@ -36,20 +36,20 @@ Both Flash seats, independently:
    focus.
 5. Row: state glyph, name, current step, elapsed; 44 px on a phone. GitHub Actions' job list for the anatomy.
 
-## Element → best → maocode today → verdict
+## Element → best → notrecode today → verdict
 
-| Element                                                      | Best                                     | maocode today                                                | Verdict                                                                                                     |
-| ------------------------------------------------------------ | ---------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| Under the turn that started them                             | Claude Code Task fold, dshfiles run fold | ✓ turn list                                                  | keep                                                                                                        |
-| Count line, needs-you first                                  | Claude Code agent view                   | ✓ "3 subagents · 1 failed · 1 running · 1 succeeded"         | keep                                                                                                        |
-| Rows grouped by state                                        | Claude Code agent view                   | ✗ start order with a bar (round 1: 7.5)                      | **adopt**: Failed, Running, Succeeded headings                                                              |
-| Running row says what it does now                            | Claude Code agent view, dshfiles dock    | ✓ maocode delegations; ✗ Claude Code subagents               | **build** (data: `agent.subagent` parts → `current`)                                                        |
-| Open one, read its work, follow live                         | Cursor right panel, t3code side tab      | ✓ maocode delegations (Open thread); ✗ Claude Code subagents | **build**: its steps in the opened row, live; side-panel view later                                         |
-| Read-only bar instead of a composer for a CLI-owned subagent | t3code                                   | n/a (no view)                                                | adapt with the side view                                                                                    |
-| Persistent strip above the composer with the live step       | dshfiles dock, Flash PiP                 | "3 subagents ↗" link only                                    | **adapt**: name the running one and its step on the dock line                                               |
-| Background one finished after its turn: its result           | Cursor, Codex                            | ✗ could read Failed                                          | **fixed** (`l-x1-wake-answer`)                                                                              |
-| Nested child rows in the thread sidebar                      | Codex, dshfiles                          | ✗                                                            | skip for now: maocode delegations already show as threads; CLI subagents have no thread                     |
-| Steer a running subagent                                     | Cursor follow-up input                   | maocode delegation: its thread's composer                    | skip for CLI subagents: Claude Code takes no message for a subagent (t3code also says "message the parent") |
+| Element                                                      | Best                                     | notrecode today                                                | Verdict                                                                                                     |
+| ------------------------------------------------------------ | ---------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Under the turn that started them                             | Claude Code Task fold, dshfiles run fold | ✓ turn list                                                    | keep                                                                                                        |
+| Count line, needs-you first                                  | Claude Code agent view                   | ✓ "3 subagents · 1 failed · 1 running · 1 succeeded"           | keep                                                                                                        |
+| Rows grouped by state                                        | Claude Code agent view                   | ✗ start order with a bar (round 1: 7.5)                        | **adopt**: Failed, Running, Succeeded headings                                                              |
+| Running row says what it does now                            | Claude Code agent view, dshfiles dock    | ✓ notrecode delegations; ✗ Claude Code subagents               | **build** (data: `agent.subagent` parts → `current`)                                                        |
+| Open one, read its work, follow live                         | Cursor right panel, t3code side tab      | ✓ notrecode delegations (Open thread); ✗ Claude Code subagents | **build**: its steps in the opened row, live; side-panel view later                                         |
+| Read-only bar instead of a composer for a CLI-owned subagent | t3code                                   | n/a (no view)                                                  | adapt with the side view                                                                                    |
+| Persistent strip above the composer with the live step       | dshfiles dock, Flash PiP                 | "3 subagents ↗" link only                                      | **adapt**: name the running one and its step on the dock line                                               |
+| Background one finished after its turn: its result           | Cursor, Codex                            | ✗ could read Failed                                            | **fixed** (`l-x1-wake-answer`)                                                                              |
+| Nested child rows in the thread sidebar                      | Codex, dshfiles                          | ✗                                                              | skip for now: notrecode delegations already show as threads; CLI subagents have no thread                   |
+| Steer a running subagent                                     | Cursor follow-up input                   | notrecode delegation: its thread's composer                    | skip for CLI subagents: Claude Code takes no message for a subagent (t3code also says "message the parent") |
 
 ## Pick
 
@@ -61,21 +61,21 @@ Both Flash seats, independently:
 
 ## Visual council
 
-One scratch fixture for both rounds' maocode side: a Claude Code turn replaying `three-subagents.ndjson` (beside this file) through the fake CLI,
+One scratch fixture for both rounds' notrecode side: a Claude Code turn replaying `three-subagents.ndjson` (beside this file) through the fake CLI,
 held mid-turn in stages (`FAKE_CLAUDE_HOLD_AFTER=13,26,28` with `FAKE_CLAUDE_GATE`), so one subagent finished, one
 failed and one still runs, with real durations. Light theme, 1280 and 390 px. References: Cursor's background agent
 panel (desktop) and Claude Code's agent view (list). Seats: DeepSeek 4.1 Flash ×2 (pixels) and Opus 5.5.
 
-| Round                                                       | maocode desktop | maocode phone | Median (maocode) | Answers                 |
-| ----------------------------------------------------------- | --------------- | ------------- | ---------------- | ----------------------- |
-| 1 (one subagent, start order)                               | 8, 8            | 7, 7          | 7.5              | `council-r1-flash-*.md` |
-| 2 (grouped by state, CLI failure words, no repeated answer) | 9, 9, 8.5       | 9, 8, 8       | **8.5**          | `council-r2-*.md`       |
+| Round                                                       | notrecode desktop | notrecode phone | Median (notrecode) | Answers                 |
+| ----------------------------------------------------------- | ----------------- | --------------- | ------------------ | ----------------------- |
+| 1 (one subagent, start order)                               | 8, 8              | 7, 7            | 7.5                | `council-r1-flash-*.md` |
+| 2 (grouped by state, CLI failure words, no repeated answer) | 9, 9, 8.5         | 9, 8, 8         | **8.5**            | `council-r2-*.md`       |
 
-Round 2 captures: `maocode-r2-open-1280.png`, `maocode-r2-list-390.png`, `maocode-r2-open-390.png`,
-`maocode-r2-list-1280.png`. Follow-ups the seats named, not blockers: a one-line task title on a phone (whole once
+Round 2 captures: `notrecode-r2-open-1280.png`, `notrecode-r2-list-390.png`, `notrecode-r2-open-390.png`,
+`notrecode-r2-list-1280.png`. Follow-ups the seats named, not blockers: a one-line task title on a phone (whole once
 opened), Show its call as a quiet link rather than the only bordered button.
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 Two kinds of subagent in one list (a full thread vs. a CLI's event stream) with the same row and the same verbs, each
 verb present only where the engine allows it (Stop and Retry for delegations; "ask the turn again" for a CLI one).
@@ -101,9 +101,9 @@ open in a new tab) are the reference, our opened row is kept.
    "N subagents running" badge from `pendingBackgroundTasks`; a subagent opens as a right-panel tab with a read-only bar
    naming its model.
 
-### Element → best reference → maocode before → verdict
+### Element → best reference → notrecode before → verdict
 
-| Element                              | Best reference            | maocode before                                  | Verdict                                                       |
+| Element                              | Best reference            | notrecode before                                | Verdict                                                       |
 | ------------------------------------ | ------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
 | Row shape                            | dshfiles dock row         | two lines: prompt as title, slug tag, outcome   | **copied**: one line, name then step/outcome, phone two lines |
 | Model column                         | dshfiles (`RouteModel`)   | none                                            | **copied**: `TurnChild.model`, mark + name in a 9 rem column  |
@@ -112,7 +112,7 @@ open in a new tab) are the reference, our opened row is kept.
 | Settled list under the running turn  | dshfiles: leaves the dock | stayed with every row until the turn ended      | **copied**: drops once all succeeded; a failure keeps it      |
 | Settled list under the finished turn | —                         | open                                            | **adapted**: folded to its summary when all succeeded         |
 | Running rows in the composer stack   | dshfiles dock, t3code     | a "3 subagents ↗" link (delegations only)       | **proposed**, needs the seam below                            |
-| Children in the thread list          | dshfiles, t3code badge    | maocode delegations only, under a chevron       | **proposed**, needs the seam below                            |
+| Children in the thread list          | dshfiles, t3code badge    | notrecode delegations only, under a chevron     | **proposed**, needs the seam below                            |
 
 ### Data seams found
 

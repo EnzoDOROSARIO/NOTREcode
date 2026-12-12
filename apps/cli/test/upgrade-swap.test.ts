@@ -19,7 +19,7 @@ const arch = globalThis.process.arch
 
 const hostAsset = Option.getOrThrowWith(
   ReleaseSwap.targetOf({ platform, arch }),
-  () => new Error(`maocode publishes darwin and linux binaries; this host is ${platform}/${arch}`),
+  () => new Error(`notrecode publishes darwin and linux binaries; this host is ${platform}/${arch}`),
 )
 
 /** A shell script standing in for a release binary: it prints the version it was built for, so the boot check is real. */

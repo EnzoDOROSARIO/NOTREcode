@@ -35,7 +35,7 @@ export const dropBuiltin = {
           { _tag: 'Tool', operation: dropTargets.id, cli: { positional: ['query'] } },
           {
             _tag: 'Resource',
-            uri: 'maocode://drop/inbox',
+            uri: 'notrecode://drop/inbox',
             name: 'Drop inbox',
             description: 'Metadata of the caller’s inbound drops and a live stream of arrivals.',
             read: dropList.id,

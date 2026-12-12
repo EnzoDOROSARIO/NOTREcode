@@ -23,7 +23,7 @@ export interface NoticesShape {
  * so the same fact reads as one human line on a terminal, as a log record under `notre serve`, and as a check in
  * `notre doctor`.
  */
-export class Notices extends Context.Service<Notices, NoticesShape>()('maocode/Notices') {}
+export class Notices extends Context.Service<Notices, NoticesShape>()('notrecode/Notices') {}
 
 /**
  * Raises a notice when the process has a channel, and logs it when it does not (a runtime no entry point wired a sink

@@ -42,7 +42,7 @@ describe('notre upgrade --check on a packed install', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-prefixes-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-prefixes-' })
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'work')
           yield* fs.makeDirectory(home)

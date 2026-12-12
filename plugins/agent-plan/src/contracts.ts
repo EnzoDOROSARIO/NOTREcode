@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 /**
  * An agent's step-by-step plan per thread, ported from `@dshfiles/agent-plan` 0.1.0 (MIT): `src/plan-progress.ts`
  * (step N of M, per-step timing, plan lineage) and the plan card / pinned step views. DSH drew its native `todo_write`
- * tool; maocode had no plan tool, so the write is an operation here (`todos.write`, agent tool `todos_write`) and the
+ * tool; notrecode had no plan tool, so the write is an operation here (`todos.write`, agent tool `todos_write`) and the
  * card reads `todos.get`.
  */
 

@@ -60,7 +60,7 @@ $ notre status
 warning: the shortcut "l" is ignored: a shortcut is repointed, not removed: write `l` with the command you want this letter to run. Fix it with `notre config edit cli.shortcuts`.
 warning: the shortcut "ops" is ignored: a key is one lower-case letter (`s`), or a group and one (`threads.n`). Fix it with `notre config edit cli.shortcuts`.
 warning: the shortcut "q" is ignored: `threads list` answers under `threads`, so write this key as `threads.q`. Fix it with `notre config edit cli.shortcuts`.
-maocode local · boot <n> ms
+notrecode local · boot <n> ms
 home    <scratch>/home
 who     local (human)
 project /tmp

@@ -54,7 +54,7 @@ export const testPath = (test: FixtureTest) => `tests/${test.name}.test.mjs`
 export const makeWorkspace = Effect.fn('fleet fixture workspace')(function* (tests: ReadonlyArray<FixtureTest>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspace-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-' })
   yield* fs.makeDirectory(path.join(root, 'tests'), { recursive: true })
   yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
   yield* fs.makeDirectory(path.join(root, 'node_modules', 'ignored'), { recursive: true })
@@ -109,7 +109,7 @@ export const startCluster = Effect.fn('fleet cluster start')(function* (input: {
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-workers-' })
+  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-workers-' })
   const join = (workerId: string) => ({ url: enrollment.url, token: enrollment.token, workerId, homeDirectory: path.join(homes, workerId) })
   const processCount = input.processes ?? 0
   const processes = yield* Effect.forEach(

@@ -18,7 +18,7 @@ const unknownArtifactBase = (): string | null => null
 export const viewer = {
   participant: Option.none<string>(),
   /**
-   * This page came from `notre serve` (`<meta name="maocode-served">`), so it is a client of another machine's
+   * This page came from `notre serve` (`<meta name="notrecode-served">`), so it is a client of another machine's
    * installation: the first-run checklist is that installation's own shell work, not the browser's.
    */
   served: false,

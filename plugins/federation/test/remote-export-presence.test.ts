@@ -114,7 +114,7 @@ describe('federation: a shared thread exports and reads presence on its host', (
         yield* Queue.take(events)
 
         const exported = yield* shared.b.kernel.invoke(threadsExport, { threadId: shared.resource }).pipe(as(shared.bob))
-        assert.strictEqual(exported.format, 'maocode.threads.export')
+        assert.strictEqual(exported.format, 'notrecode.threads.export')
         assert.strictEqual(exported.version, 1, "the host's export version")
         assert.strictEqual(exported.thread.id, shared.resource, 'the thread is named by the shared resource id')
         assert.deepStrictEqual(

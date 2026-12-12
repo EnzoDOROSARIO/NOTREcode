@@ -110,7 +110,7 @@ describe('integration queue (host lock)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-host-lock-' })
+        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-lock-' })
         const lockPath = path.join(shared, 'host.lock')
         const gate = path.join(shared, 'gate')
         const first = yield* installation({ lockPath, checks: [exclusiveStage(gate, 'sleep 2')], unit: 'one' })
@@ -133,7 +133,7 @@ describe('integration queue (host lock)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-host-lock-' })
+        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-lock-' })
         const lockPath = path.join(shared, 'host.lock')
         const gate = path.join(shared, 'gate')
         const holder = yield* installation({ lockPath, checks: [holdingStage(gate)], unit: 'holder' })
@@ -169,7 +169,7 @@ describe('integration queue (host lock)', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-host-lock-' })
+        const shared = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-lock-' })
         // The parent the operator never created: flock cannot open it, and nothing may be staged or landed instead.
         const lockPath = path.join(shared, 'missing', 'host.lock')
         const installation_ = yield* installation({ lockPath, checks: [], unit: 'blocked' })

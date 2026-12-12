@@ -21,8 +21,8 @@ const versions = {
 /** The name the fake item answers to, and the per-alias config that points the backend at it. */
 const mapping = (definition: VaultDefinition) =>
   definition.id === 'op'
-    ? { name: 'op://maocode/anthropic/api-key', settings: { items: { ANTHROPIC_API_KEY: 'op://maocode/anthropic/api-key' } } }
-    : { name: definition.id === 'pass' ? 'maocode/ANTHROPIC_API_KEY' : 'ANTHROPIC_API_KEY', settings: { names: { ANTHROPIC_API_KEY: 'ANTHROPIC_API_KEY' } } }
+    ? { name: 'op://notrecode/anthropic/api-key', settings: { items: { ANTHROPIC_API_KEY: 'op://notrecode/anthropic/api-key' } } }
+    : { name: definition.id === 'pass' ? 'notrecode/ANTHROPIC_API_KEY' : 'ANTHROPIC_API_KEY', settings: { names: { ANTHROPIC_API_KEY: 'ANTHROPIC_API_KEY' } } }
 
 const backendOf = (options: {
   readonly definition: VaultDefinition
@@ -117,7 +117,7 @@ describe('a read-only vault backend', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const empty = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-no-vaults-' })
+      const empty = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-no-vaults-' })
       yield* Effect.forEach(
         vaults,
         definition =>

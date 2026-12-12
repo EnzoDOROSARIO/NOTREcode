@@ -23,7 +23,7 @@ export interface CliInstallationShape {
 }
 
 /** A bootless Context.Reference default of `undefined`: the command declared it boots nothing, so no installation is here. */
-export const CliInstallation = Context.Reference<CliInstallationShape | undefined>('maocode/cli/CliInstallation', {
+export const CliInstallation = Context.Reference<CliInstallationShape | undefined>('notrecode/cli/CliInstallation', {
   defaultValue: () => undefined,
 })
 

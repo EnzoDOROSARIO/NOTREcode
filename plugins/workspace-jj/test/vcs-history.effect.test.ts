@@ -713,7 +713,7 @@ describe('which repository the VCS graph reads', () => {
     }),
   )
 
-  // R13-L (the maocode lead's decision): a server started with an explicit `--project` is the last fallback, after the
+  // R13-L (the NOTREcode lead's decision): a server started with an explicit `--project` is the last fallback, after the
   // pick, the panel's thread and the focused thread; the picker still names it and stays one click away.
   it.effect('scene: with no thread to follow it reads the server’s own project and the picker names that source', () =>
     Effect.gen(function* () {

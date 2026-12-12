@@ -129,7 +129,7 @@ describe('notre tui through a daemon attach', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Canonical, so the project the daemon boots is the path it lists in `server.info` (macOS temp is a symlink).
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-daemon-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-daemon-' }))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         const elsewhere = path.join(root, 'elsewhere')

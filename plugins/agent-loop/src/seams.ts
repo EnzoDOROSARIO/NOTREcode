@@ -22,7 +22,7 @@ export interface ToolFeedbackShape {
  * Provided by the agent loop around each tool call it runs. A `finalize` on the tool's operation (which runs in the same
  * fiber) adds notes; the loop puts them in the tool result. The default, outside a tool call, drops them.
  */
-export const ToolFeedback = Context.Reference<ToolFeedbackShape>('maocode/agent-loop/ToolFeedback', {
+export const ToolFeedback = Context.Reference<ToolFeedbackShape>('notrecode/agent-loop/ToolFeedback', {
   defaultValue: () => ({ add: () => Effect.void }),
 })
 

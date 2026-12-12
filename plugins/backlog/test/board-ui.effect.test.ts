@@ -255,7 +255,7 @@ describe('the backlog board on Effect UI', () => {
       const s = yield* HtmlScene.make(BacklogNoDeps, {}).pipe(Effect.map(s => s.resolve(boardUrl.reading, boardUrl.defaults)))
       s.resolve(LoadBoard, loaded({ columns: [todo, doing, done], items: [held] }))
       s.fire(Locator.attr('id', 'backlog-card-x2ct'), 'dragstart')
-        .drop(Locator.attr('id', 'backlog-column-done'), { data: { 'application/x-maocode-backlog': 'x2ct' } })
+        .drop(Locator.attr('id', 'backlog-column-done'), { data: { 'application/x-notrecode-backlog': 'x2ct' } })
         .expectExact(AskAccept.make({ id: 'x2ct', title: 'Fix login' }))
         .resolve(AskAccept, BacklogMessage.AcceptConfirmed())
         .expectExact(MoveItem.make({ id: 'x2ct', status: 'done', acceptReview: true }))
@@ -444,7 +444,7 @@ describe('the board as Linear does it', () => {
         .expect(Locator.attr('id', 'backlog-column-low'))
         .toHaveAttribute('aria-label', 'Low, 1 items')
       s.fire(cardAt('b2'), 'dragstart')
-        .drop(cardAt('a1'), { data: { 'application/x-maocode-backlog': 'b2' }, y: 2, height: 40 })
+        .drop(cardAt('a1'), { data: { 'application/x-notrecode-backlog': 'b2' }, y: 2, height: 40 })
         .expectExact(WriteItems.make({ writes: [{ id: 'b2', change: { _tag: 'Priority', priority: 'low' } }], reorder: { ids: ['b2'], after: null } }))
         .resolve(WriteItems, loaded({ columns: [todo, doing], items: three }))
     }),

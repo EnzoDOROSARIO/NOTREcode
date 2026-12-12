@@ -51,7 +51,7 @@ export interface FeatureMapInput {
   readonly sources: ReadonlyArray<Source>
   readonly snapshots: ReadonlyArray<Snapshot>
   readonly operationIds: ReadonlyArray<string>
-  /** Signals from maocode's own plugin/package READMEs and directory names. */
+  /** Signals from NOTREcode's own plugin/package READMEs and directory names. */
   readonly oursSignals: ReadonlyArray<Signal>
   readonly overrides: ReadonlyArray<CuratedOverride>
   readonly at: number
@@ -80,9 +80,9 @@ export const buildFeatureMap = (input: FeatureMapInput): FeatureMap => {
     name: feature.name,
     priority: feature.priority,
     ours: buildCell({
-      curated: curatedFor(feature, 'maocode'),
+      curated: curatedFor(feature, 'notrecode'),
       detection: oursDetection(feature, operationDetection(feature, input.operationIds), oursReadme.get(feature.id)),
-      subject: 'maocode',
+      subject: 'notrecode',
     }),
     cells: Object.fromEntries(
       input.sources.map(source => [

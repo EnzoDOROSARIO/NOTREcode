@@ -121,7 +121,7 @@ describe('tool context per channel', () => {
           const fs = yield* FileSystem.FileSystem
           const root = yield* repository
           const node = globalThis.process.execPath
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tool-context-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tool-context-' })
           yield* fs.makeDirectory(`${scratch}/home`, { recursive: true })
           yield* fs.makeDirectory(`${scratch}/project`, { recursive: true })
           const env = { NOTRECODE_HOME: `${scratch}/home`, NOTRECODE_PROJECT: `${scratch}/project`, NOTRECODE_PROFILE: 'full', NOTRECODE_OPEN: '0' }
@@ -189,7 +189,7 @@ describe('tool context per channel', () => {
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const root = yield* repository
           const node = globalThis.process.execPath
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tool-context-web-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tool-context-web-' })
           for (const directory of ['dev-home', 'project']) yield* fs.makeDirectory(`${scratch}/${directory}`, { recursive: true })
           const dev = yield* spawner.spawn(
             ChildProcess.make(node, ['apps/web/src/dev.ts', '--port', '0', '--server-port', '0', '--home', `${scratch}/dev-home`], {
@@ -212,7 +212,7 @@ describe('tool context per channel', () => {
             await page.getByRole('button', { name: 'Pair WebMCP', exact: true }).click()
             return page
           })
-          const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+          const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
           if (token === null) return yield* Effect.die('The dev fixture did not include its own browser credential')
           const pairing = yield* Effect.promise(() => page.locator('#webmcp-pairing-id').innerText())
           const paired = ['--remote-url', wsUrl.replace(/^ws/u, 'http'), '--pairing', pairing]

@@ -148,7 +148,7 @@ describe('starter tasks on the empty thread', () => {
   })
 
   it('decodes the real output shape, keeping only the three fields the rows need', () => {
-    const loaded = loadStarters(fakeConnection(() => Effect.succeed({ project: 'maocode', tasks })))
+    const loaded = loadStarters(fakeConnection(() => Effect.succeed({ project: 'notrecode', tasks })))
     assert.strictEqual(loaded.length, 1)
     const first = loaded[0]
     assert.strictEqual(first?._tag, 'StartersLoaded')

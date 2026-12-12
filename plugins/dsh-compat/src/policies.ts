@@ -18,7 +18,7 @@ const DshRule = Schema.Struct({
 
 const DshPoliciesConfig = Schema.Struct({ rules: Schema.optionalKey(Schema.Array(DshRule)) })
 
-/** DSH agent tool → the maocode operation id that does the same; an unknown tool has no entry. */
+/** DSH agent tool → the NOTREcode operation id that does the same; an unknown tool has no entry. */
 interface ToolOperations {
   readonly [tool: string]: string
 }
@@ -50,13 +50,13 @@ const mapTool = (tool: string): { readonly tool: string; readonly note: string |
   return null
 }
 
-/** The rules a DSH profile row configures that maocode can carry, and the ones it cannot, with the reason. */
+/** The rules a DSH profile row configures that notrecode can carry, and the ones it cannot, with the reason. */
 interface ConvertedPolicies {
   readonly rules: ReadonlyArray<ConvertedPolicy>
   readonly unconverted: ReadonlyArray<UnconvertedPolicy>
 }
 
-/** Converts the rules a DSH profile row configures; rules without a maocode equivalent are listed with the reason. */
+/** Converts the rules a DSH profile row configures; rules without a notrecode equivalent are listed with the reason. */
 const convert = (config: Schema.Json): ConvertedPolicies => {
   const decoded = Option.getOrElse(Schema.decodeUnknownOption(DshPoliciesConfig)(config), (): typeof DshPoliciesConfig.Type => ({}))
   const rules: Array<ConvertedPolicy> = []
@@ -69,7 +69,7 @@ const convert = (config: Schema.Json): ConvertedPolicies => {
       unconverted.push({
         name,
         tool: from,
-        reason: `no maocode operation is known for the DSH tool ${from}; save it by hand with the operation id (notre policies save)`,
+        reason: `no notrecode operation is known for the DSH tool ${from}; save it by hand with the operation id (notre policies save)`,
       })
       continue
     }
@@ -93,7 +93,7 @@ const convert = (config: Schema.Json): ConvertedPolicies => {
   return { rules, unconverted }
 }
 
-/** DSH packages a native maocode plugin replaces: importing them still works, the native plugin is the long-term home. */
+/** DSH packages a native notrecode plugin replaces: importing them still works, the native plugin is the long-term home. */
 interface NativePorts {
   readonly [packageName: string]: string
 }

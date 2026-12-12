@@ -49,7 +49,7 @@ const runInProcess = (options: {
 /** The same case on the storage one Durable Object owns; the name selects the object, so its database is fresh. */
 const runInWorkerd = (worker: DevWorker, storageCase: StorageCase) =>
   Effect.promise(async () => {
-    const response = await worker.fetch(`http://maocode.local/?${CaseQuery}=${encodeURIComponent(storageCase.name)}`)
+    const response = await worker.fetch(`http://notrecode.local/?${CaseQuery}=${encodeURIComponent(storageCase.name)}`)
     return { status: response.status, json: await response.json() }
   }).pipe(Effect.flatMap(called => Effect.map(decodeCaseResult(called.json), result => ({ status: called.status, result }))))
 
@@ -68,7 +68,7 @@ describe('Cloudflare profile: the storage contract on Durable Object SQLite in w
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-storage-do-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-storage-do-' })
           const entry = yield* path.fromFileUrl(new URL('./fixtures/storage-do/worker.ts', import.meta.url))
           const file = path.join(directory, 'worker.js')
           const bundle = yield* bundleWorker({ entry, file, minify: true })
@@ -81,7 +81,7 @@ describe('Cloudflare profile: the storage contract on Durable Object SQLite in w
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-storage-do-test',
+              name: 'notrecode-storage-do-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,

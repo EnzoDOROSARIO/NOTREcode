@@ -23,7 +23,7 @@
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "web-tools",
     "name": "Web search and fetch",
     "description": "web.fetch (URL to readable markdown, SSRF-guarded, cached by ETag) and web.search over pluggable providers (Brave, Tavily, Exa, SearXNG, DuckDuckGo HTML).",

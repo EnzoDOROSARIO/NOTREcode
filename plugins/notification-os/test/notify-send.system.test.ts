@@ -99,7 +99,7 @@ describe('OS notifications through notify-send', () => {
         const [shown, bus, followUp] = yield* calls
         assert.strictEqual(
           shown,
-          `--app-name=maocode --urgency=critical --expire-time=300000 --action=approve=Approve --action=deny=Deny -- Someone asks to sign in to 127.0.0.1:3000 · ${created.matchCode} ${created.matchCode}`,
+          `--app-name=notrecode --urgency=critical --expire-time=300000 --action=approve=Approve --action=deny=Deny -- Someone asks to sign in to 127.0.0.1:3000 · ${created.matchCode} ${created.matchCode}`,
         )
         assert.strictEqual(bus, 'DBUS=unix:path=/run/user/1000/bus', 'the session bus reaches the notifier')
         assert.include(followUp, 'Approve: Someone asks to sign in')

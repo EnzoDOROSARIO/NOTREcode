@@ -1,6 +1,6 @@
 # @maocode/design
 
-The maocode design tokens as a YumCSS preset, shared by the web shell (`apps/web`) and every package that draws UI
+The notrecode design tokens as a YumCSS preset, shared by the web shell (`apps/web`) and every package that draws UI
 (`packages/docklayout`). The rules and the reasons behind each value are in [apps/web/DESIGN.md](../../apps/web/DESIGN.md);
 this package holds the values.
 
@@ -10,7 +10,7 @@ this package holds the values.
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | `@maocode/design`        | `css` (the one `createCss` instance, `tokenVariableNames: 'authored'`)                                                  |
 | `@maocode/design/css`    | `css` alone, for a view module                                                                                          |
-| `@maocode/design/preset` | `maocodePreset`, and `semanticColors` (each semantic color as `light` / `dark` hex) for checks and the gallery          |
+| `@maocode/design/preset` | `notrecodePreset`, and `semanticColors` (each semantic color as `light` / `dark` hex) for checks and the gallery        |
 | `@maocode/design/theme`  | `ThemeColors`: a contributed theme's dshfiles roles as semantic colors fitted to AA, and the CSS that paints them       |
 | `@maocode/design/tokens` | the raw values and the semantic color table as plain data, with no YumCSS import: what another renderer (the TUI) reads |
 

@@ -39,7 +39,7 @@ const s256 = (verifier: string) =>
  * A remote MCP server behind OAuth, as a hosted one runs it: protected-resource and authorization-server metadata,
  * dynamic registration, an authorize step that answers the browser's redirect as text (the test is the browser), a token
  * endpoint that checks the PKCE verifier and rotates refresh tokens, and `/mcp`, which answers 401 with the metadata URL
- * to anything without a token it issued and forwards the rest to a real maocode MCP endpoint.
+ * to anything without a token it issued and forwards the rest to a real notrecode MCP endpoint.
  */
 const hostedServer = Effect.gen(function* () {
   const provider: Provider = { valid: new Set(), challenge: undefined, refreshes: 0 }
@@ -68,10 +68,10 @@ const hostedServer = Effect.gen(function* () {
           token_endpoint: `${base}/token`,
           registration_endpoint: `${base}/register`,
         })
-      if (url.pathname === '/register') return HttpServerResponse.jsonUnsafe({ client_id: 'maocode-client' })
+      if (url.pathname === '/register') return HttpServerResponse.jsonUnsafe({ client_id: 'notrecode-client' })
       if (url.pathname === '/authorize') {
         assert.strictEqual(url.searchParams.get('code_challenge_method'), 'S256')
-        assert.strictEqual(url.searchParams.get('client_id'), 'maocode-client')
+        assert.strictEqual(url.searchParams.get('client_id'), 'notrecode-client')
         provider.challenge = url.searchParams.get('code_challenge') ?? undefined
         return HttpServerResponse.text(`${url.searchParams.get('redirect_uri')}?code=code-1&state=${url.searchParams.get('state')}`)
       }
@@ -193,7 +193,7 @@ describe('remote MCP sign-in (OAuth)', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mcp-oauth-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mcp-oauth-' })
           const hosted = yield* hostedServer
           yield* Effect.gen(function* () {
             const kernel = yield* makeKernel([mcpPlugin({ defaultExposures: false }), fileSecrets(directory)])

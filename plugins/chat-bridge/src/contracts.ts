@@ -22,7 +22,7 @@ export class ChatBridgeStorageFailed extends Schema.TaggedError<ChatBridgeStorag
 /** A connector's state as `chatBridge.status` reports it: no ids of people, no message text, never a credential. */
 export const ChatConnection = Schema.Struct({
   platform: Schema.String,
-  /** `standby`: another maocode server holds this bot's single-listener lock, so this one does not listen. */
+  /** `standby`: another NOTREcode server holds this bot's single-listener lock, so this one does not listen. */
   state: Schema.Literals(['connecting', 'ready', 'standby', 'refused', 'unconfigured']),
   /** The bot's own name once the platform accepted it. */
   bot: Schema.NullOr(Schema.String),
@@ -36,7 +36,7 @@ export const ChatConnection = Schema.Struct({
 export type ChatConnection = typeof ChatConnection.Type
 
 /**
- * The Cloudflare relay as its object reports it, when the bridge hears the platform through one: how many maocode
+ * The Cloudflare relay as its object reports it, when the bridge hears the platform through one: how many notrecode
  * servers hold its socket (the one listening, wherever it runs), the places it reads and the events not acked yet.
  */
 export const ChatRelayStatus = Schema.Struct({
@@ -199,7 +199,7 @@ export const ChatRoute = Schema.Struct({
 })
 export type ChatRoute = typeof ChatRoute.Type
 
-/** One maocode thread mirrored into one chat thread. */
+/** One notrecode thread mirrored into one chat thread. */
 export const ChatBinding = Schema.Struct({
   thread: Schema.String,
   platform: Schema.String,
@@ -224,10 +224,10 @@ export const chatBridgeBind = defineOperation({
   id: 'chatBridge.bind',
   kind: 'mutation',
   description:
-    'Mirror a maocode thread into a new thread of a chat channel (Discord; the configured channel and server unless `channel`/`guild` name others): its messages are posted there, and what people write there is added to the maocode thread as a message; only the people chat-bridge.prompters allows start a turn from there. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
+    'Mirror a notrecode thread into a new thread of a chat channel (Discord; the configured channel and server unless `channel`/`guild` name others): its messages are posted there, and what people write there is added to the NOTREcode thread as a message; only the people chat-bridge.prompters allows start a turn from there. Idempotent: a thread already mirrored returns its binding. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread to mirror.' }),
-    name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The chat thread’s name; defaults to the maocode thread’s title.' })),
+    thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread to mirror.' }),
+    name: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'The chat thread’s name; defaults to the NOTREcode thread’s title.' })),
     channel: Schema.optionalKey(
       Schema.NonEmptyString.annotate({ description: 'The Discord channel id to open it in; defaults to chat-bridge.discordChannel.' }),
     ),
@@ -240,7 +240,7 @@ export const chatBridgeBind = defineOperation({
 export const chatBridgeBindings = defineOperation({
   id: 'chatBridge.bindings',
   kind: 'query',
-  description: 'The maocode threads mirrored into chat, each with its chat thread link. Read-only.',
+  description: 'The notrecode threads mirrored into chat, each with its chat thread link. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ bindings: Schema.Array(ChatBinding) }),
   error: ChatBridgeStorageFailed,
@@ -250,9 +250,9 @@ export const chatBridgeUnbind = defineOperation({
   id: 'chatBridge.unbind',
   kind: 'mutation',
   description:
-    'Stop mirroring a maocode thread: nothing more is posted either way, and the chat thread keeps its history. Without `confirm: true` it only previews which binding it would end. Runs only when the user asked.',
+    'Stop mirroring a notrecode thread: nothing more is posted either way, and the chat thread keeps its history. Without `confirm: true` it only previews which binding it would end. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True ends the mirror; absent or false previews it.' })),
   }),
   output: Schema.Struct({ binding: Schema.NullOr(ChatBinding), removed: Schema.Boolean }),
@@ -261,11 +261,11 @@ export const chatBridgeUnbind = defineOperation({
 
 /**
  * One pause of the bridge's answers: one mirrored thread, every mirror in one channel, or everything. While it holds,
- * people's messages are still added to the maocode thread, but they start no turn and nothing is posted to chat.
+ * people's messages are still added to the NOTREcode thread, but they start no turn and nothing is posted to chat.
  */
 export const ChatPause = Schema.Struct({
   scope: Schema.Literals(['thread', 'channel', 'all']),
-  /** The maocode thread or the chat channel id; `null` for everything. */
+  /** The notrecode thread or the chat channel id; `null` for everything. */
   target: Schema.NullOr(Schema.String),
   pausedBy: Schema.String,
   pausedAt: Schema.Int,
@@ -280,14 +280,14 @@ export const ChatThreadState = Schema.Struct({ pause: Schema.NullOr(ChatPause), 
 export const chatBridgeThread = defineOperation({
   id: 'chatBridge.thread',
   kind: 'query',
-  description: 'Read the pause and pending Discord catch-up offer for one mirrored maocode thread.',
-  input: Schema.Struct({ thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }) }),
+  description: 'Read the pause and pending Discord catch-up offer for one mirrored notrecode thread.',
+  input: Schema.Struct({ thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }) }),
   output: ChatThreadState,
   error: ChatBridgeStorageFailed,
 })
 
 export const ChatCatchUpInput = Schema.Struct({
-  thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+  thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
   through: Schema.NonEmptyString.annotate({ description: 'The offer token from chatBridge.thread.' }),
   action: Schema.Literals(['run', 'dismiss']).annotate({ description: 'Run one turn or dismiss the offer.' }),
 })
@@ -327,7 +327,7 @@ export const chatBridgeMove = defineOperation({
   description:
     'Move a mirror to another chat channel (or server): open a new thread there, leave a line in the old one pointing to it, and listen in the new one only; the old thread keeps its history. Without `confirm: true` it only previews. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     channel: Schema.NonEmptyString.annotate({ description: 'The Discord channel id to move it to.' }),
     guild: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'That channel’s server id; defaults to the mirror’s current server.' })),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True moves it; absent or false previews.' })),
@@ -342,7 +342,7 @@ export const chatBridgeRoute = defineOperation({
   description:
     'Set what the turns the owner starts from a mirrored chat thread run on: `model` (a `models.list` id), `effort` (low, medium, high) and `agent` (an `agents.list` profile). An omitted field keeps its value; an empty string clears it back to the thread default. The Discord slash commands /model, /effort and /profile call the same thing. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored maocode thread.' }),
+    thread: Schema.NonEmptyString.annotate({ description: 'The mirrored notrecode thread.' }),
     model: Schema.optionalKey(Schema.String.annotate({ description: 'A model id from `notre models list`; empty clears it.' })),
     effort: Schema.optionalKey(Schema.Literals(['low', 'medium', 'high', '']).annotate({ description: 'Reasoning effort; empty clears it.' })),
     agent: Schema.optionalKey(Schema.String.annotate({ description: 'An agent profile id from `notre agents list`; empty clears it.' })),
@@ -484,18 +484,18 @@ export const chatBridgeLinksVerdict = defineOperation({
   description:
     'Record the outcome of researching one tracked link: its status (idea, planned, adopted, rejected), a one-line reason and a short summary; rewrites its entry file in the repository, nothing is committed. Only an entry tracked for that thread. Called by the agent a links-mode chat post started, or when the user asked. Runs only when the user asked.',
   input: Schema.Struct({
-    thread: Schema.NonEmptyString.annotate({ description: 'The maocode thread the link was posted in.' }),
+    thread: Schema.NonEmptyString.annotate({ description: 'The notrecode thread the link was posted in.' }),
     entry: Schema.NonEmptyString.annotate({ description: 'The entry name the bridge listed, such as `2026-12-05-github-com-owner-repo`.' }),
     status: ChatLinkStatus.annotate({ description: 'idea, planned, adopted or rejected.' }),
     reason: Schema.NonEmptyString.annotate({ description: 'One line: why this status, also when it is not for us.' }),
-    summary: Schema.NonEmptyString.annotate({ description: 'What it is, what maocode could take from it, and where.' }),
+    summary: Schema.NonEmptyString.annotate({ description: 'What it is, what notrecode could take from it, and where.' }),
   }),
   output: Schema.Struct({ link: ChatLink }),
   error: errors,
 })
 
 const pauseTarget = {
-  thread: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One mirrored maocode thread.' })),
+  thread: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'One mirrored notrecode thread.' })),
   channel: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'Every mirror in this chat channel id.' })),
 }
 
@@ -503,7 +503,7 @@ export const chatBridgePause = defineOperation({
   id: 'chatBridge.pause',
   kind: 'mutation',
   description:
-    'Pause the chat bridge’s answers for one mirrored thread (`thread`), every mirror in a channel (`channel`), or everything (neither), until resumed or for a while (`for`, such as `1 hour`). While paused, people’s chat messages are still added to the maocode thread but start no turn, and nothing is posted to chat; each paused mirror gets one line saying who paused it. Pausing again replaces the end time. Runs only when the user asked.',
+    'Pause the chat bridge’s answers for one mirrored thread (`thread`), every mirror in a channel (`channel`), or everything (neither), until resumed or for a while (`for`, such as `1 hour`). While paused, people’s chat messages are still added to the NOTREcode thread but start no turn, and nothing is posted to chat; each paused mirror gets one line saying who paused it. Pausing again replaces the end time. Runs only when the user asked.',
   input: Schema.Struct({
     ...pauseTarget,
     for: Schema.optionalKey(Schema.NonEmptyString.annotate({ description: 'How long, such as `30 minutes`, `1 hour` or `2d`; omitted pauses until resumed.' })),
@@ -526,7 +526,7 @@ export const chatBridgeTakeover = defineOperation({
   id: 'chatBridge.takeover',
   kind: 'mutation',
   description:
-    'Make this maocode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it. Runs only when the user asked.',
+    'Make this NOTREcode server the one that listens to the chat bot. Only one server per bot listens: the others wait in standby (`chatBridge.status` names the holder). This rewrites the bot’s lock so the holder stops listening at its next renewal and this one starts. Without `confirm: true` it only previews. Only a person runs it. Runs only when the user asked.',
   input: Schema.Struct({
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'True takes the bot over; absent or false previews who holds it.' })),
   }),
@@ -542,7 +542,7 @@ export const chatBridgeServe = defineOperation({
   id: 'chatBridge.serve',
   kind: 'stream',
   description:
-    'Hold the chat platform connection and add replies from mirrored chat threads to their maocode threads until interrupted. Internal: the server profile runs it.',
+    'Hold the chat platform connection and add replies from mirrored chat threads to their notrecode threads until interrupted. Internal: the server profile runs it.',
   input: Schema.Struct({}),
   output: ChatConnection,
 })

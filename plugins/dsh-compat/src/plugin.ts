@@ -22,7 +22,7 @@ import { DshProfile } from './profile.ts'
 import { buildReport } from './report.ts'
 
 export interface DshCompatOptions {
-  /** The maocode home: imported plugins are generated under `<home>/dsh-compat/<plugin id>/` before plugins.install copies them. */
+  /** The notrecode home: imported plugins are generated under `<home>/dsh-compat/<plugin id>/` before plugins.install copies them. */
   readonly home: string
   /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default `~/dev/dshfiles/plugins/@dshfiles`. */
   readonly pluginsRoot?: string
@@ -65,9 +65,9 @@ const reportRender = (prefix: string, extra: ReadonlyArray<string | { readonly e
 })
 
 /**
- * DSH host compatibility as operations: inspect a DSH/Cordis plugin package, import it as an isolated maocode plugin
+ * DSH host compatibility as operations: inspect a DSH/Cordis plugin package, import it as an isolated notrecode plugin
  * (its tools become operations on every channel), re-import every imported one after an upstream change, and map a DSH
- * profile onto maocode. The DSH plugin itself runs in `runner.ts` under the language host.
+ * profile onto notrecode. The DSH plugin itself runs in `runner.ts` under the language host.
  */
 export const dshCompatPlugin = (options: DshCompatOptions) =>
   definePlugin({
@@ -145,7 +145,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               ),
             )
 
-      /** Writes `<home>/dsh-compat/<id>/{maocode.plugin.json,dsh.json,import.json}`: the directory plugins.install copies. */
+      /** Writes `<home>/dsh-compat/<id>/{notrecode.plugin.json,dsh.json,import.json}`: the directory plugins.install copies. */
       const generate = (options: { readonly pkg: DshPackage; readonly spec: RunnerSpec; readonly record: ImportRecord }) =>
         Effect.gen(function* () {
           const directory = path.join(importsDirectory, options.spec.plugin.id)
@@ -163,7 +163,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               ...(options.spec.forwardEvents ? { access: { operations: ['events.publish'] } } : {}),
             },
           }
-          yield* fs.writeFileString(path.join(directory, 'maocode.plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+          yield* fs.writeFileString(path.join(directory, 'notrecode.plugin.json'), `${JSON.stringify(manifest, null, 2)}\n`)
           yield* fs.writeFileString(path.join(directory, 'dsh.json'), `${JSON.stringify(options.spec, null, 2)}\n`)
           yield* fs.writeFileString(path.join(directory, 'import.json'), `${JSON.stringify(options.record, null, 2)}\n`)
           return directory
@@ -183,7 +183,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
               ),
             )
           return yield* Schema.decodeUnknownEffect(InstallOutput)(output).pipe(
-            Effect.mapError(() => failed('plugins.install answered in an unknown shape', 'Update maocode: dsh-compat and plugin-manager disagree.')),
+            Effect.mapError(() => failed('plugins.install answered in an unknown shape', 'Update notrecode: dsh-compat and plugin-manager disagree.')),
           )
         })
 
@@ -238,7 +238,7 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           const policies = plugin === 'policies' && profile !== undefined ? yield* convertPolicies({ profile }) : null
           return {
             plugin,
-            hint: `maocode has a native ${plugin} plugin (\`notre plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`notre dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
+            hint: `notrecode has a native ${plugin} plugin (\`notre plugins enable ${plugin}\`); this import keeps the DSH version running isolated.${policies === null ? '' : ` ${policies.hint.replace('re-run with --apply --confirm', `run \`notre dsh policies ${profile ?? ''} --apply --confirm\``)}`}`,
             policies,
           }
         })

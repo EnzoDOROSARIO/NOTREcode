@@ -1,6 +1,6 @@
 {
   "name": "fixture-market",
-  "owner": { "name": "maocode tests" },
+  "owner": { "name": "notrecode tests" },
   "plugins": [
     { "name": "review-kit", "source": "./plugins/review-kit", "description": "Review helpers." },
     { "name": "elsewhere", "source": { "source": "github", "repo": "example/elsewhere" } }

@@ -26,7 +26,7 @@ interface HostedAccount {
 }
 
 /** The profile one account's CLI runs in on the host that holds it, which the fake CLI prints and never writes. */
-const profileAt = (host: string, account: string) => `/srv/maocode/${host}/${account}`
+const profileAt = (host: string, account: string) => `/srv/notrecode/${host}/${account}`
 
 /**
  * A stand-in ai-accounts whose accounts each live on a host: it leases the first account the turn does not exclude, with

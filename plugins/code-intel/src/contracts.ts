@@ -270,7 +270,7 @@ export const codeActions = defineOperation({
   id: 'code.actions',
   kind: 'query',
   description:
-    'Lists the language-server code actions for a position (1-based line and column, UTF-16 units), optionally restricted to `only` kinds: quickfixes, organizes and refactors, each with a per-file diff preview and an `applicable` flag. Changes nothing, so it is the review step before `code.applyAction`. An action that cannot be applied says why in `reason`: servers also send bare commands maocode never executes, disabled actions, and edits that resolve to nothing. `note` explains an empty answer, usually no language server. Starts the matching server lazily.',
+    'Lists the language-server code actions for a position (1-based line and column, UTF-16 units), optionally restricted to `only` kinds: quickfixes, organizes and refactors, each with a per-file diff preview and an `applicable` flag. Changes nothing, so it is the review step before `code.applyAction`. An action that cannot be applied says why in `reason`: servers also send bare commands notrecode never executes, disabled actions, and edits that resolve to nothing. `note` explains an empty answer, usually no language server. Starts the matching server lazily.',
   input: Schema.Struct({
     ...TargetFields,
     /** End of the selection; defaults to the caret at `line`/`col`. */

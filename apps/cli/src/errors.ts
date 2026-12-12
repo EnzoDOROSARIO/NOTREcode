@@ -87,7 +87,7 @@ const unreadable = (operationId?: string): string =>
 
 /**
  * A shape the CLI could not read is a version disagreement between two programs, said as such. The recovery path names
- * the plugin the manifest says serves the operation — `notre upgrade` for one of maocode's own, `notre plugins update` for an
+ * the plugin the manifest says serves the operation — `notre upgrade` for one of NOTREcode's own, `notre plugins update` for an
  * installed one — and, when this invocation read no manifest, only `notre doctor`, which is true whatever the answer was.
  */
 const unreadableHint = (operationId: string | undefined): string => {

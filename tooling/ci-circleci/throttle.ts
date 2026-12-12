@@ -26,7 +26,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *    numbers: `credits: <used> used, <left> left this period`.
  *
  * Every number below carries its reason, and every one is overridable by a flag. `--once` reads `main` from
- * `git ls-remote origin refs/heads/main`, keeps `~/.cache/maocode/ci-throttle.json` (the last trigger and today's count)
+ * `git ls-remote origin refs/heads/main`, keeps `~/.cache/notrecode/ci-throttle.json` (the last trigger and today's count)
  * and starts the project's pipeline definition with `POST /api/v2/project/<slug>/pipeline/run` and `CIRCLECI_TOKEN`, which
  * is never printed.
  *
@@ -62,7 +62,7 @@ const CREDITS_PER_FULL_RUN = 647
 
 /**
  * This repository is a CircleCI GitHub App project, so its API slug is `circleci/<org id>/<project id>`, never
- * `gh/astahmer/maocode`: `GET /api/v2/project/gh/astahmer/maocode` answers 404, so the old `gh/org/repo` slug could not
+ * `gh/astahmer/notrecode`: `GET /api/v2/project/gh/astahmer/notrecode` answers 404, so the old `gh/org/repo` slug could not
  * reach a pipeline at all. A GitHub App project also triggers through `POST /pipeline/run` with a pipeline definition.
  */
 export const DEFAULT_PROJECT_SLUG = 'circleci/Krc1vA6PXLHrCA4m8Gui4v/UG7LvPHxkjD6dcyupVMv41'
@@ -134,7 +134,7 @@ arrived stays pending until --reconcile-pipeline names the pipeline it created.
   --debounce-minutes <n>        a tip younger than this waits for the landings after it (default ${DEBOUNCE_MINUTES})
   --max-wait-hours <n>          the longest a change waits for the next run (default ${MAX_WAIT_HOURS})
   --repo <path>                 the checkout whose origin/main is read (default this repository)
-  --state <path>                last trigger and today's count (default ~/.cache/maocode/ci-throttle.json)
+  --state <path>                last trigger and today's count (default ~/.cache/notrecode/ci-throttle.json)
   --project-slug <slug>         the CircleCI project to trigger (default ${DEFAULT_PROJECT_SLUG})
   --definition-id <id>          the pipeline definition to run (default ${DEFAULT_DEFINITION_ID})
   --help                        this text
@@ -623,7 +623,7 @@ const git = (input: { readonly repo: string; readonly args: ReadonlyArray<string
       if (Number(code) === 0) return stdout
       return yield* new ThrottleFailed({
         message: `git ${input.args.join(' ')} failed in ${input.repo}: ${stderr.trim() || `exit ${code}`}`,
-        hint: 'Check that the checkout has an origin remote on astahmer/maocode and that its main is fetched (`git fetch origin main`), then run it again.',
+        hint: 'Check that the checkout has an origin remote on astahmer/notrecode and that its main is fetched (`git fetch origin main`), then run it again.',
       })
     }),
   )
@@ -1080,7 +1080,7 @@ const program = Effect.gen(function* () {
   const parsed = parseArgs({
     args,
     repo: path.resolve(import.meta.dirname, '../..'),
-    stateFile: path.join(home, '.cache/maocode/ci-throttle.json'),
+    stateFile: path.join(home, '.cache/notrecode/ci-throttle.json'),
   })
   if (parsed.tag === 'help') return yield* Console.log(usage)
   if (parsed.tag === 'problem') return yield* new ThrottleFailed({ message: parsed.problem, hint: usage })

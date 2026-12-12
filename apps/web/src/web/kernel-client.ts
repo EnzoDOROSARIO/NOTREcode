@@ -51,7 +51,7 @@ export const kernelClientLayer = (options: {
     connect(options.url, {
       token: options.token,
       ...(options.renewToken === undefined ? {} : { renewToken: options.renewToken }),
-      client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) },
+      client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) },
       // A frozen server keeps the socket open: silence for 20 s brings the reconnect bar instead of a green dot (dogfood
       // 2026-12-04 #11).
       heartbeat: { interval: '10 seconds', timeout: '10 seconds' },

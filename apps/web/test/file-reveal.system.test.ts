@@ -62,7 +62,7 @@ describe('web: a file reference shows its file in Finder', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-file-reveal-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-file-reveal-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           for (const directory of [home, path.join(project, 'docs')]) yield* fs.makeDirectory(directory, { recursive: true })

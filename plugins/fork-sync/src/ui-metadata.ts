@@ -13,7 +13,7 @@ export const forkSettingsSection = {
   category: 'general',
   icon: 'branch',
   keywords: 'fork upstream sync update changelog release remote origin',
-  description: 'How this maocode checkout compares with upstream, and syncing it.',
+  description: 'How this NOTREcode checkout compares with upstream, and syncing it.',
   rank: 5,
   source: { _tag: 'Island', module: '@maocode/fork-sync/ui/fork-card' },
 } satisfies UiContribution

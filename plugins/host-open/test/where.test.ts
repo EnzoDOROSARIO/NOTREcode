@@ -126,7 +126,7 @@ describe('host.where', () => {
   )
 
   it("names a folder as a person reads it: a thread's own workspace by its project, never its raw id", () => {
-    assert.strictEqual(folderName('/Users/a/dev/maocode-threads/thread-9037b303-d328-4e02-a752-c1743843e56e'), 'maocode own workspace')
+    assert.strictEqual(folderName('/Users/a/dev/notrecode-threads/thread-9037b303-d328-4e02-a752-c1743843e56e'), 'notrecode own workspace')
     assert.strictEqual(folderName('/srv/work/thread-t1'), 'Own workspace')
     assert.strictEqual(folderName('C:\\dev\\app-threads\\thread-t1'), 'app own workspace')
     assert.strictEqual(folderName('/Users/a/dev/postplan'), 'postplan')

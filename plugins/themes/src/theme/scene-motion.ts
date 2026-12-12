@@ -53,7 +53,7 @@ export const animateScene = async (options: {
   canvas.dataset['themeSceneCanvas'] = options.name
   Object.assign(canvas.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block' })
   const offscreen = canvas.transferControlToOffscreen()
-  const worker = new Worker(new URL('../vendor/dshfiles-stage/worker.ts', import.meta.url), { type: 'module', name: `maocode-scene-${options.name}` })
+  const worker = new Worker(new URL('../vendor/dshfiles-stage/worker.ts', import.meta.url), { type: 'module', name: `notrecode-scene-${options.name}` })
   let live = true
   const post = (message: WorkerMessage, transfer: Transferable[] = []) => {
     if (live) worker.postMessage(message, transfer)

@@ -1,9 +1,9 @@
 {
-  "name": "maocode-private-greeter",
+  "name": "notrecode-private-greeter",
   "version": "3.1.0",
   "private": true,
   "type": "module",
   "dependencies": {
-    "maocode-private-greeting": "0.4.1"
+    "notrecode-private-greeting": "0.4.1"
   }
 }

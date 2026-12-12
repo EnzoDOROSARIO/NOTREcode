@@ -91,7 +91,7 @@ thread; \`notre workspaces list\` shows them; \`notre workspaces integrate <thre
 the ones exposed by the installation that process runs in (its NOTRECODE_HOME, project and config), and every write an MCP
 caller runs follows that installation's approval policy (plugins.builtin.mcp.config.callerWrites, approvals.mode).
 
-  claude mcp add maocode -- notre mcp serve   register this installation with Claude Code
+  claude mcp add notrecode -- notre mcp serve   register this installation with Claude Code
   notre help mcp                              the mcp commands, their flags, and the HTTP endpoint \`notre serve\` mounts
   notre tools                                 what is exposed, the same list a client sees
 
@@ -113,7 +113,7 @@ Fleet and federation commands talk to it.`,
 
 --remote is this installation's running \`notre serve\`; --server <name> a paired one. Approving, sending and accepting a
 review are not page tools: the person clicks them. Nobody at the browser? Use Playwright on a scratch instance (the
-verify-maocode skill's shot and smoke); unattended pairing on a real profile is not offered.`,
+verify-notrecode skill's shot and smoke); unattended pairing on a real profile is not offered.`,
   fleet: `fleet.enabled turns \`notre serve\` into a coordinator. \`notre fleet enroll\` prints a \`notre worker join\` line for
 another machine; \`notre tests run <files…>\` shards test files across workers.`,
   federation: `federation.enabled lets installations share single threads with signed capabilities:

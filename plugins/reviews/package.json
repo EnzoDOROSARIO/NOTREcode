@@ -34,7 +34,7 @@
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "reviews",
     "cli": [
       {

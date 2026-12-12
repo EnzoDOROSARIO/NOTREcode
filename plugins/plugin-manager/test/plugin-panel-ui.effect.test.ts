@@ -343,7 +343,7 @@ describe('the plugin panel (VS Code extension editor, JetBrains plugin page)', (
         .resolve(LoadVersions, noVersions)
         .click(Locator.attr('data-plugin-tab', 'contributions'))
         .expect(Locator.attr('data-plugin-impact', 'threads'))
-        .toHaveText('Always on: maocode needs it.')
+        .toHaveText('Always on: notrecode needs it.')
     }),
   )
 

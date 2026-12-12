@@ -157,7 +157,7 @@ describe('compute adapters on real processes', () => {
           const argv = yield* fs.readFileString(argvLog)
           assert.include(argv, '--env NOTRECODE_ENROLLMENT_TOKEN')
           assert.include(argv, 'token-env=set')
-          assert.include(argv, 'rm --force maocode-compute-docker-1')
+          assert.include(argv, 'rm --force notrecode-compute-docker-1')
           assert.notInclude(argv, (yield* Ref.get(tokens))[0] ?? 'missing')
         }),
       ),

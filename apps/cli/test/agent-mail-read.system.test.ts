@@ -30,7 +30,7 @@ describe('agent mail read state across notre processes', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-am2-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-am2-' })
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ events: { backend: 'sqlite' } }))
         const script = path.join(home, 'turns.json')
         yield* fs.writeFileString(script, JSON.stringify([{ text: ['noted: the mail is in my prompt'] }]))

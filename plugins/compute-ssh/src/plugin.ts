@@ -123,7 +123,7 @@ export const sshComputePlugin = (options: SshComputeOptions = {}) =>
               })
             // The handle is the whole of `create`: the host is reached in `start`, so a failure there has a handle the
             // provisioning saga can compensate by. `home` is derived from the machine id, so a replay decodes the same one.
-            return encodeHandle({ host: host.name, home: `${host.homeRoot ?? '.maocode-compute'}/${input.machineId}` })
+            return encodeHandle({ host: host.name, home: `${host.homeRoot ?? '.notrecode-compute'}/${input.machineId}` })
           }),
         start: input =>
           Effect.gen(function* () {

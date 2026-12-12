@@ -279,7 +279,7 @@ export const threadsWatch = defineOperation({
 })
 
 /** The versioned document `threads.export` writes and `threads.import` accepts. Additive fields never change version 1. */
-export const threadExportFormat = 'maocode.threads.export'
+export const threadExportFormat = 'notrecode.threads.export'
 
 export const ThreadExport = Schema.Struct({
   format: Schema.Literal(threadExportFormat),

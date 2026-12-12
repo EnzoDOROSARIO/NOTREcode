@@ -7,7 +7,7 @@ import { mintOwnerLink, servedBundle, startServe } from './served-app.ts'
 
 /**
  * Settings › Harnesses on a real `notre serve`, signed in as its owner: a scratch `HOME` and `PATH` whose `claude` is a real
- * npm global package and whose `opencode` is a plain script in its own directory. Neither is a CLI maocode drives on this
+ * npm global package and whose `opencode` is a plain script in its own directory. Neither is a CLI notrecode drives on this
  * machine, so the test proves the rule the panel is built on — the row with its installed version and owner, and the step
  * a person runs, never a button that cannot honour it. No registry lookup is made: "Check for updates" is the person's
  * own press.
@@ -69,12 +69,12 @@ const absent = (page: Page, selector: string) =>
 describe('Settings › Harnesses', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'lists every CLI with its version and owner, and gives an install maocode does not drive its step instead of a button',
+      'lists every CLI with its version and owner, and gives an install notrecode does not drive its step instead of a button',
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-harnesses-' }))
+          const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-harnesses-' }))
           const home = path.join(scratch, 'home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')

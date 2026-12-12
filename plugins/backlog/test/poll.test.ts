@@ -52,7 +52,7 @@ describe('the scheduled reconcile', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backlog-poll-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backlog-poll-' })
         const seen = yield* Queue.unbounded<Poll>()
         yield* session(
           home,

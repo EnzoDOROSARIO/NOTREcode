@@ -40,7 +40,7 @@ verdict or sat in its own wait.
    Zuul, Graphite and SubmitQueue as references).
 4. **The queue host pushes, never the lander** (owner: "we should be able to swap the lander at any time"). The lander
    leaves the verified commit in its clone as branch `_lander` and prints `LANDED <token> <sha>` with one `READY`
-   verdict per line. The consumer fetches that sha from `<lander>:dev/maocode` into `$LANDQ_DIR/git`, checks it is a
+   verdict per line. The consumer fetches that sha from `<lander>:dev/notrecode` into `$LANDQ_DIR/git`, checks it is a
    fast-forward of `origin/main`, then `git push origin <sha>:main` (no force). A sleeping or stale lander has nothing
    to push with. `$LANDQ_DIR/push.lock` names the lander, the batch, the token and a lease (budget + 2 min); output
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
@@ -131,7 +131,7 @@ scp tooling/land-queue/land-git.sh <host>:<bin>/land-git.sh.new && ssh <host> 'c
 
 `land-git.sh` runs `shard-unit.sh`, `rerun-alone.sh` and `set-budgets.sh` from beside itself when they are there, else
 from the gated tree.
-Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/maocode/cache.env`:
+Deploy between batches only: `landq.sh status` must show nothing `running`. Do not copy `~/.config/notrecode/cache.env`:
 a host without it gates uncached. A Linux lander cannot refresh the macOS-only TUI frames; its verdict says so.
 
 ## Precheck before queueing

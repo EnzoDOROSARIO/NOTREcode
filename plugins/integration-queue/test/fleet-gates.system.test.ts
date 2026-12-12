@@ -167,7 +167,7 @@ const repoWithRemote = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const { root, command } = yield* initRepo
-  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-remote-' }), 'remote.git')
+  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
@@ -199,7 +199,7 @@ const fixtureGates = (record: string, red?: string): ReadonlyArray<CheckDefiniti
 const gateRecord = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gate-record-' }), 'gates.txt')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-record-' }), 'gates.txt')
 })
 
 const recordedIds = (record: string) =>
@@ -591,12 +591,12 @@ const executable = (name: string) =>
     return yield* Effect.die(new Error(`${name} is not installed on PATH`))
   }).pipe(Effect.provide(NodeServices.layer))
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 const gitEnvironment = {
   ...jjEnvironment,
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -661,7 +661,7 @@ const repairFixture = Effect.gen(function* () {
   yield* jj(command, ['describe', '-m', 'fixture base'], root)
   yield* jj(command, ['bookmark', 'set', 'main', '-r', '@'], root)
   // The base is pushed before the empty working copy is created on top: a working-copy commit is never pushed.
-  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-remote-' }), 'remote.git')
+  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)

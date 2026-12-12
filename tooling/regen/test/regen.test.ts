@@ -101,7 +101,7 @@ describe('the generated list', () => {
   })
 
   it('redirects each redirected generator to the root it is given, so a scratch tree can be regenerated', () => {
-    const root = '/tmp/maocode-scratch'
+    const root = '/tmp/notrecode-scratch'
     for (const entry of generated.filter(candidate => candidate.cwd !== 'root')) {
       const argv = entry.regenerate(root)
       assert.include(argv.join(' '), root, entry.name)

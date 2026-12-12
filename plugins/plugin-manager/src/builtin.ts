@@ -14,12 +14,12 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
     updates: Schema.optionalKey(
       Schema.Struct({
         checkout: Schema.optionalKey(Schema.NonEmptyString).annotate({
-          description: 'The maocode checkout Update maocode reads and moves. Default: the checkout this maocode runs from, if any.',
+          description: 'The NOTREcode checkout Update NOTREcode reads and moves. Default: the checkout this notrecode runs from, if any.',
         }),
         remote: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The remote it follows. Default origin.' }),
         branch: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The branch of that remote it follows. Default main.' }),
       }),
-    ).annotate({ description: "Update maocode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),
+    ).annotate({ description: "Update notrecode: the checkout, remote and branch the status bar's Update chip and its panel follow." }),
     catalog: Schema.optionalKey(
       Schema.Struct({
         enabled: Schema.optionalKey(Schema.Boolean).annotate({
@@ -27,7 +27,7 @@ export const pluginManagerBuiltin: BuiltinPlugin = builtin({
         }),
         url: Schema.optionalKey(Schema.NonEmptyString).annotate({
           description:
-            'The maocode.catalog.json to read (a static file). Default: the one in the maocode repository, with the copy this build carries when it cannot be fetched.',
+            'The notrecode.catalog.json to read (a static file). Default: the one in the NOTREcode repository, with the copy this build carries when it cannot be fetched.',
         }),
         maxAgeHours: Schema.optionalKey(Schema.Number.check(Schema.isGreaterThan(0))).annotate({
           description: 'How long a fetched copy answers before the next fetch. Default 6.',

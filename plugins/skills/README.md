@@ -19,7 +19,7 @@ All six are marked as tools (agents, MCP, `notre tool`); `skills.remove` is dest
 
 ## Where skills come from
 
-1. `<home>/skills/<name>/SKILL.md`: installed (by a pack, or `skills.add`). A `.maocode-skill.json` beside the files records the pack (`import:<source>` for a copied skill, `link:<target>` for a linked one).
+1. `<home>/skills/<name>/SKILL.md`: installed (by a pack, or `skills.add`). A `.notrecode-skill.json` beside the files records the pack (`import:<source>` for a copied skill, `link:<target>` for a linked one).
 2. `<project>/.agents/skills/<name>/SKILL.md`, then `<project>/.claude/skills/<name>/SKILL.md` (config `plugins.builtin.skills.config.projectRoots`). Read like AGENTS.md: no trust check, because a skill is instructions the agent reads on request, not code.
 
 The first root holding a name wins: an installed skill shadows a project skill of the same name (a pack preview warns about it).

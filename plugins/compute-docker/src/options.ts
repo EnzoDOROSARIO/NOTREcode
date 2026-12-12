@@ -21,7 +21,7 @@ export const DockerComputeOptions = Schema.Struct({
   costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
   /** Tools the worker advertises. Default `node`. */
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** The worker's directory inside the container. Default `/tmp/maocode-worker`. */
+  /** The worker's directory inside the container. Default `/tmp/notrecode-worker`. */
   workerHome: Schema.optionalKey(Schema.String),
 })
 export type DockerComputeOptions = typeof DockerComputeOptions.Type

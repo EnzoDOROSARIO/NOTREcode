@@ -233,7 +233,7 @@ const waitForTimeline = (page: Page, text: string) =>
 const sessionTokenOf = (page: Page) =>
   Effect.promise(() =>
     page.evaluate(() => {
-      const raw = globalThis.localStorage.getItem('maocode.session') ?? ''
+      const raw = globalThis.localStorage.getItem('notrecode.session') ?? ''
       const decoded: unknown = JSON.parse(raw)
       if (typeof decoded !== 'object' || decoded === null || !('token' in decoded) || typeof decoded.token !== 'string')
         throw new Error(`no session token in localStorage: ${raw}`)
@@ -249,7 +249,7 @@ describe('web: two browsers, one invitation', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-invite-collab-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-invite-collab-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           const scriptFile = path.join(scratch, 'turns.json')

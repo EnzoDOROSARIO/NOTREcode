@@ -319,7 +319,7 @@ describe('codex exec --json', () => {
   })
 
   it('keeps an MCP call that reported `error: null` as a success, and one with an error as a failure (codex 0.174, recorded)', () => {
-    const item = { id: 'item_1', type: 'mcp_tool_call', server: 'maocode', tool: 'tools.search', arguments: { query: 'vision' } }
+    const item = { id: 'item_1', type: 'mcp_tool_call', server: 'notrecode', tool: 'tools.search', arguments: { query: 'vision' } }
     const ok = eventsOf(codexProtocol, { type: 'item.completed', item: { ...item, result: { content: [] }, error: null, status: 'completed' } })
     assert.deepInclude(ok[1] ?? {}, { _tag: 'ToolResult', isError: false })
     const failed = eventsOf(codexProtocol, { type: 'item.completed', item: { ...item, result: null, error: { message: 'boom' }, status: 'failed' } })
@@ -515,9 +515,9 @@ describe('claude code arguments', () => {
 describe('the MCP gateway a CLI turn is handed', () => {
   const gateway = McpGatewayServers.for({ home: '/tmp/a home/.notrecode', host: { execPath: '/opt/notre/bin/notre', script: undefined } })
 
-  it('is maocode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
+  it('is notrecode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
     assert.deepStrictEqual(gateway, {
-      name: 'maocode',
+      name: 'notrecode',
       command: '/opt/notre/bin/notre',
       args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
       env: { NOTRECODE_HOME: '/tmp/a home/.notrecode' },
@@ -535,9 +535,9 @@ describe('the MCP gateway a CLI turn is handed', () => {
     const args = claudeCodeProtocol.args({ prompt: 'hi', sessionId: 's1', fullAccess: false, model: 'claude-opus-4-1', mcpGateway: gateway })
     const at = args.indexOf('--mcp-config')
     assert.deepStrictEqual(JSON.parse(args[at + 1] ?? 'null'), {
-      mcpServers: { maocode: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } },
+      mcpServers: { notrecode: { type: 'stdio', command: gateway.command, args: gateway.args, env: gateway.env } },
     })
-    assert.deepStrictEqual(args.slice(at + 2, at + 4), ['--allowedTools', 'mcp__maocode'])
+    assert.deepStrictEqual(args.slice(at + 2, at + 4), ['--allowedTools', 'mcp__notrecode'])
     assert.deepStrictEqual(args.slice(-4), ['--model', 'claude-opus-4-1', '--resume', 's1'])
   })
 
@@ -545,11 +545,11 @@ describe('the MCP gateway a CLI turn is handed', () => {
     const args = codexProtocol.args({ prompt: 'hi', sessionId: null, fullAccess: false, model: 'gpt-5-codex', mcpGateway: gateway })
     assert.deepStrictEqual(args.slice(5, -3), [
       '-c',
-      'mcp_servers.maocode.command="/opt/notre/bin/notre"',
+      'mcp_servers.notrecode.command="/opt/notre/bin/notre"',
       '-c',
-      'mcp_servers.maocode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
+      'mcp_servers.notrecode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
       '-c',
-      'mcp_servers.maocode.env={ NOTRECODE_HOME = "/tmp/a home/.notrecode" }',
+      'mcp_servers.notrecode.env={ NOTRECODE_HOME = "/tmp/a home/.notrecode" }',
     ])
     assert.deepStrictEqual(args.slice(-3), ['--model', 'gpt-5-codex', 'hi'])
   })

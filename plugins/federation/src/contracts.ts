@@ -299,7 +299,7 @@ export const operations = [
 
 /** Present only while serving an authenticated request from another installation. Local calls never see it. */
 export class FederatedRequest extends Context.Service<FederatedRequest, { readonly capability: SignedCapability | undefined; readonly installation: string }>()(
-  'maocode/federation/FederatedRequest',
+  'notrecode/federation/FederatedRequest',
 ) {}
 
 export * from './peer-contracts.ts'

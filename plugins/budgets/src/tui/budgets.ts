@@ -139,5 +139,5 @@ const budgetsScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/budgets` module `maocode.tui` declares: the TUI loads it the first time `/budgets` opens. */
+/** The `./tui/budgets` module `notrecode.tui` declares: the TUI loads it the first time `/budgets` opens. */
 export default budgetsScreen

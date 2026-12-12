@@ -1,5 +1,5 @@
 /**
- * The dogfood behind [plans/17](../../../plans/17-verification-debt.md) L1: maocode's own code-intel tools on a
+ * The dogfood behind [plans/17](../../../plans/17-verification-debt.md) L1: notrecode's own code-intel tools on a
  * disposable TypeScript project, against a real `tsrs --lsp`. The agent is scripted (the fixed step list below, no
  * model): it asks for the diagnostics, reads the file, makes one edit and rechecks that the diagnostic cleared. What
  * the server actually answered is asserted here field by field and recorded verbatim in

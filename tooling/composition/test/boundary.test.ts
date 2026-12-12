@@ -14,7 +14,7 @@ import { CompositionWorkspace } from '../workspace.ts'
  * hand, and a default profile in the profile format.
  */
 const DistributionFile = Schema.Struct({
-  format: Schema.Literal('maocode.distribution'),
+  format: Schema.Literal('notrecode.distribution'),
   version: Schema.Literal(1),
   packages: Schema.Array(Schema.String),
   /**
@@ -217,7 +217,7 @@ describe('composition boundary', () => {
             .filter(crossing => !distribution.core.includes(crossing.packageName))
             .map(CompositionImports.describe),
           [],
-          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `maocode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
+          'a hand-written file names a plugin package the distribution does not call core: move the command to the owning plugin (its `notrecode.cli` rows and a `./cli/*` module) so a generated table loads it, or record in packages/runtime/distribution.json why the core itself must name it',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

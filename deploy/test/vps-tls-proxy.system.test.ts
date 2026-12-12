@@ -280,7 +280,7 @@ const post = (options: { readonly url: string; readonly operation: string; reado
 /** A fresh scratch installation per case: its own `config.json`, its own SQLite database, its own CA. */
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vps-tls-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vps-tls-' })
   yield* fs.writeFileString(`${home}/config.json`, JSON.stringify(config))
   return home
 })

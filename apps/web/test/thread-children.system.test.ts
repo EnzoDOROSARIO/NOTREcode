@@ -27,8 +27,8 @@ describe('web: subagent threads, orphans and drafts in the thread list', () => {
           const projectDir = yield* fs.makeTempDirectoryScoped({ prefix: 'children-project-' })
           const { open, home, paths, pageErrors } = yield* openSession('[]')
           const page = yield* open(desktop)
-          const server = (yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))) ?? ''
-          const token = (yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))) ?? ''
+          const server = (yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))) ?? ''
+          const token = (yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))) ?? ''
           const invoke = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
           const thread = (title: string, project?: string) =>
             invoke('threads.create', project === undefined ? { title } : { title, project }).pipe(

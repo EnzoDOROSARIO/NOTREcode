@@ -27,8 +27,8 @@ const Drafts = Schema.Struct({ annotations: Schema.Array(Schema.Struct({ text: S
 
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -89,9 +89,9 @@ describe('Terminal panel', () => {
             yield* seeVisible(page, screen, 60_000)
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
             yield* Effect.promise(() => page.locator(`${screen} .xterm-screen`).click())
-            yield* Effect.promise(() => page.keyboard.type('echo "hello $((6*7)) from maocode"'))
+            yield* Effect.promise(() => page.keyboard.type('echo "hello $((6*7)) from NOTREcode"'))
             yield* pressKey(page, 'Enter')
-            yield* screenShows(page, 'hello 42 from maocode')
+            yield* screenShows(page, 'hello 42 from NOTREcode')
             yield* paths.shoot(page, `${viewport.name}-terminal-01-shell.png`)
 
             // A reload reopens this panel's own shell, and its screen comes back. The layout saves the opened panel after
@@ -105,7 +105,7 @@ describe('Terminal panel', () => {
             yield* Effect.promise(() => page.reload())
             yield* waitStep({ page, step: 'the page reconnects', locator: page.locator('#connection[data-status="connected"]'), state: 'attached' })
             yield* seeVisible(page, `${screen} .xterm-screen`, 60_000)
-            yield* screenShows(page, 'hello 42 from maocode')
+            yield* screenShows(page, 'hello 42 from NOTREcode')
             // The shell is drawn in its own panel: the thread's stack of running processes does not list it as a job.
             assert.strictEqual(
               yield* Effect.promise(() => page.locator('[data-process-row^="terminal:"]').count()),
@@ -114,7 +114,7 @@ describe('Terminal panel', () => {
             )
 
             // Select the output line with the pointer: the overlay offers to quote it into the thread's message.
-            const row = page.locator(`${screen} .xterm-rows > div`, { hasText: 'hello 42 from maocode' }).last()
+            const row = page.locator(`${screen} .xterm-rows > div`, { hasText: 'hello 42 from NOTREcode' }).last()
             const box = yield* Effect.promise(() => row.boundingBox())
             assert.isNotNull(box, 'the output row is drawn before it is selected')
             yield* Effect.promise(async () => {

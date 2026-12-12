@@ -362,8 +362,8 @@ export const doctorPlugin = definePlugin({
     })
 
     /**
-     * Each agent CLI against the versions maocode recorded its output on (plans/work/runtime-hardening.md R2): a newer
-     * one may print what maocode cannot read yet, an older one may lack what it relies on. Reads the cached inventory and
+     * Each agent CLI against the versions notrecode recorded its output on (plans/work/runtime-hardening.md R2): a newer
+     * one may print what notrecode cannot read yet, an older one may lack what it relies on. Reads the cached inventory and
      * never the registry.
      */
     const clisCheck = Effect.fn('doctor clis')(function* () {
@@ -388,10 +388,10 @@ export const doctorPlugin = definePlugin({
       )
       const compared = listed.rows.filter(row => row.tested !== undefined).length
       const [first] = drifted
-      if (first === undefined) return ok('clis', `${compared} agent CLI(s) at a version maocode recorded its output on`)
+      if (first === undefined) return ok('clis', `${compared} agent CLI(s) at a version notrecode recorded its output on`)
       return warn(
         'clis',
-        `${drifted.map(row => row.line).join('; ')}, the nearest version maocode recorded its output on`,
+        `${drifted.map(row => row.line).join('; ')}, the nearest version notrecode recorded its output on`,
         `Turns still run. If one loses its answer, \`notre harness plan --providers ${first.provider} --target-version ${first.recorded}\` previews installing the recorded version; then run \`notre doctor\` again.`,
       )
     })

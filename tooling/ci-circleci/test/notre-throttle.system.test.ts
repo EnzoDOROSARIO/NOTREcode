@@ -111,16 +111,16 @@ const scratch = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-ci-throttle-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ci-throttle-' })
     const home = path.join(dir, 'home')
     const origin = path.join(dir, 'origin.git')
     const work = path.join(dir, 'work')
     const env = {
       PATH: process.env['PATH'] ?? '',
       HOME: home,
-      GIT_AUTHOR_NAME: 'maocode CI',
+      GIT_AUTHOR_NAME: 'notrecode CI',
       GIT_AUTHOR_EMAIL: 'ci@maocode.invalid',
-      GIT_COMMITTER_NAME: 'maocode CI',
+      GIT_COMMITTER_NAME: 'notrecode CI',
       GIT_COMMITTER_EMAIL: 'ci@maocode.invalid',
       GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
       GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',

@@ -14,7 +14,7 @@ be resizable with a wider default on a large screen.
 2. **Linear settings** _(recall, not re-checked)_: a fixed narrow centred column (about 640 px) beside the settings
    navigation; no resize.
 
-| element                    | best at it | maocode before          | verdict                                                                    |
+| element                    | best at it | notrecode before        | verdict                                                                    |
 | -------------------------- | ---------- | ----------------------- | -------------------------------------------------------------------------- |
 | content cap on a wide pane | VS Code    | 880 px fixed            | adapt: grows with the pane, `max(880px, min(1200px, 75cqi))`               |
 | list / content boundary    | VS Code    | splitter, per panel     | keep                                                                       |
@@ -22,14 +22,14 @@ be resizable with a wider default on a large screen.
 | sash look                  | VS Code    | splitter shows its rule | copy for the new handle: invisible until hovered or focused                |
 | phone / narrow pane        | VS Code    | list above section      | keep: no handle in a stacked pane                                          |
 
-## What maocode does now
+## What notrecode does now
 
 1. The shown section's content defaults to 880 px and grows with a wide pane up to 1200 px (VS Code's 1400 px cap less
    the section list beside it).
 2. Its right edge is a handle (`role="separator"`): drag it (the centred content grows both ways from its middle), the
    arrows nudge it (Shift further), Home or a double-click resets it. 560–2400 px.
 3. Each Settings panel keeps its own content width and its list width, on this device, across reloads
-   (`maocode.settings.widths`). The Settings tab and the Settings dialog share the layout, so both have it; a section
+   (`notrecode.settings.widths`). The Settings tab and the Settings dialog share the layout, so both have it; a section
    kept in the sidebar as its own tab draws without the layout and is unchanged.
 
 Captures: `apps/web/artifacts/r70-settings-width/sheet-{1280,390,1920}.png` (main | after | VS Code).

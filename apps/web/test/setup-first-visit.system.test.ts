@@ -4,7 +4,7 @@ import { openSession, platform, seeAttached, seeGone, type Viewport } from './de
 
 /**
  * A brand-new installation (setup not complete, no thread yet) opens the setup page by itself on its first visit, and
- * once someone leaves it — Skip setup here, Open maocode at its end — no visit opens it again, in this browser or any
+ * once someone leaves it — Skip setup here, Open NOTREcode at its end — no visit opens it again, in this browser or any
  * other: the choice is the installation's `web.setupOpens`, written under its home, not this browser's storage.
  */
 const desktop: Viewport = { name: 'desktop-light', width: 1280, height: 720 }

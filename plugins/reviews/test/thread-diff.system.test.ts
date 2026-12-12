@@ -10,7 +10,7 @@ import { ChildProcess } from 'effect/process'
 import { reviewsMarkViewed, reviewsThreadDiff } from '../src/index.ts'
 import { messagesOf, scratch, session, startThread } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const jj = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.scoped(
@@ -26,7 +26,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
 const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-thread-diff-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-thread-diff-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(root, ['git', 'init'])

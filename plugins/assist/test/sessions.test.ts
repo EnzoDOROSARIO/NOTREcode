@@ -37,7 +37,7 @@ describe('the helper’s session credentials', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-assist-sessions-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-assist-sessions-' })
       const written = yield* AssistSessions.write({ home, record: record('sess_1', 1_000, null) })
       const stat = yield* fs.stat(written)
       assert.strictEqual(Number(stat.mode) & 0o777, 0o600, 'the file that holds a token is readable by its owner only')
@@ -60,7 +60,7 @@ describe('the helper’s session credentials', () => {
   it.effect('are pruned by listing once they expired, and removing one is what ending a session does', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-assist-sessions-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-assist-sessions-' })
       yield* AssistSessions.write({ home, record: record('sess_live', 1_000, 60_000) })
       yield* AssistSessions.write({ home, record: record('sess_expired', 2_000, 3_000) })
       const listed = yield* AssistSessions.list({ home, now: 4_000 })

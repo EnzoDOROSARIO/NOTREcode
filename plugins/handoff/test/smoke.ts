@@ -51,7 +51,7 @@ const answerOf = (kernel: KernelShape, thread: string) =>
 
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-handoff-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-smoke-handoff-' })
   const workspace = yield* Config.String('NOTRECODE_SMOKE_WORKSPACE').pipe(Config.withDefault(root))
   yield* fs.makeDirectory(workspace, { recursive: true })
   const plugins: ReadonlyArray<Plugin<RuntimeServices>> = [fixtureWorkspace(workspace), withServices(claudeCodeRuntime(), NodeServices.layer)]

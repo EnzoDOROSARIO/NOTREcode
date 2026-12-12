@@ -33,7 +33,7 @@ export interface ThreadsObjectAlarmOptions {
 }
 
 /**
- * One maocode kernel per Durable Object instance, storing threads in the object's own SQLite database. A plain class
+ * One notrecode kernel per Durable Object instance, storing threads in the object's own SQLite database. A plain class
  * (no `extends DurableObject`) is enough for `fetch` and `alarm`; RPC would need the Cloudflare base class.
  */
 export class ThreadsObject {
@@ -97,7 +97,7 @@ export class ThreadsObject {
   }
 }
 
-const installationOf = (request: Request, env: WorkerEnv): string => request.headers.get('x-maocode-installation') ?? env.NOTRECODE_INSTALLATION ?? 'default'
+const installationOf = (request: Request, env: WorkerEnv): string => request.headers.get('x-notrecode-installation') ?? env.NOTRECODE_INSTALLATION ?? 'default'
 
 export { RelayRoom } from './relay-object.ts'
 

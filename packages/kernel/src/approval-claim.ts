@@ -6,7 +6,7 @@ interface IssuerClaim {
 }
 
 /** Set by the kernel in the setup of each trusted plugin; closed when that setup ends. Not exported from the package. */
-export const IssuerClaimRef = Context.Reference<IssuerClaim>('maocode/ApprovalIssuerClaim', { defaultValue: () => ({ take: () => undefined }) })
+export const IssuerClaimRef = Context.Reference<IssuerClaim>('notrecode/ApprovalIssuerClaim', { defaultValue: () => ({ take: () => undefined }) })
 
 /** A claim that hands out `issuer` once, and only until `close`: fibers a setup forks inherit it already spent. */
 export const makeIssuerClaim = (issuer: ApprovalIssuerShape) => {

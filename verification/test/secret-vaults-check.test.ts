@@ -17,7 +17,7 @@ const digest = 'dcbcdddcab0bf140088fd6cf94111287e24b60638e9c0188926109b42fa20557
 const expectation = {
   id: 'bw',
   label: 'Bitwarden',
-  item: 'NOTRECODE_VERIFY_BW_ITEM (maocode-verify-vault)',
+  item: 'NOTRECODE_VERIFY_BW_ITEM (notrecode-verify-vault)',
   sha256: digest,
   unlock: 'Run `export BW_SESSION=$(bw unlock --raw)` in the shell that starts `notre serve`, then retry.',
 }

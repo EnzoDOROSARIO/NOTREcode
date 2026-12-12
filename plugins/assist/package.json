@@ -27,7 +27,7 @@
     "@maocode/storage-sqlite": "workspace:*",
     "@maocode/tools-core": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "assist",
     "cli": [
       {

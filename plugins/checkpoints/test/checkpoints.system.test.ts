@@ -223,7 +223,7 @@ describe.concurrent('per-turn checkpoints and rewind (multi-repo workspace)', ()
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectory({ prefix: 'maocode-checkpoints-multi-' })
+      const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-checkpoints-multi-' })
       const project = path.join(root, 'workspace')
       yield* fs.makeDirectory(project, { recursive: true })
       yield* initRepoAt(path.join(project, 'api'))

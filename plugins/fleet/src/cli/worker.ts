@@ -60,7 +60,7 @@ const JoinFlags = Schema.Struct({
   ),
   id: Schema.optionalKey(Schema.String.annotate({ description: "Worker id, unique per coordinator (default: this machine's hostname)." })),
   slots: Schema.optionalKey(Schema.Int.annotate({ description: 'Concurrent test processes this worker runs (default 1).' })),
-  home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: <maocode home>/workers/<id>).' })),
+  home: Schema.optionalKey(Schema.String.annotate({ description: 'Blob cache and materialized snapshots (default: <notrecode home>/workers/<id>).' })),
   tools: Schema.optionalKey(Schema.String.annotate({ description: 'Comma-separated advertised tools (default: node).' })),
   labels: Schema.optionalKey(
     Schema.String.annotate({ description: 'Comma-separated advertised labels (`gpu,region=eu`); `fleet.run --labels` matches them.' }),
@@ -181,7 +181,7 @@ interface CacheClearOptions {
 
 /**
  * Empty one worker's cache: the content-addressed blobs it downloaded and the snapshots it materialized, which is where
- * a machine that served work keeps 100 MB or more after it drains. A cache lives under `<maocode home>/workers/<id>`, so
+ * a machine that served work keeps 100 MB or more after it drains. A cache lives under `<notrecode home>/workers/<id>`, so
  * a worker home outliving the worker that filled it (the 2026-11-30 dogfood found one at 126 MB) is one command away from
  * being gone.
  *
@@ -199,7 +199,7 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
   if (!options.confirm)
     return yield* failure(
       `clearing the cache of ${subject} deletes its blobs and materialized snapshots`,
-      'Run it again with --confirm; a worker home is `<maocode home>/workers/<id>` and `notre fleet workers` lists the ids that joined.',
+      'Run it again with --confirm; a worker home is `<notrecode home>/workers/<id>` and `notre fleet workers` lists the ids that joined.',
     )
   const missingHome = failure(
     'notre worker cache clear needs --id <id> or --home <dir>',
@@ -246,7 +246,7 @@ const clearWorkerCache = Effect.fn('fleet worker cache clear')(function* (option
 export const workerCacheClearCommand = defineCliCommand({
   args: Schema.Struct({}),
   flags: Schema.Struct({
-    id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id whose home to clear (default home: <maocode home>/workers/<id>).' })),
+    id: Schema.optionalKey(Schema.String.annotate({ description: 'Worker id whose home to clear (default home: <notrecode home>/workers/<id>).' })),
     home: Schema.optionalKey(Schema.String.annotate({ description: 'The worker home to clear instead of --id, as `notre worker join --home` named it.' })),
     confirm: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Required: the blobs and materialized snapshots it deletes cannot be restored.' })),
   }),

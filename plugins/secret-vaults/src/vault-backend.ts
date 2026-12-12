@@ -117,12 +117,12 @@ export const vaultBackend = (
     /**
      * The vault item a `secret:ALIAS` reads: only what the plugin config maps. An unmapped alias holds nothing here and
      * starts no vault command, so every other store's alias resolves without asking a vault that may sit on an unlock
-     * prompt. pass entries live under the `maocode/` folder.
+     * prompt. pass entries live under the `notrecode/` folder.
      */
     const nameOf = (alias: string): Option.Option<string> => {
       const configured = settings.items?.[alias] ?? settings.names?.[alias]
       if (configured === undefined) return Option.none()
-      return Option.some(definition.id === 'pass' ? `maocode/${configured}` : configured)
+      return Option.some(definition.id === 'pass' ? `notrecode/${configured}` : configured)
     }
 
     const argvOf = (name: string) => definition.read.map(part => part.replaceAll('{name}', name))

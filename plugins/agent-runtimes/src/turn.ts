@@ -121,7 +121,7 @@ const decodeReport = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Jso
  * Where a turn on a worker asks its CLI to write its report, relative to the CLI's own working directory: `fleet.exec`
  * reads that path back from the run directory once the program ended, and the turn saves it here.
  */
-const remoteReportDirectory = '.maocode-report'
+const remoteReportDirectory = '.notrecode-report'
 
 const partOf = (event: ExternalEvent): MessagePart | undefined => {
   switch (event._tag) {
@@ -238,7 +238,7 @@ export interface TurnDeps {
   readonly remoteStallMs: number
   /** Whether a local CLI loads the person's own global instructions; false applies `protocol.withoutGlobalInstructions`. */
   readonly globalInstructions: boolean
-  /** maocode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
+  /** notrecode's MCP server, handed to each CLI turn that runs on this machine; absent when the gateway is off. */
   readonly mcpGateway: McpGatewayServer | undefined
   /** The root of the plain chats' own directories (`PlainChatRoot`); unset, a plain chat's turn is refused. */
   readonly plainChatRoot: string | undefined
@@ -346,10 +346,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     const chatDirectory = yield* plainChatDirectory(deps, input.threadId, as)
     const root = chatDirectory === undefined ? yield* kernel.invoke(workspaceRoot, {}).pipe(withInvocation(as)) : { root: chatDirectory }
     /**
-     * The folders a person added to maocode, which this CLI may reach beside the thread's own working directory: a CLI's
+     * The folders a person added to NOTREcode, which this CLI may reach beside the thread's own working directory: a CLI's
      * tools start confined to the directory it runs in, so a restricted thread could not even read a sibling project the
      * person added, and an agent had to be handed every file by hand (a file written in one project could not be read,
-     * copied or shown from a thread in another). The person's own list decides — a folder never added to maocode is
+     * copied or shown from a thread in another). The person's own list decides — a folder never added to NOTREcode is
      * not handed over — and the thread's own root is left out, because the CLI already starts in it. A worker run gets
      * none of them: those paths live on this machine.
      */
@@ -424,7 +424,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       askPermission !== undefined &&
       (deps.protocol.permissionPrompt !== undefined || deps.protocol.promptOnSession === true || deps.protocol.id === codexProtocolId)
     /**
-     * A question the CLI asks mid-turn (Codex's `request_user_input`, an MCP server's one-field form) is a maocode question
+     * A question the CLI asks mid-turn (Codex's `request_user_input`, an MCP server's one-field form) is a notrecode question
      * on this thread, and while it is open the run waits on its own approval card, live, like a call the CLI asks
      * about: the run shows `waitingApproval` ("needs you") and goes back to `running` once the question is answered,
      * which approves that wait. Deciding the card instead withdraws the question and the CLI gets an empty answer.
@@ -872,7 +872,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
           return yield* reportHealth({
             source: 'agent.external.report',
             problem: `the external agent CLI wrote a report this runtime cannot read (${report.file})`,
-            hint: 'Update maocode and the CLI together: the report format is part of the version this runtime was written for.',
+            hint: 'Update NOTREcode and the CLI together: the report format is part of the version this runtime was written for.',
           })
         yield* onEvents(report.read(decoded.value))
       })
@@ -892,7 +892,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       report === undefined
         ? use(null)
         : Effect.acquireUseRelease(
-            deps.fileSystem.makeTempDirectory({ prefix: 'maocode-agent-runtimes-' }).pipe(
+            deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-runtimes-' }).pipe(
               Effect.mapError(
                 error =>
                   new ExternalAgentFailure({
@@ -918,7 +918,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       isolate === undefined || !local
         ? use({}, null)
         : Effect.acquireUseRelease(
-            deps.fileSystem.makeTempDirectory({ prefix: 'maocode-agent-instructions-' }).pipe(
+            deps.fileSystem.makeTempDirectory({ prefix: 'notrecode-agent-instructions-' }).pipe(
               Effect.mapError(
                 error =>
                   new ExternalAgentFailure({
@@ -938,7 +938,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
      */
     const withImages = <A, E, R>(local: boolean, use: (images: ReadonlyArray<ExternalImage>) => Effect.Effect<A, E, R>): Effect.Effect<A, E, R | Kernel> => {
       if (!local || pictures.length === 0) return use([])
-      const directory = deps.path.join(root.root, '.tmp', 'maocode-images', runId)
+      const directory = deps.path.join(root.root, '.tmp', 'notrecode-images', runId)
       const written = Effect.gen(function* () {
         yield* deps.fileSystem.makeDirectory(directory, { recursive: true })
         return yield* Effect.forEach(pictures, (picture, index) =>
@@ -994,7 +994,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
     }): KeeperOptions | undefined => {
       if (deps.keeperHome === null || !options.local || report !== undefined || runsOnAppServer(options)) return undefined
       const cleanup = [
-        ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'maocode-images', runId)]),
+        ...(options.images.length === 0 ? [] : [deps.path.join(root.root, '.tmp', 'notrecode-images', runId)]),
         ...(options.instructionsDirectory === null ? [] : [options.instructionsDirectory]),
       ]
       for (const directory of cleanup) keeperOwned.add(directory)
@@ -1245,14 +1245,14 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
             if (!local && deps.protocol.promptOnSession === true)
               return yield* new ExternalAgentFailure({
                 message: `${deps.protocol.id} keeps a server per thread, which a worker cannot run for this turn (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Run this account on the machine that serves maocode, or name the codex runtime (codex exec) for an account that lives on a worker.',
+                hint: 'Run this account on the machine that serves notrecode, or name the codex runtime (codex exec) for an account that lives on a worker.',
               })
             // `codex exec` on a worker has no way to ask either: under a mode that asks it would refuse every write and settle
             // the turn `completed` with nothing to approve, so nothing starts there.
             if (!local && deps.protocol.id === codexProtocolId && askPermission !== undefined)
               return yield* new ExternalAgentFailure({
                 message: `${input.agent} cannot ask you about a call from a worker, so this ${mode} turn was not started (account ${leased.account ?? 'none'} lives on ${host})`,
-                hint: 'Sign a Codex account in on the machine that serves maocode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
+                hint: 'Sign a Codex account in on the machine that serves notrecode (`notre accounts add`, then `notre accounts login <account>`) or pin the turn to one that lives here: a local turn asks on its approval card.',
               })
             const run = runsOnAppServer({ local }) ? runCodexAppServerTurn : runExternalProcess
             // Nothing starts behind a drive that cannot prove it is the one dispatching: the intent is journaled here,

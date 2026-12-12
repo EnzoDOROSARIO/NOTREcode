@@ -436,7 +436,7 @@ export const SectionChange = Schema.Struct({
 })
 export type SectionChange = typeof SectionChange.Type
 
-export const configExportFormat = 'maocode.config'
+export const configExportFormat = 'notrecode.config'
 export const configExportVersion = 1
 
 /** The shareable document. Versioned: an importer refuses a `version` it does not know, with the upgrade hint. */

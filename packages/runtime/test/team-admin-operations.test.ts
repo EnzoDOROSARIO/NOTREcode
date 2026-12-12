@@ -24,7 +24,7 @@ type Appended = {
  */
 const teamIngredients = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-admin-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-admin-' })
   const contributions = yield* Effect.gen(function* () {
     const services = yield* Layer.build(layerFederatedInstallation({ url: 'http://127.0.0.1:1' }))
     return yield* Effect.provideContext(teamPlugin.setup, services)

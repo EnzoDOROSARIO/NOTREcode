@@ -8,7 +8,7 @@ import { Effect, FileSystem, type Scope } from 'effect'
 import { goalsCreate, goalsGet } from '../src/index.ts'
 import { goalWhere, session, supervise } from './harness.ts'
 
-const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-goals-advice-' }))
+const tempHome = Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-advice-' }))
 
 const live = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Scope.Scope>) => effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

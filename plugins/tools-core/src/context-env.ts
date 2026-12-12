@@ -23,7 +23,7 @@ const RuntimeHome = Schema.Struct({ home: Schema.String })
  * out of it by key, like an operation id, so a kernel that drives no run simply has none — a one-shot command, the dev
  * app and this plugin's own tests never import `@maocode/runs`.
  */
-const RunScope = Context.Service<{ readonly runId: string }>('maocode/runs/RunScope')
+const RunScope = Context.Service<{ readonly runId: string }>('notrecode/runs/RunScope')
 
 /** This installation's home, from `runtime.info`: read once per generation, and absent in a kernel without the runtime. */
 const installationHome: Effect.Effect<Option.Option<string>> = Effect.flatMap(KernelHandle, handle =>

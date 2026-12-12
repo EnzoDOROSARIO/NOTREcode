@@ -31,7 +31,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
   it.live('every rule maps or is listed with its reason, and the patterns survive verbatim', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-home-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-home-' })
       const profile = yield* fixture
       const kernel = yield* makeKernel([dshCompatPlugin({ home })])
       const converted = yield* kernel.invoke(dshPolicies, { profile })
@@ -58,7 +58,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
           ['broken', 'bash'],
         ],
       )
-      assert.include(converted.unconverted[0]?.reason, 'no maocode operation is known for the DSH tool read_image')
+      assert.include(converted.unconverted[0]?.reason, 'no notrecode operation is known for the DSH tool read_image')
       assert.include(converted.unconverted[0]?.reason, 'notre policies save')
       assert.include(converted.unconverted[1]?.reason, 'not a valid regular expression')
       assert.lengthOf(converted.rules, 6)
@@ -78,7 +78,7 @@ describe('DSH policies → native policies on a real profile layer', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const profile = yield* fixture
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-home-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-home-' })
       const converted = yield* (yield* makeKernel([dshCompatPlugin({ home })])).invoke(dshPolicies, { profile })
 
       // The converted rules are the native `policies` Schema's rules, and only those: what `policies.save` accepts.

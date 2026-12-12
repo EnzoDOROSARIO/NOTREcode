@@ -57,7 +57,7 @@ const fixture = (directory: string) =>
     yield* fs.writeFileString(
       config,
       JSON.stringify({
-        name: 'maocode-alarm-test',
+        name: 'notrecode-alarm-test',
         main: 'worker.js',
         compatibility_date: '2026-11-01',
         no_bundle: true,
@@ -73,7 +73,7 @@ const request = (worker: DevWorker, method: string, path: string, body?: Schema.
   Effect.promise(async () => {
     const headers = new Headers({ 'content-type': 'application/json' })
     const init = body === undefined ? { method, headers } : { method, headers, body: JSON.stringify(body) }
-    const response = await worker.fetch(`http://maocode.local${path}`, init)
+    const response = await worker.fetch(`http://notrecode.local${path}`, init)
     return { status: response.status, json: await response.json() }
   })
 
@@ -123,7 +123,7 @@ const firedAtLeast = (worker: DevWorker, count: number, attempts = 200) =>
   Effect.gen(function* () {
     let log = yield* fired(worker)
     for (let attempt = 1; attempt < attempts && log.fired.length < count; attempt++) {
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- workerd runs the alarm on its own clock; no signal reaches this process
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- workerd runs the alarm on its own clock; no signal reaches this process
       yield* Effect.sleep('25 millis')
       log = yield* fired(worker)
     }
@@ -137,11 +137,11 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-alarm-' })
           const { config, persist } = yield* fixture(directory)
           // The instants are workerd's alarm clock, so the test states them in wall-clock time. The far ones are never
           // reached (they only prove what is pending and where the alarm points).
-          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const now = Date.now()
           const dueLater = now + 60_000
           const dueLast = now + 120_000
@@ -175,7 +175,7 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
               // the moment they are scheduled, not from the test start (the bundle and the first boot are not on the
               // clock), and the second leaves room for a restart on a slow host: it is still pending when the new workerd
               // has fired the first.
-              // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
               const scheduledAt = Date.now()
               const first = yield* schedule(worker, { at: scheduledAt + 1_000, thread: 'thread-first', payload: { kind: 'reminder' } })
               const second = yield* schedule(worker, { at: scheduledAt + 8_000, thread: 'thread-second' })
@@ -221,11 +221,11 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-phase-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-alarm-phase-' })
           const { config, persist } = yield* fixture(directory)
           // Both instants sit past workerd's own alarm clock for the length of this proof, so the claim below happens at
           // an instant this test supplies and no alarm of workerd's races the assertions.
-          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const now = Date.now()
           const dueClaimed = now + 60_000
           const duePending = now + 90_000
@@ -278,11 +278,11 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-invariant-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-alarm-invariant-' })
           const { config, persist } = yield* fixture(directory)
           // Every instant is minutes past workerd's own alarm clock, so no alarm of workerd's fires during the proof and
           // each claim happens at an instant this test states.
-          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const now = Date.now()
           const first = now + 60_000
           const middle = now + 120_000

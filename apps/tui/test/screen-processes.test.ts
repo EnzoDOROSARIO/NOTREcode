@@ -22,7 +22,7 @@ interface Call {
 }
 
 const process = (change: Pick<Process, 'name' | 'command' | 'status'> & Partial<Process>): Process => ({
-  cwd: '/p/maocode',
+  cwd: '/p/notrecode',
   thread: null,
   env: {},
   ports: {},
@@ -167,7 +167,7 @@ describe('the processes screen', () => {
         yield* term.type('s')
         yield* callsUntil(calls, beforeStart + 2, 'processes.start and the reload')
         assert.deepStrictEqual((yield* Ref.get(calls)).slice(beforeStart), [
-          { operation: 'processes.start', input: { name: 'migrate', command: 'node migrate.mjs', cwd: '/p/maocode' } },
+          { operation: 'processes.start', input: { name: 'migrate', command: 'node migrate.mjs', cwd: '/p/notrecode' } },
           { operation: 'processes.list', input: {} },
         ])
         const started = yield* frameMatching(frames, seen => inScreen(seen) && seen.text.includes('● migrate'), 'the started process')

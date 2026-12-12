@@ -16,7 +16,7 @@ export const ContextColumnState = Schema.Struct({
 })
 export type ContextColumnState = typeof ContextColumnState.Type
 
-export const contextColumnKey = 'maocode.context-column'
+export const contextColumnKey = 'notrecode.context-column'
 
 export const contextColumnDefault: ContextColumnState = { open: null, folded: [] }
 

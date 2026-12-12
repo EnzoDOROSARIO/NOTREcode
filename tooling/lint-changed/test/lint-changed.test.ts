@@ -16,7 +16,7 @@ import { addedWarnings, selectLintable } from '../main.ts'
 const tool = new URL('../main.ts', import.meta.url).pathname
 
 /**
- * One file holding span-name findings of `maocode(effect-span-name-format)`, whose cap the scratch workspace sets to 1:
+ * One file holding span-name findings of `notrecode(effect-span-name-format)`, whose cap the scratch workspace sets to 1:
  * `LoadThing` breaks the `<subject> <verb>` spelling, so each statement here is one finding.
  */
 const spanFile = (names: ReadonlyArray<string>) =>
@@ -48,7 +48,7 @@ const scratch = Effect.gen(function* () {
     })
   yield* jj(['git', 'init'])
   // The tool reads the caps the linted workspace carries: the scratch one owns its caps, never the repository's live ones.
-  yield* write('tooling/lint-ratchet/caps.json', `${JSON.stringify({ 'maocode(effect-span-name-format)': 1 })}\n`)
+  yield* write('tooling/lint-ratchet/caps.json', `${JSON.stringify({ 'notrecode(effect-span-name-format)': 1 })}\n`)
   yield* jj(['describe', '-m', 'caps'])
   yield* jj(['new'])
   return {
@@ -66,12 +66,12 @@ it('keeps the files oxlint reads and drops the rest, in the order jj printed the
 })
 
 it('judges a rule on the findings a change adds, not on a count that fits under the whole-repo cap', () => {
-  expect(addedWarnings({ now: { 'maocode(effect-span-name-format)': 1 }, before: {} })).toEqual([
-    { rule: 'maocode(effect-span-name-format)', count: 1, before: 0 },
+  expect(addedWarnings({ now: { 'notrecode(effect-span-name-format)': 1 }, before: {} })).toEqual([
+    { rule: 'notrecode(effect-span-name-format)', count: 1, before: 0 },
   ])
   // The same finding it inherited: the rule may keep it, and one it removed is not a regression.
-  expect(addedWarnings({ now: { 'maocode(effect-span-name-format)': 1 }, before: { 'maocode(effect-span-name-format)': 1 } })).toEqual([])
-  expect(addedWarnings({ now: {}, before: { 'maocode(effect-span-name-format)': 2 } })).toEqual([])
+  expect(addedWarnings({ now: { 'notrecode(effect-span-name-format)': 1 }, before: { 'notrecode(effect-span-name-format)': 1 } })).toEqual([])
+  expect(addedWarnings({ now: {}, before: { 'notrecode(effect-span-name-format)': 2 } })).toEqual([])
 })
 
 it.live(
@@ -97,7 +97,7 @@ it.live(
       // baseline says the change added it.
       yield* write('packages/x/src/span.ts', spanFile(['LoadThing']))
       const result = yield* run()
-      expect(result.stderr).toContain('new warning: maocode(effect-span-name-format) 1 in the changed files (0 at the parent, cap 1)')
+      expect(result.stderr).toContain('new warning: notrecode(effect-span-name-format) 1 in the changed files (0 at the parent, cap 1)')
       expect(result.stderr).toContain('packages/x/src/span.ts:3')
       expect(result.code).toBe(1)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

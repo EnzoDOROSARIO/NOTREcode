@@ -44,7 +44,7 @@ const notreOnScratch = (args: ReadonlyArray<string>) =>
       const fs = yield* FileSystem.FileSystem
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-builder-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-builder-' })
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [`${repo}/apps/cli/src/main.ts`, ...args], {
           cwd: home,

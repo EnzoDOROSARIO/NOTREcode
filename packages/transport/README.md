@@ -92,7 +92,7 @@ threads = call("/invoke/threads.list", {})
 on a scratch installation: it rebuilds the fingerprint of two operations, reads its describe document over HTTP, calls
 `threads.list`, is refused `threads.create` with no token (401 `Unauthenticated`), and refuses a `threads.create` whose
 remembered fingerprint drifted — the thread list is unchanged afterwards, so neither write reached the server. Ported
-from `poc/interop/src/python/maocode_client.py`, which stays as the prototype.
+from `poc/interop/src/python/notrecode_client.py`, which stays as the prototype.
 
 ## Protocol
 

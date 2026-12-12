@@ -7,7 +7,7 @@ ways teams make a merge queue fast, and ranks the changes that reach the target.
 
 ## 1. Measured: the gate today
 
-Source: the 56 `GATE_RECORD` lines of `maocode-threads/land-queue.log` from 2026-12-08 00:45 to 12:48 (lander m1 and
+Source: the 56 `GATE_RECORD` lines of `notrecode-threads/land-queue.log` from 2026-12-08 00:45 to 12:48 (lander m1 and
 cachyos), parsed by `.tmp/gate-stats.mjs` (kept in the helper workspace). Every step runs at once; the gate's wall time
 is the slowest step plus triage.
 

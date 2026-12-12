@@ -107,7 +107,7 @@ The same plan with the default `models.retry` failed 7/7 on the first task, ever
 | depth 2 | 0/2  | 429 111 s $0.023 (18)  | 429 124 s $0.021 (16) |
 | depth 3 | 1/2  | pass 221 s $0.043 (19) | 429 77 s $0.022 (18)  |
 
-Reading: the binding limit on this account is the provider's request rate, not maocode's caps. Every setting that
+Reading: the binding limit on this account is the provider's request rate, not notrecode's caps. Every setting that
 puts more turns in flight at once (8–16 tasks per call, deeper nesting) lost more runs to 429s; the research task, where
 the model chose only 2–3 children, passed under every task limit. Workflow concurrency 4 was the best workflow setting:
 1 and 2 serialise into long runs that hit the rate limit or the 600 s timeout anyway (the workflow starts a coordinator
@@ -151,6 +151,6 @@ for work too large for one turn. The default agent was right to keep these tasks
 1. One run per cell: single passes and fails are noisy. The directions held on every run (delegation costs about 10× on
    small tasks; more turns in flight, more 429s); the exact numbers would move.
 2. Larger tasks, where one agent's context fills up, are where delegation should pay; none of these is that big.
-3. OpenCode Go's actual rate limit (requests per window, per key) is unknown: maocode only sees the 429.
+3. OpenCode Go's actual rate limit (requests per window, per key) is unknown: notrecode only sees the 429.
 4. Other models and accounts (Codex, Claude, a paid DeepSeek key with higher limits) were not run; with a higher rate
    limit, maxTasks 16 and depth 3 may behave differently.

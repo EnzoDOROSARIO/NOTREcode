@@ -75,7 +75,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const options = parse(yield* (yield* Stdio.Stdio).args)
-  const root = yield* fs.makeTempDirectory({ prefix: 'maocode-stream-turn-' })
+  const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-stream-turn-' })
   const script = Array.from({ length: options.runs }, () =>
     Array.from({ length: options.steps }, (_, step) => stepOf(options, step === options.steps - 1)),
   ).flat()

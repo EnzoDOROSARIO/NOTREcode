@@ -95,5 +95,5 @@ const federationScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/federation` module `maocode.tui` declares: the TUI loads it the first time `/federation` opens. */
+/** The `./tui/federation` module `notrecode.tui` declares: the TUI loads it the first time `/federation` opens. */
 export default federationScreen

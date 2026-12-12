@@ -39,7 +39,7 @@ const reasonOf = (error: WireError) => `${error._tag}: ${error.hint ?? 'the oper
 
 /**
  * Settings import: reads the configuration of another harness (Claude Code, Codex, opencode, pi) and turns what it can
- * into maocode operations. A preview changes nothing and shows every environment or header value as a `secret:ALIAS`
+ * into NOTREcode operations. A preview changes nothing and shows every environment or header value as a `secret:ALIAS`
  * reference; an apply recomputes that preview and runs one operation per item, so a missing plugin, a conflict or a
  * refused write fails that item alone.
  */

@@ -67,7 +67,7 @@ describe('notre config', () => {
         const search = yield* notre(source, ['config', 'search', 'poll', '--modified'])
         assert.match(search.stdout, /^runs\.pollIntervalMillis +250 +installation$/mu, 'the hit names the layer that answers')
 
-        const exportFile = path.join(source.root, 'maocode-config.json')
+        const exportFile = path.join(source.root, 'notrecode-config.json')
         const exported = yield* notre(source, ['config', 'export', '--out', exportFile])
         assert.include(exported.stderr, 'secrets are exported as references only: secret:CLI_TOKEN')
         const document = decode(ConfigExport, yield* fs.readFileString(exportFile))
@@ -116,7 +116,7 @@ describe('notre config', () => {
           replace: [
             [source.root, '<source>'],
             [target.root, '<target>'],
-            [exportFile, '<source>/maocode-config.json'],
+            [exportFile, '<source>/notrecode-config.json'],
           ],
         })
       }),

@@ -50,7 +50,7 @@ const resolveHome = (configured: string | undefined) =>
     return yield* Effect.fail(
       new ProcessesHomeMissing({
         message: 'neither NOTRECODE_HOME nor HOME is set',
-        hint: 'Pass `home` to processesPlugin, or set NOTRECODE_HOME to the directory maocode keeps its data in.',
+        hint: 'Pass `home` to processesPlugin, or set NOTRECODE_HOME to the directory notrecode keeps its data in.',
       }),
     )
   })

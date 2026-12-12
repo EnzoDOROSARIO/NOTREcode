@@ -42,7 +42,7 @@ describe('budgets across two kernels on one SQLite file', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-cross-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-cross-' })
         const filename = path.join(root, 'budgets.db')
         const budgets: ReadonlyArray<Budget> = [{ id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1 }]
 
@@ -83,7 +83,7 @@ describe('budgets across two kernels on one SQLite file', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-cross-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-cross-' })
         const filename = path.join(root, 'budgets.db')
         const capped: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1 }
         // A cache window no test outlives: only an explicit re-read can show the raised limit.
@@ -102,7 +102,7 @@ describe('budgets across two kernels on one SQLite file', () => {
     20_000,
   )
 
-  // R13-L (the maocode lead's decision): a Retry on a refused run is just the next guarded call, and the definitions
+  // R13-L (the NOTREcode lead's decision): a Retry on a refused run is just the next guarded call, and the definitions
   // cache must not refuse it against a limit another process already raised, nor wait out the cache window.
   it.live(
     'a budget written by another process reaches the next guarded call, without a resume and inside the cache window',
@@ -110,7 +110,7 @@ describe('budgets across two kernels on one SQLite file', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-cross-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-cross-' })
         const filename = path.join(root, 'budgets.db')
         const capped: Budget = { id: 'daily', scope: 'installation', metric: 'calls', window: 'day', limit: 1 }
         const server = yield* kernelOn(filename, [], { cacheMillis: 3_600_000 })

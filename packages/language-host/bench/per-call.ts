@@ -64,7 +64,7 @@ const program = Effect.gen(function* () {
   const goBinary = Option.getOrUndefined(yield* Config.option(Config.String('GO_BINARY')))
   const rows: Array<readonly [string, number]> = []
   if (goBinary !== undefined) {
-    const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bench-go-' })
+    const out = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bench-go-' })
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     yield* spawner.exitCode(
       ChildProcess.make(goBinary, ['build', '-o', path.join(out, 'hash-tools'), '.'], { cwd: path.join(examples, 'go'), extendEnv: true }),

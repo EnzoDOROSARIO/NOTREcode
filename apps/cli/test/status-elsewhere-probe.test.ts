@@ -18,7 +18,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * `probes`, and `unwired` takes `probe` and still answers from its own records, which is a scan nobody ran.
  */
 const fixtureFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'elsewhere-fixture',
     name: 'Elsewhere fixture',
     description: 'Answers `runs.elsewhere` from a fixture, so a status probe can be checked without a peer.',

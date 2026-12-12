@@ -118,7 +118,7 @@ const notre = <S extends Schema.Top>(options: {
       const path = yield* Path.Path
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-' }))
+      const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-' }))
       if (options.config !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), options.config)
       const command = `notre ${options.args.join(' ')}`
       const handle = yield* spawner.spawn(

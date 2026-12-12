@@ -108,12 +108,12 @@ export const SubagentStep = Schema.Struct({
 export type SubagentStep = typeof SubagentStep.Type
 
 /**
- * One subagent a turn started, whoever ran it: a maocode delegation (`agent.delegate`, its own thread) or the external
+ * One subagent a turn started, whoever ran it: a notrecode delegation (`agent.delegate`, its own thread) or the external
  * CLI's own `Agent` call (Claude Code's subagent, whose work stays inside the turn). DSH's per-turn subagent rows.
  */
 export const TurnChild = Schema.Struct({
-  source: Schema.Literals(['maocode', 'cli']),
-  /** The child's run id (maocode) or the `Agent` call id (cli). */
+  source: Schema.Literals(['notrecode', 'cli']),
+  /** The child's run id (notrecode) or the `Agent` call id (cli). */
   id: Schema.String,
   /** Its short label, the one every view of it uses: the delegation's title (`suite`), or the `Agent` call's description. */
   name: Schema.String,
@@ -126,7 +126,7 @@ export const TurnChild = Schema.Struct({
   detail: Schema.NullOr(Schema.String),
   /** What a running child does now, its latest tool call on one line (`Run sleep 30`); null otherwise. */
   current: Schema.NullOr(Schema.String),
-  /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for maocode, whose thread is its transcript. */
+  /** A CLI subagent's transcript, newest last (its 40 latest steps), followed live while it runs; empty for NOTREcode, whose thread is its transcript. */
   steps: Schema.Array(SubagentStep),
   /**
    * The model it runs on: a delegation's thread model (`<provider>/<name>`), or the model a CLI's `Agent` call asked for
@@ -135,14 +135,14 @@ export const TurnChild = Schema.Struct({
   model: Schema.NullOr(Schema.String),
   /**
    * The account the CLI's turn ran as, by its display name (`Claude Alex`), else its id: a CLI subagent runs on its turn's
-   * login. Absent for a maocode delegation and when the turn named none.
+   * login. Absent for a notrecode delegation and when the turn named none.
    */
   account: Schema.optionalKey(Schema.String),
   startedAt: Schema.Number,
   finishedAt: Schema.NullOr(Schema.Number),
-  /** The child's own thread (maocode); null for a CLI subagent. */
+  /** The child's own thread (notrecode); null for a CLI subagent. */
   threadId: Schema.NullOr(Schema.String),
-  /** The `Agent` call (cli), so a reader can reveal its row in the thread; null for maocode. */
+  /** The `Agent` call (cli), so a reader can reveal its row in the thread; null for notrecode. */
   callId: Schema.NullOr(Schema.String),
   /** Why a failed child cannot be retried (`runs.retry`), in words with the next step; null when it can, or did not fail. */
   retryBlockedBy: Schema.NullOr(Schema.String),
@@ -157,7 +157,7 @@ export const delegationTurnChildren = defineOperation({
   id: 'delegation.turnChildren',
   kind: 'query',
   description:
-    "The subagents one agent turn started, running and settled: maocode delegations it made and the external CLI's own Agent calls, each with its task, state and one-line outcome. Read-only.",
+    "The subagents one agent turn started, running and settled: notrecode delegations it made and the external CLI's own Agent calls, each with its task, state and one-line outcome. Read-only.",
   input: Schema.Struct({
     threadId: Schema.String.annotate({ description: 'The thread the turn ran in.' }),
     runId: Schema.String.annotate({ description: 'The turn (agent.turn run id).' }),
@@ -179,7 +179,7 @@ export const delegationRunning = defineOperation({
   id: 'delegation.running',
   kind: 'query',
   description:
-    "For each thread: its running turn's subagents so far, running and settled, plus the subagents its recent turns started that still run (a CLI's background subagent outlives its turn): maocode delegations (each its own thread) and the external CLI's own Agent calls (rows of the parent thread, never threads), with their state, model and start time. A thread with none of these is left out. One read for a whole thread list. Read-only.",
+    "For each thread: its running turn's subagents so far, running and settled, plus the subagents its recent turns started that still run (a CLI's background subagent outlives its turn): notrecode delegations (each its own thread) and the external CLI's own Agent calls (rows of the parent thread, never threads), with their state, model and start time. A thread with none of these is left out. One read for a whole thread list. Read-only.",
   input: Schema.Struct({
     threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to read, up to 100.' }),
   }),

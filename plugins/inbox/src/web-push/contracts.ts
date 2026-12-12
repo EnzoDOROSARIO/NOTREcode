@@ -95,7 +95,7 @@ export const pushTest = defineOperation({
   id: 'push.test',
   kind: 'mutation',
   description:
-    'Send a "maocode test" push to every subscription of the calling participant and report how many arrived, were gone (404/410, deleted) or failed. Runs only when the user asked to test push notifications.',
+    'Send a "notrecode test" push to every subscription of the calling participant and report how many arrived, were gone (404/410, deleted) or failed. Runs only when the user asked to test push notifications.',
   input: Schema.Struct({}),
   output: PushTestResult,
   error: Schema.Union([PushNotConfigured, PushStorageFailure]),

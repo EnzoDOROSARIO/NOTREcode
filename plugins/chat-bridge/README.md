@@ -1,13 +1,13 @@
 # chat-bridge
 
-Mirror one maocode thread into one Discord thread, both ways. Off by default.
+Mirror one notrecode thread into one Discord thread, both ways. Off by default.
 
 1. `chatBridge.bind { thread, name?, channel?, guild? }` opens a public thread in the configured channel (or the one
    named, on any server the bot is in) and posts a header. One installation can mirror into several channels and servers;
    `chatBridge.move { thread, channel, guild?, confirm }` moves a mirror, leaving a pointer line in the old thread. From then on,
-   every text message of the maocode thread (the owner's, the agent's answers) is posted there with mentions disabled,
+   every text message of the NOTREcode thread (the owner's, the agent's answers) is posted there with mentions disabled,
    cut at Discord's 2,000 characters. Tool calls, reasoning and attachments are not posted.
-2. What a person types in that Discord thread is added to the maocode thread as a `chat-bridge` bot message
+2. What a person types in that Discord thread is added to the NOTREcode thread as a `chat-bridge` bot message
    (`<name> (Discord): <text>` plus a `chat-bridge.inbound` extension part with the Discord ids). The rules below decide
    whether it also starts a turn. Bots, webhooks, system notices, other channels and other servers are dropped.
 3. Prompting from Discord: `chat-bridge.prompters` says who may start a turn: `owner` (default, the Discord account
@@ -15,7 +15,7 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    `all` bound channels (default) or a list. Their message in a mirrored thread is added the same way, then starts a turn (`agent.run`, as the `chat-bridge` bot)
    on the thread's route; the answer is mirrored back. Anyone else's message stays a plain message. A
    top-level post by someone allowed, in a bound channel (the configured one or any channel a mirror lives in), opens a
-   new maocode thread on this server, starts its Discord thread from that post and runs the turn. The route is set by
+   new notrecode thread on this server, starts its Discord thread from that post and runs the turn. The route is set by
    `chatBridge.route { thread, model?, effort?, agent? }` or, in the Discord thread, by `/model`, `/effort` and
    `/profile` (registered on the server when the listener connects, read over the Gateway, answered privately, with
    suggestions from `models.list` and `agents.list`). Only someone allowed to prompt there changes it.
@@ -28,13 +28,13 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
    server and channel, and the repair when it is not ready. `chatBridge.bindings` lists the mirrors.
 6. `chatBridge.pause { thread? | channel?, for? }` pauses the bot's answers for one mirror, every mirror in a channel, or
    everything (neither), until `chatBridge.resume` with the same target or for a while (`--for "1 hour"`, `30m`, `2d`;
-   a timer in `notre serve` ends it). While paused, people's messages are still added to the maocode thread but start no
-   turn, nothing maocode writes is posted, and a paused channel opens no new mirror; each mirror gets one line saying who
+   a timer in `notre serve` ends it). While paused, people's messages are still added to the NOTREcode thread but start no
+   turn, nothing notrecode writes is posted, and a paused channel opens no new mirror; each mirror gets one line saying who
    paused it, and one when it answers again. A wider pause still holds after a narrower one ends. `chatBridge.status`
    lists what is paused and until when. References: Slack's and Discord's bot snooze, PagerDuty maintenance windows,
    GitHub's disable workflow.
 7. On resume and whenever the Gateway connects, the bridge reads Discord history after each mirror's saved message id.
-   Recovered messages start no turns. Messages from allowed authors collect into one offer per maocode thread; Run starts
+   Recovered messages start no turns. Messages from allowed authors collect into one offer per notrecode thread; Run starts
    one turn using the saved conversation, and Dismiss leaves the messages without a turn. CLI: `notre chat-bridge thread --thread <id>`
    then `notre chat-bridge catch-up --thread <id> --through <offer token> --action run` (or `dismiss`). Set `chat-bridge.catchUp`
    to `off` to keep importing without offering a turn (default: `offer`).
@@ -58,7 +58,7 @@ Mirror one maocode thread into one Discord thread, both ways. Off by default.
     a press on a wait already answered says so. Each button names its run and wait, so it never answers a later one.
 
 12. Who may start the agent is said once per channel, in its first mirror; later mirrors there open with
-    `Mirroring the maocode thread “<title>”.` only.
+    `Mirroring the NOTREcode thread “<title>”.` only.
 
 Each relayed message is claimed once in `chat_relays`, so a Gateway replay or a second observer relays it once.
 
@@ -86,15 +86,15 @@ notre chat-bridge bind --thread <thread id> --name "<name>" --remote   # prints 
 ### One server per bot
 
 Discord lets any number of Gateway sessions identify with one bot token and sends each the same events (sharding splits
-servers between sessions, it does not elect one; no API lists a bot's live sessions), so two maocode servers on one bot
+servers between sessions, it does not elect one; no API lists a bot's live sessions), so two NOTREcode servers on one bot
 both answer every message. On 2026-12-05 a crashed helper's scratch server did exactly that to the owner. The bridge
 therefore keeps a lease in Discord, where every machine sees it: one pinned message the bot writes in the configured
-channel (`🔒 maocode chat-bridge lock · held by <host> (<home>) · … until <time>`, the time a Discord timestamp each
+channel (`🔒 notrecode chat-bridge lock · held by <host> (<home>) · … until <time>`, the time a Discord timestamp each
 reader sees in their own clock). The server that holds it listens and renews it every 30 s by editing that message, so
 renewals, restarts and clean stops notify nobody; any other server on the same bot stays out of the Gateway and reports
 `standby` in `notre chat-bridge status`, naming the holder's host and home. A lock not renewed for 90 s (its holder
 crashed) is free, a clean stop ends the lease in the same message, and when two servers start together the older lock
-wins. A new message is posted only when the holder changes (`🔒 The maocode chat-bridge now listens from …, not …`).
+wins. A new message is posted only when the holder changes (`🔒 The notrecode chat-bridge now listens from …, not …`).
 To move the listener on purpose, a person runs, on the server that should listen:
 
 ```sh

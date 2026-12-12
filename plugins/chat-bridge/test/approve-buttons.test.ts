@@ -57,7 +57,7 @@ describe('approving a chat-started turn from its buttons', () => {
           yield* serving(kernel)
           yield* chat.say(say('d-1'))
           const ask = yield* chat.nextPost
-          assert.match(ask.text, /^The turn waits for an approval in maocode: `notre runs approve [0-9a-f]{8}`/u)
+          assert.match(ask.text, /^The turn waits for an approval in notrecode: `notre runs approve [0-9a-f]{8}`/u)
           assert.include(ask.text, '> ', 'the line quotes what the run asks')
           const run = (yield* kernel.invoke(runsList, { threadId: thread.id, kind: 'agent.turn' }))[0]
           assert.isDefined(run)

@@ -16,7 +16,7 @@ import { asThread, boot, collect, database, initRepo, jj, platform, preparedThre
 const markerPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-requeue-' }), 'marker')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-requeue-' }), 'marker')
 })
 
 /** A commit `main` can move to without rewriting anything: described on top of it, then left beside it. */

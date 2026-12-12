@@ -5,7 +5,7 @@ import type { PsRow } from '../src/parse.ts'
 const row = (pid: number, ppid: number, command: string): PsRow => ({ pid, ppid, cpuPercent: 0, memoryBytes: 0, cpuTimeMs: 0, command })
 
 /**
- * A machine: launchd, the owner's shell and editor, the maocode server (812) with a claude turn and a vitest run under
+ * A machine: launchd, the owner's shell and editor, the NOTREcode server (812) with a claude turn and a vitest run under
  * it, the processes supervisor (700) with one supervised dev server (701) and its child, and a fleet worker.
  */
 const machine: ReadonlyArray<PsRow> = [
@@ -37,7 +37,7 @@ describe('attributeOwners', () => {
   })
 
   it('names the server itself and leaves the owner’s own processes unowned', () => {
-    assert.deepStrictEqual(owners.get(812), { kind: 'server', label: 'maocode server', thread: null })
+    assert.deepStrictEqual(owners.get(812), { kind: 'server', label: 'NOTREcode server', thread: null })
     assert.strictEqual(owners.get(500), undefined)
     assert.strictEqual(owners.get(501), undefined)
     assert.strictEqual(owners.get(1), undefined)
@@ -106,8 +106,8 @@ describe('attributeOwners', () => {
   it('counts the probes the sampler runs as the server itself, not as a server child', () => {
     const rows = [...machine, row(970, 812, 'ps -Aww -o pid=,ppid=,pcpu=,rss=,time=,stat=,args='), row(971, 812, 'df -P -k /Users/me')]
     const sampled = HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set([970, 971]), harnesses: [] })
-    assert.deepStrictEqual(sampled.get(970), { kind: 'server', label: 'maocode server', thread: null })
-    assert.deepStrictEqual(sampled.get(971), { kind: 'server', label: 'maocode server', thread: null })
+    assert.deepStrictEqual(sampled.get(970), { kind: 'server', label: 'NOTREcode server', thread: null })
+    assert.deepStrictEqual(sampled.get(971), { kind: 'server', label: 'NOTREcode server', thread: null })
     assert.isFalse(HostOwners.killable(sampled.get(970)))
   })
 
@@ -153,11 +153,11 @@ describe('ownerUsage', () => {
     const usage = HostOwners.usage({ rows, owners: HostOwners.attribute({ rows, selfPid: 812, supervised: [], probes: new Set(), harnesses: [] }) })
     const others = usage.filter(entry => entry.owner.kind === 'notre')
     assert.deepStrictEqual(others, [
-      { owner: { kind: 'notre', label: 'Other maocode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },
+      { owner: { kind: 'notre', label: 'Other notrecode installations', thread: null }, processes: 3, cpuPercent: 3, memoryBytes: 30 },
     ])
     assert.deepStrictEqual(
       usage.find(entry => entry.owner.kind === 'server'),
-      { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 1, memoryBytes: 10 },
+      { owner: { kind: 'server', label: 'NOTREcode server', thread: null }, processes: 1, cpuPercent: 1, memoryBytes: 10 },
     )
   })
 })

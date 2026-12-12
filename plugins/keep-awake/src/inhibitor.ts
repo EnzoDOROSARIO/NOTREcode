@@ -82,26 +82,26 @@ const esSystemRequired = 0x0000_0001
 const esDisplayRequired = 0x0000_0002
 
 /**
- * The PowerShell child that calls SetThreadExecutionState and re-asserts it while maocode runs: `ES_CONTINUOUS` keeps
- * the assertion until the child resets it or exits, and the loop ends as soon as maocode's pid is gone, so a crashed
- * maocode never leaves the machine awake.
+ * The PowerShell child that calls SetThreadExecutionState and re-asserts it while notrecode runs: `ES_CONTINUOUS` keeps
+ * the assertion until the child resets it or exits, and the loop ends as soon as notrecode's pid is gone, so a crashed
+ * notrecode never leaves the machine awake.
  */
 const powershellScript = (options: { readonly pid: number; readonly keepDisplayAwake: boolean }): string => {
   const flags = esContinuous | esSystemRequired | (options.keepDisplayAwake ? esDisplayRequired : 0)
   return [
-    `Add-Type -Namespace Maocode -Name Power -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true)] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+    `Add-Type -Namespace Notrecode -Name Power -MemberDefinition '[DllImport("kernel32.dll", SetLastError = true)] public static extern uint SetThreadExecutionState(uint esFlags);'`,
     `$flags = ${String(flags)}`,
-    `while (Get-Process -Id ${String(options.pid)} -ErrorAction SilentlyContinue) { [void][Maocode.Power]::SetThreadExecutionState($flags); Start-Sleep -Milliseconds 30000 }`,
-    `[void][Maocode.Power]::SetThreadExecutionState(${String(esContinuous)})`,
+    `while (Get-Process -Id ${String(options.pid)} -ErrorAction SilentlyContinue) { [void][Notrecode.Power]::SetThreadExecutionState($flags); Start-Sleep -Milliseconds 30000 }`,
+    `[void][Notrecode.Power]::SetThreadExecutionState(${String(esContinuous)})`,
   ].join('\n')
 }
 
 /**
  * The argv that holds one assertion on `platform`, or `null` on a platform with no known tool. Arguments only, no shell
- * interpretation of the reason; every child also ends when `pid` exits, so an assertion never outlives maocode:
+ * interpretation of the reason; every child also ends when `pid` exits, so an assertion never outlives notrecode:
  *
  * 1. macOS: `caffeinate -i -w <pid>`, plus `-d` for the display and `-s` for system sleep on AC power.
- * 2. Linux: `systemd-inhibit --what=idle:sleep --who=maocode --mode=block`, holding a `sh` child that exits with `pid`.
+ * 2. Linux: `systemd-inhibit --what=idle:sleep --who=notrecode --mode=block`, holding a `sh` child that exits with `pid`.
  * 3. Windows: PowerShell, whose child calls `SetThreadExecutionState(ES_CONTINUOUS|ES_SYSTEM_REQUIRED)`.
  */
 export const invocationOf = (options: {
@@ -123,13 +123,13 @@ export const invocationOf = (options: {
         command: options.commands?.systemdInhibit ?? 'systemd-inhibit',
         args: [
           '--what=idle:sleep',
-          '--who=maocode',
+          '--who=notrecode',
           `--why=${why}`,
           '--mode=block',
           'sh',
           '-c',
           'while kill -0 "$1" 2>/dev/null; do sleep 2; done',
-          'maocode',
+          'notrecode',
           String(options.pid),
         ],
       }

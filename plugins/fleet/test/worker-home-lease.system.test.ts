@@ -164,7 +164,7 @@ describe('one worker home, two aliases', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-lease-alias-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-alias-' })
           const home = path.join(root, 'workers', 'emi')
           // A second name for the same directory: a symlinked parent resolves to the home the first join leased.
           const linkedRoot = path.join(root, 'linked')
@@ -225,7 +225,7 @@ describe('a home whose owner cannot be confirmed', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const home = yield* cachedHome('maocode-home-lease-corrupt-')
+          const home = yield* cachedHome('notrecode-home-lease-corrupt-')
           yield* fs.makeDirectory(leasePath(path, home), { recursive: true })
           yield* fs.writeFileString(ownerPath(path, home), 'this is not a lease record')
           const refused = rendered(yield* Effect.flip(clearCache({ stdout: [], stderr: [] }, { home, confirm: true })))
@@ -246,7 +246,7 @@ describe('a home whose owner cannot be confirmed', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-lease-unknown-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-unknown-' })
 
           // A lease a join cannot read: the home parks instead of serving next to an owner nobody can identify.
           const held = path.join(root, 'held')
@@ -262,7 +262,7 @@ describe('a home whose owner cannot be confirmed', () => {
           assert.include(denied.hint, `remove ${leasePath(path, canonicalHeld)}`, 'the hint names the offline step that frees the home')
 
           // A pid marker from a worker built before the lease: readable and malformed parks the clear.
-          const malformed = yield* cachedHome('maocode-home-legacy-pid-')
+          const malformed = yield* cachedHome('notrecode-home-legacy-pid-')
           yield* fs.writeFileString(path.join(malformed, 'worker.pid'), 'not-a-pid\n')
           const malformedRefusal = rendered(yield* Effect.flip(clearCache({ stdout: [], stderr: [] }, { home: malformed, confirm: true })))
           assert.include(malformedRefusal.message, 'worker.pid')
@@ -270,14 +270,14 @@ describe('a home whose owner cannot be confirmed', () => {
           assert.isFalse(yield* present(leasePath(path, malformed)), 'a refused clear releases the lease it took for itself')
 
           // A pid marker that cannot be read at all is not the same as one that is absent: it parks instead of clearing.
-          const unreadable = yield* cachedHome('maocode-home-unreadable-pid-')
+          const unreadable = yield* cachedHome('notrecode-home-unreadable-pid-')
           yield* fs.makeDirectory(path.join(unreadable, 'worker.pid'))
           const unreadableRefusal = rendered(yield* Effect.flip(clearCache({ stdout: [], stderr: [] }, { home: unreadable, confirm: true })))
           assert.include(unreadableRefusal.message, 'worker.pid')
           assert.isTrue(yield* present(path.join(unreadable, 'blobs', 'blob-1')), 'an unreadable pid marker leaves the cache alone')
 
           // No pid marker and no lease is the ordinary drained home: it clears, as it did before the lease existed.
-          const clearable = yield* cachedHome('maocode-home-no-marker-')
+          const clearable = yield* cachedHome('notrecode-home-no-marker-')
           const cleared: Recorded = { stdout: [], stderr: [] }
           yield* clearCache(cleared, { home: clearable, confirm: true })
           assert.deepStrictEqual(cleared.stdout, [`cleared 16 B from ${clearable}`])
@@ -297,7 +297,7 @@ describe('a cache root that is a symbolic link', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-lease-symlink-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-symlink-' })
           const home = path.join(root, 'workers', 'emi')
           const outside = path.join(root, 'outside')
           yield* fs.makeDirectory(home, { recursive: true })
@@ -323,7 +323,7 @@ describe('a drained worker and a confirmed clear', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-home-lease-drain-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-home-lease-drain-' })
           const home = path.join(root, 'workers', 'emi')
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])

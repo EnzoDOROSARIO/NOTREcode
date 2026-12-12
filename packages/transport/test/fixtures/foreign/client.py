@@ -1,4 +1,4 @@
-"""A caller in another language: maocode operations over HTTP, from the Python standard library.
+"""A caller in another language: notrecode operations over HTTP, from the Python standard library.
 
 Everything it knows about the server comes from what the server publishes about itself: `operations.contracts` names
 each operation, its kind, its JSON Schemas (draft 2020-12) and its compatibility fingerprint. A caller written anywhere
@@ -7,7 +7,7 @@ rebuilds that fingerprint from the served schemas — the first 16 hex character
 it was written against still holds, and refuses to send a call when it does not. That refusal is the caller's job: the
 server decodes with the operation's own Schema and never learns which contract the caller remembers.
 
-Ported from `poc/interop/src/python/maocode_client.py` (the prototype, kept as evidence). No third-party package;
+Ported from `poc/interop/src/python/notrecode_client.py` (the prototype, kept as evidence). No third-party package;
 `python3 -I` (no site packages, no working directory on `sys.path`) runs it.
 
     python3 -I client.py --base-url http://127.0.0.1:PORT [--expect threads.create=0123456789abcdef]
@@ -224,7 +224,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Call maocode operations over HTTP from Python.")
+    parser = argparse.ArgumentParser(description="Call notrecode operations over HTTP from Python.")
     parser.add_argument("--base-url", required=True, help="the address `notre serve` printed")
     parser.add_argument(
         "--expect",

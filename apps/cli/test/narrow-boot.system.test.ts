@@ -20,7 +20,7 @@ describe('narrowed query boot from the bundle', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-narrow-bundle-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-narrow-bundle-' })
           const dist = path.join(scratch, 'dist')
           const built = yield* node([path.join(project, 'apps/cli/build.ts'), '--no-binaries', '--no-web', '--out-dir', dist], { cwd: project, env: {} })
           assert.strictEqual(built.exitCode, 0, built.stderr)

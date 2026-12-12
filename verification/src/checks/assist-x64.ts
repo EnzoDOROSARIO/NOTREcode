@@ -76,7 +76,7 @@ export const assistX64Fallback: Check = {
 
       // Its own fnm directory: fnm keys installations by version only, so an arm64 Node of the same version (the one on
       // PATH here) shadows the x64 build, and `fnm exec --arch x64` would silently hand back arm64.
-      const dir = `${home}/.maocode-verify/fnm-x64`
+      const dir = `${home}/.notrecode-verify/fnm-x64`
       const fnm = ['--fnm-dir', dir]
       // `fnm install` with no version reads `.node-version`, so the x64 Node is the one the repository pins.
       const installed = yield* Commands.run({ command: 'fnm', args: ['install', '--arch', 'x64', ...fnm], cwd: context.repoRoot, timeoutMs: 300_000 })

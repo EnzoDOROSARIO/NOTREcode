@@ -19,7 +19,7 @@ const assertions = Effect.scoped(
 
 /**
  * Whether a caffeinate assertion waits for `pid`. `caffeinate -i -w <pid>` records the process it holds for, so this is
- * maocode's own assertion and not another tool's: `Details: caffeinate asserting on behalf of Process ID <pid>`, and
+ * notrecode's own assertion and not another tool's: `Details: caffeinate asserting on behalf of Process ID <pid>`, and
  * `Created for PID: <pid>` on kernels that print the second line.
  */
 const heldFor = (pid: number) =>
@@ -32,7 +32,7 @@ const awaitHeld = (options: { readonly pid: number; readonly want: boolean }) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < 60; attempt++) {
       if ((yield* heldFor(options.pid)) === options.want) return
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- polling pmset, an OS state this process cannot be signalled about
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- polling pmset, an OS state this process cannot be signalled about
       yield* Effect.sleep('250 millis')
     }
     const text = yield* assertions
@@ -70,7 +70,7 @@ const gateKind = (gate: { readonly started: Deferred.Deferred<void>; readonly re
 
 describe.skipIf(process.platform !== 'darwin')('keep-awake on this Mac', () => {
   it.live(
-    'pmset lists maocode’s assertion while a run is in flight and not after it ends',
+    'pmset lists notrecode’s assertion while a run is in flight and not after it ends',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem

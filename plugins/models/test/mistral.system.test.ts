@@ -155,7 +155,7 @@ describe('the Mistral API-key provider', () => {
 
         const [request] = server.received
         assert.strictEqual(request?.authorization, `Bearer ${sentinel}`)
-        // The wire id is the provider's own name: never the `mistral/` prefix, never a maocode alias.
+        // The wire id is the provider's own name: never the `mistral/` prefix, never a notrecode alias.
         assert.deepInclude(request?.body, { model: 'mistral-large-latest' })
         assert.include(JSON.stringify(request?.body), '"name":"read"')
       }),

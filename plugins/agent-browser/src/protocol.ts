@@ -5,7 +5,7 @@ import { Schema } from 'effect'
  * this Schema on both sides, so a sidecar that answers something else fails as a refusal instead of reaching a caller as
  * data.
  *
- * This module imports `effect` and nothing of maocode's own: the child imports it too, and a child runs before any
+ * This module imports `effect` and nothing of NOTREcode's own: the child imports it too, and a child runs before any
  * kernel exists. The operation contracts (src/contracts.ts) build on these shapes.
  */
 export const BrowserNode = Schema.Struct({ ref: Schema.String, role: Schema.String, name: Schema.String })

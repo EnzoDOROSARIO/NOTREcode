@@ -20,7 +20,7 @@ describe.skipIf(!hasPython)('notre plugins: plugins written in Python, WebAssemb
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-polyglot-cli-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-polyglot-cli-' })
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })

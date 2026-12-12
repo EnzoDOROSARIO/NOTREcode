@@ -112,7 +112,7 @@ describe('backlog.sync replays a recorded gh issue list', () => {
             if (item === undefined)
               return yield* Effect.die(`${repo} needs at least one open issue: the round trip comments on, closes and reopens the first one it imported`)
 
-            yield* kernel.invoke(backlogComment, { id: item.id, body: 'a comment maocode pushes through gh' })
+            yield* kernel.invoke(backlogComment, { id: item.id, body: 'a comment notrecode pushes through gh' })
             yield* kernel.invoke(backlogMove, { id: item.id, status: 'done' })
             const [second] = yield* kernel.invoke(backlogSync, { source: 'gh' })
             assert.deepStrictEqual(
@@ -136,7 +136,7 @@ describe('backlog.sync replays a recorded gh issue list', () => {
                 `the close is pushed as \`gh issue close ${number} --repo ${repo} --comment …\`: ${JSON.stringify(calls)}`,
               )
               const url = recorded?.comment.trim() ?? ''
-              const pushed = (yield* kernel.invoke(backlogGet, { id: item.id })).comments.filter(comment => comment.body.startsWith('a comment maocode'))
+              const pushed = (yield* kernel.invoke(backlogGet, { id: item.id })).comments.filter(comment => comment.body.startsWith('a comment notrecode'))
               assert.deepStrictEqual(
                 pushed.map(comment => comment.externalId),
                 [url.slice(url.lastIndexOf('#') + 1)],

@@ -19,7 +19,7 @@ const isSkillFilePath = (path: string) =>
   !path.startsWith('/') &&
   !/[\0\\]/.test(path) &&
   !path.split('/').some(segment => segment === '..' || segment === '' || segment === '.') &&
-  !path.startsWith('.maocode-skill')
+  !path.startsWith('.notrecode-skill')
 
 /** Bytes one skill file may hold; a skill is instructions and small references, not an asset store. */
 export const maxSkillFileBytes = 256 * 1024

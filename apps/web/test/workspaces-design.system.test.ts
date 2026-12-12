@@ -26,7 +26,7 @@ const makeProject = (name: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspaces-board-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspaces-board-' })
     const project = path.join(root, 'projects', 'a-quite-long-project-directory-name', name)
     yield* fs.makeDirectory(project, { recursive: true })
     yield* jj({ args: ['git', 'init'], cwd: project })
@@ -51,8 +51,8 @@ const fixture = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const server = yield* Effect.promise(() => options.page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => options.page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => options.page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -113,9 +113,9 @@ describe('the Workspaces landing board on the real app', () => {
       'shows each project as a section with its counts, folds one, filters by state, and lands a project’s ready work',
       () =>
         Effect.gen(function* () {
-          const maocode = yield* makeProject('maocode')
+          const notrecode = yield* makeProject('notrecode')
           const dshfiles = yield* makeProject('dshfiles')
-          const { open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', maocode] })
+          const { open, pageErrors, paths } = yield* openSession(script, { devArgs: ['--project', notrecode] })
           const threads = new Map<string, string>()
           const section = (project: string) => `[data-project="${project}"]`
 
@@ -126,7 +126,7 @@ describe('the Workspaces landing board on the real app', () => {
                 page,
                 projects: [
                   {
-                    path: maocode,
+                    path: notrecode,
                     threads: [
                       ['Fix the login redirect after sign-in', 'described'],
                       ['Add the landing board to Workspaces', 'described'],
@@ -148,12 +148,12 @@ describe('the Workspaces landing board on the real app', () => {
 
             yield* openFromPalette(page, 'Open Workspaces')
             yield* seeAttached(page, '#workspaces-board')
-            yield* seeAttached(page, section(maocode))
+            yield* seeAttached(page, section(notrecode))
             yield* seeAttached(page, section(dshfiles))
             // The section header carries the project's counts and its Land all ready.
-            yield* seeText(page, `${section(maocode)} [data-project-counts]`, '2 ready')
-            yield* seeText(page, `${section(maocode)} [data-project-counts]`, '1 needs you')
-            yield* seeText(page, `${section(maocode)} [data-action="land-all"]`, 'Land all ready (2)')
+            yield* seeText(page, `${section(notrecode)} [data-project-counts]`, '2 ready')
+            yield* seeText(page, `${section(notrecode)} [data-project-counts]`, '1 needs you')
+            yield* seeText(page, `${section(notrecode)} [data-action="land-all"]`, 'Land all ready (2)')
             yield* seeText(page, `[data-workspace="${threads.get('Rename the queue panel')}"]`, 'needs a description')
             yield* shoot('after')
 
@@ -161,8 +161,8 @@ describe('the Workspaces landing board on the real app', () => {
               const ready = `[data-workspace="${threads.get('Fix the login redirect after sign-in')}"]`
               yield* Effect.forEach(
                 [
-                  `${section(maocode)} [data-action="toggle-project"]`,
-                  `${section(maocode)} [data-action="land-all"]`,
+                  `${section(notrecode)} [data-action="toggle-project"]`,
+                  `${section(notrecode)} [data-action="land-all"]`,
                   `${ready} [data-action="land"]`,
                   `${ready} [data-action="review"]`,
                   `${ready} [data-action="menu"]`,
@@ -181,22 +181,22 @@ describe('the Workspaces landing board on the real app', () => {
             assert.strictEqual(yield* matching(page, `${section(dshfiles)} [data-workspace]`), 0, 'a folded project draws no row')
             yield* seeText(page, `${section(dshfiles)} [data-project-counts]`, '1 ready')
             yield* clickSelector(page, '[data-filter="ready"]')
-            assert.strictEqual(yield* matching(page, `${section(maocode)} [data-workspace]`), 2, 'Ready keeps the two ready rows')
+            assert.strictEqual(yield* matching(page, `${section(notrecode)} [data-workspace]`), 2, 'Ready keeps the two ready rows')
             yield* shoot('after-folded-ready')
             yield* clickSelector(page, '[data-filter=""]')
             yield* clickSelector(page, `${section(dshfiles)} [data-action="toggle-project"]`)
 
             // Last, on the phone: Land all ready lists what it lands, and lands it on confirmation.
             if (phone(viewport)) {
-              yield* clickSelector(page, `${section(maocode)} [data-action="land-all"]`)
+              yield* clickSelector(page, `${section(notrecode)} [data-action="land-all"]`)
               yield* seeAttached(page, '#page-dialog')
-              yield* seeText(page, '#page-dialog', 'Land 2 ready workspaces of maocode?')
+              yield* seeText(page, '#page-dialog', 'Land 2 ready workspaces of notrecode?')
               yield* seeText(page, '#page-dialog', 'Add the landing board to Workspaces')
               yield* shoot('after-land-all-confirm')
               yield* clickSelector(page, '#page-dialog-confirm')
               yield* seeGone(page, '#page-dialog')
               yield* seeText(page, '#workspaces-notice', 'Landed 2 workspaces.')
-              yield* seeText(page, `${section(maocode)} [data-project-counts]`, '3 done')
+              yield* seeText(page, `${section(notrecode)} [data-project-counts]`, '3 done')
             }
 
             yield* Effect.promise(() => page.close())

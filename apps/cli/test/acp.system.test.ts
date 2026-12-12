@@ -126,7 +126,7 @@ describe('notre acp', () => {
             }
 
             const app = acp
-              .client({ name: 'maocode-e2e' })
+              .client({ name: 'notrecode-e2e' })
               .onNotification(acp.methods.client.session.update, context => {
                 collected.push({ sessionId: context.params.sessionId, update: context.params.update })
               })
@@ -145,7 +145,7 @@ describe('notre acp', () => {
               assert.strictEqual(initialized.agentCapabilities?.loadSession, true, 'session/load is advertised')
               assert.strictEqual(typeof initialized.agentCapabilities?.sessionCapabilities?.list, 'object', 'session/list is advertised as {}')
               assert.deepStrictEqual(initialized.agentCapabilities?.promptCapabilities, { image: false, audio: false, embeddedContext: true })
-              assert.strictEqual(initialized.agentInfo?.name, 'maocode')
+              assert.strictEqual(initialized.agentInfo?.name, 'notrecode')
 
               const open = async (cwd: string, mode: 'approve' | 'reject' | 'cancel') => {
                 const session = await context.request(acp.methods.agent.session.new, { cwd, mcpServers: [] })
@@ -196,7 +196,7 @@ describe('notre acp', () => {
               assert.strictEqual(cancelledTurn.stopReason, 'cancelled', 'a cancelled turn answers `cancelled`, not an error')
               assert.lengthOf(requested, 3)
 
-              // List: every session the connection created is a maocode thread of this project.
+              // List: every session the connection created is a notrecode thread of this project.
               const listed = await context.request(acp.methods.agent.session.list, {})
               assert.deepStrictEqual(new Set(listed.sessions.map(session => session.sessionId)), new Set([approved, rejected, cancelled]))
               for (const session of listed.sessions) {

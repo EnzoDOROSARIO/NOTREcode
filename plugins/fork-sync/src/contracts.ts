@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 export class ForkSyncFailed extends Schema.TaggedError<ForkSyncFailed>()('ForkSyncFailed', { message: Schema.String, hint: Schema.String }) {}
 
 /**
- * What the checkout maocode runs from is: a `fork` (its own remote plus an upstream one, GitHub's fork), a `clone` of
+ * What the checkout notrecode runs from is: a `fork` (its own remote plus an upstream one, GitHub's fork), a `clone` of
  * upstream itself, a `local` checkout with no remote, or `none` (a release or npm install, where the plugin is off).
  */
 export const ForkKind = Schema.Literals(['fork', 'clone', 'local', 'none'])
@@ -26,7 +26,7 @@ export const UpstreamRevision = Schema.Struct({
   /** Commit time, epoch milliseconds. */
   at: Schema.Int,
   kind: ChangeKind,
-  /** A person using maocode notices it (`feat`, `fix`, `perf`, `security`). */
+  /** A person using NOTREcode notices it (`feat`, `fix`, `perf`, `security`). */
   visible: Schema.Boolean,
 })
 export type UpstreamRevision = typeof UpstreamRevision.Type
@@ -100,7 +100,7 @@ export const forkStatus = defineOperation({
   id: 'fork.status',
   kind: 'query',
   description:
-    'Whether the maocode checkout this installation runs from is a fork, a clone of upstream or a local checkout; how far it is ahead of and behind upstream as last fetched; the releases and changes upstream landed since they met, grouped as a changelog; and whether now is a good time to sync (a release, a security fix, or enough user-visible changes). Never fetches. Changes nothing.',
+    'Whether the NOTREcode checkout this installation runs from is a fork, a clone of upstream or a local checkout; how far it is ahead of and behind upstream as last fetched; the releases and changes upstream landed since they met, grouped as a changelog; and whether now is a good time to sync (a release, a security fix, or enough user-visible changes). Never fetches. Changes nothing.',
   input: Schema.Struct({}),
   output: ForkStatus,
   error: ForkSyncFailed,
@@ -110,7 +110,7 @@ export const forkFetch = defineOperation({
   id: 'fork.fetch',
   kind: 'mutation',
   description:
-    'Fetch upstream maocode into the checkout (adding the upstream remote from the configured URL when it has none), then answer what `fork.status` answers. Touches only remote refs, never the working copy. Runs only when the user asked.',
+    'Fetch upstream notrecode into the checkout (adding the upstream remote from the configured URL when it has none), then answer what `fork.status` answers. Touches only remote refs, never the working copy. Runs only when the user asked.',
   input: Schema.Struct({}),
   output: ForkStatus,
   error: ForkSyncFailed,

@@ -15,8 +15,8 @@ const HostMonitorConfig = Schema.Struct({
   statusMeters: Schema.optionalKey(Schema.Boolean).annotate({
     description: 'Draw a small meter beside the CPU, RAM and Disk values in the status bar. Default false: the values alone.',
   }),
-  processScope: Schema.optionalKey(Schema.Literals(['maocode', 'all'])).annotate({
-    description: 'Which processes the Host panel and `notre host processes` list first: `maocode` (default) only what maocode runs, `all` every process.',
+  processScope: Schema.optionalKey(Schema.Literals(['notrecode', 'all'])).annotate({
+    description: 'Which processes the Host panel and `notre host processes` list first: `notrecode` (default) only what notrecode runs, `all` every process.',
   }),
 })
 type HostMonitorConfig = typeof HostMonitorConfig.Type
@@ -28,7 +28,7 @@ type HostMonitorConfig = typeof HostMonitorConfig.Type
 export const hostMonitorBuiltin = {
   id: 'host-monitor',
   description:
-    "The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process maocode owns. Also reads a paired host.",
+    "The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode runs on it (server, supervised processes, harness CLIs, test runs, workers) and ending a process notrecode owns. Also reads a paired host.",
   enabledByDefault: true,
   config: HostMonitorConfig,
   manifest: {

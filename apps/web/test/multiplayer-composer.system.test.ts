@@ -9,7 +9,7 @@ import { servedBundle, setupLeft } from './served-app.ts'
 /**
  * Multiplayer M9 on the real app (plans/work/multiplayer.md §8.5): the shared composer's etiquette between two browsers.
  * One real `notre serve`; Sam (the owner) at 1280 px and Lee (a member invitation) at 390 px on one thread whose run parks
- * on a write. Sam sends; Lee's page follows Sam's turn, so its seat names the thread's agent as the agent directory does ("Queue for maocode", `agents.ofThread`), never its id. Lee's steer right after
+ * on a write. Sam sends; Lee's page follows Sam's turn, so its seat names the thread's agent as the agent directory does ("Queue for NOTREcode", `agents.ofThread`), never its id. Lee's steer right after
  * Sam's send asks inline ("Sam sent just now · Steer anyway · Queue") and Lee queues; Sam's steer right after Lee's edit
  * asks the same way. Then both press Queue on one shared revision at once, and the queue holds it once (`drafts.claim`).
  * `NOTRECODE_SCREENSHOTS=1` writes `apps/web/artifacts/multiplayer-composer/{phone-01-queue-for,phone-02-guard,desktop-01-guard,desktop-02-once,phone-03-once}.png`.
@@ -184,7 +184,7 @@ describe('web: the shared composer’s etiquette', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-multiplayer-composer-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-multiplayer-composer-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           const scriptFile = path.join(scratch, 'turns.json')
@@ -296,7 +296,7 @@ describe('web: the shared composer’s etiquette', () => {
           // A guest's ceiling holds no `agents.list`: the agent reads by its id, as its messages do on Lee's page.
           yield* Effect.promise(() =>
             lee
-              .locator('#send[aria-label="Queue for maocode (Enter)"]')
+              .locator('#send[aria-label="Queue for notrecode (Enter)"]')
               .waitFor({ state: 'visible', timeout: 30_000 })
               .catch(async (cause: unknown) => {
                 const seat = await lee
@@ -304,7 +304,7 @@ describe('web: the shared composer’s etiquette', () => {
                   .getAttribute('aria-label', { timeout: 1_000 })
                   .catch(() => 'no seat')
                 throw new Error(
-                  `waiting for Lee's Queue for maocode: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — the seat says ${seat}`,
+                  `waiting for Lee's Queue for NOTREcode: ${cause instanceof Error ? cause.message.split('\n')[0] : String(cause)} — the seat says ${seat}`,
                 )
               }),
           )

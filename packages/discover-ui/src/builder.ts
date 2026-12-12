@@ -65,11 +65,11 @@ const changes = (catalog: CatalogData, state: BuilderState): ReadonlyArray<Chang
 
 const settingOf = (catalog: CatalogData, key: string) => catalog.plugins.flatMap(plugin => plugin.settings).find(setting => setting.key === key)
 
-/** `notre config export`'s document (format `maocode.config`, version 1) for these changes, every value at installation scope. */
+/** `notre config export`'s document (format `notrecode.config`, version 1) for these changes, every value at installation scope. */
 const exportDocument = (options: { readonly catalog: CatalogData; readonly state: BuilderState; readonly exportedAt: string }) => {
   const list = changes(options.catalog, options.state)
   return {
-    format: 'maocode.config',
+    format: 'notrecode.config',
     version: 1,
     exportedAt: options.exportedAt,
     selection: { plugins: null, keys: null },

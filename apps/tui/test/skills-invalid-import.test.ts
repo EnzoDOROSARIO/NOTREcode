@@ -68,7 +68,7 @@ describe('the skills screen on an invalid candidate', () => {
         const path = yield* Path.Path
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
         // The skill folder a copy refuses: its name is not a valid skill name, so `skills.importable` says `invalid`.
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-skills-invalid-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-skills-invalid-' })
         const installed = path.join(root, 'src', 'skills')
         const harness = path.join(root, 'src', 'harness')
         yield* fs.makeDirectory(installed, { recursive: true })
@@ -177,7 +177,7 @@ describe('the skills screen on a valid candidate', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const calls = yield* Ref.make<ReadonlyArray<Call>>([])
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-skills-valid-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-skills-valid-' })
         const installed = path.join(root, 'src', 'skills')
         const harness = path.join(root, 'src', 'harness')
         yield* fs.makeDirectory(installed, { recursive: true })

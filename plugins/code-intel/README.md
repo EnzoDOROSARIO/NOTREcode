@@ -125,7 +125,7 @@ the workspace diff all see one ordinary file change.
 2. **Three stale guards, because a server answers about the text it has.** The target document and every file the
    answer names are synced with the current disk text (`didOpen`/`didChange`); when the answer names files that were
    not open, they are synced and the request is repeated **once** (a measured tsrs rename named an unopened `b.ts`),
-   and a file still unsynced after that is refused. A `TextDocumentEdit` whose `version` differs from the one maocode
+   and a file still unsynced after that is refused. A `TextDocumentEdit` whose `version` differs from the one notrecode
    sent is refused. `editHash` is the sha256 of the planned changes including every file's **before** text, so an apply
    refuses a workspace that moved on as `stale` instead of writing a plan computed for other text.
 3. **Resource operations become patch hunks**: `create` is `*** Add File`, `rename` is `*** Update File` + `*** Move
@@ -137,7 +137,7 @@ the workspace diff all see one ordinary file change.
    still differs (CRLF line endings, no final newline) is refused with the hint to use `fs.edit` instead. Any refusal
    makes the whole edit unappliable (`editHash: null`): a partial rename would break code.
 5. **Actions that cannot be applied are listed, never run**: a bare `Command`, an action with both `edit` and `command`
-   ("runs a server command maocode does not execute"), a `disabled.reason`, or no edit after `codeAction/resolve`.
+   ("runs a server command notrecode does not execute"), a `disabled.reason`, or no edit after `codeAction/resolve`.
 6. **Server-initiated `workspace/applyEdit` is refused** with `{ applied: false, failureReason }`: edits come back to
    the caller, never to the server.
 7. **The approval bridge is a grant for the exact patch.** With the `approvals` plugin in `ask` mode, the nested

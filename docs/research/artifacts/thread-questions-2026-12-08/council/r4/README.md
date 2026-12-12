@@ -1,6 +1,6 @@
 # Questions: visual-council captures, round 4 (r130-q2r4)
 
-One scratch instance (`verify-maocode`, scripted model, no tokens; home in a temp dir, evidence in `.tmp/evidence-r130`),
+One scratch instance (`verify-notrecode`, scripted model, no tokens; home in a temp dir, evidence in `.tmp/evidence-r130`),
 captured 2026-12-09 02:38 from this workspace's working copy, then stopped. The same Questions UI code was afterwards
 rebuilt as one line on today's `main@origin` (`305e3e7b`), because the l-r116-q2fix → l-r123-q2r3 chain was refused on
 conflicts after the questions UI it built on landed.
@@ -13,7 +13,7 @@ The answer to "Keep the old API for one release?" is taken _after_ the first thr
 `questions answer` / `questions link` between the first open and the reload), so the thread card has something to count
 as new: the answered row carries a dot and the card says `New since today`. The list's own marker is device-local: each
 browser context starts as a person who last opened the panel two days ago
-(`localStorage['maocode.questions.seen'] = now − 2 days`), so the panel says `New since Mon` and dots every row.
+(`localStorage['notrecode.questions.seen'] = now − 2 days`), so the panel says `New since Mon` and dots every row.
 
 | File                             | What                                                                                                                                                                                                  | Viewport | Scheme | Actions                                         | Expect                                           | Commit       |
 | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ | ----------------------------------------------- | ------------------------------------------------ | ------------ |

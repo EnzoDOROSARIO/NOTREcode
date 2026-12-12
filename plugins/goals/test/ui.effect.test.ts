@@ -24,7 +24,7 @@ const idle = (_request: ModelRequest): ScriptedTurn => ({ text: ['idle'] })
 describe('Goals panel', () => {
   it.live('the goals plugin contributes one panel kind, drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
-      const home = yield* Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-goals-ui-' }))
+      const home = yield* Effect.flatMap(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-goals-ui-' }))
       yield* session({
         home,
         script: idle,

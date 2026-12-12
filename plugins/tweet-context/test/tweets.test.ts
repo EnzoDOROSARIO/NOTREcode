@@ -65,7 +65,7 @@ describe('tweets.context', () => {
             : HttpServerResponse.uint8Array(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]), { contentType: 'video/mp4' }),
         ),
       )
-      const kernel = yield* tweetKernel({ scratch: dir, plugin: { http: hosts.http, config: { ffmpeg: ['maocode-test-no-such-ffmpeg'] } } })
+      const kernel = yield* tweetKernel({ scratch: dir, plugin: { http: hosts.http, config: { ffmpeg: ['notrecode-test-no-such-ffmpeg'] } } })
       const result = yield* kernel.invoke(tweetsContext, { url: `https://x.com/preetsuthar17/status/${recordedId}?s=20` })
       assert.strictEqual(result.post.url, `https://x.com/i/status/${recordedId}`)
       assert.deepStrictEqual(result.post.author, { name: 'Preet Suthar', username: 'preetsuthar17' })

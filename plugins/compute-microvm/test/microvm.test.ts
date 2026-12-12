@@ -209,7 +209,7 @@ describe('microvm host scripts', () => {
       sourceHome: '/h/base',
       sourceRoot: '/h/base/vm',
       curl: '/usr/bin/curl',
-      tag: 'batch-maocode-base-fabc',
+      tag: 'batch-notrecode-base-fabc',
       count: 3,
     })
     const take = snapshot.split('\n').find(line => line.includes('{"state":"Paused"}')) ?? ''
@@ -229,9 +229,9 @@ describe('microvm host scripts', () => {
       sourceHome: '/h/base',
       sourceRoot: '/h/base/vm',
       curl: '/usr/bin/curl',
-      batchTag: 'batch-maocode-base-fabc',
+      batchTag: 'batch-notrecode-base-fabc',
     })
-    assert.include(fork, `snap='/h/base/snapshots/batch-maocode-base-fabc'`)
+    assert.include(fork, `snap='/h/base/snapshots/batch-notrecode-base-fabc'`)
     // Without the batch snapshot the copy takes its own.
     assert.include(fork, `pwd)/'own-base-fabc-1'`)
     assert.include(fork, '/bin/ln -f "$snap/snap.mem" "$root/snap.mem"')
@@ -275,21 +275,21 @@ describe('microvm host scripts', () => {
   })
 
   it('smolvm: the token goes through --secret-env from the shell environment; a fork stops the worker it inherited', () => {
-    const start = MicrovmScripts.startSmolvm({ smolvm: '/opt/smolvm', name: 'maocode-m1', command: ['notre', 'worker', 'join', 'ws://h:1'] }).split('\n')
+    const start = MicrovmScripts.startSmolvm({ smolvm: '/opt/smolvm', name: 'notrecode-m1', command: ['notre', 'worker', 'join', 'ws://h:1'] }).split('\n')
     assert.deepStrictEqual(start.slice(0, 2), ['IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1', 'export NOTRECODE_ENROLLMENT_TOKEN'])
     assert.include(
       start[2] ?? '',
-      `machine exec --name 'maocode-m1' --detach --secret-env NOTRECODE_ENROLLMENT_TOKEN=NOTRECODE_ENROLLMENT_TOKEN -- '/bin/sh' '-c'`,
+      `machine exec --name 'notrecode-m1' --detach --secret-env NOTRECODE_ENROLLMENT_TOKEN=NOTRECODE_ENROLLMENT_TOKEN -- '/bin/sh' '-c'`,
     )
     const fork = MicrovmScripts.forkSmolvm({
       homeRoot: '/h',
       machineId: 'm1-f1',
       smolvm: '/opt/smolvm',
-      parent: 'maocode-m1',
-      name: 'maocode-m1-f1',
+      parent: 'notrecode-m1',
+      name: 'notrecode-m1-f1',
     })
-    assert.include(fork, `"$S" machine branch --from 'maocode-m1' --name "$vm" --branchable --no-wait-ready`)
-    assert.include(fork, 'read -r pid < "${NOTRECODE_GUEST_RUN:-/tmp}/maocode-worker.pid"; kill "$pid"')
+    assert.include(fork, `"$S" machine branch --from 'notrecode-m1' --name "$vm" --branchable --no-wait-ready`)
+    assert.include(fork, 'read -r pid < "${NOTRECODE_GUEST_RUN:-/tmp}/notrecode-worker.pid"; kill "$pid"')
     assert.notInclude(fork, '--hold')
   })
 
@@ -298,37 +298,37 @@ describe('microvm host scripts', () => {
       homeRoot: '/h',
       machineId: 'm1-f1',
       smolvm: '/opt/smolvm',
-      parent: 'maocode-m1',
-      name: 'maocode-m1-f1',
+      parent: 'notrecode-m1',
+      name: 'notrecode-m1-f1',
     })
-    assert.include(fork, `pool=$(cd '/h/pool/maocode-m1' && pwd)`)
+    assert.include(fork, `pool=$(cd '/h/pool/notrecode-m1' && pwd)`)
     assert.include(fork, '/bin/mv "$slot" slot-claimed 2>/dev/null; then vm=${slot##*/}')
     // The fork itself never refills: that runs after it returned.
     assert.notInclude(fork, '$pool.lock')
-    const refill = MicrovmScripts.refillSmolvmPool({ homeRoot: '/h', smolvm: '/opt/smolvm', parent: 'maocode-m1', poolSize: 2 })
+    const refill = MicrovmScripts.refillSmolvmPool({ homeRoot: '/h', smolvm: '/opt/smolvm', parent: 'notrecode-m1', poolSize: 2 })
     assert.include(refill, 'if ! /bin/mkdir "$pool.lock" 2>/dev/null; then echo held=busy; exit 0; fi')
     assert.include(refill, '-mmin +10')
     assert.include(refill, 'need=$((2 - have))')
     assert.include(
       refill,
-      `machine branch --from 'maocode-m1' --name "$prefix-$i" --branchable --no-wait-ready >"$pool.log" 2>&1 && "$S" machine exec --name "$prefix-$i"`,
+      `machine branch --from 'notrecode-m1' --name "$prefix-$i" --branchable --no-wait-ready >"$pool.log" 2>&1 && "$S" machine exec --name "$prefix-$i"`,
     )
     assert.strictEqual(
-      MicrovmScripts.forkBatchSmolvm({ smolvm: '/s', parent: 'maocode-m1', prefix: 'maocode-m1-fabc', count: 3 }).split('\n')[2],
-      `exec "$S" machine branch --from 'maocode-m1' --name-prefix 'maocode-m1-fabc' --count 3 --no-wait-ready`,
+      MicrovmScripts.forkBatchSmolvm({ smolvm: '/s', parent: 'notrecode-m1', prefix: 'notrecode-m1-fabc', count: 3 }).split('\n')[2],
+      `exec "$S" machine branch --from 'notrecode-m1' --name-prefix 'notrecode-m1-fabc' --count 3 --no-wait-ready`,
     )
-    const destroy = MicrovmScripts.destroySmolvm({ smolvm: '/s', name: 'maocode-m1', home: '/h/m1', pool: '/h/pool/maocode-m1' }).split('\n')
+    const destroy = MicrovmScripts.destroySmolvm({ smolvm: '/s', name: 'notrecode-m1', home: '/h/m1', pool: '/h/pool/notrecode-m1' }).split('\n')
     assert.isBelow(
-      destroy.findIndex(line => line.includes('/h/pool/maocode-m1')),
-      destroy.findIndex(line => line.includes(`delete --name 'maocode-m1'`)),
+      destroy.findIndex(line => line.includes('/h/pool/notrecode-m1')),
+      destroy.findIndex(line => line.includes(`delete --name 'notrecode-m1'`)),
     )
     assert.include(MicrovmScripts.forkBatchMicrosandbox({ msb: '/m', parent: 'p', names: ['a-0', 'a-1'] }), `exec "$M" fork 'p' --names 'a-0' 'a-1'`)
   })
 
   it('microsandbox: the token goes through msb exec stdin into a 0600 guest file the worker shell reads and removes', () => {
-    const lines = MicrovmScripts.startMicrosandbox({ msb: '/opt/msb', name: 'maocode-m1', command: ['notre'] }).split('\n')
-    assert.include(lines[1] ?? '', `printf '%s\\n' "$token" | '/opt/msb' exec 'maocode-m1' -- /bin/sh -c 'umask 077;`)
-    assert.include(lines[2] ?? '', 'rm -f /tmp/.maocode-enrollment; export NOTRECODE_ENROLLMENT_TOKEN')
+    const lines = MicrovmScripts.startMicrosandbox({ msb: '/opt/msb', name: 'notrecode-m1', command: ['notre'] }).split('\n')
+    assert.include(lines[1] ?? '', `printf '%s\\n' "$token" | '/opt/msb' exec 'notrecode-m1' -- /bin/sh -c 'umask 077;`)
+    assert.include(lines[2] ?? '', 'rm -f /tmp/.notrecode-enrollment; export NOTRECODE_ENROLLMENT_TOKEN')
     // The only use of the token is the printf builtin feeding msb's stdin.
     assert.strictEqual(lines.join('\n').split('$token').length, 2)
   })
@@ -336,13 +336,13 @@ describe('microvm host scripts', () => {
   it('containers: the token is in docker’s environment, never its argv', () => {
     const script = MicrovmScripts.startContainer({
       docker: '/usr/bin/docker',
-      name: 'maocode-c1',
+      name: 'notrecode-c1',
       runArguments: ['run', '--env', 'NOTRECODE_ENROLLMENT_TOKEN', '--runtime', 'runsc', 'img'],
     })
     assert.deepStrictEqual(script.split('\n'), [
       'IFS= read -r NOTRECODE_ENROLLMENT_TOKEN || exit 1',
       'export NOTRECODE_ENROLLMENT_TOKEN',
-      `'/usr/bin/docker' rm --force 'maocode-c1' >/dev/null 2>&1`,
+      `'/usr/bin/docker' rm --force 'notrecode-c1' >/dev/null 2>&1`,
       `exec '/usr/bin/docker' 'run' '--env' 'NOTRECODE_ENROLLMENT_TOKEN' '--runtime' 'runsc' 'img'`,
     ])
   })
@@ -353,7 +353,7 @@ describe('microvm unconfigured', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-microvm-' })
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compute-microvm-' })
       const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(dir, 'db.sqlite') }))
       const kernel = yield* makeKernel([computePlugin(), microvmComputePlugin({ hosts: [{ name: 'box', target: 'me@box' }] })]).pipe(
         Effect.provideContext(services),

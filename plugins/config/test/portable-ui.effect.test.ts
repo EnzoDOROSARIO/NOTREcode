@@ -17,7 +17,7 @@ import { CopyShare, type Exported, ExportSetup, ImportSetup, Portable, PortableM
 const byId = (id: string) => Locator.attr('id', id)
 
 const exported: Exported = {
-  json: '{"format":"maocode.config"}',
+  json: '{"format":"notrecode.config"}',
   share: 'notre1.abc',
   bytes: 812,
   settings: 3,
@@ -52,7 +52,7 @@ describe('Export and import on Effect UI', () => {
         .expectExact(ExportSetup.make({ parts: ['plugins', 'layouts', 'skills', 'compositions'] }))
         .resolve(ExportSetup, PortableMessage.Exported({ exported }))
         .expect(byId('portable-download'))
-        .toHaveAttribute('download', 'maocode-setup.json')
+        .toHaveAttribute('download', 'notrecode-setup.json')
         .expect(byId('portable-export-summary'))
         .toHaveText('3 settings, 812 B · secrets as references only: CLI_TOKEN')
         .expect(Locator.attr('data-portable-skipped', 'packs'))
@@ -96,10 +96,10 @@ describe('Export and import on Effect UI', () => {
   it.effect('scene: a dropped file is read and previewed at once, its name kept for the drop zone', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(PortableNoDeps, {})
-      s.send(PortableMessage.FileRead({ name: 'maocode-setup.json', text: '{"format":"maocode.config"}' })).expectExact(
-        ImportSetup.make({ text: '{"format":"maocode.config"}', apply: false, sections: null }),
+      s.send(PortableMessage.FileRead({ name: 'notrecode-setup.json', text: '{"format":"notrecode.config"}' })).expectExact(
+        ImportSetup.make({ text: '{"format":"notrecode.config"}', apply: false, sections: null }),
       )
-      assert.deepInclude(s.model, { fileName: 'maocode-setup.json', busy: 'preview' })
+      assert.deepInclude(s.model, { fileName: 'notrecode-setup.json', busy: 'preview' })
       s.resolve(ImportSetup, PortableMessage.Previewed({ preview }))
       assert.strictEqual(s.model.preview?.hint, preview.hint)
     }),
@@ -109,7 +109,7 @@ describe('Export and import on Effect UI', () => {
     Effect.gen(function* () {
       const calls: Array<string> = []
       const answer: Schema.Json = {
-        document: { format: 'maocode.config', settings: [], secrets: [] },
+        document: { format: 'notrecode.config', settings: [], secrets: [] },
         share: null,
         bytes: 40,
         redacted: [],
@@ -134,7 +134,7 @@ describe('Export and import on Effect UI', () => {
       )
       const play = yield* HtmlPlay.make(Portable, {}).pipe(Effect.provide(TestHost.layer()), Effect.provideService(KernelClient, KernelClient.of(client)))
       yield* play.click(byId('portable-export-run'))
-      yield* play.expect(byId('portable-download')).toHaveAttribute('download', 'maocode-setup.json')
+      yield* play.expect(byId('portable-download')).toHaveAttribute('download', 'notrecode-setup.json')
       assert.deepStrictEqual(calls, [
         'layout saved',
         'config.export {"includePlugins":true,"sections":["layouts","skills","packs","compositions"],"device":"web-laptop"}',

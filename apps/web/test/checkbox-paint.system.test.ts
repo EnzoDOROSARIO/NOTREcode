@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { css } from '@maocode/design/css'
-import { maocodePreset } from '@maocode/design/preset'
+import { notrecodePreset } from '@maocode/design/preset'
 import { chromium } from '@playwright/test'
 import { Effect } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'
@@ -12,7 +12,7 @@ import { createStylesheet } from 'yumcss/css/create-stylesheet'
  * (YumCSS emits global rules sorted by selector, so the zero-specificity base rule came after the ticked one).
  */
 
-const stylesheet = createStylesheet(maocodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
+const stylesheet = createStylesheet(notrecodePreset, { tokenVariableNames: 'authored' }).generate([css.raw({ borderRadius: 'md' })])
 
 const page = (scheme: 'light' | 'dark') => `<!doctype html><html data-scheme="${scheme}"><head><style>${stylesheet}</style></head><body>
 <input id="on" type="checkbox" checked><input id="off" type="checkbox"><input id="mixed" type="checkbox">

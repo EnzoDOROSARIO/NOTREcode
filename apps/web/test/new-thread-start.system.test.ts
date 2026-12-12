@@ -17,9 +17,9 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
 }
 
@@ -35,7 +35,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
 const makeFolders = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-start-r13-' }))
+  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-start-r13-' }))
   const project = path.join(parent, 'app')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* git(project, ['init', '-b', 'main'])
@@ -210,9 +210,9 @@ describe('web: where a new thread works', () => {
           yield* Effect.promise(() => page.waitForFunction(() => document.activeElement?.id === 'thread-start-where-search', undefined, { timeout: 10_000 }))
           yield* seeText(page, '[data-where-group="folder"]', 'In the folder')
           yield* seeText(page, '[data-where-group="workspaces"]', 'Existing worktrees')
-          yield* seeText(page, `[data-where-option="workspace:${tree}"]`, 'Maocode Test · docs: the readme')
+          yield* seeText(page, `[data-where-option="workspace:${tree}"]`, 'Notrecode Test · docs: the readme')
           yield* seeText(page, '[data-where-group="bases"]', 'New worktree from')
-          yield* seeText(page, '[data-where-option="base:release"]', 'Maocode Test · docs: the readme')
+          yield* seeText(page, '[data-where-option="base:release"]', 'Notrecode Test · docs: the readme')
           assert.strictEqual(yield* Effect.promise(() => page.locator('[data-where-option="base:origin/main"]').count()), 0, 'Local hides the remote branches')
           yield* session.paths.shoot(page, 'new-thread-r17/desktop-01-where-combobox.png')
 

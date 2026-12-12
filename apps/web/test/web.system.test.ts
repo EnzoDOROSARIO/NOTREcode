@@ -34,7 +34,7 @@ const openSidebar = (page: Page, viewport: Viewport) =>
 /** On a phone the app's controls (Settings, theme) are a menu drawer; a wide screen has them at the rail's foot. */
 const openMenu = (page: Page, viewport: Viewport) => (phone(viewport) ? click(page, 'button', 'Menu') : Effect.void)
 
-describe('maocode web app', () => {
+describe('NOTREcode web app', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'picks a model, steers a running turn, searches threads, and runs the command palette',

@@ -81,7 +81,7 @@ export const checkServer = (input: typeof serversCheck.input.Type) =>
     const healthy = response.status === 200 && Option.isSome(Schema.decodeUnknownOption(Schema.fromJsonString(Health))(body))
     if (!healthy)
       return yield* failure(
-        `${url.origin} answered, but not as a maocode server (HTTP ${String(response.status)})`,
+        `${url.origin} answered, but not as a NOTREcode server (HTTP ${String(response.status)})`,
         'Check the port: `notre serve` prints the address it listens on, and `notre doctor --remote-url <url>` says what answers there.',
       )
     return { url: url.origin, code: link.code !== undefined, name: nameFrom(url) }
@@ -157,7 +157,7 @@ export const addServer = (input: typeof serversAdd.input.Type) =>
     // Validated before the code is spent and the secret written, so a bad name leaves nothing behind.
     yield* Schema.decodeUnknownEffect(WebServer)({ name, url: url.origin, token: `secret:${alias}` }).pipe(
       Effect.mapError(error =>
-        failure(`${name} is not a server name maocode can store: ${error.message}`, 'Use 1-80 letters, digits, spaces, dots, dashes or underscores.'),
+        failure(`${name} is not a server name notrecode can store: ${error.message}`, 'Use 1-80 letters, digits, spaces, dots, dashes or underscores.'),
       ),
     )
     const token = yield* redeem({ url, code })

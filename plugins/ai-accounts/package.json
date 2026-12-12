@@ -54,7 +54,7 @@
     "@maocode/threads": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "ai-accounts",
     "cli": [
       {

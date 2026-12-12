@@ -62,8 +62,8 @@ const grantPageAppend = (call: DoorCall) =>
 /** The app's own door, as the page's connection calls it: every fixture is an operation, not simulated input. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -272,8 +272,8 @@ describe('Spaces: two people and an agent edit one page at once', () => {
             const bea = yield* open(viewport, { as: 'bea' })
             const call = yield* door(ada)
             const beaCall = yield* door(bea)
-            const adaToken = yield* Effect.promise(() => ada.locator('meta[name="maocode-token"]').getAttribute('content'))
-            const beaToken = yield* Effect.promise(() => bea.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const adaToken = yield* Effect.promise(() => ada.locator('meta[name="notrecode-token"]').getAttribute('content'))
+            const beaToken = yield* Effect.promise(() => bea.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.notStrictEqual(adaToken, beaToken, 'the two browsers hold two participants of their own')
 
             yield* grantPageAppend(call)

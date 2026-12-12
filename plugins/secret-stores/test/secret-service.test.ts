@@ -7,7 +7,7 @@ import type { SecretBackend } from '@maocode/runtime-contracts/secret-backends'
 /**
  * The Linux Secret Service through the real `secret-tool`: opt-in (`NOTRECODE_TEST_SECRET_TOOL=1`) and only with an
  * unlocked login keyring on a session bus (the CI step runs it under `dbus-run-session` with gnome-keyring). The service
- * is `maocode-test-<hex>`, so no item this person owns is read or written, and everything written is deleted.
+ * is `notrecode-test-<hex>`, so no item this person owns is read or written, and everything written is deleted.
  */
 const optedIn = globalThis.process.env['NOTRECODE_TEST_SECRET_TOOL'] === '1'
 const absent =
@@ -24,11 +24,11 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 20_000)
 
 /**
- * A `maocode-test-<hex>` service and a `cleanup` that clears every alias the test wrote. It runs from `Effect.ensuring`,
+ * A `notrecode-test-<hex>` service and a `cleanup` that clears every alias the test wrote. It runs from `Effect.ensuring`,
  * because clearing spawns `secret-tool` and a scope that is closing refuses new child processes.
  */
 const session = Effect.gen(function* () {
-  const namespace = `maocode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+  const namespace = `notrecode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
   // The bus address comes from the environment the installation runs with (`Host.env` in production, read once when the
   // backend is created): without it the probe cannot see the session bus and reports `unsupported` on a working keyring.
   const backend = yield* secretServiceBackend({ namespace, environment: globalThis.process.env })

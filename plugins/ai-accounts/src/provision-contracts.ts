@@ -33,7 +33,7 @@ type ProvisionTarget = typeof ProvisionTarget.Type
 /**
  * Where the credential lands on the target. A copy lands in the target's secret store under an alias, so its CLI reads
  * `secret:ALIAS` and the value never sits in a file we wrote. A relay lands nowhere: the target's own CLI writes its
- * own login, which maocode never reads or moves.
+ * own login, which notrecode never reads or moves.
  */
 export const ProvisionDestination = Schema.Union([
   Schema.Struct({ kind: Schema.Literal('secret-store'), alias: SecretAlias }),

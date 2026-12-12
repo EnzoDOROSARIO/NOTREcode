@@ -1,0 +1,15 @@
+[Unit]
+Description=notrecode server (VPS profile)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/notrecode
+Environment=NOTRECODE_HOME=/var/lib/notrecode
+EnvironmentFile=-/etc/notrecode/env
+ExecStart=/usr/bin/env node deploy/src/vps.ts
+Restart=always
+RestartSec=5
+StateDirectory=notrecode
+
+[Install]
+WantedBy=multi-user.target

@@ -477,7 +477,7 @@ const forkFirecracker = (input: {
 }
 
 /**
- * The MMDS document the guest init reads (`/maocode/<key>`); every value but the token and `network` is JSON-encoded
+ * The MMDS document the guest init reads (`/notrecode/<key>`); every value but the token and `network` is JSON-encoded
  * here. `network` (`<address>/24 <gateway>`, from the script's `$network`) is set only for a restored copy whose guest
  * still carries its source's address; the token is the shell's `$token`.
  */
@@ -488,7 +488,7 @@ const mmdsDocument = (input: {
   readonly tools: ReadonlyArray<string>
   readonly labels: ReadonlyArray<string>
 }) => ({
-  format: `{"maocode":{"machineId":%s,"coordinatorUrl":%s,"slots":%s,"tools":%s,"labels":%s,"network":"%s","token":"%s"}}`,
+  format: `{"notrecode":{"machineId":%s,"coordinatorUrl":%s,"slots":%s,"tools":%s,"labels":%s,"network":"%s","token":"%s"}}`,
   args: [
     ...[input.machineId, input.coordinatorUrl, String(input.slots), input.tools.join(','), input.labels.join(',')].map(value => q(JSON.stringify(value))),
     '"$network"',
@@ -640,7 +640,7 @@ const destroyFirecracker = (input: {
   ].join('\n')
 
 /** The worker's pid file in the guest; `NOTRECODE_GUEST_RUN` moves it (a test engine shares one /tmp between machines). */
-const guestPidFile = '"${NOTRECODE_GUEST_RUN:-/tmp}/maocode-worker.pid"'
+const guestPidFile = '"${NOTRECODE_GUEST_RUN:-/tmp}/notrecode-worker.pid"'
 /** Inside an OCI-image VM: records the worker's pid (a fork kills the copy it inherits) and execs the worker command. */
 const guestLaunch = (words: ReadonlyArray<string>) => ['/bin/sh', '-c', `echo $$ > ${guestPidFile}; exec "$@"`, 'sh', ...words]
 /** Inside a forked VM: stops the worker copied from the parent, whose id and connection are the parent's. */
@@ -728,7 +728,7 @@ const refillSmolvmPool = (input: { readonly homeRoot: string; readonly smolvm: s
     'trap \'/bin/rmdir "$pool.lock" 2>/dev/null\' EXIT',
     'have=0; for slot in "$pool"/*; do if [ -d "$slot" ]; then have=$((have + 1)); fi; done',
     `need=$((${input.poolSize} - have))`,
-    `prefix=${q(`maocode-pool-${input.parent.replace(/^maocode-/, '')}`)}-$(date +%s)$$`,
+    `prefix=${q(`notrecode-pool-${input.parent.replace(/^notrecode-/, '')}`)}-$(date +%s)$$`,
     'i=0',
     'while [ "$i" -lt "$need" ]; do',
     `  if "$S" machine branch --from ${q(input.parent)} --name "$prefix-$i" --branchable --no-wait-ready >"$pool.log" 2>&1 && "$S" machine exec --name "$prefix-$i" -- /bin/sh -c ${q(guestStopWorker)} >/dev/null 2>&1; then /bin/mkdir "$pool/$prefix-$i"; have=$((have + 1)); else /bin/cat "$pool.log" >&2; "$S" machine delete --name "$prefix-$i" --force >/dev/null 2>&1; echo "held=$have"; exit 1; fi`,
@@ -789,11 +789,11 @@ const createMicrosandbox = (input: {
 const startMicrosandbox = (input: { readonly msb: string; readonly name: string; readonly command: ReadonlyArray<string> }) =>
   [
     'IFS= read -r token || exit 1',
-    `printf '%s\\n' "$token" | ${q(input.msb)} exec ${q(input.name)} -- /bin/sh -c ${q('umask 077; IFS= read -r value; printf "%s" "$value" > /tmp/.maocode-enrollment')} || exit 1`,
+    `printf '%s\\n' "$token" | ${q(input.msb)} exec ${q(input.name)} -- /bin/sh -c ${q('umask 077; IFS= read -r value; printf "%s" "$value" > /tmp/.notrecode-enrollment')} || exit 1`,
     `exec ${q(input.msb)} exec --detach ${q(input.name)} -- ${[
       '/bin/sh',
       '-c',
-      `NOTRECODE_ENROLLMENT_TOKEN=$(cat /tmp/.maocode-enrollment); rm -f /tmp/.maocode-enrollment; export NOTRECODE_ENROLLMENT_TOKEN; echo $$ > ${guestPidFile}; exec "$@"`,
+      `NOTRECODE_ENROLLMENT_TOKEN=$(cat /tmp/.notrecode-enrollment); rm -f /tmp/.notrecode-enrollment; export NOTRECODE_ENROLLMENT_TOKEN; echo $$ > ${guestPidFile}; exec "$@"`,
       'sh',
       ...input.command,
     ]

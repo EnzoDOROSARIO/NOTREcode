@@ -40,12 +40,12 @@ export const ServerToken = Schema.Struct({ token: SecretReference, participant: 
 export type ServerToken = typeof ServerToken.Type
 
 /**
- * Where an install fetches a plugin (plans/work/cli-core-split.md S2): `maocode:standard` (the signed standard pack that
+ * Where an install fetches a plugin (plans/work/cli-core-split.md S2): `notrecode:standard` (the signed standard pack that
  * ships beside the binary), `npm:<package>`, `github:<owner>/<repo>[#ref]`, or `workspace:` (this checkout's own package).
  */
 const PluginSourceSpec = Schema.String.check(
-  Schema.isPattern(/^(?:maocode:standard|workspace:|npm:\S+|github:[\w.-]+\/[\w.-]+(?:#\S+)?)$/u, {
-    message: 'expected a plugin source: "maocode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:"',
+  Schema.isPattern(/^(?:notrecode:standard|workspace:|npm:\S+|github:[\w.-]+\/[\w.-]+(?:#\S+)?)$/u, {
+    message: 'expected a plugin source: "notrecode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:"',
   }),
 )
 
@@ -72,7 +72,7 @@ const BuiltinSettings = Schema.Struct({
 }).check(
   Schema.makeFilter(entry =>
     entry.version !== undefined && entry.source === undefined
-      ? 'a version range needs a source to resolve it against: add "source" ("maocode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:")'
+      ? 'a version range needs a source to resolve it against: add "source" ("notrecode:standard", "npm:<package>", "github:<owner>/<repo>" or "workspace:")'
       : undefined,
   ),
 )
@@ -98,7 +98,7 @@ const ProjectPlugins = Schema.Struct({
    * `file` (default) reloads a plugin when its own file changes, and the files it imports stay as they were loaded for
    * the life of the process. `closure` watches every `.ts` in a plugin source, versions each plugin by its whole relative
    * import graph and loads it through Vite, so editing a helper file a plugin imports answers on the next call. Needs
-   * Vite (a maocode checkout), and a reverted version restores plugin files only.
+   * Vite (a NOTREcode checkout), and a reverted version restores plugin files only.
    */
   imports: Schema.optionalKey(PluginImports),
   builtin: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
@@ -454,7 +454,7 @@ const installationOnly = [
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
 /** The effective configuration: both files merged, defaults filled, paths absolute. */
-export const MaocodeConfig = Schema.Struct({
+export const NotrecodeConfig = Schema.Struct({
   home: Schema.String,
   project: Schema.NullOr(Schema.String),
   /** The identity local calls run as; server calls take their participant from the token that authenticated them. */
@@ -512,10 +512,10 @@ export const MaocodeConfig = Schema.Struct({
   /** The user profile laid over the installation; absent when none is selected. */
   profile: Schema.optionalKey(ActiveProfile),
 })
-export type MaocodeConfig = typeof MaocodeConfig.Type
+export type NotrecodeConfig = typeof NotrecodeConfig.Type
 
 /** The effective configuration, for plugin setups and entry points. */
-export class RuntimeConfig extends Context.Service<RuntimeConfig, MaocodeConfig>()('maocode/runtime/RuntimeConfig') {}
+export class RuntimeConfig extends Context.Service<RuntimeConfig, NotrecodeConfig>()('notrecode/runtime/RuntimeConfig') {}
 
 /** The profile service lives in the contracts so a plugin reads it without depending on this package. */
 export { RuntimeLocations, RuntimeProfile } from '@maocode/runtime-contracts/profile'
@@ -534,10 +534,10 @@ export const defaultExposure = '@default'
 const defaultPort = 7340
 
 /** The resolved `server` section, written field by field while it is built. */
-type ServerSection = { -readonly [Key in keyof MaocodeConfig['server']]: MaocodeConfig['server'][Key] }
+type ServerSection = { -readonly [Key in keyof NotrecodeConfig['server']]: NotrecodeConfig['server'][Key] }
 
 /** `server` with its defaults; the optional limits are set only when the file sets them. */
-const serverSettings = (file: InstallationConfigFile['server']): MaocodeConfig['server'] => {
+const serverSettings = (file: InstallationConfigFile['server']): NotrecodeConfig['server'] => {
   const server: ServerSection = {
     host: file?.host ?? '127.0.0.1',
     port: file?.port ?? defaultPort,
@@ -579,7 +579,7 @@ export const mergeConfig = (options: {
   readonly projectFile: ProjectConfigFile
   readonly join: (...segments: ReadonlyArray<string>) => string
   readonly resolve: (base: string, target: string) => string
-}): MaocodeConfig => {
+}): NotrecodeConfig => {
   const installation = options.installation
   const project = options.projectFile
   const dataDir = options.resolve(options.home, installation.dataDir ?? 'data')
@@ -716,7 +716,7 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
       : yield* invalidConfig({
           file: null,
           problem: 'neither NOTRECODE_HOME nor HOME is set',
-          hint: 'Set NOTRECODE_HOME to the directory maocode should keep its data in.',
+          hint: 'Set NOTRECODE_HOME to the directory notrecode should keep its data in.',
         })
   if (options.project === null) return { home, project: null }
   const project = path.resolve(options.project ?? '.')
@@ -837,8 +837,8 @@ const readProfile = (options: {
       return yield* new ProfileVersionUnsupported({
         file,
         version: String(envelope.version),
-        message: `${file} is a version ${envelope.version} notrecode.profile; this maocode reads version 1`,
-        hint: 'Update maocode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
+        message: `${file} is a version ${envelope.version} notrecode.profile; this notrecode reads version 1`,
+        hint: 'Update NOTREcode (`notre upgrade`), or ask whoever shared it for a version 1 `notre profiles export`.',
       })
     if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
       return yield* new ProfileVersionUnsupported({
@@ -921,7 +921,7 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
 
 /** The effective configuration plus the raw documents it came from (what `config.resolve` names as the source). */
 export interface LoadedConfig {
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   readonly installation: InstallationDocument
   /** `null` without a project, or when the project is not loaded (untrusted). */
   readonly project: { readonly file: string; readonly raw: JsonObject } | null

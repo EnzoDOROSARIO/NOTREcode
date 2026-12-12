@@ -63,7 +63,7 @@ const startLane = Effect.fn('fleet late-worker lane')(function* (input: { readon
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-late-worker-' })
+  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-late-worker-' })
   const workerMain = yield* path.fromFileUrl(new URL('../src/worker-main.ts', import.meta.url))
   /**
    * `worker-main.ts` as its own OS process: the slots decide how many shards the plan makes, and the scope ends it with
@@ -141,7 +141,7 @@ describe('a durable tests.run whose synced workers all disappear', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { root } = yield* makeWorkspace(tests)
-          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-late-db-' }), 'runs.sqlite')
+          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-late-db-' }), 'runs.sqlite')
           const cluster = yield* startLane({ db, root })
           // Two slots on one machine: the plan makes two shards, and the worker runs them one at a time.
           const victim = yield* cluster.spawn({ workerId: 'process-1', slots: 2 })
@@ -188,7 +188,7 @@ describe('a durable tests.run whose synced workers all disappear', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { root } = yield* makeWorkspace(tests)
-          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-late-db-' }), 'runs.sqlite')
+          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-late-db-' }), 'runs.sqlite')
           const cluster = yield* startLane({ db, root })
           const victim = yield* cluster.spawn({ workerId: 'process-1', slots: 2 })
           yield* cluster.coordinator.awaitWorkers(1)
@@ -225,7 +225,7 @@ describe('a durable tests.run whose synced workers all disappear', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { root } = yield* makeWorkspace(tests)
-          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-late-db-' }), 'runs.sqlite')
+          const db = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-late-db-' }), 'runs.sqlite')
           const cluster = yield* startLane({ db, root })
           const victim = yield* cluster.spawn({ workerId: 'process-1', slots: 2 })
           yield* cluster.coordinator.awaitWorkers(1)

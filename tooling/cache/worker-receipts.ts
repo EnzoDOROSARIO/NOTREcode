@@ -229,7 +229,7 @@ const problemsOf = (receipts: ReadonlyArray<Receipt>, expected: Expected): Reado
     )
   } else if (!consumed.some(receipt => receipt.worker.localEntries === 0)) {
     problems.push(
-      'every receipt that hit something already held entries in its own local store, so the hit may have been its own write: start the consumer on an empty local store (`rm -rf "$HOME/.cache/maocode/task-cache"`) and record that run.',
+      'every receipt that hit something already held entries in its own local store, so the hit may have been its own write: start the consumer on an empty local store (`rm -rf "$HOME/.cache/notrecode/task-cache"`) and record that run.',
     )
   }
 

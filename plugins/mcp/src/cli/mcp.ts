@@ -142,7 +142,7 @@ export const login = defineCliCommand({
   args: Schema.Struct({ name: Schema.String.annotate({ description: 'Server name (`notre mcp list`).' }) }),
   flags: Schema.Struct({
     clientId: Schema.optionalKey(
-      Schema.String.annotate({ description: "A client id registered with the server's provider; default: maocode registers itself." }),
+      Schema.String.annotate({ description: "A client id registered with the server's provider; default: notrecode registers itself." }),
     ),
   }),
   run: ({ args, flags }) =>

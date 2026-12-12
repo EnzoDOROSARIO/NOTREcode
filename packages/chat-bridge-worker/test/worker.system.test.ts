@@ -102,13 +102,13 @@ const startWorker = (input: { readonly api: string; readonly publicKey: string }
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chat-bridge-worker-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-worker-' })
     const main = yield* path.fromFileUrl(new URL('../src/worker.ts', import.meta.url))
     const config = path.join(directory, 'wrangler.json')
     yield* fs.writeFileString(
       config,
       JSON.stringify({
-        name: 'maocode-chat-bridge-test',
+        name: 'notrecode-chat-bridge-test',
         main,
         compatibility_date: '2026-11-01',
         durable_objects: { bindings: [{ name: 'BRIDGE', class_name: 'ChatBridgeObject' }] },
@@ -169,7 +169,7 @@ const status = (worker: DevWorker) =>
     Effect.orDie,
   )
 
-/** One maocode server's Discord listener with `transport: relay`, its lock in `lock-1`, handing what it hears to `received`. */
+/** One NOTREcode server's Discord listener with `transport: relay`, its lock in `lock-1`, handing what it hears to `received`. */
 const relayServer = (input: { readonly api: string; readonly relay: string; readonly home: string; readonly socket?: Socket.Socket }) =>
   Effect.gen(function* () {
     const received = yield* Queue.unbounded<string>()

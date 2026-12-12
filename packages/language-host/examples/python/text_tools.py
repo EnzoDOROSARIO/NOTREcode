@@ -1,8 +1,8 @@
-"""text-tools: a maocode plugin written in Python. Run by the language host; see maocode.plugin.json."""
+"""text-tools: a notrecode plugin written in Python. Run by the language host; see notrecode.plugin.json."""
 
 import os
 
-from maocode_plugin import OperationError, Plugin
+from notrecode_plugin import OperationError, Plugin
 
 plugin = Plugin("text-tools", "1.0.0")
 

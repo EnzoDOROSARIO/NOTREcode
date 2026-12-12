@@ -120,7 +120,7 @@ describe('pr-steward', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-steward-multi-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-steward-multi-' })
         const bin = path.join(home, 'fake-gh')
         yield* fs.makeDirectory(bin)
         const gh = path.join(bin, 'gh')
@@ -162,7 +162,7 @@ describe('pr-steward', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-steward-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-steward-' })
         const bin = path.join(home, 'fake-gh')
         yield* fs.makeDirectory(bin)
         const gh = path.join(bin, 'gh')

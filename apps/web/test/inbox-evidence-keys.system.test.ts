@@ -88,7 +88,7 @@ const buildViewer = (index: ReadonlyArray<SceneIndexEntry>) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const root = path.resolve(import.meta.dirname, '../../..')
-    const result = yield* Effect.promise(() => build(sandboxViteConfig({ root, index, cacheDir: path.join(root, 'node_modules/.cache/maocode-sandbox') })))
+    const result = yield* Effect.promise(() => build(sandboxViteConfig({ root, index, cacheDir: path.join(root, 'node_modules/.cache/notrecode-sandbox') })))
     const outputs = Array.isArray(result) ? result : 'output' in result ? [result] : []
     return outputs.flatMap(output =>
       output.output.map(file => ({

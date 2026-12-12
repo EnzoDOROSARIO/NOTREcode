@@ -41,7 +41,7 @@ Recorded CLI output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cl
 
 ## Provenance
 
-Behavior compared against pi (`/tree`, `/fork`, `/clone`, branch summaries: `~/.references/pi/packages/coding-agent/docs/sessions.md`), t3code (portable handoffs as a budgeted selection, thread relationships and lazy context transfer: `~/.references/t3code/docs/user/portable-handoffs.md`, `docs/orchestration-v2/thread-lineage-and-context-transfer.md`), Claude Code `--fork-session` and Codex `/fork`. Reimplemented against maocode contracts; no code was copied.
+Behavior compared against pi (`/tree`, `/fork`, `/clone`, branch summaries: `~/.references/pi/packages/coding-agent/docs/sessions.md`), t3code (portable handoffs as a budgeted selection, thread relationships and lazy context transfer: `~/.references/t3code/docs/user/portable-handoffs.md`, `docs/orchestration-v2/thread-lineage-and-context-transfer.md`), Claude Code `--fork-session` and Codex `/fork`. Reimplemented against notrecode contracts; no code was copied.
 
 ## Tests
 

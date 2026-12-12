@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 import { PluginPlacement, PluginScreenshot } from './schemas.ts'
 import { isVersionRange } from './version-range.ts'
 
-/** The plugin API (kernel + runtime contracts) this maocode provides; a manifest pins it with `requires.maocode`. */
+/** The plugin API (kernel + runtime contracts) this notrecode provides; a manifest pins it with `requires.notrecode`. */
 export const pluginApiVersion = '1.0.0'
 
 const VersionRange = Schema.String.check(Schema.makeFilter(isVersionRange, { message: 'a version range: 1.2.3, ^1.2, ~1.2, >=1 <2, ^1 || ^2, *' }))
@@ -15,7 +15,7 @@ export { PluginPlacement }
 
 /** What a plugin needs from the machine it runs on; checked before it is enabled. */
 const PluginResources = Schema.Struct({
-  /** Programs that must be on the `PATH` maocode starts with. */
+  /** Programs that must be on the `PATH` notrecode starts with. */
   binaries: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   /** Environment variables that must be set (and non-empty). Their values are never read into output. */
   env: Schema.optionalKey(
@@ -105,7 +105,7 @@ export type Permission = typeof Permission.Type
 /**
  * What an installed plugin asks to do when it runs isolated. The user grants it at install or enable time; the plugin
  * host enforces it (file paths and child processes through Node's permission model, operations and secrets on every
- * request). Paths are absolute or start with `$data` (the plugin's own data directory under the maocode home).
+ * request). Paths are absolute or start with `$data` (the plugin's own data directory under the NOTREcode home).
  */
 export const PluginAccess = Schema.Struct({
   fs: Schema.optionalKey(
@@ -199,7 +199,7 @@ const PluginTuiScreen = Schema.Struct({
 
 /**
  * What a plugin says about itself. Built-ins carry it as data (`builtin({ manifest })`); an installed plugin ships it
- * as `maocode.plugin.json` (or the `maocode` field of its `package.json`); a hot plugin file may export `manifest`.
+ * as `notrecode.plugin.json` (or the `notrecode` field of its `package.json`); a hot plugin file may export `manifest`.
  */
 export const PluginManifest = Schema.Struct({
   id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9._-]*$/, { message: 'a plugin id is lower-case letters, digits, ".", "_" or "-"' })),
@@ -215,7 +215,7 @@ export const PluginManifest = Schema.Struct({
     Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/u, { message: 'an icon is a design-system icon name: lower-case letters, digits and "-"' })),
   ),
   screenshots: Schema.optionalKey(Schema.Array(PluginScreenshot)),
-  /** `true`: maocode cannot run without it, so it cannot be turned off (the plugin manager). */
+  /** `true`: notrecode cannot run without it, so it cannot be turned off (the plugin manager). */
   core: Schema.optionalKey(Schema.Boolean),
   /** The surfaces it hosts (the web UI, the terminal UI, the MCP server): that surface offers no switch to turn it off. */
   hosts: Schema.optionalKey(Schema.Array(PluginSurface)),
@@ -248,7 +248,7 @@ export const PluginManifest = Schema.Struct({
       plugins: Schema.optionalKey(Schema.Array(Schema.Union([Schema.NonEmptyString, Schema.Struct({ id: Schema.NonEmptyString, version: VersionRange })]))),
       operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
       /** The plugin API version this plugin is written against. */
-      maocode: Schema.optionalKey(VersionRange),
+      notrecode: Schema.optionalKey(VersionRange),
       resources: Schema.optionalKey(PluginResources),
     }),
   ),
@@ -270,7 +270,7 @@ export const PluginManifest = Schema.Struct({
 export type PluginManifest = typeof PluginManifest.Type
 
 /**
- * What `maocode.entries` names: the exports of one module a host loads by name, read by that host (the CLI's
+ * What `notrecode.entries` names: the exports of one module a host loads by name, read by that host (the CLI's
  * `__supervisor` entry runs the processes daemon's `runSupervisor`). A module namespace, not its shape: the module owns
  * what it exports, and the host checks the one export it runs.
  */

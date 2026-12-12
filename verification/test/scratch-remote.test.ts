@@ -116,7 +116,7 @@ describe('what a --url serves', () => {
     const app = Remote.classify({
       status: 200,
       contentType: 'text/html; charset=utf-8',
-      body: '<html><head><meta name="maocode-ws" content="ws://10.0.0.5:3080"><meta name="maocode-token" content="page-tok"></head></html>',
+      body: '<html><head><meta name="notrecode-ws" content="ws://10.0.0.5:3080"><meta name="notrecode-token" content="page-tok"></head></html>',
     })
     expect(app).toEqual({ kind: 'page', wsUrl: 'ws://10.0.0.5:3080', token: 'page-tok' })
 
@@ -129,13 +129,13 @@ describe('what a --url serves', () => {
   })
 
   it('takes the transport of a served page that declares none, instead of opening its sign-in screen', () => {
-    // `notre serve` answers `/` with the web app built in and the `maocode-served` marker, which sends the page to its own
+    // `notre serve` answers `/` with the web app built in and the `notrecode-served` marker, which sends the page to its own
     // origin and a login session. A capture has no session: it must reach that installation through the transport it was
     // given, so the served marker alone does not make a page one to open as its own app.
     const served = Remote.classify({
       status: 200,
       contentType: 'text/html; charset=utf-8',
-      body: '<html><head><meta name="maocode-served" content="1"><title>maocode</title></head><body><div id="app"></div></body></html>',
+      body: '<html><head><meta name="notrecode-served" content="1"><title>notrecode</title></head><body><div id="app"></div></body></html>',
     })
     expect(served).toEqual({ kind: 'transport' })
   })
@@ -144,7 +144,7 @@ describe('what a --url serves', () => {
     const marked = Remote.classify({
       status: 200,
       contentType: 'text/html',
-      body: '<html><head><meta name="maocode-served" content="1"><meta name="maocode-ws" content="ws://10.0.0.5:3080"><meta name="maocode-token" content="page-tok"></head></html>',
+      body: '<html><head><meta name="notrecode-served" content="1"><meta name="notrecode-ws" content="ws://10.0.0.5:3080"><meta name="notrecode-token" content="page-tok"></head></html>',
     })
     expect(marked).toEqual({ kind: 'page', wsUrl: 'ws://10.0.0.5:3080', token: 'page-tok' })
   })
@@ -153,9 +153,9 @@ describe('what a --url serves', () => {
     const connection = { wsUrl: 'ws://10.0.0.5:3080', token: 'tok-123', serverUrl: 'http://10.0.0.5:3080' }
     const injected = PageMeta.injectConnectionMeta('<html><head><title>app</title></head><body></body></html>', connection)
     expect(PageMeta.readConnectionMeta(injected)).toEqual({ wsUrl: 'ws://10.0.0.5:3080', token: 'tok-123' })
-    expect(injected).toContain('<meta name="maocode-server" content="http://10.0.0.5:3080">')
+    expect(injected).toContain('<meta name="notrecode-server" content="http://10.0.0.5:3080">')
 
-    const own = '<html><head><meta name="maocode-ws" content="ws://elsewhere:1"><meta name="maocode-token" content="own"></head></html>'
+    const own = '<html><head><meta name="notrecode-ws" content="ws://elsewhere:1"><meta name="notrecode-token" content="own"></head></html>'
     expect(PageMeta.injectConnectionMeta(own, connection)).toBe(own)
   })
 

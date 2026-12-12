@@ -156,7 +156,7 @@ describe('two stacks', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-merge-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-merge-' })
         const base = path.join(directory, 'base.md')
         const current = path.join(directory, 'current.md')
         const other = path.join(directory, 'other.md')
@@ -307,9 +307,9 @@ describe('site', () => {
   it('rewrites links: rendered READMEs to their route with the anchor, served files, copied images, the rest to the forge', () => {
     const kernel = page('packages/kernel.md')
     assert.include(kernel, '[mcp](/plugins/mcp/#use-it)')
-    assert.include(kernel, '[code](https://github.com/astahmer/maocode/blob/main/packages/kernel/src/kernel.ts)')
-    assert.include(kernel, '[rules](https://github.com/astahmer/maocode/blob/main/PRINCIPLES.md)')
-    assert.include(kernel, '[tests](https://github.com/astahmer/maocode/tree/main/packages/kernel/test)')
+    assert.include(kernel, '[code](https://github.com/astahmer/notrecode/blob/main/packages/kernel/src/kernel.ts)')
+    assert.include(kernel, '[rules](https://github.com/astahmer/notrecode/blob/main/PRINCIPLES.md)')
+    assert.include(kernel, '[tests](https://github.com/astahmer/notrecode/tree/main/packages/kernel/test)')
     assert.include(kernel, '![shot](/media/packages-kernel-artifacts-a.png)')
     assert.include(kernel, '<img src="/media/packages-kernel-artifacts-a.png">')
     assert.include(kernel, '[ref]: /plugins/mcp/')
@@ -324,7 +324,7 @@ describe('site', () => {
     const mcp = page('plugins/mcp.md')
     assert.match(
       mcp,
-      /^---\ntitle: "mcp"\nsidebar: \{"badge":\{"text":"off","variant":"caution"\}\}\neditUrl: "https:\/\/github\.com\/astahmer\/maocode\/edit\/main\/plugins\/mcp\/README\.md"\n---\n/u,
+      /^---\ntitle: "mcp"\nsidebar: \{"badge":\{"text":"off","variant":"caution"\}\}\neditUrl: "https:\/\/github\.com\/astahmer\/notrecode\/edit\/main\/plugins\/mcp\/README\.md"\n---\n/u,
     )
     assert.notInclude(mcp, '# MCP')
     assert.include(mcp, '## Use it')
@@ -350,7 +350,7 @@ describe('site', () => {
   })
 
   it('takes the golden rules section of AGENTS.md and nothing after it', () => {
-    const page = Site.goldenRules('# maocode\n\n## Golden rules (user `MUST`s)\n\n1. **Everything is a plugin**\n\n## Writing plugins\n\nlater')
+    const page = Site.goldenRules('# notrecode\n\n## Golden rules (user `MUST`s)\n\n1. **Everything is a plugin**\n\n## Writing plugins\n\nlater')
     assert.include(page, '1. **Everything is a plugin**')
     assert.notInclude(page, 'Writing plugins')
   })

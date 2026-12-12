@@ -39,7 +39,7 @@ const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspa
  * works whatever it says. It reads and writes through `onboarding.*` only.
  */
 
-/** What a first run must decide before maocode can answer, in the order the report already sorts them. */
+/** What a first run must decide before notrecode can answer, in the order the report already sorts them. */
 const essentialKeys: ReadonlySet<string> = new Set([
   'harness/trust',
   'ai-accounts/import-dsh',
@@ -172,7 +172,7 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   CloneRequested: { parent: Schema.String, source: Schema.String },
   CloneClosed: { path: Schema.String },
   TrustPressed: {},
-  /** Skip setup, or Open maocode on the closing screen. */
+  /** Skip setup, or Open NOTREcode on the closing screen. */
   Left: {},
 })
 type OnboardingMessage = typeof OnboardingMessage.Type

@@ -21,7 +21,7 @@ interface DshAccountRow {
 /**
  * DSH's account metadata lives in one file, `<DSH_HOME>/plugins/ai-accounts/accounts.json`: identity and layout per row
  * (`instanceId`, `kind`, `homePath`, `shadowHomePath`, `apiKeyEnv`), never a token. DSH keeps each CLI's login in that
- * CLI's own home and points the CLI at it; maocode does the same (`accounts.add` with `profileDir`), so the homes DSH
+ * CLI's own home and points the CLI at it; notrecode does the same (`accounts.add` with `profileDir`), so the homes DSH
  * already has can be attached here instead of signing in twice.
  *
  * Adapted from dshfiles `4ffaf167750e` `plugins/@dshfiles/ai-accounts/src/{account-home-policy,account-store,account-config}.ts`:
@@ -70,7 +70,7 @@ const StoredFile = Schema.Struct({
 
 const failed = (message: string, hint: string) => new AccountsImportFailed({ message, hint })
 
-/** A maocode account kind a home can be attached as. */
+/** A notrecode account kind a home can be attached as. */
 type HomeKind = 'claude' | 'codex' | 'opencode' | 'copilot' | 'vibe'
 
 /** Where a row goes: a home to attach, a secret to bind, or the reason it stays behind. */
@@ -92,7 +92,7 @@ const conflicted = (reason: string, hint: string): Placement => ({ _tag: 'stayed
 /** The one file read, under the DSH home a run was pointed at. */
 const storePath = (path: Path.Path, dshHome: string) => path.join(dshHome, 'plugins', 'ai-accounts', 'accounts.json')
 
-/** The maocode kind a DSH row becomes: `github-copilot` is `copilot`, a keyed row is an API account, the rest its own kind. */
+/** The notrecode kind a DSH row becomes: `github-copilot` is `copilot`, a keyed row is an API account, the rest its own kind. */
 const dshKindOf = (dshKind: string): AccountKind => {
   if (dshKind === 'github-copilot') return 'copilot'
   if (keyedKinds.has(dshKind)) return 'api'
@@ -122,13 +122,13 @@ const providerOf = (dshKind: string) => (dshKind === 'commandcode' || dshKind ==
 
 const keyedKinds: ReadonlySet<string> = new Set(['opencode-go', 'mistral', 'commandcode'])
 
-/** The alias a keyed row's key would live under in maocode's own secret store, from the variable DSH named. */
+/** The alias a keyed row's key would live under in NOTREcode's own secret store, from the variable DSH named. */
 const aliasOf = (row: DshAccountRow) => (row.keyVariable ?? `${row.kind}_API_KEY`).replace(/[^A-Za-z0-9_]/gu, '_').toUpperCase()
 
 const loginSteps = (account: string, kind: string) => `notre accounts add --id ${account} --kind ${kind}, then notre accounts login ${account}`
 
 /**
- * A keyed row binds `secret:<the variable DSH names>` when this installation resolves that name (maocode's own stores, or
+ * A keyed row binds `secret:<the variable DSH names>` when this installation resolves that name (notrecode's own stores, or
  * the keys DSH saved, read at call time): the key is never read here, only its name is checked.
  */
 const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: ReadonlySet<string>): Placement => {
@@ -142,7 +142,7 @@ const keyedPlacement = (row: DshAccountRow, account: string, knownSecrets: Reado
       ? ` Or use the OpenCode Go subscription through its official CLI: notre accounts add --id ${account} --kind opencode, then notre accounts login ${account}.`
       : ''
   return stayed(
-    `the ${row.kind} key DSH names (${row.keyVariable === null ? 'none' : `$${row.keyVariable}`}) is neither in maocode's secrets nor in the keys DSH saved`,
+    `the ${row.kind} key DSH names (${row.keyVariable === null ? 'none' : `$${row.keyVariable}`}) is neither in NOTREcode's secrets nor in the keys DSH saved`,
     `Store it once: notre secrets set ${aliasOf(row)}, then re-run (or bind another alias: --secrets '{"${row.instanceId}":"secret:ALIAS"}').${subscription}`,
   )
 }
@@ -160,21 +160,21 @@ const placementFor = (row: DshAccountRow, account: string, knownSecrets: Readonl
       if (home !== null) return { _tag: 'home', kind: 'codex', profileDir: home }
       if (shadow !== null) return { _tag: 'home', kind: 'codex', profileDir: shadow, privateHome: true }
       return stayed(
-        'the row uses the default Codex home, which DSH resolves at boot and maocode never guesses',
+        'the row uses the default Codex home, which DSH resolves at boot and notrecode never guesses',
         `Sign in once in a profile of its own: ${loginSteps(account, 'codex')}.`,
       )
     }
     case 'claude':
       return home === null
         ? stayed(
-            'the row uses the default CLAUDE_CONFIG_DIR, which DSH resolves at boot and maocode never guesses',
+            'the row uses the default CLAUDE_CONFIG_DIR, which DSH resolves at boot and notrecode never guesses',
             `Sign in once in a profile of its own: ${loginSteps(account, 'claude')}.`,
           )
         : { _tag: 'home', kind: 'claude', profileDir: home }
     case 'vibe':
       return home === null
         ? stayed(
-            'the row uses the default VIBE_HOME, which DSH resolves at boot and maocode never guesses',
+            'the row uses the default VIBE_HOME, which DSH resolves at boot and notrecode never guesses',
             `Sign in once in a profile of its own: ${loginSteps(account, 'vibe')}.`,
           )
         : { _tag: 'home', kind: 'vibe', profileDir: home }
@@ -188,7 +188,7 @@ const placementFor = (row: DshAccountRow, account: string, knownSecrets: Readonl
       )
     default:
       return stayed(
-        `DSH account kind "${row.kind}" has no maocode equivalent`,
+        `DSH account kind "${row.kind}" has no notrecode equivalent`,
         'Leave the row in DSH, or open a plan row for the provider it names; nothing here is half imported.',
       )
   }
@@ -211,7 +211,10 @@ const explicitFor = (options: {
       )
     const kind = options.row.kind === 'opencode-go' ? 'opencode' : options.row.kind === 'github-copilot' ? 'copilot' : options.row.kind
     if (kind !== 'codex' && kind !== 'claude' && kind !== 'vibe' && kind !== 'opencode' && kind !== 'copilot')
-      return stayed(`DSH account kind "${options.row.kind}" has no maocode account to attach a home to`, 'Leave the row in DSH; nothing here is half imported.')
+      return stayed(
+        `DSH account kind "${options.row.kind}" has no notrecode account to attach a home to`,
+        'Leave the row in DSH; nothing here is half imported.',
+      )
     return { _tag: 'home', kind, profileDir: mapped }
   }
   const bound = options.secrets[options.row.instanceId]
@@ -366,7 +369,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
           ),
         )
       const account = yield* Schema.decodeUnknownEffect(Account)(added).pipe(
-        Effect.mapError(() => failed('accounts.add answered in an unknown shape', 'Update maocode: dsh-compat and ai-accounts disagree.')),
+        Effect.mapError(() => failed('accounts.add answered in an unknown shape', 'Update notrecode: dsh-compat and ai-accounts disagree.')),
       )
       created.set(each.row.instanceId, account.id)
     }
@@ -418,7 +421,7 @@ const importAccounts = Effect.fn('dsh accounts import')(function* (options: Impo
     counts,
     hint:
       attachable === 0
-        ? 'No DSH row names a home or an existing secret maocode can attach. Each row above says what it needs and what to run; nothing was written.'
+        ? 'No DSH row names a home or an existing secret notrecode can attach. Each row above says what it needs and what to run; nothing was written.'
         : options.apply
           ? `${counts.imported} account(s) imported from ${counts.rows} DSH row(s): \`notre accounts list\` shows them, \`notre accounts login <id>\` signs one in through its official CLI.`
           : `${attachable} DSH row(s) can be attached (${counts.home} home(s), ${counts.secret} secret(s)); nothing was written. Re-run with \`notre accounts import-from dsh --apply\` to create them.`,
@@ -494,7 +497,7 @@ const place = (input: {
       return yield* done(
         stayed(
           `the private Codex home (DSH's shadow home) ${chosen.profileDir} does not exist yet`,
-          `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; maocode never seeds a credential.`,
+          `Sign that account in with \`CODEX_HOME=${chosen.profileDir} codex login\`, or attach the home you mean with --homes; notrecode never seeds a credential.`,
         ),
       )
     return yield* done(

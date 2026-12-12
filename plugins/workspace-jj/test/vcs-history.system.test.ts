@@ -101,7 +101,7 @@ describe('vcs history', () => {
         assert.isTrue(merge.empty)
         assert.isFalse(a.empty)
         assert.isFalse(b.empty)
-        assert.strictEqual(a.author, 'Maocode Test')
+        assert.strictEqual(a.author, 'Notrecode Test')
         assert.isAbove(a.timestamp, 0)
         assert.notStrictEqual(a.changeId, a.commitId)
         assert.isTrue(a.changeId.startsWith(a.shortId))
@@ -223,7 +223,7 @@ describe('vcs history', () => {
         yield* kernel.invoke(vcsAbandon, { root, revision: copy?.changeId ?? '', confirm: true })
         assert.strictEqual((yield* read()).revisions.filter(revision => revision.description === 'b').length, 1)
 
-        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-' })
+        const gitRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-' })
         yield* initGitRepo(gitRoot)
         const refused = yield* kernel.invoke(vcsEdit, { root: gitRoot, revision: 'HEAD' }).pipe(Effect.exit)
         assert.isTrue(Exit.isFailure(refused))
@@ -241,7 +241,7 @@ describe('vcs history', () => {
         const git = yield* testGit
         const { root, jj } = yield* initRepo
         const kernel = yield* workspaceKernel()
-        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-remote-' })
+        const remote = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-remote-' })
         yield* git.text(['init', '--bare', '-b', 'main', remote], { cwd: remote })
         yield* jj.text(['git', 'remote', 'add', 'origin', remote], { cwd: root })
 
@@ -271,7 +271,7 @@ describe('vcs history', () => {
         assert.isUndefined((yield* kernel.invoke(vcsLog, { root })).revisions.find(revision => revision.description === 'described'))
 
         // A repository that is not one: the one next step names the root to pass.
-        const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-not-a-repo-' })
+        const outside = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-not-a-repo-' })
         const refused = yield* kernel.invoke(vcsLog, { root: path.join(outside) }).pipe(Effect.exit)
         assert.isTrue(Exit.isFailure(refused))
         assert.include(JSON.stringify(refused), 'VcsRepositoryNotFound')
@@ -286,7 +286,7 @@ describe('vcs history', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-history-' })
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-history-' })
         const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
         const kernel = yield* workspaceKernel()
         const commit = (message: string) => git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--allow-empty', '-m', message], { cwd: root })
@@ -371,7 +371,7 @@ describe('vcs history', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-graph-' })
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-graph-' })
         const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
         const kernel = yield* workspaceKernel()
         yield* fs.writeFileString(path.join(root, 'a.txt'), 'one\ntwo\n')

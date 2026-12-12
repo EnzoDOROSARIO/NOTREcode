@@ -20,7 +20,7 @@ describe('pictures in an external turn', () => {
           assert.include(text, 'images:image/png/70')
           assert.include(text, '[image shot.png (image/png, 70 B): attached to this message]')
           assert.notInclude(text, 'vision_look')
-          assert.isFalse(yield* fs.exists(path.join(dirs.workspace, '.tmp', 'maocode-images', run.runId)))
+          assert.isFalse(yield* fs.exists(path.join(dirs.workspace, '.tmp', 'notrecode-images', run.runId)))
         }),
       ),
     spawns(1),

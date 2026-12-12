@@ -40,7 +40,7 @@ describe('apps/tui/bench: the iroh native addon stays out of the TUI bundle', ()
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-iroh-external-' })
+        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-iroh-external-' })
         const dist = path.join(work, 'dist')
 
         // pnpm installs the host's iroh prebuild, so a bundler that resolves `require('@number0/iroh-…')` hits its

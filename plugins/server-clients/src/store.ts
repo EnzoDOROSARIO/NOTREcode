@@ -58,7 +58,7 @@ const migrations: ReadonlyArray<Migration> = [
   },
   {
     id: '003-server-client-platform',
-    // The device list names a browser after its platform ("maocode web on Mac"); a closed session must keep it.
+    // The device list names a browser after its platform ("NOTREcode web on Mac"); a closed session must keep it.
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql => Effect.asVoid(sql`ALTER TABLE server_client_sessions ADD COLUMN client_platform TEXT`)),
   },
   {

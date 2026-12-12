@@ -46,7 +46,7 @@
     "@maocode/agent-loop": "workspace:*",
     "@maocode/transport": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "plugin-manager",
     "cli": [
       {

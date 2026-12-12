@@ -105,7 +105,7 @@ describe('Settings › Sign-out timer on an installation with an idle window', (
   it.effect('the command turns `web.sessions` into the hours and the last call this browser made', () =>
     Effect.gen(function* () {
       globalThis.localStorage?.setItem(
-        'maocode.session',
+        'notrecode.session',
         JSON.stringify({ token: 'mws-token', sessionId: current, participant: { id: 'alice', kind: 'human' }, expiresAt: start + 30 * day }),
       )
       const answered = connection([idling()])

@@ -24,7 +24,7 @@ describe('a page whose server keeps refusing its contracts', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-build-skew-offers-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-build-skew-offers-' })
         const dist = path.join(root, 'dist')
         yield* Effect.promise(() =>
           build({

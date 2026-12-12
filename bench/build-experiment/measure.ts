@@ -72,7 +72,7 @@ const program = Effect.gen(function* () {
   const repo = path.resolve(here, '../..')
   const dist = path.join(here, 'dist')
   const node = (yield* Host).execPath
-  const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-build-bench-' })
+  const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-build-bench-' })
   const home = path.join(work, 'home')
   const project = path.join(work, 'project')
   yield* fs.makeDirectory(project, { recursive: true })

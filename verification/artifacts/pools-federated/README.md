@@ -71,13 +71,13 @@ Both runs passed both tests and then failed at
 ```
 1 process(es) survived this test run, still naming a test temporary home this run deleted:
   1737433  …/node ~/wt/gj13-stale-reply/plugins/fleet/src/worker-main.ts --url ws://127.0.0.1:41451
-           --id process-1 --home /tmp/maocode-fleet-workers-3CPHdk/process-1
+           --id process-1 --home /tmp/notrecode-fleet-workers-3CPHdk/process-1
 ```
 
-(run 18: pid 1729169, `~/wt/gj13-stale-reply/…`, home `/tmp/maocode-fleet-workers-cJHolJ/process-1`.)
+(run 18: pid 1729169, `~/wt/gj13-stale-reply/…`, home `/tmp/notrecode-fleet-workers-cJHolJ/process-1`.)
 
 The pid is a fleet worker started from the `gj13-stale-reply` workspace — another executor's run — whose
-`maocode-fleet-workers-*` home that run had already removed. It is not a child of this test: `federated.test.ts`
+`notrecode-fleet-workers-*` home that run had already removed. It is not a child of this test: `federated.test.ts`
 starts two installations in-process and no fleet worker. The teardown excuses pids it saw before the run started
 (`known.pids`) and homes younger than a 60 s grace
 ([global.ts:20](../../../tooling/test-leaks/global.ts)), but a process another worktree's concurrent run starts

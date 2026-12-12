@@ -11,7 +11,7 @@ interface SourceContext {
 }
 
 interface SourceDescription {
-  /** One line a human reads in `triggers.list` (`every 30 minutes`, `PR astahmer/maocode#12`). */
+  /** One line a human reads in `triggers.list` (`every 30 minutes`, `PR astahmer/notrecode#12`). */
   readonly summary: string
   /** One-shot sources disable their trigger after the first fire unless the trigger says otherwise. */
   readonly once?: boolean

@@ -10,7 +10,7 @@ import { WorkstreamBoard, WorkstreamFilters, WorkstreamMarkdown, type WorkFile }
 
 const hour = 3_600_000
 const now = Date.UTC(2026, 11, 7, 12, 0, 0)
-const project = '/dev/maocode'
+const project = '/dev/notrecode'
 
 const parse = (path: string, text: string): WorkFile => {
   const file = WorkstreamMarkdown.parse({ path, text })
@@ -105,7 +105,7 @@ describe('WorkstreamFilters', () => {
     ])
     assert.deepStrictEqual(ids(compute({ workstream: 'Asks' }).rows), ids(compute({ workstream: 'ws000002' }).rows), 'a workstream title narrows like its id')
     assert.deepStrictEqual(ids(compute({ plan: 'pn000001' }).rows), ['tm000001', 'tm000002', 'tm000003', 'tm000004', 'tm000005', 'tm000006', 'tm000007'])
-    assert.strictEqual(ids(compute({ project: 'maocode' }).rows).length, 15, 'the project name narrows like its root')
+    assert.strictEqual(ids(compute({ project: 'notrecode' }).rows).length, 15, 'the project name narrows like its root')
     assert.deepStrictEqual(ids(compute({ project: '/elsewhere' }).rows), [])
     assert.deepStrictEqual(ids(compute({ query: 'built ask' }).rows), ['ak000003'], 'the query reads the title, the id and the crumbs')
     assert.deepStrictEqual(ids(compute({ query: 'ak000004' }).rows), ['ak000004'], 'an id is a query')
@@ -159,10 +159,10 @@ describe('WorkstreamFilters', () => {
       query: 'finder',
       limit: 5,
     })
-    assert.deepStrictEqual(WorkstreamFilters.parse('workstream:ws000002 plan:pn000001 project:maocode'), {
+    assert.deepStrictEqual(WorkstreamFilters.parse('workstream:ws000002 plan:pn000001 project:notrecode'), {
       workstream: 'ws000002',
       plan: 'pn000001',
-      project: 'maocode',
+      project: 'notrecode',
     })
     assert.deepStrictEqual(WorkstreamFilters.parse('diffs flat or folder tree'), { query: 'diffs flat or folder tree' })
     assert.deepStrictEqual(WorkstreamFilters.parse(''), {}, 'an empty filter narrows nothing')

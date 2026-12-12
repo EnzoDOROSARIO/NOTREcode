@@ -9,5 +9,5 @@ error: :443 already serves http://127.0.0.1:3443
 hint: Retry with --https-port 8444, or remove that entry with `tailscale serve --https=443 off` if it is yours.
 
 $ notre tailscale serve stop --https-port 443
-error: :443 serves http://127.0.0.1:3443, not this maocode, so it was left alone
+error: :443 serves http://127.0.0.1:3443, not this notrecode, so it was left alone
 hint: Remove it yourself if it is yours: `tailscale serve --https=443 off`.

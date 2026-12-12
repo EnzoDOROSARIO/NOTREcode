@@ -42,20 +42,20 @@ import { rankSessions, snippetOf } from './rank.ts'
 import { type Candidate, defaultRoots, type FileSource, makeDiscovery, profileRoots } from './sources.ts'
 import { type IndexedSession, makeStore, migrations, queryWords } from './store.ts'
 
-const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', dsh: 'DSH', maocode: 'maocode threads' } satisfies Readonly<
+const labels = { claude: 'Claude Code', codex: 'Codex', opencode: 'opencode', pi: 'pi', dsh: 'DSH', notrecode: 'notrecode threads' } satisfies Readonly<
   Record<SessionSource, string>
 >
 
 /** No candidates: what the thread source contributes when the threads contract is absent. */
 const noCandidates: ReadonlyArray<Candidate> = []
 
-/** Only maocode's own threads are indexed until the user enables another tool's source. */
-const enabledByDefault = (source: SessionSource) => source === 'maocode'
+/** Only notrecode's own threads are indexed until the user enables another tool's source. */
+const enabledByDefault = (source: SessionSource) => source === 'notrecode'
 
 const Account = Schema.Struct({ kind: Schema.String, host: Schema.String, profileDir: Schema.NullOr(Schema.String) })
 const decodeAccounts = Schema.decodeUnknownEffect(Schema.Array(Account))
 
-const isFileSource = (source: SessionSource): source is FileSource => source !== 'maocode'
+const isFileSource = (source: SessionSource): source is FileSource => source !== 'notrecode'
 
 const toolText = (part: MessagePart) => {
   if (part._tag !== 'ToolResult') return ''
@@ -63,7 +63,7 @@ const toolText = (part: MessagePart) => {
   return output.length <= 8_000 ? output : output.slice(0, 8_000)
 }
 
-/** A maocode thread as an archived session: human text is the user's, everything else the assistant's, tool results tool output. */
+/** A notrecode thread as an archived session: human text is the user's, everything else the assistant's, tool results tool output. */
 const threadSession = (
   thread: { readonly id: string; readonly title: string; readonly createdAt: number; readonly updatedAt: number },
   messages: ReadonlyArray<Message>,
@@ -89,7 +89,7 @@ const threadSession = (
 
 /**
  * The searchable archive of agent sessions: Claude Code, Codex, opencode and pi session files (read only, per account
- * profile too) and maocode's own threads, in one SQLite FTS5 index rebuilt from the raw files. Setup needs the
+ * profile too) and notrecode's own threads, in one SQLite FTS5 index rebuilt from the raw files. Setup needs the
  * `SqlClient`, `FileSystem` and `Path` the entry point provides.
  */
 export const sessionsPlugin = (options: SessionsSettings = {}) =>
@@ -156,7 +156,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           return status
         })
 
-      /** maocode threads, newest first, through the threads contract (never its tables). */
+      /** notrecode threads, newest first, through the threads contract (never its tables). */
       const threadCandidates = Effect.gen(function* () {
         const kernel = yield* Kernel
         if (Option.isNone(yield* Effect.option(kernel.operation(threadsList.id)))) return noCandidates
@@ -169,7 +169,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           )
           for (const thread of page.threads)
             candidates.push({
-              path: `maocode:${thread.id}`,
+              path: `notrecode:${thread.id}`,
               fingerprint: String(thread.updatedAt),
               modifiedAt: thread.updatedAt,
               load: Effect.map(threadMessages(kernel, thread.id), messages => threadSession(thread, messages)),
@@ -306,9 +306,9 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         Effect.gen(function* () {
           const summary = yield* store.summary(id)
           if (summary === undefined) return yield* notFound(id)
-          if (summary.source === 'maocode') {
+          if (summary.source === 'notrecode') {
             const kernel = yield* Kernel
-            const threadId = id.slice('maocode:'.length)
+            const threadId = id.slice('notrecode:'.length)
             const messages = yield* threadMessages(kernel, threadId).pipe(Effect.mapError(() => notFound(id)))
             return {
               summary,
@@ -337,22 +337,22 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         })
 
       /**
-       * Whether a pass would change the maocode rows: a thread the archive does not hold, or one whose fingerprint moved.
+       * Whether a pass would change the NOTREcode rows: a thread the archive does not hold, or one whose fingerprint moved.
        * It is the pass's own comparison (`indexSource`), read without writing, so the answer is exact rather than a guess
        * from timestamps (a renamed thread keeps the time it was created).
        */
       const threadsBehind = Effect.gen(function* () {
         const candidates = yield* threadCandidates.pipe(Effect.orElseSucceed((): ReadonlyArray<Candidate> => []))
         if (candidates.length === 0) return false
-        const known = new Map((yield* store.files('maocode')).map(row => [row.path, row.fingerprint]))
+        const known = new Map((yield* store.files('notrecode')).map(row => [row.path, row.fingerprint]))
         return candidates.some(candidate => known.get(candidate.path) !== candidate.fingerprint)
       })
 
       /**
-       * A query answers from the index. A miss on an archive behind on maocode threads reads what changed in those
+       * A query answers from the index. A miss on an archive behind on NOTREcode threads reads what changed in those
        * threads first, then answers the same query again (daily-driver report 2026-12-08, M1): a thread made a minute
        * ago is found without the person knowing `sessions.index`, and a second miss costs nothing, since the pass just
-       * ran. It reads only maocode's own threads, never another tool's session files, and never rebuilds the archive.
+       * ran. It reads only notrecode's own threads, never another tool's session files, and never rebuilds the archive.
        */
       const searchSessions = (input: typeof sessionsSearch.input.Type) =>
         Effect.gen(function* () {
@@ -360,12 +360,12 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const answer = () => lanes.interactive(matchesFor(words, input.source, input.limit)).pipe(Effect.withSpan('sessions search'))
           const first = yield* answer()
           if (first.hits.length > 0) return first
-          // A pass over maocode's threads cannot make another tool's session appear.
-          if (input.source !== undefined && input.source !== 'maocode') return first
+          // A pass over notrecode's threads cannot make another tool's session appear.
+          if (input.source !== undefined && input.source !== 'notrecode') return first
           if (!(yield* lanes.interactive(threadsBehind))) return first
           const failed: Array<IndexReport['failed'][number]> = []
           const report = { scanned: 0, indexed: 0, unchanged: 0, removed: 0, unsupported: 0, failed }
-          yield* lanes.bulk(indexSource('maocode', report))
+          yield* lanes.bulk(indexSource('notrecode', report))
           return yield* answer()
         })
 
@@ -374,8 +374,8 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           const kernel = yield* Kernel
           const caller = yield* CurrentInvocation
           const { summary, parsed } = yield* loadSession(input.id)
-          if (summary.source === 'maocode')
-            return yield* new SessionImportUnsupported({ id: input.id, hint: 'It is already a maocode thread: open it, or fork it with threads.fork.' })
+          if (summary.source === 'notrecode')
+            return yield* new SessionImportUnsupported({ id: input.id, hint: 'It is already a notrecode thread: open it, or fork it with threads.fork.' })
           // DSH's projection cache holds an outline of each turn, not the conversation: importing it would make a thread
           // that looks complete and is not.
           if (summary.source === 'dsh')
@@ -488,15 +488,15 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
         }).pipe(Effect.withSpan('sessions import recent', { attributes: { limit: input.limit ?? 3 } }))
 
       /**
-       * A maocode thread in the archive as soon as it exists (daily-driver report 2026-12-08, M1): created or renamed,
+       * A notrecode thread in the archive as soon as it exists (daily-driver report 2026-12-08, M1): created or renamed,
        * its row and title are searchable at once, without a person having to know `notre sessions index` for a thread they
        * made a minute ago. The fingerprint is a marker no index pass computes, so the next pass reads the conversation in
        * rather than trusting a title-only row. A source a person turned off stays out of the index.
        */
       const indexThread = (thread: { readonly id: string; readonly title: string; readonly createdAt: number; readonly updatedAt: number }, renamed: boolean) =>
         Effect.gen(function* () {
-          if (!(yield* enabledOf)('maocode')) return
-          const key = `maocode:${thread.id}`
+          if (!(yield* enabledOf)('notrecode')) return
+          const key = `notrecode:${thread.id}`
           const at = yield* Clock.currentTimeMillis
           const row = {
             key,
@@ -539,7 +539,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
               event._tag === 'Succeeded'
                 ? store
                     .remove(
-                      event.output.purged.map(id => `maocode:${id}`),
+                      event.output.purged.map(id => `notrecode:${id}`),
                       fts,
                     )
                     .pipe(Effect.catchTag('SessionsStorageFailure', error => Effect.logWarning(`sessions: the archive kept a purged thread: ${error.message}`)))
@@ -553,7 +553,7 @@ export const sessionsPlugin = (options: SessionsSettings = {}) =>
           run: () =>
             Effect.gen(function* () {
               const sources = yield* Effect.forEach(sessionSources, statusOf)
-              const external = sources.filter(source => source.source !== 'maocode')
+              const external = sources.filter(source => source.source !== 'notrecode')
               return {
                 sources,
                 enabledExternal: external.filter(source => source.enabled).length,

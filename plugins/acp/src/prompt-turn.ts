@@ -25,7 +25,7 @@ const TextInput = Schema.Struct({ command: Schema.optionalKey(Schema.String), pa
 const decodeTextInput = Schema.decodeUnknownOption(TextInput)
 const decodePermission = Schema.decodeUnknownEffect(RequestPermissionResponse)
 
-/** ACP tool kinds: the icon and UI treatment an editor picks. `kindOf` maps a maocode operation id to one. */
+/** ACP tool kinds: the icon and UI treatment an editor picks. `kindOf` maps a notrecode operation id to one. */
 const kindOf = (operationId: string): ToolKind => {
   if (operationId === 'fs.read' || operationId === 'fs.list' || operationId === 'fs.glob') return 'read'
   if (operationId === 'fs.grep' || operationId.endsWith('.search')) return 'search'
@@ -66,7 +66,7 @@ const updateOf = (event: AgentEvent): SessionUpdate | undefined => {
   }
 }
 
-/** How maocode's progress maps onto ACP: the tool kind and title a `tool_call` carries, and the update a delta becomes. */
+/** How notrecode's progress maps onto ACP: the tool kind and title a `tool_call` carries, and the update a delta becomes. */
 export const acpProgress = { kindOf, titleOf, updateOf }
 
 /** ACP's stop reason for a finished run: a cancelled run always reports `cancelled`, whatever the loop signalled. */
@@ -187,7 +187,7 @@ const settle = (options: AcpPromptOptions, runId: string, lastToolCall: Ref.Ref<
   })
 
 /**
- * One ACP prompt as one maocode turn: subscribe to the thread's live events first (so no delta is lost), post the
+ * One ACP prompt as one notrecode turn: subscribe to the thread's live events first (so no delta is lost), post the
  * message, start the native loop without blocking (`wait: false`, so `session/cancel` can interrupt it), follow the run
  * until it rests while asking the editor for each approval, then report the ACP stop reason.
  */

@@ -28,7 +28,7 @@ const titleOf = (note: Note) => {
 const intro = [
   '# Research',
   '',
-  'Long-form research notes: what other software does, with sources, and what it means for maocode. A note is evidence,',
+  'Long-form research notes: what other software does, with sources, and what it means for notrecode. A note is evidence,',
   'not a decision: decisions go to a status-tagged row in `plans/*.md`, adopt / adapt / reject verdicts to',
   '[plans/15-inspiration.md](../../plans/15-inspiration.md), and reusable rules to `.agents/skills/`. Name a note',
   '`<topic>-<yyyy-mm-dd>.md` and start it with a `# ` heading that says the question it answers; sources are cited as',

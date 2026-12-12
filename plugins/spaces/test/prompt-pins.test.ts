@@ -25,7 +25,7 @@ const withSetupServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plug
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-spaces-pins-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-spaces-pins-' })
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
@@ -97,13 +97,13 @@ describe('spaces: pins for a thread with no workspace', () => {
           assert.include(context.system, 'rollback with the blue switch', 'an inline pin carries the page body')
           assert.include(
             context.instructions,
-            `maocode:spaces/${pinned.id}`,
+            `notrecode:spaces/${pinned.id}`,
             'the documents list names the pinned document: instructions.resolve answered in the thread',
           )
 
           const without = yield* kernel.invoke(agentContext, { threadId: other.id })
           assert.notInclude(without.system, 'Pages pinned into this thread', 'another thread carries none of it')
-          assert.notInclude(without.instructions, `maocode:spaces/${other.id}`, 'and no document of its own')
+          assert.notInclude(without.instructions, `notrecode:spaces/${other.id}`, 'and no document of its own')
         }),
       )
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

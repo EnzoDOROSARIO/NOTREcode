@@ -6,7 +6,7 @@ import { keychainBackend } from '../src/keychain.ts'
 /**
  * The macOS keychain, live: the SEC1 / V359 row of the verification ledger, which no CI runner covers because the macOS
  * runners are GitHub's and none of them unlocks a login keychain. Opt-in (`NOTRECODE_VERIFY_KEYCHAIN=1`), because this
- * writes real items to this person's keychain: two uniquely named, disposable ones under a `maocode-verify-<hex>`
+ * writes real items to this person's keychain: two uniquely named, disposable ones under a `notrecode-verify-<hex>`
  * service, which the finalizer deletes whatever happened. The fixture test (`keychain.test.ts`) runs the same store
  * under `NOTRECODE_TEST_KEYCHAIN=1`; this one proves the store's promise that an item is read, and removed, alone.
  */
@@ -31,11 +31,11 @@ describe.skipIf(absent)('the macOS keychain, live', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       // A scratch home for the names index only: the items themselves live in the login keychain.
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-keychain-live-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-keychain-live-' })
       // `verify`, not `test`: this run proves the store. The hex suffix is this run's, so neither the service nor an
       // alias can match an item an earlier run left behind, nor one this person ever stored.
       const unique = globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)
-      const namespace = `maocode-verify-${unique}`
+      const namespace = `notrecode-verify-${unique}`
       const alias = `L17_${unique}`
       const sibling = `L17_${unique}_sibling`
       const backend = yield* keychainBackend({ home, namespace })

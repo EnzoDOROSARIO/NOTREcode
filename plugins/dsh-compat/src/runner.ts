@@ -1,6 +1,6 @@
 /**
- * The child program that runs one DSH/Cordis plugin, unmodified, for maocode. It embeds the plugin's own copy of real
- * Cordis (`@deepseek-ai/cordis` from the plugin's `node_modules`), provides the Cordis services maocode can stand in for
+ * The child program that runs one DSH/Cordis plugin, unmodified, for notrecode. It embeds the plugin's own copy of real
+ * Cordis (`@deepseek-ai/cordis` from the plugin's `node_modules`), provides the Cordis services notrecode can stand in for
  * (`tools`, `settings`, `connection`, `commands`, `systemPrompt`), applies the plugin, and then speaks the language
  * host's JSON-lines protocol 1 (`@maocode/language-host`): its tools become operations, its tool guards `admit`
  * contributions, its events `events.publish` callbacks. The language host spawns it confined (Seatbelt on macOS, empty
@@ -93,7 +93,7 @@ const toJson = (value: unknown): Json => {
   if (value === undefined) return null
   try {
     const text = JSON.stringify(value)
-    // oxlint-disable-next-line maocode/no-direct-json-parse -- a round trip, not a decode: this child imports no modules (it starts before any runtime).
+    // oxlint-disable-next-line notrecode/no-direct-json-parse -- a round trip, not a decode: this child imports no modules (it starts before any runtime).
     return text === undefined ? null : JSON.parse(text)
   } catch {
     return String(value)
@@ -342,7 +342,7 @@ if (describing) {
 if (loaded.state !== 'active') {
   console.error(
     loaded.state === 'waiting' && 'missing' in loaded && loaded.missing.length > 0
-      ? `${spec.package.name} needs Cordis services maocode does not provide: ${loaded.missing.join(', ')}`
+      ? `${spec.package.name} needs Cordis services notrecode does not provide: ${loaded.missing.join(', ')}`
       : `${spec.package.name} did not activate: ${loaded.error ?? loaded.state}`,
   )
   process.exit(3)
@@ -436,7 +436,7 @@ process.stdin.on('data', (chunk: string) => {
     buffered = buffered.slice(newline + 1)
     newline = buffered.indexOf('\n')
     if (line.trim() === '') continue
-    // oxlint-disable-next-line maocode/no-direct-json-parse -- this child imports no modules (it starts before any runtime), so no Schema exists here.
+    // oxlint-disable-next-line notrecode/no-direct-json-parse -- this child imports no modules (it starts before any runtime), so no Schema exists here.
     const frame = JSON.parse(line)
     if (frame.t === 'invoke') void onInvoke(frame)
     else if (frame.t === 'cancel') controllers.get(frame.id)?.abort()

@@ -44,7 +44,7 @@ describe('notre web requests across processes', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const script = yield* path.fromFileUrl(main)
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-requests-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-requests-' })
         const home = path.join(root, 'home')
         const elsewhere = path.join(root, 'elsewhere')
         yield* fs.makeDirectory(home, { recursive: true })

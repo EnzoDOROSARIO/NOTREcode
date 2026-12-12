@@ -20,7 +20,7 @@ runs.
 ## Keeping the worker awake
 
 A shard can outlast its worker's idle timer, and a machine that suspends mid-shard loses the run. So `worker.sh` runs the
-shard under the sleep inhibitor the host already has: `systemd-inhibit --what=sleep:idle --why="maocode test shard"` on
+shard under the sleep inhibitor the host already has: `systemd-inhibit --what=sleep:idle --why="notrecode test shard"` on
 Linux, `caffeinate -i` on macOS. The hold is the shard's own process — no timer, no watched pid — so it ends when the
 shard does, and the cancel that kills the shard's process group takes the inhibitor with it; nothing is ever hunted down
 by name afterwards. A host with neither tool runs the shard directly, and the shard's stderr carries one `[remote]` line

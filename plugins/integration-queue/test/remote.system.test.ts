@@ -12,9 +12,9 @@ import { asThread, boot, collect, database, initRepo, jj, platform, preparedThre
  * landed commit, and that a landing on top of a remote that moved rewrites nothing by force.
  */
 const gitEnvironment = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -38,7 +38,7 @@ const repoWithRemote = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const { root, command } = yield* initRepo
-  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-remote-' }), 'remote.git')
+  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
@@ -89,7 +89,7 @@ const movesRemoteDuringGate = (input: { readonly marker: string; readonly checko
       'test -e "$1" && exit 0',
       'printf "blocked\\n" > "$2/blocked"',
       'git -C "$2" add blocked',
-      'git -C "$2" -c user.name="Maocode Test" -c user.email="test@maocode.local" commit -m "competing change"',
+      'git -C "$2" -c user.name="Notrecode Test" -c user.email="test@maocode.local" commit -m "competing change"',
       'git -C "$2" push origin HEAD:main',
       ': > "$1"',
     ].join('\n'),
@@ -200,7 +200,7 @@ describe('integration queue (remote base)', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Another person pushed to the base after this project last fetched: the landing has to go on top of that.
-        const other = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-other-' }), 'other')
+        const other = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-other-' }), 'other')
         yield* git(['clone', '--branch', 'main', remote, other], root)
         yield* fs.writeFileString(path.join(other, 'other.txt'), 'other\n')
         yield* git(['add', 'other.txt'], other)
@@ -231,9 +231,9 @@ describe('integration queue (remote base)', () => {
         const path = yield* Path.Path
         // A second checkout of the remote pushes a competing change while the gate is green: the stack the gate accepted
         // is then stacked on a base that no longer exists, so publishing it would land a tree nobody checked.
-        const competing = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-competing-' }), 'competing')
+        const competing = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-competing-' }), 'competing')
         yield* git(['clone', '--branch', 'main', remote, competing], root)
-        const marker = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-marker-' }), 'moved-once')
+        const marker = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-marker-' }), 'moved-once')
         const kernel = yield* boot({
           filename: yield* database,
           remote: { name: 'origin' },

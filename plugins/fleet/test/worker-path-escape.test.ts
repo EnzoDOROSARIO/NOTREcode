@@ -16,7 +16,7 @@ describe('workspace worker manifest paths', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const digest = yield* Digest.Digest
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-home-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-home-' })
       const worker = yield* makeWorkspaceWorker({ homeDirectory: home })
       const hash = yield* digest.digestHex(Digest.sha256, content)
       yield* worker.stageState({ workspaceId: 'escape', epoch: 1, manifest: [{ path: '../x', hash, size: content.length }] })
@@ -40,7 +40,7 @@ describe('workspace worker manifest paths', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const digest = yield* Digest.Digest
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-home-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-home-' })
       const worker = yield* makeWorkspaceWorker({ homeDirectory: home })
       const hash = yield* digest.digestHex(Digest.sha256, content)
       yield* worker.stageState({ workspaceId: 'inside', epoch: 1, manifest: [{ path: 'src/a.ts', hash, size: content.length }] })

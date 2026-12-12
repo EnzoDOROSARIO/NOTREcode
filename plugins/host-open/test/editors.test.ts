@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { detectEditors } from '../src/detect.ts'
 
 /**
- * `host.editors`: the editors installed on the machine maocode runs on. Detection is server-side and reads the filesystem
+ * `host.editors`: the editors installed on the machine notrecode runs on. Detection is server-side and reads the filesystem
  * only (no spawn, no `which`): a scratch `PATH` of stub programs is the whole search space, so the answer is exactly
  * what the test wrote and no editor installed on this Mac leaks in.
  */

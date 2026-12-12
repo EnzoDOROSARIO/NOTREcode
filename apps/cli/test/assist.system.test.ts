@@ -35,7 +35,7 @@ const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
     for (const [key, value] of [
       ['relay.enabled', 'true'],
       ['relay.url', relay.wsUrl],
-      ['relay.appUrl', 'https://app.maocode.test/'],
+      ['relay.appUrl', 'https://app.notrecode.test/'],
     ] as const) {
       const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])
       if (!result.success) throw new Error(`notre config set ${key} failed: ${result.output}`)
@@ -245,7 +245,7 @@ describe('notre assist: the helper’s session for a machine with nothing instal
     'notre assist mcp lists exactly the granted operations, runs a read on the host, and turns the host’s refusal into an MCP error',
     () =>
       Effect.gen(function* () {
-        // A host with maocode installed runs `get-help --join` itself: no --temporary-home, so it keeps its own home.
+        // A host with NOTREcode installed runs `get-help --join` itself: no --temporary-home, so it keeps its own home.
         const opened = yield* openSession('files', { temporaryHome: false })
         yield* opened.helped.send('y')
         yield* awaitStatus(opened.helped, 'session live for alex')

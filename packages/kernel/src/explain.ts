@@ -65,6 +65,6 @@ const defaultDecisionRing = 256
  * Runtime decision records (guard verdicts). The default keeps the last 256 in a process-wide ring (`recent`), so a
  * denial is inspectable without a plugin; a plugin (observability) or a test provides a durable sink.
  */
-export const DecisionLog = Context.Reference<DecisionLogShape>('maocode/DecisionLog', {
+export const DecisionLog = Context.Reference<DecisionLogShape>('notrecode/DecisionLog', {
   defaultValue: () => makeDecisionRing(defaultDecisionRing),
 })

@@ -17,7 +17,7 @@ export const WorkstreamOptions = Schema.Struct({
 export type WorkstreamOptions = typeof WorkstreamOptions.Type
 
 const Root = Schema.optionalKey(
-  Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Absolute path of the jj repository; defaults to the project maocode runs in.' }),
+  Schema.Trimmed.check(Schema.isNonEmpty()).annotate({ description: 'Absolute path of the jj repository; defaults to the project notrecode runs in.' }),
 )
 const Revision = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(200))
 const ThreadId = Schema.optionalKey(
@@ -464,7 +464,7 @@ export const workstreamBoard = defineOperation({
     roots: Schema.optionalKey(
       Schema.Array(Schema.NonEmptyString)
         .check(Schema.isMaxLength(50))
-        .annotate({ description: 'Absolute repository roots to read; default every known project, else the project maocode runs in.' }),
+        .annotate({ description: 'Absolute repository roots to read; default every known project, else the project notrecode runs in.' }),
     ),
     threadId: Schema.optionalKey(
       Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({

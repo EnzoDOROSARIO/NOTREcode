@@ -77,7 +77,7 @@ export interface EventBusShape {
   readonly subscribe: <A>(topic: EventTopic<A>, options?: SubscribeOptions) => Effect.Effect<Stream.Stream<Delivery<A>>, never, Scope.Scope>
 }
 
-export class EventBus extends Context.Service<EventBus, EventBusShape>()('maocode/events-bus/EventBus') {}
+export class EventBus extends Context.Service<EventBus, EventBusShape>()('notrecode/events-bus/EventBus') {}
 
 const defaultCapacity = 1_024
 const defaultBatchSize = 256

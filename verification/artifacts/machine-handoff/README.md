@@ -68,7 +68,7 @@ the change.
   not in this worktree. Run it once those waves land: the first thing to check is the field names, which are listed once
   each in `field(...)`/`cursorsOf(...)` in the test (`phase`/`state`, `cursor`/`cursors`/`highWater`, `transfer`/
   `bytes`, `checkpoint`/`checkpointRef`, `targetBusy`/`busy`, `pendingCleanup`/`cleanup`), and the `pgrep` proof assumes
-  the restored workspace lives under `~/.maocode-handoff/home/workspaces`.
+  the restored workspace lives under `~/.notrecode-handoff/home/workspaces`.
 - **A parked approval is carried, not exercised.** The journey proves the thread and its cursor survive; creating a real
   approval-parked run needs the durable-run seam of its own order, so the gate judges the record's approval facts rather
   than opening one.

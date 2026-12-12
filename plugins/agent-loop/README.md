@@ -1,6 +1,6 @@
 # @maocode/agent-loop
 
-The native agent loop: the first implementation of the `agent.run` contract ([plans/09-decisions.md](../../plans/09-decisions.md), "Agent runtimes"). A turn is a durable run of kind `agent.turn` (`@maocode/runs`): it builds the prompt from the thread, the workspace instructions and the agent's system prompt, streams `models.invoke`, runs the model's tool calls as kernel operations, and repeats until the model stops. Every model call and every tool call is a journaled activity, so a crash resumes without re-running committed tool calls. There was no PoC; behavior follows opencode's session prompt loop and compaction and dshfiles' `context-compaction`, reimplemented against maocode contracts.
+The native agent loop: the first implementation of the `agent.run` contract ([plans/09-decisions.md](../../plans/09-decisions.md), "Agent runtimes"). A turn is a durable run of kind `agent.turn` (`@maocode/runs`): it builds the prompt from the thread, the workspace instructions and the agent's system prompt, streams `models.invoke`, runs the model's tool calls as kernel operations, and repeats until the model stops. Every model call and every tool call is a journaled activity, so a crash resumes without re-running committed tool calls. There was no PoC; behavior follows opencode's session prompt loop and compaction and dshfiles' `context-compaction`, reimplemented against notrecode contracts.
 
 ## What it provides
 

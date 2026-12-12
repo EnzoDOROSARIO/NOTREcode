@@ -907,7 +907,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       document,
       replaced: true,
       diff: yield* diffRows(resolved, null),
-      hint: name === input.name ? 'Saved; a running maocode applies it on its next read.' : `Renamed ${input.name} to ${name}; every choice of it follows.`,
+      hint: name === input.name ? 'Saved; a running notrecode applies it on its next read.' : `Renamed ${input.name} to ${name}; every choice of it follows.`,
     }
     return result
   })

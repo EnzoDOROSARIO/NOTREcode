@@ -241,7 +241,7 @@ describe('web: a portal through two installations', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-portal-two-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-portal-two-' })
         const socket = yield* Socket.WebSocketConstructor
         const relay = yield* serveRelay({})
         const owner = yield* ownerInstallation({ relay, filename: path.join(scratch, 'owner.sqlite') })

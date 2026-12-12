@@ -187,7 +187,7 @@ export const questionsAsk = defineOperation({
  * that must not act before the question is readable (a CLI turn parks its run, and the card reads the question once)
  * provides it around the call; the default, for every other caller, does nothing.
  */
-export const QuestionStored = Context.Reference<(question: Question) => Effect.Effect<void>>('maocode/agent-loop/QuestionStored', {
+export const QuestionStored = Context.Reference<(question: Question) => Effect.Effect<void>>('notrecode/agent-loop/QuestionStored', {
   defaultValue: () => () => Effect.void,
 })
 

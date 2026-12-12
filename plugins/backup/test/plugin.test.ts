@@ -9,7 +9,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backup-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backup-' })
   return { home: path.join(root, 'home') }
 })
 

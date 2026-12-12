@@ -27,7 +27,7 @@ const Plugins = Schema.Array(Schema.Struct({ id: Schema.String, status: Schema.S
 /** The plugins a fresh installation leaves off: the session turns every one on, so the launcher lists every view. */
 const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panels-look-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-look-' })
   const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })

@@ -541,7 +541,7 @@ const claudePermissionMode = (fullAccess: boolean, asks: 'all' | 'commands' | nu
   fullAccess ? 'bypassPermissions' : asks == null ? 'dontAsk' : askingModes[asks]
 
 /**
- * The folders a person added to maocode, as Claude Code's own read scope: its tools start confined to the thread's working
+ * The folders a person added to NOTREcode, as Claude Code's own read scope: its tools start confined to the thread's working
  * directory, so a sibling project the person added was refused even for a read (`claude --help`: "Additional directories
  * to allow tool use"). One flag, because `--add-dir` takes the whole list after it (`<directories...>`). Only in a mode
  * where an edit still asks (`default`) or is refused (`dontAsk`): with `acceptEdits`, `bypassPermissions` or an auto-edit
@@ -625,7 +625,7 @@ const claudePermissionPrompt: ExternalPermissionPrompt = {
       response: {
         subtype: 'success',
         request_id: asked.id,
-        response: allowed ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The person declined this call in maocode.' },
+        response: allowed ? { behavior: 'allow', updatedInput: asked.input } : { behavior: 'deny', message: 'The person declined this call in notrecode.' },
       },
     })}\n`,
   turnEnds: () => {

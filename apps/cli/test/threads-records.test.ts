@@ -182,7 +182,7 @@ describe('notre threads: search, export/import, archive and purge', () => {
         assert.isTrue(exported.success, exported.output)
         // SAFETY: `notre threads export` prints the versioned document the assertions below check field by field.
         const document = JSON.parse(exported.stdout) as { format: string; version: number; messages: ReadonlyArray<unknown> }
-        assert.strictEqual(document.format, 'maocode.threads.export')
+        assert.strictEqual(document.format, 'notrecode.threads.export')
         assert.strictEqual(document.version, 1)
         assert.lengthOf(document.messages, 2, 'the document holds every message in seq order')
 

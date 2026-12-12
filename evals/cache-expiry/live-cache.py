@@ -1,9 +1,9 @@
-"""Measured cache hits on the real OpenCode Go gateway, for the two request shapes maocode's idle strategies send.
+"""Measured cache hits on the real OpenCode Go gateway, for the two request shapes notrecode's idle strategies send.
 
 For each case (a real DSH thread with its real transcript):
   full      the thread's system prompt and transcript, then the next question            -> expects a cache write
   summary   the same bytes, then the summarizer brief as the last user turn             -> the prefix-reusing summary
-  own       the summarizer's OWN system prompt and one user turn holding the transcript -> the shape maocode had
+  own       the summarizer's OWN system prompt and one user turn holding the transcript -> the shape notrecode had
   ping      `full` again after --ping-after seconds, max_tokens 1                      -> keep-warm
   altered   `full` with one changed character in the system prompt                      -> the falsifying control
 
@@ -19,7 +19,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import common
 
-# A stand-in for maocode's frozen system prompt (its agent prompt + instruction files + tool catalogue). The point is
+# A stand-in for NOTREcode's frozen system prompt (its agent prompt + instruction files + tool catalogue). The point is
 # that it is byte-identical across the calls a thread makes, not its exact text: the provider caches tokens.
 SYSTEM = (
     'You are a coding agent working in a Jujutsu (jj) repository on the owner\'s machine. You plan, edit files with the '

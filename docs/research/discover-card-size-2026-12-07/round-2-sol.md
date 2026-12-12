@@ -11,7 +11,7 @@ OUGABOUGA
 5. A 7.5/10, B 6/10 — weaker copies: A’s shorter rows and consistent trailing column. Keep the 44 px action targets — ship: A
 6. A 9/10, B 4.5/10 — weaker copies: A’s phone layout with compact icons and room for two lines of description — ship: A
 
-**Maocode Discover averages 5.7/10.** Its phone grid shows one result in the viewport. The missing-image treatment is below the visible area.
+**Notrecode Discover averages 5.7/10.** Its phone grid shows one result in the viewport. The missing-image treatment is below the visible area.
 
 **Three fixes, in order**
 

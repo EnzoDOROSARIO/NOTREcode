@@ -38,7 +38,7 @@ const base = {
 } as const
 const delegated: TurnChild = {
   ...base,
-  source: 'maocode',
+  source: 'notrecode',
   id: 'run-a',
   name: 'apples',
   task: 'Count the apples',
@@ -51,7 +51,7 @@ const delegated: TurnChild = {
 }
 const crashed: TurnChild = {
   ...base,
-  source: 'maocode',
+  source: 'notrecode',
   id: 'run-b',
   name: 'pears',
   task: 'Count the pears',

@@ -56,7 +56,7 @@ const project = (path: string, rows: ReadonlyArray<LandingRow>): LandingProject 
   rows: [...rows],
 })
 
-const maocode = project('/p/maocode', [
+const notrecode = project('/p/notrecode', [
   row('ask', 'needs-you', { reason: 'Waiting for your answer' }),
   row('r1', 'ready', { behind: 3 }),
   row('r2', 'ready'),
@@ -130,17 +130,17 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: one section per project, its counts in its header, the one that needs you first', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+      s.resolve(LoadBoard, loaded([notrecode, dshfiles]))
         .expect(Locator.attr('data-project'))
         .toHaveCount(2)
-        .expect(inProject('/p/maocode', Locator.attr('data-project-counts')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-project-counts')))
         .toHaveText(/1 needs you\s*2 ready\s*1 blocked\s*1 stale/)
-        // A zero is not drawn: maocode has nothing done, dshfiles nothing blocked.
-        .expect(inProject('/p/maocode', Locator.attr('data-count', 'clean')))
+        // A zero is not drawn: notrecode has nothing done, dshfiles nothing blocked.
+        .expect(inProject('/p/notrecode', Locator.attr('data-count', 'clean')))
         .toBeAbsent()
         .expect(inProject('/p/dshfiles', Locator.attr('data-project-counts')))
         .toHaveText(/1 ready\s*1 done/)
-        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-workspace')))
         .toHaveCount(5)
         .expect(Locator.attr('data-panel-count'))
         .toHaveText('7')
@@ -150,7 +150,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: a row names its thread, what it holds, how far main moved past it, its state and why', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
+      s.resolve(LoadBoard, loaded([notrecode]))
         .expect(inRow('r1', Locator.attr('data-workspace-title', 'r1')))
         .toHaveText('Thread r1')
         .expect(inRow('r1', Locator.attr('data-pending')))
@@ -176,7 +176,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: Land shows on ready rows, Land anyway on stale ones, and on nothing that cannot land', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+      s.resolve(LoadBoard, loaded([notrecode, dshfiles]))
         .expect(inRow('r1', Locator.attr('data-action', 'land')))
         .toHaveText('Land')
         .expect(inRow('old', Locator.attr('data-action', 'land')))
@@ -196,23 +196,23 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: a project folds and unfolds from its header, and the panel writes it to its own URL state', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
-        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+      s.resolve(LoadBoard, loaded([notrecode, dshfiles]))
+        .click(inProject('/p/notrecode', Locator.attr('data-action', 'toggle-project')))
         .resolve(workspacesUrl.writing, undefined)
-        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-workspace')))
         .toHaveCount(0)
-        .expect(inProject('/p/maocode', Locator.attr('aria-expanded', 'false')))
+        .expect(inProject('/p/notrecode', Locator.attr('aria-expanded', 'false')))
         .toExist()
         // Its counts and its Land all stay in the folded header.
-        .expect(inProject('/p/maocode', Locator.attr('data-project-counts')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-project-counts')))
         .toHaveText(/2 ready/)
-        .expect(inProject('/p/maocode', Locator.attr('data-action', 'land-all')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-action', 'land-all')))
         .toHaveText('Land all ready (2)')
         .expect(inProject('/p/dshfiles', Locator.attr('data-workspace')))
         .toHaveCount(2)
-        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+        .click(inProject('/p/notrecode', Locator.attr('data-action', 'toggle-project')))
         .resolve(workspacesUrl.writing, undefined)
-        .expect(inProject('/p/maocode', Locator.attr('data-workspace')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-workspace')))
         .toHaveCount(5)
     }),
   )
@@ -220,7 +220,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: a state filter keeps only those rows and the projects that hold one; a zero filter takes no seat', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode, dshfiles]))
+      s.resolve(LoadBoard, loaded([notrecode, dshfiles]))
         .expect(Locator.attr('data-filter'))
         .toHaveCount(6)
         .expect(Locator.attr('data-filter', 'ready'))
@@ -258,7 +258,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: the title opens the thread and Review opens its review', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
+      s.resolve(LoadBoard, loaded([notrecode]))
         .click(inRow('r1', Locator.attr('data-workspace-title', 'r1')))
         .emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'r1' } }))
         .click(inRow('r1', button('Review')))
@@ -269,7 +269,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: Land asks first, Cancel lands nothing, and a confirmation lands that one workspace then reads again', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
+      s.resolve(LoadBoard, loaded([notrecode]))
         .click(inRow('r2', button('Land')))
         .resolve(AskConfirm, WorkspacesMessage.Cancelled())
         .expectNone()
@@ -290,14 +290,14 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: Land all ready lists what it lands, lands it on confirmation, and says how each went', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
-        .click(inProject('/p/maocode', button('Land all ready (2)')))
-        .expectExact(PlanLandAll.make({ project: '/p/maocode', name: 'maocode' }))
+      s.resolve(LoadBoard, loaded([notrecode]))
+        .click(inProject('/p/notrecode', button('Land all ready (2)')))
+        .expectExact(PlanLandAll.make({ project: '/p/notrecode', name: 'notrecode' }))
         .resolve(
           PlanLandAll,
           WorkspacesMessage.Planned({
-            project: '/p/maocode',
-            name: 'maocode',
+            project: '/p/notrecode',
+            name: 'notrecode',
             outcomes: [
               { thread: 'r1', title: 'Thread r1', outcome: 'planned', note: '' },
               { thread: 'r2', title: 'Thread r2', outcome: 'planned', note: '' },
@@ -306,14 +306,14 @@ describe('Workspaces landing board on Effect UI', () => {
         )
         .expectExact(
           AskConfirm.make({
-            title: 'Land 2 ready workspaces of maocode?',
+            title: 'Land 2 ready workspaces of notrecode?',
             body: 'Thread r1 · Thread r2. One after the other: a conflict stops only that one. Nothing is pushed.',
             confirmLabel: 'Land 2',
             danger: false,
           }),
         )
         .resolve(AskConfirm, WorkspacesMessage.Confirmed())
-        .expectExact(LandAll.make({ project: '/p/maocode' }))
+        .expectExact(LandAll.make({ project: '/p/notrecode' }))
         .resolve(
           LandAll,
           WorkspacesMessage.LandedAll({
@@ -332,7 +332,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: the ⋯ menu shows the diff, copies the path, and Remove asks first', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
+      s.resolve(LoadBoard, loaded([notrecode]))
         .click(inRow('r1', Locator.attr('data-action', 'menu')))
         .expect(inRow('r1', HtmlLocator.role('menuitem')))
         .toHaveCount(4)
@@ -359,25 +359,25 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('scene: a project’s Auto says what it does, turns on at once, and the board is read again', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, loaded([maocode]))
-        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+      s.resolve(LoadBoard, loaded([notrecode]))
+        .expect(inProject('/p/notrecode', Locator.attr('data-action', 'auto-land')))
         .toHaveText('Land each thread when it is ready')
-        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .expect(inProject('/p/notrecode', Locator.attr('data-action', 'auto-land')))
         .toHaveAttribute('aria-checked', 'false')
-        .click(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
-        .expectExact(SetAutoLand.make({ project: '/p/maocode', enabled: true }))
-        .expect(inProject('/p/maocode', Locator.attr('data-action', 'auto-land')))
+        .click(inProject('/p/notrecode', Locator.attr('data-action', 'auto-land')))
+        .expectExact(SetAutoLand.make({ project: '/p/notrecode', enabled: true }))
+        .expect(inProject('/p/notrecode', Locator.attr('data-action', 'auto-land')))
         .toHaveAttribute('aria-checked', 'true')
         .resolve(SetAutoLand, WorkspacesMessage.ClickedRefresh())
         .expectExact(LoadBoard)
-        .resolve(LoadBoard, loaded([{ ...maocode, autoLand: true }]))
+        .resolve(LoadBoard, loaded([{ ...notrecode, autoLand: true }]))
     }),
   )
 
   it.effect('scene: without runs or questions answering, it says a working thread can read as ready', () =>
     Effect.gen(function* () {
       const s = yield* fresh()
-      s.resolve(LoadBoard, WorkspacesMessage.Loaded({ projects: [maocode], activity: 'unknown', now }))
+      s.resolve(LoadBoard, WorkspacesMessage.Loaded({ projects: [notrecode], activity: 'unknown', now }))
         .expect(Locator.attr('id', 'workspaces-activity'))
         .toExist()
     }),
@@ -386,7 +386,7 @@ describe('Workspaces landing board on Effect UI', () => {
   it.effect('story: the write state is the Model: busy follows the confirmed write', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(WorkspacesNoDeps, {})
-      s.resolve(workspacesUrl.reading, workspacesUrl.defaults).resolve(LoadBoard, loaded([maocode]))
+      s.resolve(workspacesUrl.reading, workspacesUrl.defaults).resolve(LoadBoard, loaded([notrecode]))
       s.send(WorkspacesMessage.ClickedLand({ thread: 'r1', base: 'main', pending: 2 }))
       assert.deepStrictEqual(s.model.pending, { action: 'land', target: 'r1' })
       s.resolve(AskConfirm, WorkspacesMessage.Confirmed())
@@ -405,10 +405,10 @@ describe('Workspaces landing board on Effect UI', () => {
     Effect.gen(function* () {
       const first = yield* fresh()
       const second = yield* fresh()
-      first.resolve(LoadBoard, loaded([maocode, dshfiles]))
-      second.resolve(LoadBoard, loaded([maocode, dshfiles]))
+      first.resolve(LoadBoard, loaded([notrecode, dshfiles]))
+      second.resolve(LoadBoard, loaded([notrecode, dshfiles]))
       first
-        .click(inProject('/p/maocode', Locator.attr('data-action', 'toggle-project')))
+        .click(inProject('/p/notrecode', Locator.attr('data-action', 'toggle-project')))
         .resolve(workspacesUrl.writing, undefined)
         .click(Locator.attr('data-filter', 'ready'))
         .resolve(workspacesUrl.writing, undefined)

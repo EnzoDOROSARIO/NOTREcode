@@ -12,9 +12,9 @@ import { frameMatching } from './screen-frames.ts'
 
 /**
  * The Sessions screen (VISION 3.15, the TUI half): the archive of other harnesses' sessions. `/sessions` lists every
- * source (Claude Code, Codex, opencode, pi, DSH and maocode's own threads) with whether it is on and how many sessions are
+ * source (Claude Code, Codex, opencode, pi, DSH and notrecode's own threads) with whether it is on and how many sessions are
  * indexed, `e` turns a source's directory on after a second press, `r` reads its files, `/` searches the archive and
- * Enter shows one session; `i` imports it as a maocode thread. Nothing is mocked: the real sessions plugin indexes the
+ * Enter shows one session; `i` imports it as a notrecode thread. Nothing is mocked: the real sessions plugin indexes the
  * fixture home's Codex rollout over SQLite, and the session files this test reads are the ones a Codex install writes.
  */
 
@@ -91,7 +91,7 @@ describe('the sessions screen', () => {
         yield* term.press('return')
         const listed = yield* frameMatching(frames, seen => inScreen(seen) && seen.model.tools !== null, 'the sessions screen')
         assert.include(listed.text, 'Sessions · 6', 'every source is a row, enabled or not')
-        assert.include(listed.text, '● maocode threads', 'maocode threads are the source this installation indexes already')
+        assert.include(listed.text, '● notrecode threads', 'notrecode threads are the source this installation indexes already')
         assert.include(listed.text, '○ Claude Code', 'another tool is a row whether or not it is on')
         assert.include(listed.text, 'off · 0 sessions · e enables it', 'an off row names its count and the key that turns it on')
         assert.include(listed.text, 'on · 0 sessions · never indexed: r reads it', 'an unindexed source names the key that reads it')

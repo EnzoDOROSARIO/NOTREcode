@@ -33,7 +33,7 @@ own table and part kind: it is migrated onto annotations in the following revisi
 
 ## Built
 
-| Element       | Best             | maocode                                                                                                             |
+| Element       | Best             | notrecode                                                                                                           |
 | ------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Select        | GitHub           | line number press; Shift-press extends to a range (`aria-pressed` on every selected line)                           |
 | Start         | GitHub           | "Comment on lines 4–5" under the selection, always visible (a phone has no hover), 44 px on touch                   |

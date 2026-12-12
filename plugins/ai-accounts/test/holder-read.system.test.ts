@@ -80,7 +80,7 @@ const holderHttp =
 
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-holder-read-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-holder-read-' })
 })
 
 const overTheWire = <A, I>(schema: Schema.Codec<A, I>, value: A): A => Schema.decodeUnknownSync(schema)(Schema.encodeSync(schema)(value))

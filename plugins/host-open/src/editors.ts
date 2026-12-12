@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * The editors maocode can open a thread's folder in, as data (ported from t3code's `packages/contracts/src/editor.ts`,
+ * The editors notrecode can open a thread's folder in, as data (ported from t3code's `packages/contracts/src/editor.ts`,
  * MIT: the table, the launch styles and their argument shapes; WSL/PowerShell paths, Kiro/Trae/Antigravity rows and the
  * remote URL schemes are left out). One table so `host.editors` lists what `host.open` can start, in one order.
  *

@@ -153,7 +153,7 @@ describe('host.open', () => {
       assert.strictEqual(refused._tag, 'OpenRefused')
       if (refused._tag === 'OpenRefused') {
         assert.strictEqual(refused.reason, 'remote-caller')
-        assert.include(refused.hint, 'machine maocode runs on')
+        assert.include(refused.hint, 'machine notrecode runs on')
       }
       assert.deepStrictEqual(yield* argvOf(directories.argv), [])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

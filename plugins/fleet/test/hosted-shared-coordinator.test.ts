@@ -33,7 +33,7 @@ describe('a hosted coordinator shared across plugin values', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-shared-hosted-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shared-hosted-worker-' })
           const joined = yield* Deferred.make<void>()
           const joins = { count: 0 }
           yield* Effect.forkScoped(
@@ -87,7 +87,7 @@ describe('a hosted coordinator shared across plugin values', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
 
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-shared-hosted-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shared-hosted-worker-' })
           const joined = yield* Deferred.make<void>()
           yield* Effect.forkScoped(
             Effect.scoped(

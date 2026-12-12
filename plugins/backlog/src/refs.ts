@@ -1,7 +1,7 @@
 /**
  * `b:<id>` references, ported from `@dshfiles/backlog` `src/backlog-reference.ts` and `src/short-alias.ts` (MIT, same
  * author). An item id is 4 or 5 lowercase Crockford base32 characters with at least one letter, so `b:k3f9` is a link
- * and `b:todo`, `b:12ties` or `rb:k3f9` are not. Delta from upstream: no legacy numeric ids (maocode never had them),
+ * and `b:todo`, `b:12ties` or `rb:k3f9` are not. Delta from upstream: no legacy numeric ids (notrecode never had them),
  * and minting takes its randomness as an argument so the store can draw it from Effect's `Random`.
  */
 

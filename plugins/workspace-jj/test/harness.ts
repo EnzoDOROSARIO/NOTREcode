@@ -16,20 +16,20 @@ const database = temporaryDatabase('workspaces.db')
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
 /** No user config: a host template (such as a default description for a new change) must not change what jj records. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
 
 /** Git needs a committer too, and a local submodule needs the file protocol: both are set per child, never globally. */
 const gitEnvironment = {
   ...jjEnvironment,
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 
 /** Where `workspace.root` falls back when the calling thread has no workspace. */
-export const installationRoot = '/maocode-installation'
+export const installationRoot = '/notrecode-installation'
 
 /** Everything the kernel and the plugins need, provided once per test. */
 export const services = Layer.mergeAll(NodeServices.layer, database, Workspace.layer(installationRoot), ShellJobs.layer)
@@ -106,7 +106,7 @@ export const initRepo = Effect.gen(function* () {
   const path = yield* Path.Path
   const command = yield* executable('jj')
   const jj = yield* makeJj({ command, environment: jjEnvironment })
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repo-' })
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj.text(['git', 'init'], { cwd: root })
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')

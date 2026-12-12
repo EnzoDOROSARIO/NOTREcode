@@ -224,7 +224,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
         return refused(
           413,
           `${declared.size} bytes is over this deployment's ${maxBytes}-byte cap`,
-          `Send a smaller file (at most ${maxBytes} bytes), or keep it outside maocode and attach a link to it.`,
+          `Send a smaller file (at most ${maxBytes} bytes), or keep it outside notrecode and attach a link to it.`,
         )
       const id = randomId()
       const contentType = declared.mediaType
@@ -336,7 +336,7 @@ export const makeUploadsHandler = (options: UploadsOptions) => {
     refused(
       413,
       `${size} bytes is over this deployment's ${maxBytes}-byte cap`,
-      `Send a smaller file (at most ${maxBytes} bytes), or keep it outside maocode and attach a link to it.`,
+      `Send a smaller file (at most ${maxBytes} bytes), or keep it outside notrecode and attach a link to it.`,
     )
 
   return (request: HttpServerRequest.HttpServerRequest) =>

@@ -90,7 +90,7 @@ const login = (options: LoginOptions) =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-${options.provider}-device-` }).pipe(Effect.orDie)
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-${options.provider}-device-` }).pipe(Effect.orDie)
     const profileDir = path.join(root, 'profile')
     yield* fs.makeDirectory(profileDir).pipe(Effect.orDie)
     const events = yield* Ref.make<ReadonlyArray<DeviceLoginEvent>>([])

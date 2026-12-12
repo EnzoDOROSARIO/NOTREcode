@@ -53,7 +53,7 @@ One command per row. "unreachable" is a `connect` timeout on the port, not an au
 | coordinator itself                 | `cachyos-x8664-alex`, `192.168.1.78`        | —           | load average 12.24 / 10.75 / 11.52 after 3 d 20 h up: not an idle coordinator                         |
 
 The key is the blocker, and it is outside the workspace: `~/.ssh` here holds `authorized_keys`, `config`, `known_hosts*`
-and the GitHub deploy key `maocode_deploy`. `id_ed25519` — the one the `Host *` block names, hence ssh's `no such
+and the GitHub deploy key `notrecode_deploy`. `id_ed25519` — the one the `Host *` block names, hence ssh's `no such
 identity` warning on every attempt — is absent, and `SSH_AUTH_SOCK` is unset, so no agent answers either. Nothing in
 `tooling/test-remote` can compensate.
 
@@ -75,7 +75,7 @@ in this order, so a worker that fails one costs a message in the report and neve
 3. **Not the machine running the coordinator.** The worker dials a port tunneled by `-R 127.0.0.1:<port>:…`, which
    binds that port on the worker: on the coordinator's own host the listener is already there.
 4. **Room under the worker's cache.** The bootstrap unpacks each run under
-   `${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote/runs` (on disk, not a tmpfs `/tmp`); a node_modules cache miss
+   `${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/runs` (on disk, not a tmpfs `/tmp`); a node_modules cache miss
    unpacks 2–3 GiB there, so a full disk fails the first shard with `No space left on device`.
 
 ## The machines, probed 2026-11-29 22:45–23:00 CET

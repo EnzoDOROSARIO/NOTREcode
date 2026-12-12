@@ -30,5 +30,5 @@ export class HostedObject {
 
 export default {
   fetch: (request: Request, env: WorkerEnv): Promise<Response> =>
-    env.THREADS.getByName(request.headers.get('x-maocode-installation') ?? 'default').fetch(request),
+    env.THREADS.getByName(request.headers.get('x-notrecode-installation') ?? 'default').fetch(request),
 }

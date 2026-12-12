@@ -9,7 +9,7 @@ import { asThread, initRepo, makeTeamKernel, services } from './harness.ts'
 
 describe('team.resolve', () => {
   it.live(
-    'thread-of reads the commit trailer back to its local thread, and a maocode link needs no project',
+    'thread-of reads the commit trailer back to its local thread, and a notrecode link needs no project',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -67,10 +67,10 @@ describe('team.resolve', () => {
         const missing = yield* Effect.flip(kernel.invoke(teamResolve, { ref: yield* commitId, project: repo.root }))
         if (!(missing instanceof TeamFailure)) return assert.fail('a resolution failure is a TeamFailure')
         assert.strictEqual(missing.reason, 'not-found')
-        assert.include(missing.message, 'carries no Maocode-Thread trailer')
+        assert.include(missing.message, 'carries no Notrecode-Thread trailer')
         assert.include(missing.hint, 'team.commitTrailers')
 
-        yield* repo.text(['describe', '-m', 'bad link\n\nMaocode-Thread: not-a-link'])
+        yield* repo.text(['describe', '-m', 'bad link\n\nNotrecode-Thread: not-a-link'])
         const malformed = yield* Effect.flip(kernel.invoke(teamResolve, { ref: yield* commitId, project: repo.root }))
         if (!(malformed instanceof TeamFailure)) return assert.fail('a resolution failure is a TeamFailure')
         assert.strictEqual(malformed.reason, 'invalid')
@@ -103,8 +103,8 @@ describe('team.resolve', () => {
     assert.isTrue(Option.isNone(Resolve.linkOf('https://x.test/threads/%E0%A4%A')))
     assert.isTrue(Option.isNone(Resolve.linkOf('main')))
 
-    assert.strictEqual(Option.getOrNull(Resolve.trailerOf('body\n\nMaocode-Thread: notre://k/thread/t1\n')), 'notre://k/thread/t1')
+    assert.strictEqual(Option.getOrNull(Resolve.trailerOf('body\n\nNotrecode-Thread: notre://k/thread/t1\n')), 'notre://k/thread/t1')
     assert.isTrue(Option.isNone(Resolve.trailerOf('body only')))
-    assert.isTrue(Option.isNone(Resolve.trailerOf('Maocode-Thread:\n')))
+    assert.isTrue(Option.isNone(Resolve.trailerOf('Notrecode-Thread:\n')))
   })
 })

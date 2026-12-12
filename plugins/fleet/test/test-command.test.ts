@@ -29,7 +29,7 @@ const files = [
 const startOne = Effect.fn('test-command cluster')(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-command-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-command-' })
   yield* fs.writeFileString(path.join(root, 'runner.mjs'), runner)
   yield* fs.makeDirectory(path.join(root, 'checks'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'checks', 'a.check'), 'ok')
@@ -40,7 +40,7 @@ const startOne = Effect.fn('test-command cluster')(function* () {
     Effect.provide(setup),
   )
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-command-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-command-worker-' })
   yield* Effect.forkScoped(
     Effect.scoped(
       runWorker({

@@ -24,7 +24,7 @@ export interface LeakedProcess extends NamedProcess {
 /**
  * What one snapshot attributes: `leaked` is a process this run left behind, `foreign` one a run of another checkout did
  * and this one only names. Several agents test in their own worktrees on this machine, and each of them starts web dev
- * servers naming `maocode-web-…` homes of the shape this repo's harnesses make.
+ * servers naming `notrecode-web-…` homes of the shape this repo's harnesses make.
  */
 export interface LeakAttribution {
   readonly leaked: ReadonlyArray<LeakedProcess>
@@ -174,7 +174,7 @@ const listProcesses = Effect.scoped(
 const temporaryRoots = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const probe = yield* fs.makeTempDirectory({ prefix: 'maocode-test-leaks-' }).pipe(
+  const probe = yield* fs.makeTempDirectory({ prefix: 'notrecode-test-leaks-' }).pipe(
     Effect.mapError(
       error =>
         new TestLeakScanFailed({
@@ -249,7 +249,7 @@ export class TestLeaks {
     })
 
   /**
-   * True when `home` is a temporary home a test harness made (`/var/folders/…/T/maocode-cli-JehgtG/home`): it sits under
+   * True when `home` is a temporary home a test harness made (`/var/folders/…/T/notrecode-cli-JehgtG/home`): it sits under
    * a temporary root, and either the `mkdtemp` directory or the home's own leaf carries one of the harnesses' prefixes.
    */
   static readonly isTestTemporaryHome = (options: {

@@ -25,7 +25,7 @@ const runManifests = (repo: string) =>
       const path = yield* Path.Path
       const host = yield* Host
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const out = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-manifests-' })
+      const out = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-manifests-' })
       const handle = yield* spawner.spawn(
         ChildProcess.make(host.execPath, [path.join(repo, 'docs/src/main.ts'), 'manifests', '--out-dir', out], {
           cwd: repo,

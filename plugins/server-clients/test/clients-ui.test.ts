@@ -48,7 +48,7 @@ const openRemoteSessions = (registry: Effect.Success<ReturnType<typeof makeConne
     id: 'relay-a',
     transport: 'relay',
     participant: { id: 'alice', kind: 'human' },
-    client: { kind: 'web', name: 'maocode web', host: 'mac-studio' },
+    client: { kind: 'web', name: 'NOTREcode web', host: 'mac-studio' },
     remoteAddress: 'relay:did:a',
   })
   const second = registry.open({
@@ -175,7 +175,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'relay-a',
         transport: 'relay',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'web', name: 'maocode web', host: 'phone' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'phone' },
         remoteAddress: 'relay:did:a',
       })
       session.started({ requestId: 'w1', operation: 'messages.watch', kind: 'stream', input: { thread: thread.id } })
@@ -210,7 +210,7 @@ describe('server clients web surface on Effect UI', () => {
         const registry = yield* makeConnectionRegistry()
         const kernel = yield* kernelOn(registry)
         openRemoteSessions(registry)
-        const phone = { kind: 'web' as const, name: 'maocode web', platform: 'iPhone' }
+        const phone = { kind: 'web' as const, name: 'NOTREcode web', platform: 'iPhone' }
         for (const id of ['p1', 'p2', 'p3', 'p4', 'p5'])
           registry.open({ id, transport: 'websocket', participant: { id: 'alice', kind: 'human' }, client: phone, remoteAddress: '100.64.0.23' }).close()
         yield* kernel
@@ -224,7 +224,7 @@ describe('server clients web surface on Effect UI', () => {
         const one = yield* surface.mount(panel, {})
         const two = yield* surface.mount(panel, {})
         yield* appeared(one, '[data-server-clients-state="count"]', '3 devices connected · 1 turn running')
-        const device = yield* appeared(one, '[data-device-group="recent"] [data-server-device]', /maocode web on iPhone/u)
+        const device = yield* appeared(one, '[data-device-group="recent"] [data-server-device]', /NOTREcode web on iPhone/u)
         assert.include(device.textContent, '5 sessions', 'five closed sockets of one phone are one row with a count')
         assert.include(device.textContent, '100.64.0.23')
         assert.lengthOf(one.querySelectorAll('[data-device-group="recent"] [data-server-device]'), 1)
@@ -233,7 +233,7 @@ describe('server clients web surface on Effect UI', () => {
         const live = [...one.querySelectorAll('[data-device-group="live"] [data-server-device]')].map(row => row.textContent ?? '')
         assert.lengthOf(live, 3, 'the live devices come first, one row each')
         const studio = live.find(text => text.includes('mac-studio')) ?? ''
-        assert.include(studio, 'maocode web')
+        assert.include(studio, 'NOTREcode web')
         assert.include(studio, 'Running a turn', 'what a live device does, in words')
 
         const toggle = device.querySelector('button[aria-expanded]')
@@ -275,7 +275,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'relay:did:phone:web',
         transport: 'relay',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'web', name: 'maocode web', host: 'phone' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'phone' },
         remoteAddress: 'relay:did:phone',
         disconnect: () => ended.push('relay:did:phone:web'),
       })
@@ -300,7 +300,7 @@ describe('server clients web surface on Effect UI', () => {
       )
       assert.deepStrictEqual(ended, ['c7'])
 
-      const row = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on phone/u)
+      const row = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /NOTREcode web on phone/u)
       click(yield* appeared(row, '[data-client-revoke]', 'Revoke…'))
       const dialog = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /did:phone/u)
       assert.deepStrictEqual(revoked, [], 'nothing is revoked before the confirm')
@@ -349,7 +349,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'c8',
         transport: 'websocket',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'web', name: 'maocode web', host: 'pixel' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'pixel' },
         remoteAddress: '100.64.0.8',
         login: 'web-pixel',
       })
@@ -357,7 +357,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'here',
         transport: 'websocket',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'web', name: 'maocode web', host: 'mac' },
+        client: { kind: 'web', name: 'NOTREcode web', host: 'mac' },
         remoteAddress: '127.0.0.1',
         login: 'web-mac',
       })
@@ -367,7 +367,7 @@ describe('server clients web surface on Effect UI', () => {
       const surface = yield* surfaceOf(fromHere)
       const shown = yield* surface.mount(panel, {})
 
-      const pixel = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on pixel/u)
+      const pixel = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /NOTREcode web on pixel/u)
       click(yield* appeared(pixel, '[data-client-revoke]', 'Revoke…'))
       const dialog = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /signs it out/u)
       assert.deepStrictEqual(ended, [], 'nothing is revoked before the confirm')
@@ -378,7 +378,7 @@ describe('server clients web surface on Effect UI', () => {
       )
       assert.deepStrictEqual(ended, [{ id: 'web-pixel' }])
 
-      const mine = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /maocode web on mac/u)
+      const mine = yield* appeared(shown, '[data-device-group="live"] [data-server-device]', /NOTREcode web on mac/u)
       click(yield* appeared(mine, '[data-client-revoke]', 'Revoke…'))
       const own = yield* appeared(shown, '[role="alertdialog"][data-client-revoke-confirm]', /the browser you are using/u)
       click(yield* appeared(own, '[data-client-revoke-button]', 'Sign out this browser'))
@@ -410,7 +410,7 @@ describe('server clients web surface on Effect UI', () => {
         id: 'phone',
         transport: 'websocket',
         participant: { id: 'alice', kind: 'human' },
-        client: { kind: 'web', name: 'maocode web' },
+        client: { kind: 'web', name: 'NOTREcode web' },
         remoteAddress: '100.64.0.7',
         login: 'web-phone',
       })
@@ -436,7 +436,7 @@ describe('server clients web surface on Effect UI', () => {
 
       click(yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]'))
       const field = yield* appeared(shown, '[data-server-client="phone"] input[data-rename-field]')
-      assert.strictEqual(field instanceof HTMLInputElement ? field.value : '', 'maocode web', 'the field opens on the name shown')
+      assert.strictEqual(field instanceof HTMLInputElement ? field.value : '', 'NOTREcode web', 'the field opens on the name shown')
       yield* typeInto(field, 'Alex’s phone', 'Enter')
       yield* appeared(shown, '[data-server-client="phone"] [data-rename-self]')
       yield* appeared(shown, '[data-server-client="phone"]', /Alex’s phone/u)

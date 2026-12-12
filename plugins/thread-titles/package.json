@@ -17,7 +17,7 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "thread-titles",
     "name": "Generated titles",
     "description": "After a thread's first answer, the cheapest available model names it in a few words, unless someone renamed it first. Off by default: each title spends a model call.",

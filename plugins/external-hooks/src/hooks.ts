@@ -353,7 +353,7 @@ interface LifecycleParts {
   readonly output: Readonly<Record<string, Schema.Json>>
 }
 
-/** One Claude Code event with a maocode seam: which operation it watches, and the stdin JSON it gets. */
+/** One Claude Code event with a notrecode seam: which operation it watches, and the stdin JSON it gets. */
 interface LifecycleSpec {
   readonly operationId: string
   /** The contribution's role: `external-hooks/<id>-<suffix>`, as `explain` names it. */

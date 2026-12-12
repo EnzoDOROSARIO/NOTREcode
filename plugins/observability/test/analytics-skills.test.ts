@@ -74,9 +74,9 @@ describe('analytics.skills', () => {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
         // Three loads of one skill: one by an agent, one by a person that failed, one by a person.
-        loaded({ skill: 'verify-maocode', startedAt: now - 5_000, by: 'agent' }),
-        loaded({ skill: 'verify-maocode', startedAt: now - 4_000, by: 'human', failed: true }),
-        loaded({ skill: 'verify-maocode', startedAt: now - 3_000, by: 'human' }),
+        loaded({ skill: 'verify-notrecode', startedAt: now - 5_000, by: 'agent' }),
+        loaded({ skill: 'verify-notrecode', startedAt: now - 4_000, by: 'human', failed: true }),
+        loaded({ skill: 'verify-notrecode', startedAt: now - 3_000, by: 'human' }),
         // Two loads of another, both by a person.
         loaded({ skill: 'unslop', startedAt: now - 10_000, by: 'human' }),
         loaded({ skill: 'unslop', startedAt: now - 9_000, by: 'human' }),
@@ -87,7 +87,7 @@ describe('analytics.skills', () => {
       const kernel = yield* reader()
       const { skills } = yield* kernel.invoke(analyticsSkills, {})
       assert.deepStrictEqual(skills, [
-        { skill: 'verify-maocode', loads: 3, byAgents: 1, failures: 1, lastLoadedAt: now - 3_000 },
+        { skill: 'verify-notrecode', loads: 3, byAgents: 1, failures: 1, lastLoadedAt: now - 3_000 },
         { skill: 'unslop', loads: 2, byAgents: 0, failures: 0, lastLoadedAt: now - 9_000 },
       ])
       // A span's attributes are identities and counts: no instructions, no path, nothing else about the skill.
@@ -99,7 +99,7 @@ describe('analytics.skills', () => {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       yield* seeded([
-        loaded({ skill: 'verify-maocode', startedAt: now - 5_000, by: 'agent' }),
+        loaded({ skill: 'verify-notrecode', startedAt: now - 5_000, by: 'agent' }),
         loaded({ skill: 'unslop', startedAt: now - 10_000, by: 'human' }),
         loaded({ skill: 'unslop', startedAt: now - 9_000, by: 'human' }),
       ])
@@ -113,7 +113,7 @@ describe('analytics.skills', () => {
       const windowed = yield* kernel.invoke(analyticsSkills, { since: now - 6_000 })
       assert.deepStrictEqual(
         windowed.skills.map(row => [row.skill, row.loads]),
-        [['verify-maocode', 1]],
+        [['verify-notrecode', 1]],
       )
     }).pipe(Effect.provide(services())),
   )

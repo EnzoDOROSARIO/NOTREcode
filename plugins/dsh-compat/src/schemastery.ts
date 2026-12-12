@@ -4,7 +4,7 @@ import { Option, Schema } from 'effect'
  * Schemastery (`@deepseek-ai/schemastery`, what Cordis `Config` and dshx `defineSettings` use) serializes a schema as a
  * graph: `{ uid, refs: { [id]: node } }`, nodes pointing at each other by id. This turns that graph into the JSON Schema
  * 2020-12 subset Effect imports (`SchemaRepresentation.fromJsonSchemaDocument`), so a DSH plugin's settings become a
- * maocode config Schema: validated once at import, described on every channel.
+ * notrecode config Schema: validated once at import, described on every channel.
  */
 const Meta = Schema.Struct({
   default: Schema.optionalKey(Schema.Json),

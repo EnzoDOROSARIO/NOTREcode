@@ -18,7 +18,7 @@ import { createServer } from 'vite'
  */
 
 const repoRoot = new URL('../../../', import.meta.url)
-const profileMarker = 'maocode-browser-'
+const profileMarker = 'notrecode-browser-'
 
 interface Spawned {
   readonly stdout: string
@@ -30,7 +30,7 @@ interface Spawned {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-browser-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-agent-browser-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   const profileRoot = path.join(root, 'profiles')

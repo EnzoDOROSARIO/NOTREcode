@@ -115,8 +115,8 @@
     {
       "kind": "panel",
       "plugin": "plugin-manager",
-      "id": "maocode-update",
-      "title": "Update maocode",
+      "id": "notrecode-update",
+      "title": "Update NOTREcode",
       "threadView": false
     },
     {
@@ -1912,15 +1912,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -1941,15 +1941,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -1990,15 +1990,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -2007,15 +2007,15 @@
     "plugin-manager/marketplace": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -2034,15 +2034,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -2069,15 +2069,15 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -2098,32 +2098,32 @@
       },
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
       }
     },
-    "plugin-manager/update-maocode": {
+    "plugin-manager/update-notrecode": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]
@@ -2132,15 +2132,15 @@
     "plugin-manager/versions-and-revert": {
       "web": {
         "files": [
-          "apps/web/artifacts/generated/panel-maocode-update-desktop.png",
-          "apps/web/artifacts/generated/panel-maocode-update-phone.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-desktop.png",
+          "apps/web/artifacts/generated/panel-notrecode-update-phone.png",
           "apps/web/artifacts/generated/panel-packs-desktop.png",
           "apps/web/artifacts/generated/panel-packs-phone.png",
           "apps/web/artifacts/generated/panel-whats-new-desktop.png",
           "apps/web/artifacts/generated/panel-whats-new-phone.png"
         ],
         "from": [
-          "panel:maocode-update",
+          "panel:notrecode-update",
           "panel:packs",
           "panel:whats-new"
         ]

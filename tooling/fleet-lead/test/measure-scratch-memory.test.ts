@@ -51,7 +51,7 @@ const declaresFileSystem: FileSystem.FileSystem extends Effect.Services<ReturnTy
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const procRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-proc-fixture-' })
+  const procRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-proc-fixture-' })
   const write = (relative: string, text: string) => fs.writeFileString(path.join(procRoot, relative), text)
   const pidDirectory = (pid: number) => fs.makeDirectory(path.join(procRoot, String(pid)), { recursive: true })
   // The ownership filter compares against the uid `self/status` names, so the fixture names the uid that really owns

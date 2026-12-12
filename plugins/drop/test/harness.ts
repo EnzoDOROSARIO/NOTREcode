@@ -67,7 +67,7 @@ export const shareThread = (
 /** A scratch directory (the artifacts store) plus a fresh SQLite file per test, both removed with the test scope. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-drop-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-drop-' })
 })
 
 /** The scratch paths a test may need, built once with the layer so every plugin shares one database. */

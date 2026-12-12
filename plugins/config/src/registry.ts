@@ -101,7 +101,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   {
     path: ['plugins', 'imports'],
     description:
-      'What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a maocode checkout.',
+      'What one plugin version is made of: its own file (`file`, the default) or the file together with everything it imports (`closure`), which reloads a plugin when a helper file it imports changes. `closure` loads plugin files through Vite, so it needs a NOTREcode checkout.',
     default: 'file',
     scopes: both,
     machine: true,

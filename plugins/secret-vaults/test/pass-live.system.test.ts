@@ -48,7 +48,7 @@ const value = `sk-pass-live-${globalThis.crypto.randomUUID().replaceAll('-', '')
 const alias = 'NOTRECODE_PASS_ALIAS'
 const absentAlias = 'NOTRECODE_PASS_ABSENT'
 
-/** The entry under `maocode/` this run seeds: `names[alias]` is appended to that folder by the backend. */
+/** The entry under `notrecode/` this run seeds: `names[alias]` is appended to that folder by the backend. */
 const entry = 'anthropic'
 
 /** One child's answer: the exit code plus both streams, so a failure names the program and what it said. */
@@ -115,7 +115,7 @@ interface Store {
 const store: Effect.Effect<Store, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pass-live-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pass-live-' })
   const gnupg = path.join(root, 'gnupg')
   // GnuPG refuses a home another user can read, so the mode is set before anything is written into it.
   yield* fs.makeDirectory(gnupg, { recursive: true, mode: 0o700 })
@@ -145,7 +145,18 @@ const seed = (created: Store, options: { readonly name: string; readonly secret:
     yield* answered(
       yield* run({
         binary: 'gpg',
-        args: ['--batch', '--pinentry-mode', 'loopback', '--passphrase', '', '--quick-generate-key', 'maocode verify throwaway', 'default', 'default', 'never'],
+        args: [
+          '--batch',
+          '--pinentry-mode',
+          'loopback',
+          '--passphrase',
+          '',
+          '--quick-generate-key',
+          'notrecode verify throwaway',
+          'default',
+          'default',
+          'never',
+        ],
         env: created.env,
       }),
       'gpg --quick-generate-key',
@@ -160,11 +171,11 @@ const seed = (created: Store, options: { readonly name: string; readonly secret:
     yield* answered(
       yield* run({
         binary: 'pass',
-        args: ['insert', '--multiline', '--force', `maocode/${options.name}`],
+        args: ['insert', '--multiline', '--force', `notrecode/${options.name}`],
         env: created.env,
         stdin: `${options.secret}\n`,
       }),
-      `pass insert maocode/${options.name}`,
+      `pass insert notrecode/${options.name}`,
     )
   })
 
@@ -186,7 +197,7 @@ const chain = (
 > =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pass-live-chain-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pass-live-chain-' })
     const kernel = yield* makeKernel([
       secretStoresPlugin({ home, platform: globalThis.process.platform, backends: [yield* fileBackend({ home })], writeTo: 'file' }),
       secretVaultsPlugin({ platform: globalThis.process.platform, env: created.env, vaults }),
@@ -207,10 +218,10 @@ describe.skipIf(absent)('the `pass` backend, live', () => {
       const created = yield* store
       yield* Effect.gen(function* () {
         yield* seed(created, { name: entry, secret: value })
-        const found = yield* answered(yield* run({ binary: 'pass', args: ['show', `maocode/${entry}`], env: created.env }), 'pass show')
+        const found = yield* answered(yield* run({ binary: 'pass', args: ['show', `notrecode/${entry}`], env: created.env }), 'pass show')
         // A boolean, never a string comparison: a failing assertion must not print the value it compared.
         assert.isTrue(found.stdout === `${value}\n`, 'the entry holds exactly the generated value')
-        const unknown = yield* run({ binary: 'pass', args: ['show', 'maocode/not-seeded'], env: created.env })
+        const unknown = yield* run({ binary: 'pass', args: ['show', 'notrecode/not-seeded'], env: created.env })
         assert.isTrue(unknown.exitCode !== 0, 'a name this run did not seed is absent from its own store')
         assert.isFalse(unknown.stdout.includes(value), 'an absent entry answers no value')
       }).pipe(Effect.ensuring(stopAgent(created)))

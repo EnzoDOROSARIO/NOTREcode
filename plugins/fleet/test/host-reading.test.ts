@@ -46,7 +46,7 @@ describe('host reading fixtures', () => {
     live(
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-host-reading-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-host-reading-' })
         const host = yield* Host
         const reading = yield* HostReadings.live(home)
         if (host.platform !== 'darwin' && host.platform !== 'linux') return assert.isTrue(Option.isNone(reading), `answered on ${host.platform}`)

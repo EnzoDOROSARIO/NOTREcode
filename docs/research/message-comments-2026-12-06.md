@@ -17,7 +17,7 @@ Details marked _(recall)_ were not re-checked in the product for this note.
 
 ## Element by element
 
-| Element                               | Best at it                                         | maocode before                                        | Verdict                                                                                             |
+| Element                               | Best at it                                         | notrecode before                                      | Verdict                                                                                             |
 | ------------------------------------- | -------------------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | Anchor                                | GitHub (the line), Linear (the selection)          | annotations quote a passage for the agent only        | Adapt: the message, with its words kept as an excerpt (D12); tool calls and diff lines later (M13)  |
 | Entry beside the content              | GitHub's `+` on hover                              | the message's Copy and time (`timeline.message.meta`) | Copy: Comment beside Copy, hover on desktop, always on a phone                                      |

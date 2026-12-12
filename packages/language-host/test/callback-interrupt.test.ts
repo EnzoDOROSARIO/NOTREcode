@@ -34,7 +34,7 @@ const calleePlugin = (started: Deferred.Deferred<void>, interrupted: Deferred.De
 const scripted = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-lua-interrupt-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lua-interrupt-' })
   yield* fs.writeFileString(
     path.join(root, 'probe.lua'),
     `
@@ -43,7 +43,7 @@ return {
   plugin = { id = 'probe', version = '1.0.0' },
   operations = { { id = 'probe.call', kind = 'query', description = 'Calls probe.callee and waits for its answer.', input = { type = 'object', properties = {} }, output = { type = 'string' }, expose = { internal = 'a test probe' } } },
   contributions = { { name = 'call', operation = 'probe.call', phase = 'impl', run = function(_, ctx)
-    local value, err = maocode.invoke(ctx, 'probe.callee', {})
+    local value, err = notrecode.invoke(ctx, 'probe.callee', {})
     if err ~= nil then return nil, err end
     return value
   end } },

@@ -7,7 +7,7 @@ import { Option, Schema } from 'effect'
  * starts from no folder on this machine.
  */
 
-const key = 'maocode.newThread'
+const key = 'notrecode.newThread'
 
 const Remembered = Schema.Struct({ project: Schema.String, host: Schema.String })
 export type RememberedStart = typeof Remembered.Type

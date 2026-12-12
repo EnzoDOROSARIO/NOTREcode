@@ -3,7 +3,7 @@
 VISION 9.13 promises **one** Copilot account per machine "until a second real login is proven", and
 [plans/17-verification-debt.md](../plans/17-verification-debt.md) row **A5** asks the same question: are two Copilot
 accounts on one machine isolated? The Copilot CLI has no non-interactive status command and keeps its token in the OS
-keychain, which maocode refuses to read ([plugins/ai-accounts/README.md](../plugins/ai-accounts/README.md) decision 4):
+keychain, which notrecode refuses to read ([plugins/ai-accounts/README.md](../plugins/ai-accounts/README.md) decision 4):
 no command of ours can answer whether two profiles are the same GitHub account. The owner can, by signing two scratch
 config homes in with two distinct subscriptions and saying whether what the CLI showed differed.
 
@@ -32,7 +32,7 @@ instead of quietly proving more than it should.
 
 ## Run it (owner only, on this machine)
 
-Both profiles are **scratch** config homes maocode creates. Do not sign the real default Copilot CLI out, do not move
+Both profiles are **scratch** config homes notrecode creates. Do not sign the real default Copilot CLI out, do not move
 the keychain, and do not reuse `~/.copilot`.
 
 1. **Unset the inherited credentials** in the shell that runs every step below:

@@ -136,7 +136,7 @@ describe('web: the served UI', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-' })
           const serveHome = path.join(scratch, 'serve-home')
           const remoteHome = path.join(scratch, 'remote-home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
@@ -211,7 +211,7 @@ describe('web: the served UI', () => {
 
             yield* connected(page)
             assert.isFalse(page.url().includes('#login'), 'the code is out of the URL once the page signs in')
-            const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session') !== null))
+            const stored = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') !== null))
             assert.isTrue(stored, 'the session is kept for the next load')
 
             // Another participant on another home creates a thread: no turn, no reload on this page.

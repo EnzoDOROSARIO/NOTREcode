@@ -58,7 +58,7 @@ describe('notre serve from the build', () => {
           const fs = yield* FileSystem.FileSystem
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const project = yield* path.fromFileUrl(root)
-          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bundle-serve-' })
+          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-serve-' })
           const dist = path.join(work, 'dist')
           const home = path.join(work, 'home')
           yield* fs.makeDirectory(home, { recursive: true })

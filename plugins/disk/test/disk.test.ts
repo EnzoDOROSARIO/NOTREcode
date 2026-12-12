@@ -134,7 +134,7 @@ const databaseFile = Effect.gen(function* () {
 const makeTree = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-disk-usage-' })
+  const base = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-disk-usage-' })
   const one = path.join(base, 'one')
   const two = path.join(base, 'two')
   yield* fs.makeDirectory(path.join(one, 'src'), { recursive: true })

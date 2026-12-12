@@ -10,7 +10,7 @@ import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
  */
 
 const manifest = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'greeter',
     name: 'Greeter',
     description: 'Greets people.',

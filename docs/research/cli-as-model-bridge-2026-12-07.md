@@ -36,7 +36,7 @@ of the question in two rounds.
    socket (`:470-482`), and a call is held until DSH ran it (`:413-414` correct a bare tool name to `mcp__dsh__<name>`).
    `--tools ''` empties the CLI's own tool set, so every tool the CLI calls is a DSH tool coming back over that bridge.
 
-### maocode today (`plugins/agent-runtimes`)
+### notrecode today (`plugins/agent-runtimes`)
 
 Per-turn CLI processes that run their own tools (`claude -p` stream-json, `codex exec --json` / app-server, OpenCode,
 Copilot, Vibe, pi), with per-call approvals added through each CLI's own channel. The gap list and the CANDIDATE row are

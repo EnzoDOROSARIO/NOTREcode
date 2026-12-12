@@ -11,8 +11,8 @@ claim was found in the page text; fetched pages were treated as data. `web_searc
 (its API key alias did not resolve), so sources are the products' own documentation, fetched directly. Candidates whose
 docs could not be confirmed are listed at the end and make no claim.
 
-Ranking. Leverage for maocode (how many plugins and surfaces one idea improves) × gap (how far maocode is today) ÷ cost.
-"maocode today" names only what this checkout's READMEs show; `⚠` marks a guess to check before planning.
+Ranking. Leverage for NOTREcode (how many plugins and surfaces one idea improves) × gap (how far notrecode is today) ÷ cost.
+"notrecode today" names only what this checkout's READMEs show; `⚠` marks a guess to check before planning.
 
 ## Top 8
 
@@ -31,7 +31,7 @@ TUI, an MCP resource) picks the views registered for its Schema, with the raw JS
 views as text renderers, so an agent's tool result and a person's panel are one artifact.
 
 Why first. It is golden rule 1 (every region is a slot) pushed down from regions to values, and golden rule 12 (thin
-view over operation results) made generic: one contribution kind covers web, TUI and agent output. maocode today: views
+view over operation results) made generic: one contribution kind covers web, TUI and agent output. notrecode today: views
 are panels and parts per feature; no Schema-keyed value-view registry `⚠`.
 
 ### 2. Rerun from a step with edited input, and pinned outputs while developing — Inngest + n8n
@@ -52,7 +52,7 @@ activities before `fromStep` and runs the rest, optionally with an edited step i
 refused in a production profile. For agent work this is the cheapest way to iterate on a prompt or plugin without
 re-paying tokens or hitting live systems.
 
-maocode today: `runs.retry` replays a failed run, `runs.skip` replaces one pending activity, and `runs.replay` exists
+notrecode today: `runs.retry` replays a failed run, `runs.skip` replaces one pending activity, and `runs.replay` exists
 ([plugins/runs](../../plugins/runs/README.md)); a fork-from-step with edited input and dev-only pinned outputs are not
 listed there.
 
@@ -71,7 +71,7 @@ Steal. (a) Cause links on every user-visible state (a file, a jj bookmark, a set
 status): "changed by run X / agent Y / person Z via operation W", one click to its trace, and an honest "no cause
 recorded" with next steps. (b) Near-miss records for triggers, guards and schedules: "evaluated, did not fire, because
 condition C was false", kept apart from real runs so they never evict them. (c) A live pass/fail dot on each guard in
-the plugin and policy views, computed for the current context. maocode today: `explain`, the `DecisionLog` ring and
+the plugin and policy views, computed for the current context. notrecode today: `explain`, the `DecisionLog` ring and
 traces exist; cause attribution from the _changed object_ back to the run, and near-miss trigger records, are not
 described `⚠`.
 
@@ -85,7 +85,7 @@ Steal. Every exposed operation already has a Schema that generates CLI flags. Ge
 a palette row opens a transient-style panel whose infixes are the op's optional fields (with their current saved
 values), and whose suffixes are the op and its siblings in the same group. Saved infix values become a per-project
 preset, exportable like any config (golden rule 5). This makes "every op is on every channel" (golden rule 3) usable
-from a keyboard without forms. maocode today: palette actions exist; argument menus with remembered infixes `⚠`.
+from a keyboard without forms. notrecode today: palette actions exist; argument menus with remembered infixes `⚠`.
 
 ### 5. Failures grouped into issues, with breadcrumbs and a suspect revision — Sentry
 
@@ -100,7 +100,7 @@ commit is found, Sentry assigns it to the commit author"
 Steal. A `failures` view over operation failures and failed runs: fingerprint by `(op id, error tag, plugin content
 hash)` with rule contributions to regroup; breadcrumbs are the last N spans of the same correlation id; the suspect is
 the plugin version hash or jj revision that first produced the fingerprint, and the owner is that revision's or plugin's
-owner (golden rule 13). It gives self-improve and the steward one deduplicated queue instead of raw traces. maocode
+owner (golden rule 13). It gives self-improve and the steward one deduplicated queue instead of raw traces. notrecode
 today: [plugins/self-improve](../../plugins/self-improve/README.md) records friction signals; grouping by fingerprint with
 a suspect revision `⚠`.
 
@@ -113,7 +113,7 @@ against the baseline, and advises a narrow time range to cut unrelated variation
 Steal. Select slow, expensive or failed runs (by brushing a cost or duration chart) and get a ranked list of attributes
 that differ from the rest: model, account, host, plugin generation hash, skill set, prompt fingerprint, tool count,
 compaction count. It turns evals and traces into answers ("80 % of failed runs used plugin X generation 7") without
-writing a query, and it is a pure query operation over spans maocode already stores. maocode today: traces and evals
+writing a query, and it is a pure query operation over spans notrecode already stores. notrecode today: traces and evals
 exist; attribute-diff against a baseline `⚠`.
 
 ### 7. Build the handler from the request that had none — Darklang trace-driven development
@@ -126,7 +126,7 @@ Steal. When a call has no implementation (an unknown operation id, a tool an age
 webhook with no trigger, a seam a plugin author wished existed), record it as a trace and offer "scaffold a contribution
 from this call": a plugin skeleton whose Schema is inferred from the recorded input and whose first test replays it.
 This turns the did-you-mean dead end (golden rule 11) into a plugin-authoring entry point, and it gives agents a
-grounded way to extend maocode. maocode today: did-you-mean for unknown commands and operations; recording the unmet
+grounded way to extend notrecode. notrecode today: did-you-mean for unknown commands and operations; recording the unmet
 call as a scaffold seed `⚠`.
 
 ### 8. Launch parallel takes in a grid, then record the keepers into one line — Ableton Live
@@ -139,12 +139,12 @@ after one plays, in order or at random ([launching clips](https://www.ableton.co
 Steal. A session grid for multi-agent work: rows are tasks, columns are agents/models/presets, each cell a run you can
 launch, stop or relaunch; a scene launches a whole row (best-of-N across columns); a follow action says what happens
 after a cell finishes (review it, launch the next row, stop the siblings). "Record into arrangement" squashes the chosen
-cell of each row into the linear jj history. maocode today: [plugins/best-of](../../plugins/best-of/README.md) and
+cell of each row into the linear jj history. notrecode today: [plugins/best-of](../../plugins/best-of/README.md) and
 workflows exist; a launch grid with follow actions and a commit-the-takes step `⚠`.
 
 ## Also worth taking (ranked 9–20)
 
-| #   | Source                                                                                                                                                                                                       | Idea                                                                                                                 | Steal for maocode                                                                                                                                                                        |
+| #   | Source                                                                                                                                                                                                       | Idea                                                                                                                 | Steal for NOTREcode                                                                                                                                                                      |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 9   | Buildkite [block step](https://buildkite.com/docs/pipelines/configure/step-types/block-step), [dynamic pipelines](https://buildkite.com/docs/pipelines/configure/dynamic-pipelines)                          | A block step pauses for a person and collects typed fields into build metadata; a running step uploads more steps    | `awaitApproval` with a Schema form whose answers feed later steps; a run step that appends steps to its own pinned plan, journaled                                                       |
 | 10  | marimo [running cells](https://docs.marimo.io/guides/reactivity/)                                                                                                                                            | Dependents rerun on change, or a lazy runtime marks them stale instead                                               | When an input changes (a plan, a skill, a config), mark derived artifacts (reviews, summaries, evals) stale with the cause, rerun on demand                                              |
@@ -157,7 +157,7 @@ workflows exist; a launch grid with follow actions and a commit-the-takes step `
 | 17  | Godot [exported properties](https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_exports.html)                                                                                       | `@export var` puts a script property in the inspector; inspector plugins customize editing                           | Validates the Schema-to-settings direction; add per-field inspector contributions (a color, a cron, a secret picker)                                                                     |
 | 18  | Apple [Shortcuts](https://support.apple.com/guide/shortcuts/intro-to-shortcuts-apdf22b0444c/ios), [App Intents](https://developer.apple.com/documentation/appintents)                                        | Apps declare actions once; users chain them, output to input, and see the actions inside a shortcut                  | A person-facing chain editor over exposed operations (output piped to the next input), saved as a workflow; validates golden rule 3                                                      |
 | 19  | tldraw [agent starter kit](https://tldraw.dev/starter-kits/agent)                                                                                                                                            | An agent reads and edits canvas shapes; the multiplayer kit builds multi-user agent environments                     | Spaces whose whiteboard is operation-addressable shapes an agent can read and write, with the same presence as people                                                                    |
-| 20  | Retool [workflows](https://docs.retool.com/workflows/), Replit [checkpoints](https://docs.replit.com/replitai/checkpoints-and-rollbacks), Jupyter [server](https://jupyter-server.readthedocs.io/en/latest/) | Query blocks + schedules; agent checkpoints with rollback; front end separated from kernels over a wire protocol     | Already covered by maocode workflows, the checkpoints plugin and the kernel/transport split: confirms direction, no new idea                                                             |
+| 20  | Retool [workflows](https://docs.retool.com/workflows/), Replit [checkpoints](https://docs.replit.com/replitai/checkpoints-and-rollbacks), Jupyter [server](https://jupyter-server.readthedocs.io/en/latest/) | Query blocks + schedules; agent checkpoints with rollback; front end separated from kernels over a wire protocol     | Already covered by NOTREcode workflows, the checkpoints plugin and the kernel/transport split: confirms direction, no new idea                                                           |
 
 ## Considered, not confirmed this round
 

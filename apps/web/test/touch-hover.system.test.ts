@@ -4,7 +4,7 @@ import { openSession, platform, type Viewport } from './dev-session.ts'
 
 /**
  * A tap on a phone leaves no hover tint (plans/17 WB6): `_hover` is `['@media (hover: hover)', '&:is(:hover, [data-hover])']`
- * in the maocode preset, so a touch screen (`hover: none`) never draws it. Two assertions, because the pointer state a
+ * in the NOTREcode preset, so a touch screen (`hover: none`) never draws it. Two assertions, because the pointer state a
  * tint needs is the browser's business: the row keeps its resting background with the preset's `[data-hover]` hook set,
  * which draws the hover style on any page whose media query allows it, and again after a real tap.
  */

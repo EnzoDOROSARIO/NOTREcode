@@ -59,7 +59,7 @@ describe('the release runner', () => {
       const workflows = yield* readWorkflows
       const release = workflows.find(workflow => workflow.file === releaseWorkflow)?.text ?? ''
       assert.notMatch(release, /^\s*pull_request(_target)?\s*:/m)
-      assert.include(release, "if: github.event.repository.fork == false && github.repository == 'astahmer/maocode'")
+      assert.include(release, "if: github.event.repository.fork == false && github.repository == 'astahmer/notrecode'")
       assert.include(release, 'runs-on: ${{ vars.RELEASE_RUNNER')
     }).pipe(Effect.provide(NodeServices.layer)),
   )

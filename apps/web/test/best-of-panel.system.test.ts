@@ -31,8 +31,8 @@ const script = JSON.stringify(Array.from({ length: 8 }, () => ({ text: ['done'] 
 /** The app's own door, as the page's connection calls it: the fixtures are written through operations, never input. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -44,7 +44,7 @@ const Started = Schema.Struct({ batch: Schema.Struct({ id: Schema.String }) })
 const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
 
 /** JJ has no identity on a fresh machine: the child process gets one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** `jj` for the repository this test prepares: workspace-jj has its own adapter, this one only makes a base to branch from. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
@@ -67,7 +67,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
 const jjRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-best-of-web-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-best-of-web-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(['git', 'init'], root)

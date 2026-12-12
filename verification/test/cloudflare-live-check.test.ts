@@ -71,12 +71,12 @@ describe('the deployed Cloudflare Durable Object check', () => {
   })
 
   it('runs the read-only smoke, with the bearer in the environment and never in argv', () => {
-    const command = CloudflareLive.command({ origin: 'https://maocode-threads-proof.example.workers.dev', thread: 'thread-marker' })
+    const command = CloudflareLive.command({ origin: 'https://notrecode-threads-proof.example.workers.dev', thread: 'thread-marker' })
     expect(command.command).toBe('node')
     expect(command.args).toEqual([
       'deploy/src/worker-proof.ts',
       '--origin',
-      'https://maocode-threads-proof.example.workers.dev',
+      'https://notrecode-threads-proof.example.workers.dev',
       '--thread',
       'thread-marker',
       '--json',
@@ -99,7 +99,7 @@ describe('the deployed Cloudflare Durable Object check', () => {
     const verdict = CloudflareLive.verdict({ exitCode: 0, stdout: `${sharedDatabaseReport}\n`, stderr: '' })
     expect(verdict.status).toBe('failed')
     expect(verdict.detail).toContain('isolation')
-    expect(verdict.detail).toContain('x-maocode-installation')
+    expect(verdict.detail).toContain('x-notrecode-installation')
   })
 
   it('fails when the run stopped, quoting the smoke and staying read-only', () => {

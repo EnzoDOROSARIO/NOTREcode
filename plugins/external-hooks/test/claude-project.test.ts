@@ -132,7 +132,7 @@ describe('external hooks: a real Claude Code project’s hooks run unmodified', 
             ['SubagentStart', 'unsupported'],
           ],
         )
-        assert.include(listed.hooks.find(hook => hook.event === 'Notification')?.why ?? '', 'maocode notifications go to the inbox')
+        assert.include(listed.hooks.find(hook => hook.event === 'Notification')?.why ?? '', 'notrecode notifications go to the inbox')
 
         // Unapproved: the hook is listed and its command does not run.
         assert.deepStrictEqual(yield* kernel.invoke(shellRun, { command: 'git commit -m x' }).pipe(asAgent), { exitCode: 0, stdout: 'ran: git commit -m x' })

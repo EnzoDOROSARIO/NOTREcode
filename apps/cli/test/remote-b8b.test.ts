@@ -15,7 +15,7 @@ import { writeRecording } from './scrub.ts'
 /** The import document every import case reads: one setting `notre config set` would otherwise have written. */
 const importDocument = JSON.stringify(
   {
-    format: 'maocode.config',
+    format: 'notrecode.config',
     version: 1,
     exportedAt: '2026-01-01T00:00:00.000Z',
     selection: { plugins: null, keys: null },

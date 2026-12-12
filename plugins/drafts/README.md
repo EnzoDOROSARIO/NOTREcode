@@ -240,5 +240,5 @@ pass.
 ## Provenance
 
 Yjs 13.6.33 (MIT, `yjs/yjs`). Nothing ported from another project: the storage, the bounded log, the resume contract and
-the events-bus notices are written against maocode's own contracts (`@maocode/kernel`, `@maocode/storage-sqlite`,
+the events-bus notices are written against notrecode's own contracts (`@maocode/kernel`, `@maocode/storage-sqlite`,
 `@maocode/events-bus`, `@maocode/mcp`).

@@ -15,7 +15,7 @@ const database = Layer.unwrap(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-leftovers-artifacts-' }), 'artifacts.db')
+      return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-leftovers-artifacts-' }), 'artifacts.db')
     }).pipe(Effect.provide(NodeServices.layer)),
     filename => SqlitePlatform.node({ filename }),
   ),

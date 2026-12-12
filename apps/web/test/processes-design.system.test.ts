@@ -60,7 +60,7 @@ const openFromPalette = (page: Page, query: string) =>
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-processes-design-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-processes-design-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
@@ -86,8 +86,8 @@ type Recorded = (typeof Processes.Type)[number]
 /** What the door reads: the operation registry's own list, so a wait is on a signal and never on a clock. */
 const doorReads = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     const body = yield* invokeOperation({ server, token, operation: 'processes.list', input: {} })
@@ -158,8 +158,8 @@ describe('web: processes panel design', () => {
             const shoot = (name: string) => paths.shoot(page, `w18-${viewport.name}${name === '' ? '' : `-${name}`}.png`)
             const failed = `dev-fail-${viewport.name}`
             const running = `dev-long-${viewport.name}`
-            const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server, 'the page carries its transport URL')
             assert.isNotNull(token, 'the page carries its token')
             const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

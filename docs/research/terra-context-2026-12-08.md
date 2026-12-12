@@ -3,14 +3,14 @@
 2026-12-08. Investigation for the web-ux lead. Question: two DSH subagents on the DSH agent `terra` (Codex CLI,
 account `codex-emialex`, model `gpt-6.1-terra`, effort medium) stopped within minutes saying their context was used up
 after a few files. Is that the DSH Codex driver, or Terra itself? Same model, same account, same effort, driven by
-maocode instead.
+notrecode instead.
 
 **Answer in one line: not the window, not the prompt/tool overhead, not effort — the model produced the "exhausted"
-message itself at 37.5k and 46.5k tokens of a 500k window, while the same model through maocode's Codex CLI read the
+message itself at 37.5k and 46.5k tokens of a 500k window, while the same model through notrecode's Codex CLI read the
 test files at a 57k prompt, a follow-up at 69k, and a multi-phase brief at 607k billed input without claiming any
 limit.**
 
-## 1. How maocode drives Codex
+## 1. How notrecode drives Codex
 
 1. `plugins/agent-runtimes/src/protocols.ts` (`codexProtocol`, `codexArgs`) runs `codex exec --json
    --skip-git-repo-check --sandbox read-only|workspace-write [-c model_reasoning_effort=…] [--model <id>]
@@ -19,7 +19,7 @@ limit.**
    own tools.
 2. `plugins/ai-accounts` routes each external turn: `agent.external.account` leases an account of that CLI's kind and
    returns its environment, for Codex exactly `{ CODEX_HOME: profileDir }` (`plugins/ai-accounts/src/drivers.ts`).
-   maocode never reads, copies or rewrites the CLI's tokens; it points the official CLI at the home that already holds
+   notrecode never reads, copies or rewrites the CLI's tokens; it points the official CLI at the home that already holds
    its login.
 3. Existing DSH homes can be attached instead of re-signed-in: `notre accounts import-from dsh` reads only
    `<DSH_HOME>/plugins/ai-accounts/accounts.json` (bounded), and for a Codex row points the account at its effective
@@ -30,7 +30,7 @@ limit.**
    `-c model_reasoning_effort` (`plugins/agent-runtimes/src/plugin.ts`, read from `agent-loop.reasoningEffort`).
 
 Scratch instance used here: `NOTRECODE_HOME=.tmp/terra-home` (plus scratch XDG dirs), no `~/.notrecode`, no server.
-maocode itself writes nothing into the profile; only the Codex CLI writes its own session/state files there (the
+notrecode itself writes nothing into the profile; only the Codex CLI writes its own session/state files there (the
 shadow home's `sessions` symlink lands them in `~/.codex/sessions`). Account:
 `notre accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `~/.codex-dshx/primary`,
 `accounts status` = authenticated (chatgpt). No credential was copied anywhere.
@@ -69,7 +69,7 @@ The run then loaded three skill bodies at once (`adopt-from-reference` 6,081 cha
 No DSH-level limit fired: the session has no error event, no compaction event, no provider failure. The phrase is
 inside the model's own streamed text (`assistant/message.stream` → `text-chunks`); the driver never wrote it.
 
-## 3. The same model and account through maocode (Codex CLI)
+## 3. The same model and account through notrecode (Codex CLI)
 
 Setup: `NOTRECODE_HOME=.tmp/terra-home`, account `codex-emialex` imported as above, `agent-runtimes` enabled, thread
 effort `agent-loop.reasoningEffort=medium`, `notre chat --agent codex --model gpt-6.1-terra`.
@@ -106,7 +106,7 @@ these runs.
    was 475,000. pi-ai's catalog (`@earendil-works/pi-ai` `openai-codex.json`) agrees: `contextWindow: 500000`,
    `maxTokens: 128000`. Nothing near 37k.
 2. **Driver overhead (tool schemas, skills catalog, AGENTS duplication) as the size trigger — ruled out.** DSH's first
-   request was 25,140 tokens; maocode's Codex CLI first request was **31,867** — maocode's prompt is the bigger one, and
+   request was 25,140 tokens; notrecode's Codex CLI first request was **31,867** — notrecode's prompt is the bigger one, and
    it went on to 57k and 69k in one thread without trouble. Overhead explains a slower/costlier start, not a refusal at
    7.5% of the window.
 3. **Effort — ruled out.** Both sides ran `medium`; the second DSH run at the same effort also produced the same kind
@@ -115,7 +115,7 @@ these runs.
    output. The pi-ai request body has no output cap and no context arithmetic of its own.
 5. **Therefore: Terra's own turn-budget behaviour.** The failure is gpt-6.1-terra yielding on long, multi-phase
    delegation briefs and _narrating_ a context limit that does not exist. The same model, account, and effort under a
-   different harness (Codex CLI through maocode) did the 6-file read at 2× the context and 607k billed input without
+   different harness (Codex CLI through notrecode) did the 6-file read at 2× the context and 607k billed input without
    any such claim. A scan of all 272 stored DSH `gpt-6.1-terra` sessions found no other self-declared exhaustion than
    today's two; the six earlier ones sampled reached 30k–100k tokens (one ran 78 tool calls over 7 turns) without a budget
    claim. The most consistent driver-side contributor is the _shape_ of the DSH prompt — a 62-skill catalog plus three big
@@ -123,10 +123,10 @@ these runs.
 
 ## 5. Cheapest fix
 
-No maocode change: maocode's Codex CLI route already behaves, and there is nothing to fix on the pi-ai side that the
+No notrecode change: notrecode's Codex CLI route already behaves, and there is nothing to fix on the pi-ai side that the
 evidence supports changing blind. The fault is the model's policy, so the cheapest fix is routing: **don't give
 `gpt-6.1-terra` multi-phase delegation briefs** (the owner's current rule — Flash/Sol/Opus for those) and keep Terra
-for bounded, single-purpose turns, which is what it did well in the maocode runs. If Terra must take long briefs, the
+for bounded, single-purpose turns, which is what it did well in the NOTREcode runs. If Terra must take long briefs, the
 one cheap experiment is a one-line budget statement in the agent's own instructions ("you have a 475k-token context;
 never stop for context budget — continue until the task is done or a real blocker exists") and a re-run of the same
 brief; that mitigation is untested here.
@@ -153,7 +153,7 @@ DSH side: decompress `~/.dsh/sessions/<workspace>/<session>/session.v4.jsonl.zst
 1. Why Terra produced the claim is not observable from the outside: no provider-side state is recorded, so "the model's
    own turn-budget policy" is the best-supported explanation, not a mechanism proven in the model.
 2. The one-line budget mitigation in §5 is untested.
-3. The maocode runs used the Codex CLI route (by design); they cannot prove what the pi-ai Responses route would do
+3. The notrecode runs used the Codex CLI route (by design); they cannot prove what the pi-ai Responses route would do
    with a different prompt shape.
 4. The DSH runs the owner placed at ~12:20 are the two sessions created at 12:22:57 local; no DSH terra session exists
    for exactly 12:20 (the previous one is 11:22:30, a different task and model).

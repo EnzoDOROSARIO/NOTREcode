@@ -32,8 +32,8 @@ interface Call {
 
 const checkpoint = (change: Pick<Checkpoint, 'id' | 'messageSeq' | 'runId' | 'kind' | 'label'> & Partial<Checkpoint>): Checkpoint => ({
   threadId: 't-1',
-  project: '/p/maocode',
-  workspacePath: '/p/maocode-threads/thread-t-1',
+  project: '/p/notrecode',
+  workspacePath: '/p/notrecode-threads/thread-t-1',
   jjOperationId: null,
   jjChangeId: null,
   jjCommitId: null,
@@ -74,7 +74,7 @@ const diff: CheckpointDiffResult = {
 
 const rewind: RewindResult = {
   checkpointId: 'cp2',
-  files: { threadId: 't-1', kind: 'jj', workspacePath: '/p/maocode-threads/thread-t-1', restored: 2, removed: 1, conflicted: false, repos: [] },
+  files: { threadId: 't-1', kind: 'jj', workspacePath: '/p/notrecode-threads/thread-t-1', restored: 2, removed: 1, conflicted: false, repos: [] },
   conversation: { sourceThreadId: 't-1', threadId: 't-2', messageSeq: 4 },
 }
 

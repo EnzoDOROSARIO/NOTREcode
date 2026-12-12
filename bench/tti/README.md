@@ -56,7 +56,7 @@ entries, since the loop now draws before the runtime boots.
 
 ## TUI first frame, from the cache (2026-11-29)
 
-`apps/tui/src/main.ts` — the `maocode-tui` entry — used to load the loop, the view and the built-in screens before it
+`apps/tui/src/main.ts` — the `notrecode-tui` entry — used to load the loop, the view and the built-in screens before it
 could draw anything, and then draw an empty sidebar until the kernel answered. It now paints its first frame from the
 file the previous session left (`<home>/tui/first-frame.json`): one file read, one `Paint.frame` at the depth asked for,
 and the loop's module graph loads behind it.
@@ -110,7 +110,7 @@ then CPU and heap profiles of the slow rows (`--cpu-prof --cpu-prof-interval 100
 | `notre --version`               |       — |     43 |
 | `notre tui` first frame, `auto` |   7 595 |  2 123 |
 | `notre tui` first frame, `off`  |   2 713 |  1 304 |
-| `maocode-tui` first frame       |     465 |    156 |
+| `notrecode-tui` first frame     |     465 |    156 |
 
 Where the time went, and the order that answered each cause (all thirteen landed):
 
@@ -315,7 +315,7 @@ built `notre serve --port 0` on a scratch home, the clock from navigation start 
 laid out and enabled (the page's own `requestAnimationFrame` probe; a Playwright fill then proves it took the text),
 cold (a fresh browser profile: no HTTP cache, no service worker) and warm (that profile's next visit), with long tasks,
 first contentful paint, DOMContentLoaded and the requests and bytes before the composer. Profiles: `desktop` (1280 px,
-this machine), `phone-wifi` (390 px, 4× CPU, 20 ms RTT, 30 Mbit/s: a phone on the LAN maocode serves) and `phone-4g`
+this machine), `phone-wifi` (390 px, 4× CPU, 20 ms RTT, 30 Mbit/s: a phone on the LAN notrecode serves) and `phone-4g`
 (Lighthouse's mobile profile: 4× CPU, 150 ms, 1.6 Mbit/s). The old web rows waited for a `textbox` named Message,
 which the composer stopped being when it became a combobox editor.
 

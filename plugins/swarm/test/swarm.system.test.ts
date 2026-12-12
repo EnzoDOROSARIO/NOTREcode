@@ -14,7 +14,7 @@ import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type SwarmPacket, SwarmRefused, swarmPlugin, swarmPlan } from '../src/index.ts'
 
 /** jj has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
 
 /** A fresh SQLite file per test, shared by the backlog and the workstream links. */
 const database = temporaryDatabase('swarm.db')
@@ -26,7 +26,7 @@ const repository = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const jj = yield* makeJj({ command: 'jj', environment: jjEnvironment })
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-swarm-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-swarm-' })
   yield* jj.text(['git', 'init'], { cwd: root })
   yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
   yield* fs.makeDirectory(path.join(root, 'plans', 'work'), { recursive: true })

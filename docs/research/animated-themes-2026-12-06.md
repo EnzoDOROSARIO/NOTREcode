@@ -1,7 +1,7 @@
 # Animated themes: why Koi Pond showed a glyph mosaic, and the contract (2026-12-06)
 
-Owner round 37 item 9 (r37-img11 against img12–14): maocode's "Koi Pond" drew a tiled glyph mosaic, DSH's drew koi
-swimming under WebGL water with lily pads and petals. The owner wants maocode to make animated themes like these, and
+Owner round 37 item 9 (r37-img11 against img12–14): notrecode's "Koi Pond" drew a tiled glyph mosaic, DSH's drew koi
+swimming under WebGL water with lily pads and petals. The owner wants notrecode to make animated themes like these, and
 like DSH's dark glyph mosaic (img15).
 
 ## 1. Root cause, checked one suspect at a time
@@ -27,7 +27,7 @@ cap. Nothing failed silently.
 | Wallpaper Engine _(recall)_               | A wallpaper declares its type (scene, web, video) and the app owns playback: an FPS limit, pausing when another app is fullscreen or on battery, a still preview.                                                                                      | A theme declares its frame budget as data; the host owns pausing and the cap.                          |
 | macOS dynamic wallpaper _(recall)_        | A still image per time of day, no motion budget at all.                                                                                                                                                                                                | Skipped: the owner asked for motion.                                                                   |
 
-## 3. What maocode does now
+## 3. What notrecode does now
 
 1. A theme scheme's decoration declares `animation: { fps }` (1–120), its frame budget (`@maocode/runtime-contracts/ui`).
    The person's frame rate beside Motion lowers it, never raises it.

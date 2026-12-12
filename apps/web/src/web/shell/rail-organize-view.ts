@@ -52,7 +52,7 @@ const RailOrganizeMessage = UiSchema.TaggedEnum({
   Dropped: { key: Schema.String, onto: Schema.String, half: Schema.Literals(['before', 'middle', 'after']) },
 })
 
-const dragType = 'application/x-maocode-rail-item'
+const dragType = 'application/x-notrecode-rail-item'
 
 const styles = {
   page: css.class({ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: '640px', padding: 3, phone: { padding: 1.5 } }),

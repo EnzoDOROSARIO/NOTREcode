@@ -55,7 +55,7 @@ const kernelAt = (root: string, budgets: ReadonlyArray<Budget>, options: { reado
 const kernelWith = (budgets: ReadonlyArray<Budget>, options: { readonly approvalIssuer?: ReturnType<typeof makeApprovalIssuer> } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-unit-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-unit-' })
     return yield* kernelAt(root, budgets, options)
   }).pipe(Effect.provide(NodeServices.layer))
 
@@ -248,7 +248,7 @@ describe('budget definitions', () => {
         // reading whose resetsAt moved a week later, never the clock.
         const R1 = 4_102_444_800_000
         const R2 = R1 + 7 * 86_400_000
-        const root = yield* scratchRoot('maocode-budgets-share-')
+        const root = yield* scratchRoot('notrecode-budgets-share-')
         const share: Budget = {
           id: 'share',
           scope: 'installation',

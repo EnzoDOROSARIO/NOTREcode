@@ -2,7 +2,7 @@
 
 Effect 4.1.5 ships two ways to replace Schema's interpreter with generated code: a JIT that builds decoders from
 strings at runtime, and an ahead-of-time compiler that emits a JavaScript module at build time. This directory asks
-whether either belongs in maocode, with numbers from maocode's own schemas rather than from a fixture pack.
+whether either belongs in NOTREcode, with numbers from NOTREcode's own schemas rather than from a fixture pack.
 
 **Recommendation: enable the global JIT, in the Node entry point only — nothing in the browser or workerd, and no
 AOT.** The three numbers that decide it, all medians of five runs pinned to cores 12-15:

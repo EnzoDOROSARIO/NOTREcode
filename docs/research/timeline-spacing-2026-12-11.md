@@ -6,7 +6,7 @@ dshfiles' chat (`plugins/@dshfiles/chat/src/native/chat/ChatView.module.css`).
 
 ## Measurements
 
-| Element                                   | dshfiles                                   | maocode before                         | maocode after                      |
+| Element                                   | dshfiles                                   | notrecode before                       | notrecode after                    |
 | ----------------------------------------- | ------------------------------------------ | -------------------------------------- | ---------------------------------- |
 | Gap between flow items (default)          | 4 px (`--dsh-chat-flow-gap`)               | 16 px (`timeline` gap 2)               | 12 px (gap 1.5)                    |
 | Around an assistant reply                 | 12 px                                      | 16 px                                  | 12 px                              |

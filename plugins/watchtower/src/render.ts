@@ -32,13 +32,13 @@ const cohortsOf = (
   return labels.map(label => ({ label, projects: projects.filter(project => (project.cohort ?? first) === label) }))
 }
 
-/** Features maocode lacks (no or partial) that at least one watched project has, most important first. */
+/** Features notrecode lacks (no or partial) that at least one watched project has, most important first. */
 const theyHaveWeDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
   map.rows
     .filter(row => row.ours.status !== 'yes' && leaders(map, row, 'yes').length > 0)
     .toSorted((left, right) => left.priority - right.priority || leaders(map, right, 'yes').length - leaders(map, left, 'yes').length)
 
-/** Features maocode has that no watched project fully has, and that at least one project was checked and lacks. */
+/** Features notrecode has that no watched project fully has, and that at least one project was checked and lacks. */
 const weHaveTheyDont = (map: FeatureMap): ReadonlyArray<FeatureRow> =>
   map.rows.filter(row => row.ours.status === 'yes' && leaders(map, row, 'yes').length === 0 && leaders(map, row, 'no').length > 0)
 
@@ -61,7 +61,7 @@ interface RenderInput {
 /** COMPARISON.md: deterministic for the same map and snapshots, so a re-render without changes is a no-op diff. */
 const renderReport = (input: RenderInput): string => {
   const { map } = input
-  const ours = input.oursName ?? 'maocode'
+  const ours = input.oursName ?? 'notrecode'
   const limit = input.commitLimit ?? 8
   const gapLimit = input.gapLimit ?? 25
   const snapshotOf = new Map(input.snapshots.map(snapshot => [snapshot.sourceId, snapshot]))
@@ -125,7 +125,7 @@ const renderReport = (input: RenderInput): string => {
 
   push('## They have, we don’t (prioritized)', '')
   const missing = theyHaveWeDont(map)
-  if (missing.length === 0) push('Nothing: every feature a watched project has, maocode has too.')
+  if (missing.length === 0) push('Nothing: every feature a watched project has, notrecode has too.')
   missing
     .slice(0, gapLimit)
     .forEach((row, index) =>
@@ -136,7 +136,7 @@ const renderReport = (input: RenderInput): string => {
   if (missing.length > gapLimit) push('', `${missing.length - gapLimit} lower-priority gap(s) more: see the matrix.`)
   push('', '## We have; full counterpart not confirmed in watched projects', '')
   const unique = weHaveTheyDont(map)
-  if (unique.length === 0) push('Nothing: every feature maocode has, a watched project has too.')
+  if (unique.length === 0) push('Nothing: every feature notrecode has, a watched project has too.')
   let unverifiedCells = 0
   unique.forEach((row, index) => {
     const partial = leaders(map, row, 'partial')
@@ -234,7 +234,7 @@ const diffSince = (input: {
     const previous = previousRows.get(row.id)
     if (previous === undefined) continue
     if (previous.ours.status !== row.ours.status)
-      statusChanges.push({ featureId: row.id, projectId: 'maocode', before: previous.ours.status, after: row.ours.status })
+      statusChanges.push({ featureId: row.id, projectId: 'notrecode', before: previous.ours.status, after: row.ours.status })
     for (const [projectId, cell] of Object.entries(row.cells)) {
       const before = previous.cells[projectId]?.status
       if (before !== undefined && before !== cell.status) statusChanges.push({ featureId: row.id, projectId, before, after: cell.status })

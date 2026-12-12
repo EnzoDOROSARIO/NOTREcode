@@ -39,7 +39,7 @@ const joinedAndRun = Effect.fn('keep-awake test worker')(function* (input: { rea
   const path = yield* Path.Path
   const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
   const token = yield* coordinator.issueEnrollmentToken(60_000)
-  const homeDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-keep-awake-' })
+  const homeDirectory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-keep-awake-' })
   yield* fs.makeDirectory(path.join(homeDirectory, 'runs', snapshotId), { recursive: true })
   const inhibitor = yield* countingInhibitor
   const options: WorkerOptions = {

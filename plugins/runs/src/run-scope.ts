@@ -108,10 +108,10 @@ export interface RunScopeShape {
   readonly compensateChild: (childRunId: string) => Effect.Effect<void, NamedFailure>
 }
 
-export class RunScope extends Context.Service<RunScope, RunScopeShape>()('maocode/runs/RunScope') {}
+export class RunScope extends Context.Service<RunScope, RunScopeShape>()('notrecode/runs/RunScope') {}
 
 /** Set by `runs.drive` around its `runs.body` call; the body's `impl` reads it, since kernel calls carry no services. */
-export const CurrentRunScope = Context.Reference<RunScopeShape | undefined>('maocode/runs/CurrentRunScope', { defaultValue: () => undefined })
+export const CurrentRunScope = Context.Reference<RunScopeShape | undefined>('notrecode/runs/CurrentRunScope', { defaultValue: () => undefined })
 
 const Envelope = Schema.fromJsonString(Schema.Struct({ value: Schema.optionalKey(Schema.Unknown) }))
 const decodeEnvelope = Schema.decodeUnknownEffect(Envelope)

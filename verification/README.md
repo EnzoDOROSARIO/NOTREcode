@@ -24,7 +24,7 @@ or minutes of machine time.
 
 ## Run heavy tests on a remote worker
 
-From the root of any maocode jj workspace with dependencies installed:
+From the root of any notrecode jj workspace with dependencies installed:
 
 ```sh
 pnpm run test:remote -- system plugins/tools-core/test/shell.system.test.ts
@@ -49,7 +49,7 @@ typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the work
 shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
 default 2), whichever machine sent them; the next run waits for a free slot. When no worker is configured, none answers
 or none takes the job, a `unit` or `typecheck` run says why and runs here instead. The worker keeps each run under
-`${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote/runs`, removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
+`${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote/runs`, removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
 the SSH stdin it holds open), and the next run removes any a
 crash left behind for more than 12 hours.
 
@@ -82,7 +82,7 @@ ssh -o BatchMode=yes you@worker-a '
   command -v node pnpm bash tar flock sha256sum
   node --version
   pnpm --version
-  install -d -m 700 "${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote"
+  install -d -m 700 "${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote"
 '
 ```
 
@@ -127,7 +127,7 @@ downloading it again:
 
 ```sh
 ssh -o BatchMode=yes <target> \
-  'ln -sfn ~/.local/share/pnpm/store "$HOME/.cache/maocode/test-remote/store"'
+  'ln -sfn ~/.local/share/pnpm/store "$HOME/.cache/notrecode/test-remote/store"'
 ```
 
 That turns the miss into `reused 514, downloaded 0` in 1 min 55 s, and the archive still costs its 1.7 GB: keep 2 GB
@@ -143,7 +143,7 @@ SSH bootstraps the worker, not the test process; the live `notre serve` and its 
 On a cache miss, the worker runs a frozen install with a persistent pnpm store. It keeps one archive of the linked
 `node_modules` layout, keyed by the lockfile, workspace manifests and toolchain. A hit extracts a private copy before
 running the tests; test writes never change the cache. Run directories and the tunnel are temporary. The only retained
-state is the cache under `${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote` on the worker. If its archive becomes
+state is the cache under `${XDG_CACHE_HOME:-$HOME/.cache}/notrecode/test-remote` on the worker. If its archive becomes
 unreadable, remove the `modules-*.tar` archive in that directory while no run is active and retry.
 
 [Recorded Linux runs](artifacts/fleet-remote-tests.txt) show the cold system run, warm acceptance 13 run and teardown.
@@ -250,7 +250,7 @@ Results are gitignored: they name a machine and a date, not a decision. The deci
 | `compute/docker-real`                   | `docker` daemon, `pnpm`                                                                                      | machine | CP1           | A real container worker joins through host.docker.internal, runs a command and is removed on release                                                                                                                               |
 | `compute/ssh-real`                      | `NOTRECODE_VERIFY_SSH_TARGET` or `MULTI_HOST_SSH_TARGET`, `ssh`, `scp`                                       | machine | CP2           | A bundled worker on a real host over ssh joins, runs `fleet.run` there and is removed (any arm64 LAN box: `you@worker-a`)                                                                                                          |
 | `compute/hetzner-real`                  | `NOTRECODE_VERIFY_SPEND=1`, `NOTRECODE_SECRET_HCLOUD_TOKEN`, `NOTRECODE_VERIFY_PUBLIC_HOST`                  | money   | CP3           | A real cx23 server boots, enrolls, runs a command and is deleted in a finalizer; spends about €0.01                                                                                                                                |
-| `compute/microvm-lifecycle`             | `NOTRECODE_VERIFY_FC_TARGET` (else the CP2 target), `ssh`, `scp`; KVM, Node 22+, user namespaces on the host | machine | CP6           | Gated on ≥1 GB memory, ≥3 GB disk, low load; a rootless Firecracker microVM under `~/.cache/maocode-fc-check` enrolls, runs `fleet.run`, is released; everything removed, 0 leftovers checked                                      |
+| `compute/microvm-lifecycle`             | `NOTRECODE_VERIFY_FC_TARGET` (else the CP2 target), `ssh`, `scp`; KVM, Node 22+, user namespaces on the host | machine | CP6           | Gated on ≥1 GB memory, ≥3 GB disk, low load; a rootless Firecracker microVM under `~/.cache/notrecode-fc-check` enrolls, runs `fleet.run`, is released; everything removed, 0 leftovers checked                                    |
 | `compute/microvm-real`                  | `NOTRECODE_VERIFY_MICROVM_HOSTS` (`name=user@host,…`), else the CP2 target and `VPS_DEPLOY_HOST`; `ssh`      | machine | CP5           | Read-only probe of your own hosts: OS, KVM, engines, and the engine/isolation `--provider microvm` would choose; installs and starts nothing                                                                                       |
 | `memory/ledger`                         | macOS (`footprint`, `pgrep`); slow (builds the CLI and measures every `bench/memory` scenario once)          | none    | MEM1          | Every `bench/memory` scenario stays within 10 % / 5 MB of the last recorded commit on this machine                                                                                                                                 |
 | `runs/fault-sweep`                      | `pnpm`; slow (~2 min, `--skip-slow` leaves it out): the exhaustive sweep plus 240 seeded schedules           | machine | R7            | A crash before every journal write of five run scenarios ends like the crash-free run, and 240 generated schedules keep I1–I6                                                                                                      |
@@ -294,7 +294,7 @@ a fixed sleep: wait on a line, a signal or a reading.
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `src/main.ts`         | The entry: wires `runPeriodic` to the registered checks; usage errors and a refused run exit 2                   |
 | `src/periodic.ts`     | `runPeriodic`: `--all`, `--only`, `--dry`, `--out`, `--timeout-ms`, `--json`; sequential so spend is predictable |
-| `src/scratch/*`       | The scratch instance behind the `verify-maocode` skill (below)                                                   |
+| `src/scratch/*`       | The scratch instance behind the `verify-notrecode` skill (below)                                                 |
 | `src/check.ts`        | `Check`, `Requirement`, `CheckResult`, `CheckFailure`, `passed`/`failed`/`skipped`, `requireThat`                |
 | `src/command.ts`      | `runCommand` (inherited environment, killed on scope close), `findBinary`, `tempDirectory`, `process.env` access |
 | `src/requirements.ts` | Why a check would skip: one line per missing variable, binary or platform                                        |
@@ -302,11 +302,11 @@ a fixed sleep: wait on a line, a signal or a reading.
 | `src/checks/*`        | One module per topic; `index.ts` holds the order the report lists                                                |
 | `artifacts/*/`        | Screenshots and captured output next to the claim they prove; a README per topic                                 |
 
-## Scratch instance (`verify-maocode` skill)
+## Scratch instance (`verify-notrecode` skill)
 
 `node verification/src/scratch/main.ts` (package scripts `scratch`, `scratch:smoke`, `scratch:map`) is the one scripted
 way to prove a change on the running app (plans/14 X-14, adapted from dshfiles' `dshx dev up/doctor/open/shot/down`,
-plans/23 §3). The agent-facing instructions are [.agents/skills/verify-maocode/SKILL.md](../.agents/skills/verify-maocode/SKILL.md).
+plans/23 §3). The agent-facing instructions are [.agents/skills/verify-notrecode/SKILL.md](../.agents/skills/verify-notrecode/SKILL.md).
 
 | Command                                                                         | What it does                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

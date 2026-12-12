@@ -75,7 +75,7 @@ const meta = (page: Page, name: string) =>
 
 const MintedLink = Schema.fromJsonString(Schema.Struct({ link: Schema.String }))
 
-/** What the page keeps under `maocode.session`: `LoginSession`'s own record, of which this test reads the expiry. */
+/** What the page keeps under `notrecode.session`: `LoginSession`'s own record, of which this test reads the expiry. */
 const Stored = Schema.fromJsonString(Schema.Struct({ expiresAt: Schema.optionalKey(Schema.Int) }))
 
 /**
@@ -105,7 +105,7 @@ const expiryOf = (page: Page) =>
   })
 
 /** The page's own clock, the one the server reads: the extension is measured from here, so the test compares numbers. */
-// oxlint-disable-next-line maocode/no-wall-clock-in-tests -- reads the browser page clock the server measures from, not the test clock
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- reads the browser page clock the server measures from, not the test clock
 const nowOf = (page: Page) => Effect.promise(() => page.evaluate(() => Date.now()))
 
 describe('web: Settings › Session', () => {
@@ -116,7 +116,7 @@ describe('web: Settings › Session', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-session-extend-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-session-extend-' })
           const outside = path.join(scratch, 'outside')
           yield* fs.makeDirectory(outside, { recursive: true })
           const outDir = path.join(scratch, 'web')
@@ -125,8 +125,8 @@ describe('web: Settings › Session', () => {
 
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const server = yield* meta(page, 'maocode-server')
-            const token = yield* meta(page, 'maocode-token')
+            const server = yield* meta(page, 'notrecode-server')
+            const token = yield* meta(page, 'notrecode-token')
             assert.match(server, /^http:\/\/127\.0\.0\.1:\d+$/u)
             assert.notStrictEqual(token, '')
             const link = yield* mintLink({ server, token })
@@ -169,7 +169,7 @@ describe('web: Settings › Session', () => {
             // Which also moves this session forward: a command that answered the old expiry leaves it exactly here.
             assert.isAbove(after, before, 'the extension moved the expiry this section shows')
             // The stored session took the answer, so a reload keeps the new date instead of the one it signed in with.
-            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('maocode.session') ?? ''))
+            const kept = yield* Effect.promise(() => page.evaluate(() => globalThis.localStorage.getItem('notrecode.session') ?? ''))
             const stored = yield* Schema.decodeUnknownEffect(Stored)(kept)
             assert.strictEqual(stored.expiresAt, after, 'the page keeps the expiry the server answered')
 

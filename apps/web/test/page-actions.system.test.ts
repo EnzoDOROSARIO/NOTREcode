@@ -140,7 +140,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
             // click: `check()` reads the state straight back and cannot see it, the section's own attribute can.
             yield* Effect.promise(() => page.locator('#webmcp-polyfill').click())
             yield* seeAttached(page, '[data-webmcp-settings="on"]')
-            assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('maocode.webmcp.polyfill'))), 'mcp-b')
+            assert.strictEqual(yield* Effect.promise(() => page.evaluate(() => localStorage.getItem('notrecode.webmcp.polyfill'))), 'mcp-b')
             yield* shoot('06-polyfill-switch')
             // The opt-in loads the bridge with the polyfill: the page registers its tools on the polyfilled API.
             yield* Effect.promise(() => page.reload())
@@ -178,7 +178,7 @@ describe('page actions: the palette and WebMCP share one list', () => {
             yield* Effect.promise(() => page.fill('#plugin-search', 'webmcp'))
             yield* Effect.promise(() => page.locator('#plugin-toggle-webmcp').click())
             yield* seeAttached(page, '#plugin-list li[data-plugin="webmcp"][data-status="enabled"]')
-            yield* Effect.promise(() => page.evaluate(() => localStorage.removeItem('maocode.webmcp.polyfill')))
+            yield* Effect.promise(() => page.evaluate(() => localStorage.removeItem('notrecode.webmcp.polyfill')))
             yield* Effect.promise(() => page.close())
           }
           assert.deepStrictEqual(pageErrors, [], 'no page errors')

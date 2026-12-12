@@ -20,7 +20,7 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "handoff",
     "tui": [
       {

@@ -3,7 +3,7 @@ import { SettingsCategory, settingsCategoryTitles } from '@maocode/runtime-contr
 
 /**
  * Settings' section list, as data a unit test pins without a page (DSH's settings shell, VS Code's settings search):
- * what a section is, the headings it sits under, the origin filter (All / maocode / Plugins), the search over section
+ * what a section is, the headings it sits under, the origin filter (All / notrecode / Plugins), the search over section
  * words and every setting's key and description, and the Modified filter.
  */
 

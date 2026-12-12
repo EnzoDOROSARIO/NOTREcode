@@ -21,7 +21,7 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** The pack the test saves before the page opens: one built-in plugin, so applying it changes no config. */
 const proofPack = {
-  format: 'maocode.pack',
+  format: 'notrecode.pack',
   schema: 2,
   name: 'proof-pack',
   description: 'A pack saved for this test: the models the installation already runs.',
@@ -112,7 +112,7 @@ describe('Packs panel', () => {
             yield* clickOn(page, '[data-action="export"]')
             yield* seeAttached(page, '#packs-export-text')
             const document = yield* Effect.promise(() => page.locator('#packs-export-text').inputValue())
-            assert.include(document, '"format": "maocode.pack"', 'the export is a pack document')
+            assert.include(document, '"format": "notrecode.pack"', 'the export is a pack document')
             assert.include(document, '"name": "packs-panel-proof"', 'the export carries the name a person typed')
             assert.include(document, '"plugins"', 'the export carries the enabled plugins')
             yield* scrollTo(page, '#packs-export-text')

@@ -43,7 +43,7 @@ describe('notre bundle', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-bundle-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-bundle-' })
           // The test owns its bundle (`--out-dir`), so it never races another build writing `apps/cli/dist`.
           const dist = path.join(home, 'dist')
 
@@ -78,7 +78,7 @@ describe('notre bundle', () => {
             { callers: [profile ?? ''], marker: 'api.openai.com', what: '@effect/ai-openai' },
             { callers: holding('html.duckduckgo.com'), marker: 'eof-in-tag', what: 'parse5 from web.search' },
             { callers: holding('plugins.builtin.web-tools.config.fetch'), marker: 'eof-in-tag', what: 'parse5 from web.fetch' },
-            { callers: holding('maocode.composition'), marker: 'YAMLMap', what: 'yaml from compositions' },
+            { callers: holding('notrecode.composition'), marker: 'YAMLMap', what: 'yaml from compositions' },
             // A capability entry reaches its plugin through `load`, so the profile imports the settings Schemas only.
             { callers: [profile ?? ''], marker: 'Check the account plugin, or configure models.accounts.', what: '@maocode/models from the profile' },
             { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@maocode/agent-loop from the profile' },

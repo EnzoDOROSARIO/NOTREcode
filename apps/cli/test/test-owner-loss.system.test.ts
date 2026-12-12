@@ -74,7 +74,7 @@ const ownerKilledThenServerExits = (options: {
     const path = yield* Path.Path
     const host = yield* Host
     const root = yield* repoRoot
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-owner-loss-' })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-owner-loss-' })
     const home = path.join(scratch, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     if (options.pluginsOff) yield* fs.writeFileString(path.join(home, 'config.json'), `${JSON.stringify({ plugins: { load: 'off' } })}\n`)

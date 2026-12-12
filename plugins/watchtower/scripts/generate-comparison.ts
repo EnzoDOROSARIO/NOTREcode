@@ -1,6 +1,6 @@
 /**
  * Regenerates COMPARISON.md at the repository root from the local reference checkouts and CLIs, offline (no clone, no
- * fetch, no model). Until the runtime registers watchtower, maocode's registry comes from `notre ops --json`, mirrored as
+ * fetch, no model). Until the runtime registers watchtower, notrecode's registry comes from `notre ops --json`, mirrored as
  * contract-only operations so the `ours` column reads the same ids a live kernel would.
  *
  *   node plugins/watchtower/scripts/generate-comparison.ts [--online]
@@ -50,7 +50,7 @@ const program = Effect.gen(function* () {
   const own = new Set(watchtowerOperations.map(operation => operation.id))
   const operations = (yield* registrySnapshot(repo)).filter(operation => !own.has(operation.id))
   const registry = definePlugin({
-    id: 'maocode-registry-snapshot',
+    id: 'notrecode-registry-snapshot',
     version: '1.0.0',
     operations: operations.map(operation =>
       defineOperation({
@@ -74,7 +74,7 @@ const program = Effect.gen(function* () {
       { discard: true },
     )
     const report = yield* kernel.invoke(watchtowerReport, { writeTo: path.join(repo, 'COMPARISON.md') })
-    yield* Effect.log(`wrote ${report.written} (${operations.length} maocode operations)`)
+    yield* Effect.log(`wrote ${report.written} (${operations.length} notrecode operations)`)
   }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'watchtower.db') })))
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

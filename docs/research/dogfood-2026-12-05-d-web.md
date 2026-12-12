@@ -52,7 +52,7 @@ Board, Terminal, Preview and Settings tabs in my own browser layout. I deleted n
 3. The `?` shortcut sheet lists every key with its command id.
 4. Composer `+` → `/file` → Enter opens the file chooser. The image attaches, sends and renders in the bubble.
 5. After the first send, the thread title is the first message, and it appears at once in the list and the tab.
-6. Settings has search, a Modified filter, an "All / maocode / Plugins" split, and a review step for Import from DSH
+6. Settings has search, a Modified filter, an "All / notrecode / Plugins" split, and a review step for Import from DSH
    before it imports.
 7. The left dock splitter resizes by mouse and by keyboard (ArrowLeft in 16 px steps, `aria-valuenow`).
 8. The filters menu takes focus on its first item, and Esc returns focus to its trigger.

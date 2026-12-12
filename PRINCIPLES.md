@@ -1,6 +1,6 @@
 # Principles
 
-How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) says what we build, [AGENTS.md](AGENTS.md) turns these principles into working rules, and the plans record decisions. When a principle and a convenience conflict, the principle wins. Changing a principle needs the user's agreement.
+How we think when building notrecode. [plans/00-charter.md](plans/00-charter.md) says what we build, [AGENTS.md](AGENTS.md) turns these principles into working rules, and the plans record decisions. When a principle and a convenience conflict, the principle wins. Changing a principle needs the user's agreement.
 
 ## The five axioms
 
@@ -22,7 +22,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 8. **The system can extend itself.** Authorized agents can discover, create, test, configure and activate new capabilities through the harness itself.
 9. **Uniform semantics, specialized execution.** One programming model and the same operation behavior locally, on a paired server or on a worker; optimized implementations per environment (laptop, VPS, Durable Object, serverless, browser).
 10. **Compatibility at the boundaries.** Existing ecosystems (DSH, MCP, Claude/Codex hooks, other harnesses) enter through adapters; their limitations never shape the core.
-11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them. Any plugin, and any combination of plugins, can be disabled and maocode still boots and stays usable on every surface: degraded is fine, broken is not.
+11. **No privileged first-party behavior, no special cases.** The CLI, the UI, the agent loop, storage and automations use the same extension model as third-party plugins. The kernel and the security floor (trust, approvals, exposure allowlists) are the deliberate exception: mandatory, and no plugin can bypass them. Any plugin, and any combination of plugins, can be disabled and notrecode still boots and stays usable on every surface: degraded is fine, broken is not.
 12. **A capability the user has, the agent gets**, subject to the same permissions; and anything exposed is reachable on every channel.
 13. **Declared as data, generic when undeclared.** What a plugin adds to a surface is data next to its operations; whatever nobody declares gets a generic rendering, never a special case.
 
@@ -75,7 +75,7 @@ How we think when building maocode. [plans/00-charter.md](plans/00-charter.md) s
 7. **No artificial limitations.** A restriction needs a technical, security or policy reason.
 8. **Simple to use, powerful to extend.** The simplest installation is trivial; advanced compositions need no change to the foundation.
 9. **Obvious by default, guided otherwise.** The first thing a person or agent tries works; where setup is needed, the surface says the next step in the user's words, not the config schema's.
-10. **One concern, one system.** When two parts of maocode do the same job (a formatter, a runner, a renderer, a registry), across plugins, clients or the server, they share one implementation; a second one needs a written reason. Two copies drift: one channel gets the fix, the other keeps the bug.
+10. **One concern, one system.** When two parts of NOTREcode do the same job (a formatter, a runner, a renderer, a registry), across plugins, clients or the server, they share one implementation; a second one needs a written reason. Two copies drift: one channel gets the fix, the other keeps the bug.
 11. **Tests and experiments never touch live data.** Tests, checks and experiments run on a scratch home unless a person names the live installation.
 12. **Unknown is not absent.** What nobody checked is reported as unknown, never as missing or as working.
 

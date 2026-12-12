@@ -21,7 +21,7 @@ const profile = { builtins: [...managerBuiltins, agentLoop] }
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({
     command: 'git',
-    args: ['-c', 'user.name=maocode', '-c', 'user.email=maocode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    args: ['-c', 'user.name=notrecode', '-c', 'user.email=notrecode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
     cwd,
     hint: 'git is required for this test',
   })
@@ -66,7 +66,7 @@ describe('plugin manager, marketplace git-subdir entries', () => {
           JSON.stringify(
             {
               name: 'dogfood-market',
-              owner: { name: 'maocode tests' },
+              owner: { name: 'notrecode tests' },
               plugins: [
                 {
                   name: 'review-kit',

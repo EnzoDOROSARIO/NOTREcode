@@ -39,7 +39,7 @@ export {
   ConfigLayers,
   type LoadedConfig,
   loadInstallation,
-  MaocodeConfig,
+  NotrecodeConfig,
   notreCommandFor,
   mergeConfig,
   PluginSourceName,

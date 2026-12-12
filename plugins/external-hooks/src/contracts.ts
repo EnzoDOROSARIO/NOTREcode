@@ -4,13 +4,13 @@ import { HookGroup } from './format.ts'
 
 export class HooksFailure extends Schema.TaggedError<HooksFailure>()('HooksFailure', { message: Schema.String, hint: Schema.String }) {}
 
-/** Where hooks are read from: maocode's own files, a project's Claude Code settings, a project's Codex hooks. */
-const HookSourceKind = Schema.Literals(['maocode', 'claude', 'codex'])
+/** Where hooks are read from: notrecode's own files, a project's Claude Code settings, a project's Codex hooks. */
+const HookSourceKind = Schema.Literals(['notrecode', 'claude', 'codex'])
 
 export const ExternalHooksSettings = Schema.Struct({
-  /** Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`. */
+  /** Which files to read. Default `["notrecode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`. */
   sources: Schema.optionalKey(Schema.Array(HookSourceKind)).annotate({
-    description: 'Which files to read. Default `["maocode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`.',
+    description: 'Which files to read. Default `["notrecode"]`: `<home>/hooks.json`, `<home>/hooks/*.json`, `<project>/.notrecode/hooks.json`.',
   }),
   /** Whose tool calls run `PreToolUse`/`PostToolUse` hooks: `agents` (default, as in Claude Code) or `all` callers. */
   participants: Schema.optionalKey(Schema.Literals(['agents', 'all'])).annotate({

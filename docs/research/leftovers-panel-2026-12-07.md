@@ -174,9 +174,9 @@ What the seats converged on before seeing our design:
 - **Graphite / GitHub merge state** (Vibe): cleanup scoped to "merged only", unmerged visibly left alone. Taking: the
   ranked suggestion is a _safe_ suggestion, and everything else needs the person.
 
-## 4. Comparison table: element → best reference → maocode today → verdict
+## 4. Comparison table: element → best reference → notrecode today → verdict
 
-| Element                                         | Best reference                                     | maocode today                                   | Verdict                                                                                               |
+| Element                                         | Best reference                                     | notrecode today                                 | Verdict                                                                                               |
 | ----------------------------------------------- | -------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | A dedicated view for the queue                  | VS Code Worktree Cleanup                           | a Settings section                              | **Copy**: panel kind `leftovers`, Settings keeps thresholds only                                      |
 | Four plain states with precedence               | Linear status, Docker "in use", npkill "sensitive" | prose in `blocker`                              | **Build** on one Schema enum, judged once in the scan                                                 |

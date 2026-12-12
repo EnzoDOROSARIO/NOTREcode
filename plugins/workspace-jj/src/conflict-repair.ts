@@ -232,7 +232,7 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
     const name = scratchName(request.thread)
     if (listedWorkspaces.value.split('\n').some(line => line.trim() === name))
       return refused(`the scratch workspace \`${name}\` already exists in this repository`)
-    const holder = yield* deps.fs.makeTempDirectory({ prefix: 'maocode-stack-repair-' }).pipe(Effect.option)
+    const holder = yield* deps.fs.makeTempDirectory({ prefix: 'notrecode-stack-repair-' }).pipe(Effect.option)
     if (Option.isNone(holder)) return refused('a temporary directory for the scratch workspace could not be created')
     const directory = deps.path.join(holder.value, 'worktree')
     /** Dropped on every path out: the name is freed and the working copy removed, so nothing half-repaired survives. */

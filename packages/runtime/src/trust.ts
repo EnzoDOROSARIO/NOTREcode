@@ -93,7 +93,7 @@ export interface TrustStoreShape {
   readonly setPolicy: (policy: TrustPolicy) => Effect.Effect<void>
 }
 
-export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('maocode/runtime/TrustStore') {}
+export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('notrecode/runtime/TrustStore') {}
 
 export const TrustStatusInput = Schema.Struct({
   /** The project directory; defaults to the runtime's project. */
@@ -360,7 +360,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                 const stat = yield* statOf(absolute)
                 if (stat.type === 'Directory') {
                   // Installed dependencies, not the project's own config, hooks or plugin files: the plugin manager hashes
-                  // plugin content without them for the same reason. Maocode writes its plugin API shims there too, and
+                  // plugin content without them for the same reason. Notrecode writes its plugin API shims there too, and
                   // counting them would make a just-granted project read as changed.
                   if (name === 'node_modules') return
                   return yield* visit(absolute, key)
@@ -432,15 +432,15 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
    */
   const inspect = (project: string) =>
     Effect.gen(function* () {
-      const maocode = path.join(project, '.notrecode')
-      const configPath = path.join(maocode, 'config.json')
-      const ownMaocode = !(yield* isInstallationHome({ home: options.home, project }).pipe(
+      const notrecode = path.join(project, '.notrecode')
+      const configPath = path.join(notrecode, 'config.json')
+      const ownNotrecode = !(yield* isInstallationHome({ home: options.home, project }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
         Effect.provideService(Path.Path, path),
       ))
-      const configInfo = ownMaocode ? yield* Effect.option(fs.lstat(configPath)) : Option.none()
+      const configInfo = ownNotrecode ? yield* Effect.option(fs.lstat(configPath)) : Option.none()
       const configText =
-        ownMaocode && Option.exists(configInfo, info => info.type === 'File') ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
+        ownNotrecode && Option.exists(configInfo, info => info.type === 'File') ? Option.some(yield* fs.readFileString(configPath)) : Option.none<string>()
       const parsed = Option.isSome(configText) ? yield* Effect.option(Schema.decodeUnknownEffect(JsonObject)(configText.value)) : Option.none()
       const hints = Option.isSome(parsed)
         ? yield* Effect.option(Schema.decodeUnknownEffect(ProjectHints)(parsed.value))
@@ -454,20 +454,20 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         onNone: (): ReadonlyArray<string> => [],
         onSome: value => value.plugins?.directories ?? [],
       })
-      const candidates = ownMaocode
+      const candidates = ownNotrecode
         ? [
-            { name: 'project', directory: path.join(maocode, 'plugins') },
+            { name: 'project', directory: path.join(notrecode, 'plugins') },
             ...declared.map(directory => ({ name: PluginSourceName.of(path.resolve(project, directory)), directory: path.resolve(project, directory) })),
           ]
         : []
       const unique = candidates.filter((entry, index) => candidates.findIndex(other => other.directory === entry.directory) === index)
       const directories = yield* Effect.forEach(unique, entry => Effect.map(fs.exists(entry.directory), exists => ({ ...entry, exists })))
 
-      const walked = ownMaocode && (yield* fs.exists(maocode)) ? yield* walkRoot({ root: maocode }) : []
+      const walked = ownNotrecode && (yield* fs.exists(notrecode)) ? yield* walkRoot({ root: notrecode }) : []
       const walkedFiles = walked.flatMap(entry => (entry._tag === 'Link' ? [] : [entry]))
 
       const outside = directories.filter(entry => {
-        const relative = path.relative(maocode, entry.directory)
+        const relative = path.relative(notrecode, entry.directory)
         return entry.exists && !(relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative)))
       })
       const external = yield* Effect.forEach(
@@ -495,7 +495,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const totalFiles = walked.length + externalEntries.length
       if (totalFiles > maxFingerprintFiles)
         return yield* new TrustError({
-          reason: `${maocode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
+          reason: `${notrecode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
           hint: `Remove generated files and caches from the project's .notrecode/ and from those plugin directories, or move them outside the project, then trust it again.`,
         })
       const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map() }
@@ -519,7 +519,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const hookSources = hookTexts.flat()
       const hookParts = yield* Effect.forEach(hookSources, entry => Effect.map(hashBytes(entry.bytes), value => `hooks:${entry.relative}:${value}`))
 
-      const parts = ['maocode-trust-v2', ...walkedParts, ...external.flatMap(entry => entry.parts), ...externalParts, ...hookParts]
+      const parts = ['notrecode-trust-v2', ...walkedParts, ...external.flatMap(entry => entry.parts), ...externalParts, ...hookParts]
       const loads: TrustLoads = {
         config,
         files: walked.map(entry => entry.key),

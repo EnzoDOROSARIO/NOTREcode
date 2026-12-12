@@ -35,7 +35,7 @@ const releaseDirectory = (options: { readonly digest?: string; readonly gh?: 'ac
         `#!/bin/sh
 printf '%s\\n' "$*" >> '${ghLog}'
 case "$*" in
-  *"--repo astahmer/maocode"*"--signer-workflow astahmer/maocode/.github/workflows/release-cli.yml"*"--source-ref refs/tags/cli-v0.0.1"*)
+  *"--repo astahmer/notrecode"*"--signer-workflow astahmer/notrecode/.github/workflows/release-cli.yml"*"--source-ref refs/tags/cli-v0.0.1"*)
     ${options.gh === 'reject' ? "printf 'no attestations found for this artifact\\n' >&2\nexit 1" : "printf 'verified: 1 attestation\\n'\nexit 0"}
     ;;
   *)
@@ -102,7 +102,7 @@ describe('release trust', () => {
         const trust = yield* kernel.invoke(releasesVerify, { artifact: work.artifact, version: '0.0.1' }).pipe(withEnv(work.env))
         assert.include(trust, { trusted: false, sums: 'match', attestation: 'failed' })
         assert.include(String(trust.evidence), 'no attestations found')
-        assert.include(String(trust.hint), '--repo astahmer/maocode')
+        assert.include(String(trust.hint), '--repo astahmer/notrecode')
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
   )
@@ -118,12 +118,12 @@ describe('release trust', () => {
           trusted: true,
           sums: 'match',
           attestation: 'verified',
-          repository: 'astahmer/maocode',
-          signerWorkflow: 'astahmer/maocode/.github/workflows/release-cli.yml',
+          repository: 'astahmer/notrecode',
+          signerWorkflow: 'astahmer/notrecode/.github/workflows/release-cli.yml',
           sourceRef: 'refs/tags/cli-v0.0.1',
         })
         assert.deepEqual(yield* work.ghLines(), [
-          `attestation verify ${work.artifact} --repo astahmer/maocode --signer-workflow astahmer/maocode/.github/workflows/release-cli.yml --source-ref refs/tags/cli-v0.0.1`,
+          `attestation verify ${work.artifact} --repo astahmer/notrecode --signer-workflow astahmer/notrecode/.github/workflows/release-cli.yml --source-ref refs/tags/cli-v0.0.1`,
         ])
       }).pipe(Effect.provide(NodeServices.layer)),
     20_000,
@@ -146,7 +146,7 @@ describe('release trust', () => {
 
   it('takes the default trust root, and a configured one', () => {
     assert.deepEqual(releaseTrustSettings(undefined), {
-      repository: 'astahmer/maocode',
+      repository: 'astahmer/notrecode',
       workflow: '.github/workflows/release-cli.yml',
       refPrefix: 'refs/tags/cli-v',
     })

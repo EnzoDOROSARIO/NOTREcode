@@ -28,7 +28,7 @@ export interface LineageVisibilityShape {
  * The mark a host installs around a lineage read. Absent for a local caller, where every thread is readable, and never
  * read from an operation's input: a remote caller cannot pass `{ denied: [...] }` as JSON.
  */
-export const LineageVisibility = Context.Reference<LineageVisibilityShape>('maocode/threads/LineageVisibility', {
+export const LineageVisibility = Context.Reference<LineageVisibilityShape>('notrecode/threads/LineageVisibility', {
   defaultValue: () => ({ visible: () => Effect.succeed(true) }),
 })
 

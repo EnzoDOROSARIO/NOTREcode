@@ -114,7 +114,7 @@ describe('web: the Media panel', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           // The thread's workspace: the dev server serves it, so fs.readImage reads the image a message names inside it.
-          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-media-project-' })
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-media-project-' })
           yield* fs.makeDirectory(path.join(project, 'shots'), { recursive: true })
           const { open, pageErrors, home } = yield* openSession('[]', { devArgs: ['--project', project] })
           yield* fs.writeFile(

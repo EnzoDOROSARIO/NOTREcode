@@ -42,7 +42,7 @@ describe('docs:check', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const copy = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-stale-' })
+        const copy = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-stale-' })
         const generated = yield* run(['reference', '--reference-dir', copy])
         assert.strictEqual(generated.code, 0, `${generated.stdout}\n${generated.stderr}`)
         const config = path.join(copy, 'config.md')

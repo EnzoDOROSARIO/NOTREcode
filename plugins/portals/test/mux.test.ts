@@ -262,7 +262,7 @@ describe('portal mux', () => {
     30_000, // a real WebSocket plus 300 HTTP exchanges on the same channel; this machine runs under load 20-45.
   )
 
-  it.live('rewrites an upstream Location and strips maocode cookies, authorization and the browser Host', () =>
+  it.live('rewrites an upstream Location and strips notrecode cookies, authorization and the browser Host', () =>
     provided(
       Effect.gen(function* () {
         const { client, origin, port } = yield* harness()
@@ -277,7 +277,7 @@ describe('portal mux', () => {
           },
         })
         const received: Record<string, string> = JSON.parse(new TextDecoder().decode(yield* collectBytes(echoed.body)))
-        assert.strictEqual(received.cookie, 'theme=dark', 'the maocode portal cookie never reaches the local app')
+        assert.strictEqual(received.cookie, 'theme=dark', 'the NOTREcode portal cookie never reaches the local app')
         assert.isUndefined(received.authorization)
         assert.strictEqual(received.host, `127.0.0.1:${port}`, 'the upstream app sees its own Host, so Vite needs no allowedHosts entry')
         assert.strictEqual(received['accept-encoding'], 'identity', 'no gzip, so the body needs no decoding before framing')

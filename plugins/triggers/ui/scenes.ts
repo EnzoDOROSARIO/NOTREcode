@@ -62,7 +62,7 @@ const listed = [
     id: 'trg-pr',
     name: 'pr review',
     type: 'github.pr',
-    summary: 'PR astahmer/maocode#12',
+    summary: 'PR astahmer/notrecode#12',
     enabled: false,
     fires: 0,
     lastFiredAt: null,

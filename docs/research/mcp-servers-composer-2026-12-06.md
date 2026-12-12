@@ -1,10 +1,10 @@
 # MCP servers from the composer (owner round 35, item 7) — 2026-12-06
 
-Owner: "/mcp-servers from the composer is bad in maocode" (r35-img8, maocode's slash row) against dshfiles' popover
+Owner: "/mcp-servers from the composer is bad in NOTREcode" (r35-img8, notrecode's slash row) against dshfiles' popover
 (r35-img9). Asked to run `ask-rephrased` (round 1 without our default, round 2 with it), then `ask-council` on
 dshfiles' popover vs the rephrased proposals vs a merge, and build the winner.
 
-## What maocode does today (private notes, never sent)
+## What notrecode does today (private notes, never sent)
 
 1. `/mcp-servers` (composer `/` and `+`) runs `page.settings.section` → Settings › MCP servers: the person leaves the
    conversation for a settings tab.

@@ -105,7 +105,7 @@ const invalid = (reason: PortalWireInvalid['reason'], message: string) =>
   new PortalWireInvalid({
     reason,
     message,
-    hint: 'Reconnect the portal; if it recurs, update maocode on both installations so they speak the same wire format.',
+    hint: 'Reconnect the portal; if it recurs, update notrecode on both installations so they speak the same wire format.',
   })
 
 const tooLarge = (bytes: number, maxPayload: number) => invalid('too-large', `a portal record of ${bytes} bytes exceeds the ${maxPayload}-byte channel limit`)

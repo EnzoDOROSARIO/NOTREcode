@@ -272,7 +272,7 @@ const planView = PacksDef.fragment((h, model: PacksModel) =>
                   .attr('data-plan-unmapped', '')
                   .class(settingsNote)
                   .children(
-                    `${String(model.plan.unmapped.length)} part(s) of this pack have no maocode equivalent: ${model.plan.unmapped.map(part => part.part).join(', ')}.`,
+                    `${String(model.plan.unmapped.length)} part(s) of this pack have no notrecode equivalent: ${model.plan.unmapped.map(part => part.part).join(', ')}.`,
                   ),
               ]),
         ),
@@ -427,7 +427,7 @@ export const PacksNoDeps = PacksDef.make({
                 PanelParts.empty(h, {
                   icon: panelIcons.box,
                   title: 'No pack here yet',
-                  text: 'Install one from a terminal with notre packs install, or save a pack folder in your maocode home.',
+                  text: 'Install one from a terminal with notre packs install, or save a pack folder in your notrecode home.',
                 }),
               )
             : []

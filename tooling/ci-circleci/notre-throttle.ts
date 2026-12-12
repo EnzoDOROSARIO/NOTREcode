@@ -78,7 +78,7 @@ const ciThrottleTick = defineOperation({
 export interface CiThrottleOptions {
   /** The checkout whose `origin/main` the core reads. Default: this repository. */
   readonly repo?: string
-  /** The ledger the core keeps. Default: `~/.cache/maocode/ci-throttle.json`, the same file `--once` writes. */
+  /** The ledger the core keeps. Default: `~/.cache/notrecode/ci-throttle.json`, the same file `--once` writes. */
   readonly stateFile?: string
   /** The CircleCI project. Default: this repository’s GitHub App project. */
   readonly projectSlug?: string
@@ -153,7 +153,7 @@ const resolveConfig = Effect.fn('ci throttle config')(function* (options: CiThro
   const decoded = yield* Schema.decodeUnknownEffect(Installation)(options)
   return {
     repo: decoded.repo ?? path.resolve(import.meta.dirname, '..', '..'),
-    stateFile: decoded.stateFile ?? path.join((yield* (yield* Host).env)['HOME'] ?? '.', '.cache/maocode/ci-throttle.json'),
+    stateFile: decoded.stateFile ?? path.join((yield* (yield* Host).env)['HOME'] ?? '.', '.cache/notrecode/ci-throttle.json'),
     script: decoded.script ?? path.join(import.meta.dirname, 'throttle.ts'),
     projectSlug: decoded.projectSlug ?? DEFAULT_PROJECT_SLUG,
     definitionId: decoded.definitionId ?? DEFAULT_DEFINITION_ID,

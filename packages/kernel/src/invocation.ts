@@ -59,7 +59,7 @@ export interface Invocation {
 /** The caller when nobody set one: the person at the keyboard of this process. */
 export const localParticipant: Participant = { id: 'local', kind: 'human' }
 
-export const CurrentInvocation = Context.Reference<Invocation>('maocode/CurrentInvocation', {
+export const CurrentInvocation = Context.Reference<Invocation>('notrecode/CurrentInvocation', {
   defaultValue: () => ({ participant: localParticipant, scope: {}, correlationId: 'local' }),
 })
 
@@ -71,7 +71,7 @@ export const CurrentInvocation = Context.Reference<Invocation>('maocode/CurrentI
  * against its own start operation before acting: `runs.start` only starts a kind whose start operation is granted, so a
  * device granted `runs.start` cannot start an agent turn it was never given.
  */
-export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('maocode/CallerGrant', { defaultValue: () => undefined })
+export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('notrecode/CallerGrant', { defaultValue: () => undefined })
 
 /**
  * Whether the caller is the installation's owner, as the server knows it: the credential `notre serve` minted, or a
@@ -80,7 +80,7 @@ export const CallerGrant = Context.Reference<ReadonlySet<string> | undefined>('m
  * traces) still shows them. False for every other credential: a paired device, a guest or another token stays
  * restricted whatever its exposure covers.
  */
-export const CallerOwner = Context.Reference<boolean>('maocode/CallerOwner', { defaultValue: () => false })
+export const CallerOwner = Context.Reference<boolean>('notrecode/CallerOwner', { defaultValue: () => false })
 
 /** Live, in-process proof supplied by an authenticated transport, never by an operation's input. */
 export interface CallerSessionShape {
@@ -97,7 +97,7 @@ export interface CallerSessionShape {
   >
 }
 
-export const CallerSession = Context.Reference<CallerSessionShape | undefined>('maocode/CallerSession', { defaultValue: () => undefined })
+export const CallerSession = Context.Reference<CallerSessionShape | undefined>('notrecode/CallerSession', { defaultValue: () => undefined })
 
 /**
  * Whether the caller's chain is rooted at the installation owner: the owner's own credential, or an in-process caller no

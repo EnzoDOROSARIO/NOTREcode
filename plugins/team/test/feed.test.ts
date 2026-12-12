@@ -83,7 +83,7 @@ describe('team space over federation', () => {
     'a private thread stays hidden, a team thread is read-only and a steerable one takes a send',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-feed-')
+        const world = yield* installations('notrecode-team-feed-')
         const { hidden, shared, steered, resourceOf } = yield* threadsOf(world)
 
         const feed = yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
@@ -124,7 +124,7 @@ describe('team space over federation', () => {
     'a comment is stored with the owner and never becomes a message the agent reads',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-comments-')
+        const world = yield* installations('notrecode-team-comments-')
         const { shared, resourceOf } = yield* threadsOf(world)
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
 
@@ -154,7 +154,7 @@ describe('team space over federation', () => {
     'a downgrade, a hiding and a removal each refuse the next call at once',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-revoke-')
+        const world = yield* installations('notrecode-team-revoke-')
         const { shared, steered, resourceOf } = yield* threadsOf(world)
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
         yield* world.b.kernel.invoke(messagesSend, { thread: resourceOf(steered.id), parts: [text('first')] }).pipe(as(world.bob))
@@ -201,7 +201,7 @@ describe('team space over federation', () => {
     'every team-space operation refuses a caller that is not allowed to make it',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-denied-')
+        const world = yield* installations('notrecode-team-denied-')
         const { shared, resourceOf } = yield* threadsOf(world)
 
         // Visibility and the feed change and reveal this installation's own threads: a peer request cannot reach them.
@@ -245,7 +245,7 @@ describe('team space over federation', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-stopped-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-stopped-' })
         const ready = yield* Deferred.make<Installation>()
         // `a` lives in its own fiber so the test can stop it: interrupting the fiber closes its server and its database.
         const owner = yield* Effect.forkChild(

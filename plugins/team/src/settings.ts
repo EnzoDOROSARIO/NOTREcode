@@ -12,17 +12,17 @@ export const commitTrailersSetting = 'team.commitTrailers'
 export const noTrailersEnv = 'NOTRECODE_NO_TRAILERS'
 
 /** The trailer key a commit carries back to its thread; a Git trailer, so `git interpret-trailers` reads it. */
-export const threadTrailerKey = 'Maocode-Thread'
+export const threadTrailerKey = 'Notrecode-Thread'
 
 export const TeamOptions = Schema.Struct({
   /**
-   * Off means no trailer at all: a commit lands without a link to its thread, as any commit made outside maocode does.
+   * Off means no trailer at all: a commit lands without a link to its thread, as any commit made outside notrecode does.
    * NOTRECODE_NO_TRAILERS=1 does the same for one shell without touching the setting.
    */
   commitTrailers: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        'Stamp `Maocode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.',
+        'Stamp `Notrecode-Thread: notre://<installation key>/thread/<id>` on the commit a workspace snapshot or integrate writes, so a landed commit links back to its thread. Set false — or run with NOTRECODE_NO_TRAILERS=1 — to leave commits untagged.',
       default: true,
     }),
   ),

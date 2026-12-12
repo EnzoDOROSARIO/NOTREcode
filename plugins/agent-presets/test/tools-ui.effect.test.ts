@@ -21,7 +21,7 @@ const agents = [
     policy: 'designer',
     isDefault: false,
   },
-  { id: 'default', name: 'maocode', glyph: '', tone: null, description: 'The default coding agent.', policy: null, isDefault: true },
+  { id: 'default', name: 'notrecode', glyph: '', tone: null, description: 'The default coding agent.', policy: null, isDefault: true },
   {
     id: 'reviewer',
     name: 'Reviewer',
@@ -47,7 +47,7 @@ describe('the composer agent menu', () => {
       s.expect(Locator.attr('data-part', 'tools-label')).toHaveText('Agent')
       s.expect(trigger).toHaveText('MAgent')
       s.expect(trigger).toHaveAttribute('aria-label', 'Agent for this thread: Agent')
-      s.expect(Locator.attr('aria-label', 'Agent for this thread')).toHaveText(/^M?maocode\s*Default.*Designer.*Reviewer/u)
+      s.expect(Locator.attr('aria-label', 'Agent for this thread')).toHaveText(/^M?notrecode\s*Default.*Designer.*Reviewer/u)
       // Each row wears the Agents panel's tile: the declared glyph on the agent's tone, and the first letter when it declares
       // none (owner r-y3: the menu used to draw a colourless robot for every profile).
       s.expect(Locator.inside(Locator.attr('data-agent-option', 'designer'), Locator.attr('data-agent-glyph', 'pen'))).toHaveAttribute('data-agent-tone', '2')

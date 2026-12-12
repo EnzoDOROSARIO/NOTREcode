@@ -135,11 +135,11 @@ describe('external imports under project trust', () => {
   it.effect('leaves global documents alone: they are the user own, trusted project or not', () =>
     Effect.gen(function* () {
       const root = yield* tree({
-        'home/.config/maocode/AGENTS.md': 'global @~/notes.md',
+        'home/.config/notrecode/AGENTS.md': 'global @~/notes.md',
         'home/notes.md': 'notes',
         'repo/.git/HEAD': '',
       })
-      const service = yield* instance({ externalImports: 'trusted', globalRoots: ['~/.config/maocode'], home: `${root}/home` }, 'untrusted')
+      const service = yield* instance({ externalImports: 'trusted', globalRoots: ['~/.config/notrecode'], home: `${root}/home` }, 'untrusted')
       assert.deepStrictEqual(
         (yield* service.resolve(`${root}/repo`)).documents.map(document => document.content),
         ['global @~/notes.md', 'notes'],

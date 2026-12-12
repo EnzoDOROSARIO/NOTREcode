@@ -34,8 +34,8 @@ interface Evidence {
 
 const checkpoint = (change: Pick<Checkpoint, 'id' | 'messageSeq' | 'runId' | 'kind' | 'label'> & Partial<Checkpoint>): Checkpoint => ({
   threadId: 't-1',
-  project: '/p/maocode',
-  workspacePath: '/p/maocode-threads/thread-t-1',
+  project: '/p/notrecode',
+  workspacePath: '/p/notrecode-threads/thread-t-1',
   jjOperationId: null,
   jjChangeId: null,
   jjCommitId: null,

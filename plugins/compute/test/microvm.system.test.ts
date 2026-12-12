@@ -112,7 +112,7 @@ const guestWorker = Effect.gen(function* () {
   const path = yield* Path.Path
   const fleet = yield* coordinator
   const token = yield* fleet.issueEnrollmentToken(60_000)
-  const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-guest-' }), 'home')
+  const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-guest-' }), 'home')
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const spawned = yield* spawner.spawn(
     ChildProcess.make(process.execPath, [yield* workerMain, '--url', fleet.url, '--id', 'guest-probe', '--token', token, '--home', home, '--slots', '1'], {
@@ -257,9 +257,9 @@ const fakeHost = (dir: Scratch, input: { readonly runsc: boolean; readonly smolv
           '  create) /bin/mkdir -p "$STATE/$name"; exit 0;;',
           '  start) exit 0;;',
           // A warm-pool branch fails while `pool-fail` exists and waits for a line on the `pool-gate` FIFO while it exists.
-          `  branch) if [ -n "$prefix" ]; then i=0; while [ "$i" -lt "$count" ]; do clone "$prefix-$i"; i=$((i + 1)); done; exit 0; fi; case "$name" in maocode-pool-*) if [ -f '${dir.root}/pool-fail' ]; then echo 'no memory left for another branch' >&2; exit 1; fi; if [ -p '${dir.root}/pool-gate' ]; then read -r _ < '${dir.root}/pool-gate'; fi;; esac; clone "$name"; exit 0;;`,
+          `  branch) if [ -n "$prefix" ]; then i=0; while [ "$i" -lt "$count" ]; do clone "$prefix-$i"; i=$((i + 1)); done; exit 0; fi; case "$name" in notrecode-pool-*) if [ -f '${dir.root}/pool-fail' ]; then echo 'no memory left for another branch' >&2; exit 1; fi; if [ -p '${dir.root}/pool-gate' ]; then read -r _ < '${dir.root}/pool-gate'; fi;; esac; clone "$name"; exit 0;;`,
           '  branch-release) [ -d "$STATE/$name" ]; exit $?;;',
-          '  delete) if [ -f "$STATE/$name/maocode-worker.pid" ]; then read -r pid < "$STATE/$name/maocode-worker.pid"; kill "$pid" 2>/dev/null; fi; /bin/rm -rf "$STATE/$name"; exit 0;;',
+          '  delete) if [ -f "$STATE/$name/notrecode-worker.pid" ]; then read -r pid < "$STATE/$name/notrecode-worker.pid"; kill "$pid" 2>/dev/null; fi; /bin/rm -rf "$STATE/$name"; exit 0;;',
           'esac',
           'NOTRECODE_GUEST_RUN="$STATE/$name"',
           'export NOTRECODE_GUEST_RUN',
@@ -451,13 +451,13 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
               ['ready', 'base', true, 'firecracker'],
             ],
           )
-          const Mmds = Schema.fromJsonString(Schema.Struct({ maocode: Schema.Struct({ machineId: Schema.String, network: Schema.String }) }))
+          const Mmds = Schema.fromJsonString(Schema.Struct({ notrecode: Schema.Struct({ machineId: Schema.String, network: Schema.String }) }))
           for (const copy of copies) {
             const root = path.join(dir.homes, copy.id, 'vm')
             assert.strictEqual(yield* fs.readFileString(path.join(root, 'prepared')), 'tools installed\n')
             const slot = (yield* fs.readFileString(path.join(dir.homes, copy.id, 'slot'))).trim()
             const mmds = yield* Schema.decodeUnknownEffect(Mmds)(yield* fs.readFileString(path.join(root, 'mmds.json')))
-            assert.deepStrictEqual(mmds.maocode, { machineId: copy.id, network: `172.30.${slot}.2/24 172.30.${slot}.1` })
+            assert.deepStrictEqual(mmds.notrecode, { machineId: copy.id, network: `172.30.${slot}.2/24 172.30.${slot}.1` })
           }
           const workers = (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort()
           assert.deepStrictEqual(workers, ['base', ...copies.map(copy => copy.id)].sort())
@@ -514,10 +514,10 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           const log = yield* host.readLog
           assert.include(
             log,
-            'docker run --detach --name maocode-ct-1 --label maocode.compute=ct-1 --env NOTRECODE_ENROLLMENT_TOKEN --runtime runsc fake-image',
+            'docker run --detach --name notrecode-ct-1 --label notrecode.compute=ct-1 --env NOTRECODE_ENROLLMENT_TOKEN --runtime runsc fake-image',
           )
           assert.include(log, 'docker token-env=set')
-          assert.include(log, 'docker rm --force maocode-ct-1')
+          assert.include(log, 'docker rm --force notrecode-ct-1')
           assert.notInclude(log, 'firecracker --api-sock')
           assert.notInclude(log, (yield* Ref.get(tokens))[0] ?? 'missing')
           yield* record(
@@ -562,7 +562,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           const parent = yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base', spec: { labels: ['prepared'] } })
           assert.deepStrictEqual([parent.state, parent.isolation?.via], ['ready', 'smolvm (libkrun)'])
           // What a user would have prepared in the base machine: installed tools, a warm cache.
-          yield* fs.writeFileString(path.join(host.smolvmState, 'maocode-base', 'prepared'), 'tools installed\n')
+          yield* fs.writeFileString(path.join(host.smolvmState, 'notrecode-base', 'prepared'), 'tools installed\n')
 
           const copies = yield* kernel.invoke(computeFork, { machineId: 'base', count: 2 })
           assert.deepStrictEqual(
@@ -573,7 +573,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
             ],
           )
           for (const copy of copies)
-            assert.strictEqual(yield* fs.readFileString(path.join(host.smolvmState, `maocode-${copy.id}`, 'prepared')), 'tools installed\n')
+            assert.strictEqual(yield* fs.readFileString(path.join(host.smolvmState, `notrecode-${copy.id}`, 'prepared')), 'tools installed\n')
           const workers = (yield* kernel.invoke(fleetWorkers, {})).map(worker => worker.id).sort()
           assert.deepStrictEqual(workers, ['base', ...copies.map(copy => copy.id)].sort())
 
@@ -581,8 +581,8 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
             assert.strictEqual((yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })).state, 'released')
           assert.deepStrictEqual(yield* fs.readDirectory(host.smolvmState), [])
           const log = yield* host.readLog
-          assert.include(log, 'smolvm machine start --name maocode-base --branchable')
-          assert.match(log, /smolvm machine branch --from maocode-base --name-prefix maocode-base-f[0-9a-f]{3} --count 2 --no-wait-ready/)
+          assert.include(log, 'smolvm machine start --name notrecode-base --branchable')
+          assert.match(log, /smolvm machine branch --from notrecode-base --name-prefix notrecode-base-f[0-9a-f]{3} --count 2 --no-wait-ready/)
           assert.include(log, '--secret-env NOTRECODE_ENROLLMENT_TOKEN=NOTRECODE_ENROLLMENT_TOKEN')
           const issued = yield* Ref.get(tokens)
           assert.strictEqual(issued.length, 3)
@@ -624,7 +624,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
             ],
           })
           yield* kernel.invoke(computeProvision, { provider: 'microvm', machineId: 'base' })
-          const pool = path.join(dir.homes, 'pool', 'maocode-base')
+          const pool = path.join(dir.homes, 'pool', 'notrecode-base')
           const failFlag = path.join(dir.root, 'pool-fail')
           const gate = path.join(dir.root, 'pool-gate')
 
@@ -634,7 +634,7 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           const failed = yield* Queue.take(reports)
           assert.deepStrictEqual(
             [failed.source, failed.status, failed.problem],
-            ['compute-microvm.warm-pool', undefined, 'the warm pool of maocode-base on box could not be refilled'],
+            ['compute-microvm.warm-pool', undefined, 'the warm pool of notrecode-base on box could not be refilled'],
           )
           assert.include(failed.error ?? '', 'no memory left for another branch')
           const listed = yield* kernel.invoke(healthList, { source: 'compute-microvm.warm-pool' })
@@ -654,14 +654,14 @@ describe.skipIf(guestSkip !== undefined)(guestSkip === undefined ? 'compute-micr
           assert.deepStrictEqual([recovered.problem, recovered.status], [failed.problem, 'recovered'])
           const held = yield* fs.readDirectory(pool)
           assert.strictEqual(held.length, 1)
-          assert.match(held[0] ?? '', /^maocode-pool-base-\d+-0$/)
+          assert.match(held[0] ?? '', /^notrecode-pool-base-\d+-0$/)
 
           // 3. The next fork is handed the held slot; its own refill runs on while the machines are released.
           const [warm] = yield* kernel.invoke(computeFork, { machineId: 'base' })
           assert.deepStrictEqual([first?.state, warm?.state, warm?.forkedFrom], ['ready', 'ready', 'base'])
           assert.notInclude(yield* fs.readDirectory(pool), held[0])
           const log = yield* host.readLog
-          assert.include(log, `smolvm machine branch --from maocode-base --name ${held[0]} --branchable --no-wait-ready`)
+          assert.include(log, `smolvm machine branch --from notrecode-base --name ${held[0]} --branchable --no-wait-ready`)
 
           for (const machine of [warm, second, first]) if (machine !== undefined) yield* kernel.invoke(computeRelease, { machineId: machine.id, confirm: true })
           // Releasing the source waits for the refill still running, so no slot outlives it.

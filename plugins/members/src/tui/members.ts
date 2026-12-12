@@ -159,5 +159,5 @@ const membersScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/members` module `maocode.tui` declares: the TUI loads it the first time `/members` opens. */
+/** The `./tui/members` module `notrecode.tui` declares: the TUI loads it the first time `/members` opens. */
 export default membersScreen

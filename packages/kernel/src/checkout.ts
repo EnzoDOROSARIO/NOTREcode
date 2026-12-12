@@ -1,6 +1,6 @@
 import { Effect, FileSystem, Option, Path } from 'effect'
 
-/** The file that marks a maocode checkout: the CLI's build script, at the root of one. */
+/** The file that marks a NOTREcode checkout: the CLI's build script, at the root of one. */
 const marker = 'apps/cli/build.ts'
 
 /**
@@ -10,7 +10,7 @@ const marker = 'apps/cli/build.ts'
 const answered = new Map<string, Option.Option<string>>()
 
 /**
- * The nearest directory at or above `start` that holds a maocode checkout's marker, or `none` for a release, a bundle
+ * The nearest directory at or above `start` that holds a NOTREcode checkout's marker, or `none` for a release, a bundle
  * or an installed plugin.
  *
  * Three plugins ask this while they set up (`fork-sync`, `plugin-manager`, `toolchain`), and each used to carry its own

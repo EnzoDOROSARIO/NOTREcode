@@ -151,7 +151,7 @@ const day = 86_400_000
 const periodStart = (every: Extract<CapacityGrant, { readonly _tag: 'Recurring' }>['every'], at: number) => {
   if (every === 'day') return Math.floor(at / day) * day
   if (every === 'week') {
-    // 1970-01-01 was a Thursday: weeks start on Monday, as everywhere else in maocode.
+    // 1970-01-01 was a Thursday: weeks start on Monday, as everywhere else in notrecode.
     return Math.floor(at / day) * day - ((Math.floor(at / day) + 3) % 7) * day
   }
   const date = new Date(at)

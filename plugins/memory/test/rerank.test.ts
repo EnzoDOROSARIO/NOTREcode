@@ -57,9 +57,9 @@ const rulesJudge = (options: { readonly calls: Ref.Ref<number>; readonly abstain
 
 const judgeCalls = (calls: Ref.Ref<number>) => Ref.get(calls)
 
-const search = (kernel: KernelShape, query: string, as: Invocation = alice('maocode')) => kernel.invoke(memorySearch, { query }).pipe(withInvocation(as))
+const search = (kernel: KernelShape, query: string, as: Invocation = alice('notrecode')) => kernel.invoke(memorySearch, { query }).pipe(withInvocation(as))
 
-const searchAll = (kernel: KernelShape, query: string, limit: number) => kernel.invoke(memorySearch, { query, limit }).pipe(withInvocation(alice('maocode')))
+const searchAll = (kernel: KernelShape, query: string, limit: number) => kernel.invoke(memorySearch, { query, limit }).pipe(withInvocation(alice('notrecode')))
 
 /**
  * Two notes where the retrieval order is wrong for the query’s subject: the notes on postgres match the word three

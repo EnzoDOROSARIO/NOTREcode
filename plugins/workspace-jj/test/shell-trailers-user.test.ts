@@ -84,7 +84,7 @@ const userJjConfig = (config: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-jj-user-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-jj-user-' })
     const file = path.join(directory, 'config.toml')
     yield* fs.writeFileString(file, config)
     return file
@@ -99,7 +99,7 @@ const shell = (options: { readonly kernel: TrailerKernel; readonly command: stri
     return result
   })
 
-const trailer = `Maocode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
+const trailer = `Notrecode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
 
 describe("a user's own commit trailers", () => {
   it.live(

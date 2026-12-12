@@ -81,7 +81,7 @@ const detectLogins = <R>(options: {
             account: account?.id ?? null,
             hint:
               account === undefined
-                ? `${state === 'unknown' ? 'Sign-in unknown. ' : ''}Adopt it to route ${labels[kind]} turns through this login (accounts.adopt); maocode keeps using the CLI's own profile and never reads its tokens.`
+                ? `${state === 'unknown' ? 'Sign-in unknown. ' : ''}Adopt it to route ${labels[kind]} turns through this login (accounts.adopt); notrecode keeps using the CLI's own profile and never reads its tokens.`
                 : `Adopted as ${account.id}; check the sign-in with accounts.status.`,
           }
         }),

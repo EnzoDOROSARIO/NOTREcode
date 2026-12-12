@@ -13,7 +13,7 @@ describe('a worker account reached from a process with no fleet', () => {
   it.effect('accounts.add names --remote and says where the fleet is instead of a plugin to load', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel()
-      const failed = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'vibe', host: 'emi', profileDir: '/srv/maocode/profiles/vibe/a' }))
+      const failed = yield* Effect.flip(kernel.invoke(accountsAdd, { kind: 'vibe', host: 'emi', profileDir: '/srv/notrecode/profiles/vibe/a' }))
       assert.strictEqual(failed._tag, 'InvalidAccount')
       assert.include(failed.message, 'no fleet')
       assert.include(failed.message, 'emi')
@@ -58,7 +58,7 @@ describe('a worker account quota read where only the fleet plugin is missing', (
   it.effect('the exchange error names --remote and says where the fleet is', () =>
     Effect.gen(function* () {
       const { kernel } = yield* accountsKernel({ plugins: [standInWorker] })
-      yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'w1', profileDir: '/srv/maocode/profiles/claude/claude-r' })
+      yield* kernel.invoke(accountsAdd, { id: 'claude-r', kind: 'claude', host: 'w1', profileDir: '/srv/notrecode/profiles/claude/claude-r' })
       const failed = yield* Effect.flip(kernel.invoke(accountsQuota, { account: 'claude-r' }))
       assert.strictEqual(failed._tag, 'AccountCliFailure')
       assert.include(failed.hint, '--remote')

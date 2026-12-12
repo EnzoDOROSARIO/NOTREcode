@@ -1,9 +1,9 @@
 #!/bin/sh
-# Starts the fleet worker inside a Firecracker microVM made by the maocode `microvm` provider. Bake it into the rootfs
+# Starts the fleet worker inside a Firecracker microVM made by the NOTREcode `microvm` provider. Bake it into the rootfs
 # (rootfsImage) as /sbin/init, or run it from your own init, with `notre` (or a `notre` wrapper around Node and the bundled
 # worker) on PATH. Works on a busybox-only rootfs: as PID 1 it mounts what it needs and installs busybox's applets.
 #
-# The host PUTs one MMDS document per boot: {"maocode":{"machineId","coordinatorUrl","slots","tools","labels","network",
+# The host PUTs one MMDS document per boot: {"notrecode":{"machineId","coordinatorUrl","slots","tools","labels","network",
 # "token"}}. The kernel configures eth0 from the `ip=` boot argument. MMDS V2 needs a session token first. The enrollment
 # token goes from MMDS into the worker's environment only: it is never written to the guest's disk or put on a command
 # line.
@@ -43,7 +43,7 @@ if command -v curl >/dev/null 2>&1; then
     while :; do
       if [ -z "$session" ]; then session=$(curl -sf --max-time 3 -X PUT "$mmds/latest/api/token" -H 'X-metadata-token-ttl-seconds: 21600' || true); fi
       if [ -n "$session" ]; then
-        get() { curl -sf --max-time 3 -H "X-metadata-token: $session" "$mmds/maocode/$1"; }
+        get() { curl -sf --max-time 3 -H "X-metadata-token: $session" "$mmds/notrecode/$1"; }
         if token=$(get token) && [ -n "$token" ]; then
           if [ "$token" != "$last" ]; then
             last=$token
@@ -72,10 +72,10 @@ else
       let last = ""
       // Said once per change on the console, so a guest that stops hearing MMDS leaves a trace.
       let problem = ""
-      const report = now => { if (now !== problem) console.error("maocode-guest-init: " + (now || "MMDS answers")); problem = now }
+      const report = now => { if (now !== problem) console.error("notrecode-guest-init: " + (now || "MMDS answers")); problem = now }
       const once = async () => {
         if (session === "") session = await (await fetch(base + "/latest/api/token", { method: "PUT", headers: { "X-metadata-token-ttl-seconds": "21600" }, signal: AbortSignal.timeout(3000) })).text()
-        const answer = await fetch(base + "/maocode", { headers: { "X-metadata-token": session, Accept: "application/json" }, signal: AbortSignal.timeout(3000) })
+        const answer = await fetch(base + "/notrecode", { headers: { "X-metadata-token": session, Accept: "application/json" }, signal: AbortSignal.timeout(3000) })
         if (answer.status === 401) session = ""
         if (!answer.ok) return report("MMDS answered " + answer.status)
         report("")
@@ -95,7 +95,7 @@ else
   }
 fi
 
-mkdir -p /tmp/maocode-worker
+mkdir -p /tmp/notrecode-worker
 worker=''
 watch_document | while IFS= read -r document; do
   eval "$document"
@@ -105,20 +105,20 @@ watch_document | while IFS= read -r document; do
     # reach the coordinator as the source), just gone.
     kill -9 "$worker" 2>/dev/null || true
     wait "$worker" 2>/dev/null || true
-    echo "maocode-guest-init: stopped the inherited worker" >&2
+    echo "notrecode-guest-init: stopped the inherited worker" >&2
   fi
   # A restored copy sits behind a new tap: forget the source's neighbours.
   ip neigh flush dev eth0 2>/dev/null || true
   if [ -n "$network" ]; then
     ip addr flush dev eth0 2>/dev/null || true
-    ip addr add "${network% *}" dev eth0 || echo "maocode-guest-init: could not move eth0 to ${network% *}" >&2
+    ip addr add "${network% *}" dev eth0 || echo "notrecode-guest-init: could not move eth0 to ${network% *}" >&2
     ip route add default via "${network#* }" dev eth0 2>/dev/null || true
     ip route add 169.254.169.254 dev eth0 2>/dev/null || true
   fi
   # shellcheck disable=SC2086 # labels is one comma-separated word or empty.
-  notre worker join "$coordinator_url" --id "$machine_id" --home /tmp/maocode-worker \
+  notre worker join "$coordinator_url" --id "$machine_id" --home /tmp/notrecode-worker \
     --slots "$slots" --tools "$tools" ${labels:+--labels "$labels"} &
   worker=$!
   unset NOTRECODE_ENROLLMENT_TOKEN
-  echo "maocode-guest-init: started the worker of $machine_id" >&2
+  echo "notrecode-guest-init: started the worker of $machine_id" >&2
 done

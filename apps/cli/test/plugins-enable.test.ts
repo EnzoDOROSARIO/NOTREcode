@@ -5,14 +5,14 @@ import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * `notre plugins disable <id>` then `notre plugins enable <id>` failed on a trusted plugin: "the entry of trophy could not
- * be imported: @maocode/kernel is not provided by this maocode process". Enabling reads the plugin's config Schema before
+ * be imported: @maocode/kernel is not provided by this notrecode process". Enabling reads the plugin's config Schema before
  * it writes anything, and that import goes through the `node_modules` shims written beside the plugin, which resolve
  * through this process's module registry. A plugin that booted disabled was never loaded, so nothing had registered it.
  * `plugins info` failed the same way, which is the command a person runs to find out what is wrong.
  */
 
 const files = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'trophy',
     name: 'Trophy',
     description: 'Counts achievements.',

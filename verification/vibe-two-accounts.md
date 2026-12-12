@@ -54,7 +54,7 @@ env -u MISTRAL_API_KEY VIBE_CLI_OIDC_ENABLED=1 VIBE_HOME="$VIBE_C" vibe
 In each step, note the two things a receipt can carry: that `/whoami` printed a signed-in user (not a sign-in prompt),
 and whether the display you just read is the same account as the other home's or a different one. Copy nothing else —
 no user name, no workspace, no plan, no organization, no e-mail, no token. `plugins/ai-accounts/src/drivers.ts`
-(`vibeDriver`) is where maocode keeps the same facts: a profile per `VIBE_HOME`, and the login run with those two
+(`vibeDriver`) is where notrecode keeps the same facts: a profile per `VIBE_HOME`, and the login run with those two
 variables.
 
 ### Optional: one live turn per account

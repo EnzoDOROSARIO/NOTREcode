@@ -33,7 +33,7 @@ const RevokedRow = Schema.Struct({ revoked_at: Schema.Number })
 const failure = (what: string) => (error: SqlError) =>
   new DiscoveryFailure({
     message: `${what} failed: ${error.message}`,
-    hint: 'Check that the maocode data directory is writable and the SQLite file is intact, then retry.',
+    hint: 'Check that the NOTREcode data directory is writable and the SQLite file is intact, then retry.',
   })
 
 const decodeEntry = Schema.decodeUnknownEffect(Schema.fromJsonString(EntrySchema))
@@ -42,7 +42,7 @@ const decodeRevocation = Schema.decodeUnknownEffect(Schema.fromJsonString(Revoca
 const decodeFailure = (what: string) => (error: Schema.SchemaError) =>
   new DiscoveryFailure({
     message: `${what} is unreadable: ${error.message}`,
-    hint: 'The discovery rows were written by a newer version; update maocode, or remove the discovery tables to start empty.',
+    hint: 'The discovery rows were written by a newer version; update notrecode, or remove the discovery tables to start empty.',
   })
 
 /** The discovery index on one installation: its own signed entries and revocations. Other installations’ rows never land here. */

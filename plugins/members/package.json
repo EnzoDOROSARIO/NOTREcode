@@ -32,7 +32,7 @@
     "@effect/platform-node": "catalog:",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "members",
     "tui": [
       {

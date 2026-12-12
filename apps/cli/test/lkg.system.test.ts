@@ -52,7 +52,7 @@ describe('notre lkg (built bundle, real processes)', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-lkg-' })
+          const tmp = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lkg-' })
           const home = path.join(tmp, 'home')
           // Every command runs from a directory outside the checkout: nothing may resolve from the working tree.
           const elsewhere = path.join(tmp, 'elsewhere')

@@ -86,7 +86,7 @@ const scratchWorkspace = (root: string) =>
     yield* fs.makeDirectory(root, { recursive: true })
     yield* fs.writeFileString(path.join(root, 'pnpm-lock.yaml'), "lockfileVersion: '9.0'\n")
     yield* fs.writeFileString(path.join(root, 'pnpm-workspace.yaml'), 'packages:\n  - .\n')
-    yield* fs.writeFileString(path.join(root, 'package.json'), '{"name":"maocode-test-remote-scratch","version":"0.0.0"}\n')
+    yield* fs.writeFileString(path.join(root, 'package.json'), '{"name":"notrecode-test-remote-scratch","version":"0.0.0"}\n')
     // The shard: the last thing `worker.sh` execs, and the line that proves the cache work did not stand in its way.
     yield* fs.makeDirectory(path.join(root, 'node_modules', 'vitest'), { recursive: true })
     yield* fs.writeFileString(path.join(root, 'node_modules', 'vitest', 'vitest.mjs'), `console.log('${shardLine}')\n`)
@@ -114,12 +114,12 @@ describe('a worker cache after a killed build', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-cache-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-cache-' })
         const cacheHome = path.join(root, 'cache-home')
-        const cache = path.join(cacheHome, 'maocode', 'test-remote')
+        const cache = path.join(cacheHome, 'notrecode', 'test-remote')
         const workspace = yield* scratchWorkspace(path.join(root, 'workspace'))
         // The cache's own parent: the directory a prune would reach by widening `$cache` by one path segment.
-        const elsewhere = path.join(cacheHome, 'maocode', 'elsewhere')
+        const elsewhere = path.join(cacheHome, 'notrecode', 'elsewhere')
         yield* fs.makeDirectory(elsewhere, { recursive: true })
 
         // The first run is a miss: it installs, writes the complete archive under the lock, and runs the shard.

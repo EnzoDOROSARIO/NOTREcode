@@ -17,7 +17,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 import { serveRestart, ServeRestarted } from '@maocode/runtime-contracts/serve-restart'
 
 /**
- * Update maocode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout maocode runs
+ * Update NOTREcode (owner round 9, ported from dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs
  * from is behind its remote branch (`installation.updates`), Check for updates (`installation.fetchUpdates`, a person's
  * press), and Update… (`installation.update`, after the page dialog's confirmation). Nothing restarts or is pushed by
  * itself: once updated, the panel names the install and restart that finish the update, and Restart server
@@ -269,15 +269,15 @@ const UpdateModel = Schema.Struct({
 
 type UpdateModel = typeof UpdateModel.Type
 
-const UpdateDef = Html.component({ name: 'UpdateMaocode', model: UpdateModel, message: UpdateMessage, events: IslandEvents })
+const UpdateDef = Html.component({ name: 'UpdateNotrecode', model: UpdateModel, message: UpdateMessage, events: IslandEvents })
 
 const headlineOf = (status: UpdateStatus | null) => {
-  if (status === null) return 'Reading the maocode checkout…'
+  if (status === null) return 'Reading the NOTREcode checkout…'
   if (status.checkout === null) return 'No checkout to update'
   if (status.unavailable !== null) return 'Not checked yet'
   const tracking = `${status.checkout.remote}/${status.checkout.branch}`
-  if (status.behind === 0) return `maocode is up to date with ${tracking}`
-  return `${TextKit.plural({ count: status.behind, one: 'new revision' })} for maocode: review them, then Update`
+  if (status.behind === 0) return `notrecode is up to date with ${tracking}`
+  return `${TextKit.plural({ count: status.behind, one: 'new revision' })} for notrecode: review them, then Update`
 }
 
 /** Where the checkout is and what it follows: DSH's facts line under the headline. */
@@ -395,7 +395,7 @@ const versionLine = UpdateDef.fragment((h, model: UpdateModel, version: Installa
     .class(styles.version)
     .attr('id', 'update-version')
     .children(
-      h.span.class(styles.versionName).children(`Running maocode ${version.version}`),
+      h.span.class(styles.versionName).children(`Running NOTREcode ${version.version}`),
       version.commit === null
         ? []
         : version.commitUrl === null
@@ -496,7 +496,7 @@ const appliedView = UpdateDef.fragment((h, model: UpdateModel, applied: UpdateAp
     ),
 )
 
-export const UpdateMaocodeNoDeps = UpdateDef.make({
+export const UpdateNotrecodeNoDeps = UpdateDef.make({
   init: $ => $.set({ version: null, status: null, now: 0, busy: 'read', error: '', applied: null, restarted: null }).run(LoadVersion.make(), LoadStatus.make()),
   update: {
     LoadedVersion: ($, { version }) => $.evolve({ version }),
@@ -528,7 +528,7 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
         .attr('data-panel-page', '')
         .class(panelClasses.pageLane)
         .children(
-          PanelParts.header(h, { title: 'Update maocode' }),
+          PanelParts.header(h, { title: 'Update NOTREcode' }),
           model.version === null ? [] : h.div.class(styles.card).children(versionView(h, model, model.version)),
           // A read that never answered is a state of the checkout, not a failure of a press: it sits under the version.
           model.status === null ? (model.error === '' ? PanelParts.loading(h, { label: headlineOf(null), rows: 2 }) : unreadableView(h, model)) : [],
@@ -539,8 +539,8 @@ export const UpdateMaocodeNoDeps = UpdateDef.make({
     ),
 })
 
-/** Update maocode on Effect UI: its reads and writes go through the page's connection, its question through the page dialog. */
-export const UpdateMaocode = UpdateMaocodeNoDeps.pipe(
+/** Update NOTREcode on Effect UI: its reads and writes go through the page's connection, its question through the page dialog. */
+export const UpdateNotrecode = UpdateNotrecodeNoDeps.pipe(
   Component.provide([
     LoadVersion.layer,
     LoadStatus.layer,
@@ -551,4 +551,4 @@ export const UpdateMaocode = UpdateMaocodeNoDeps.pipe(
   ]),
 )
 
-export default { component: UpdateMaocode, events: IslandEvents } satisfies IslandModule
+export default { component: UpdateNotrecode, events: IslandEvents } satisfies IslandModule

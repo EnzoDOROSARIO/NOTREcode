@@ -1,9 +1,9 @@
-# DSH / Cordis / dshx → maocode: expanded mapping
+# DSH / Cordis / dshx → notrecode: expanded mapping
 
 Evidence paths are relative to the two checkouts:
 
 - DSH plugins: `~/dev/dshfiles/plugins/@dshfiles/<name>/` (abbreviated `dsh:<name>/…` below).
-- maocode: this repository (abbreviated `notre:…`).
+- notrecode: this repository (abbreviated `notre:…`).
 
 The four plugins read for this map: `prompt-stash` (Host API + storage + settings + client),
 `turn-summary` (Host projection + settings + React client), `btw` (client machine + `sessions.fork` ports),
@@ -27,7 +27,7 @@ export default DshxPlugin.make({
 })
 ```
 
-maocode (`notre:plugins/prompt-stash/src/plugin.ts`):
+notrecode (`notre:plugins/prompt-stash/src/plugin.ts`):
 
 ```ts
 export const promptStashPlugin = (options: PromptStashOptions = {}) =>
@@ -45,7 +45,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
   })
 ```
 
-| dshx host field                | maocode                                                                                                                                                                              |
+| dshx host field                | notrecode                                                                                                                                                                            |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `name`                         | `definePlugin({ id })`                                                                                                                                                               |
 | `inject: ['storageDomain']`    | a `setup` requirement (`SqlClient`), provided once by the entry point; a Cordis service that is really infrastructure (secrets, usage store) becomes a `Context.Service` requirement |
@@ -55,7 +55,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
 | `tools`, `commands`, `prompts` | operations; prompt/context contributions target `agent.context`/`instructions.resolve`                                                                                               |
 | `setup(ctx)`                   | `setup` (same name, different ownership: no ctx, contributions are returned)                                                                                                         |
 
-`dsh:goal-tool/src/native/index.ts` shows the native form: `export const name`, `export const inject = ['agents','goals','tools','systemPrompt']`, `export const Config = z.object({ blockedAfterConsecutiveRounds: z.number().min(1).default(3) })`, `export const apply`. In maocode the same config is an Effect Schema (`PromptStashOptions`) and the `inject` list becomes operation contracts plus `setup` requirements.
+`dsh:goal-tool/src/native/index.ts` shows the native form: `export const name`, `export const inject = ['agents','goals','tools','systemPrompt']`, `export const Config = z.object({ blockedAfterConsecutiveRounds: z.number().min(1).default(3) })`, `export const apply`. In notrecode the same config is an Effect Schema (`PromptStashOptions`) and the `inject` list becomes operation contracts plus `setup` requirements.
 
 ## 2. Services and state
 
@@ -77,7 +77,7 @@ export class PromptStash extends Context.Service<PromptStash, { snapshot; save; 
 }
 ```
 
-maocode (`notre:plugins/prompt-stash/src/store.ts`, `library.ts`):
+notrecode (`notre:plugins/prompt-stash/src/store.ts`, `library.ts`):
 
 1. The domain table becomes `prompt_stash_prompts` + `prompt_stash_library` in a `Migration[]` passed to
    `migrate({ plugin: 'prompt-stash', migrations })`.
@@ -87,7 +87,7 @@ maocode (`notre:plugins/prompt-stash/src/store.ts`, `library.ts`):
    operations call `list`/`save`/`remove`. Nothing else can hold or mutate the library.
 4. `domain.withWriteLock` becomes one `Semaphore` permit, and `prompts.put`/`prompts.delete` become statements in one
    `sql.withTransaction`.
-5. `StorageDomainWriteFailed` is caught and logged by the upstream store; maocode maps storage failures to
+5. `StorageDomainWriteFailed` is caught and logged by the upstream store; notrecode maps storage failures to
    `PromptStorageFailure` with a recovery hint, so the caller knows nothing was written.
 
 Cross-generation state: if a feed must survive a plugin reload, key a module-level `WeakMap` by the shared service — see
@@ -105,9 +105,9 @@ host.ctx.on('tools/execute', (exec, next) => coordinator.runTool(exec, next))
 host.ctx.on('llm/stream', (options, next) => coordinator.interceptLlm(options, next))
 ```
 
-In maocode there is no event bus: the kernel knows operations and their contribution phases.
+In notrecode there is no event bus: the kernel knows operations and their contribution phases.
 
-| dshx hook (`host.md`) | DSH point                | maocode target                                                                                              |
+| dshx hook (`host.md`) | DSH point                | notrecode target                                                                                            |
 | --------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | `promptAdmission`     | `agent/pre-step`         | `prepare`/`admit` on `agent.context` (prompt assembly) or `agent.run`                                       |
 | `request`             | `agent/request`          | `prepare` on `models.invoke` (`policy` band): provider/model/effort/max-tokens patch                        |
@@ -119,11 +119,11 @@ In maocode there is no event bus: the kernel knows operations and their contribu
 | `shellEnv`            | `shellEnv.register`      | `prepare` on `shell.run` input, or a `prepare`/`around` contribution adding env                             |
 | `http`                | `connection/request`     | an `effect/http` route in a server/transport plugin; it may invoke operations, it is not a contribution     |
 
-Telemetry (`dsh:agent-telemetry` builds spans in a synchronous coordinator interceptor): in maocode, wrap the unit of
+Telemetry (`dsh:agent-telemetry` builds spans in a synchronous coordinator interceptor): in NOTREcode, wrap the unit of
 work with `Effect.fn` + `Effect.withSpan('agent turn', { attributes: … })` or use a `contributeEach`/`observe`
 contribution when one span per operation is wanted. `notre:plugins/observability/src/tracing.ts` is the reference.
 
-A Cordis waterfall listener that does not call `next()` silently vetoes everything after it. maocode makes stopping
+A Cordis waterfall listener that does not call `next()` silently vetoes everything after it. notrecode makes stopping
 explicit: `Verdict.deny/ask` from `admit`, or return a result from `around`.
 
 ## 4. Tools (`defineTool`) and APIs (`defineApi`)
@@ -145,7 +145,7 @@ const statusTool = defineTool({
 Goal tool (native, `dsh:goal-tool/src/native/index.ts`) also uses `defineTool` with `parameters`/`output` JSON-Schema
 plus a Schemastery `Config` for `blockedAfterConsecutiveRounds`.
 
-maocode: an operation is the tool. `notre:plugins/agent-loop/src/tools.ts`:
+notrecode: an operation is the tool. `notre:plugins/agent-loop/src/tools.ts`:
 
 ```ts
 export const toolNameOf = (operationId: string) => operationId.replaceAll(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
@@ -171,11 +171,11 @@ export const promptStashApi = defineApi({
 })
 ```
 
-maocode keeps no separate API channel: `state`/`save`/`remove` are `prompts.list`/`prompts.save`/`prompts.remove` with
+notrecode keeps no separate API channel: `state`/`save`/`remove` are `prompts.list`/`prompts.save`/`prompts.remove` with
 Schema contracts, invoked by the CLI, the transport, the web UI and agents through the same kernel. `invokeEncoded` is the
 wire boundary: it decodes the input and encodes the error union, which is why the contracts must be JSON-encodable.
 
-`history` is the exception: it reads another plugin's derived index (`@dshfiles/session-search`). In maocode that would
+`history` is the exception: it reads another plugin's derived index (`@dshfiles/session-search`). In notrecode that would
 be a query the search/index plugin owns; do not store a second copy in the ported plugin.
 
 ## 5. Settings
@@ -194,7 +194,7 @@ export const promptStashSettings = defineSettings({
 })
 ```
 
-maocode (`notre:plugins/prompt-stash/src/plugin.ts`):
+notrecode (`notre:plugins/prompt-stash/src/plugin.ts`):
 
 ```ts
 export const PromptStashOptions = Schema.Struct({
@@ -210,7 +210,7 @@ Rules:
 2. A settings namespace that must be user-editable in an installation is exposed by the runtime entry:
    `builtin({ id, description, enabledByDefault, config: PromptStashOptions, plugins: config => [promptStashPlugin(config)] })`
    (`notre:packages/runtime/src/builtins.ts`), i.e. `plugins.builtin.<id>.config`.
-3. `applies: 'live'` becomes "reload the plugin"; dshx's live settings provider has no maocode equivalent yet.
+3. `applies: 'live'` becomes "reload the plugin"; dshx's live settings provider has no notrecode equivalent yet.
 4. `.role('secret')` fields become `secret:ALIAS` references resolved server-side by `Secrets`; never a config value.
 5. `Schemastery` (`natural()`, `.description()`, `.default()`, `.step()`) does not exist in Effect Schema: use
    `Schema.Int`, `Schema.isBetween`, `Schema.optionalKey`, and put prose in the field comments.
@@ -218,7 +218,7 @@ Rules:
 ## 6. Spans and logs
 
 dshx/DSH telemetry uses official span APIs through `DshxPlugin.worker` and a coordinator
-(`dsh:agent-telemetry/src/host.ts`, `createCoordinator`). maocode:
+(`dsh:agent-telemetry/src/host.ts`, `createCoordinator`). notrecode:
 
 1. `Effect.fn('prompt-stash save')(function* …)` and `Effect.withSpan('storage migrate', { attributes: { plugin } })`
    for units inside the plugin.
@@ -230,29 +230,29 @@ Logging: `ctx.logger('agent-telemetry')` → `Effect.logWarning`/`Effect.logErro
 
 ## 7. Client UI
 
-| dshx pattern                                                                                                                                                                                       | maocode                                                                                                                                                                |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defineClient({ slots: [defineSlot('conversation.chat.turnTail', { component })] })` (`dsh:turn-summary/src/client-entry.tsx`)                                                                     | a Foldkit `Bundle` composed by the shell (`notre:apps/web/src/web/main.ts`: `Bundle.compose(…).pipe(Bundle.withChild('…', View, { onOut }))`)                          |
-| Slot props (`turn.data.source(...)`, `openFile`)                                                                                                                                                   | the Bundle's own Model/Message: invoke operations through `KernelClient`, subscribe with `Subscription`, act with `Command` (`notre:apps/web/src/web/views/*.ts`)      |
-| `defineLocale` (React i18n)                                                                                                                                                                        | Bundle copy constants; no locale registry yet                                                                                                                          |
-| Command palette entry (`@dshfiles/command-palette`)                                                                                                                                                | operations are listed by the shell; a Bundle exposes its own commands                                                                                                  |
-| xstate side-chat machine (`dsh:btw/src/side-chat-machine.ts`, ports `fork/configure/retain/openPanel/archive`)                                                                                     | XState v6 inside the Bundle (same machine shape), ports become kernel operations; `sessions.fork` has no maocode operation yet — add `threads.fork` before porting btw |
-| Conversation Definition / session projection (`dsh:turn-summary/src/turn-marks-projection.ts`: `ctx.inject(['sessionProjections'], scoped => scoped.effect(() => registry.register(definition)))`) | a query operation that folds stored messages/turn data on read (`agent.context`-style query), or a subscription when live; no projection registry                      |
-| `useApiQuery` + `useMutation` (React Query)                                                                                                                                                        | `Subscription`/`Command` reading kernel operations; mutations return their new snapshot                                                                                |
-| `phone-access`/PWA UI                                                                                                                                                                              | the same shell rule: 390 px width, 44 px targets, keyboard-only use                                                                                                    |
+| dshx pattern                                                                                                                                                                                       | notrecode                                                                                                                                                                |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `defineClient({ slots: [defineSlot('conversation.chat.turnTail', { component })] })` (`dsh:turn-summary/src/client-entry.tsx`)                                                                     | a Foldkit `Bundle` composed by the shell (`notre:apps/web/src/web/main.ts`: `Bundle.compose(…).pipe(Bundle.withChild('…', View, { onOut }))`)                            |
+| Slot props (`turn.data.source(...)`, `openFile`)                                                                                                                                                   | the Bundle's own Model/Message: invoke operations through `KernelClient`, subscribe with `Subscription`, act with `Command` (`notre:apps/web/src/web/views/*.ts`)        |
+| `defineLocale` (React i18n)                                                                                                                                                                        | Bundle copy constants; no locale registry yet                                                                                                                            |
+| Command palette entry (`@dshfiles/command-palette`)                                                                                                                                                | operations are listed by the shell; a Bundle exposes its own commands                                                                                                    |
+| xstate side-chat machine (`dsh:btw/src/side-chat-machine.ts`, ports `fork/configure/retain/openPanel/archive`)                                                                                     | XState v6 inside the Bundle (same machine shape), ports become kernel operations; `sessions.fork` has no notrecode operation yet — add `threads.fork` before porting btw |
+| Conversation Definition / session projection (`dsh:turn-summary/src/turn-marks-projection.ts`: `ctx.inject(['sessionProjections'], scoped => scoped.effect(() => registry.register(definition)))`) | a query operation that folds stored messages/turn data on read (`agent.context`-style query), or a subscription when live; no projection registry                        |
+| `useApiQuery` + `useMutation` (React Query)                                                                                                                                                        | `Subscription`/`Command` reading kernel operations; mutations return their new snapshot                                                                                  |
+| `phone-access`/PWA UI                                                                                                                                                                              | the same shell rule: 390 px width, 44 px targets, keyboard-only use                                                                                                      |
 
 Screenshots and READMEs in dshfiles describe the intended behavior; port the behavior, not the layout.
 
 ## 8. Composition, forks, build
 
 1. **`cordis.patch.yml`** (`dsh:prompt-stash/cordis.patch.yml`: `- insert: [{ id: dshfiles-prompt-stash, name: '@dshfiles/prompt-stash' }]`;
-   `dsh:goal-tool/cordis.patch.yml` disables the native row and inserts the fork) → maocode composition is data:
+   `dsh:goal-tool/cordis.patch.yml` disables the native row and inserts the fork) → notrecode composition is data:
    `builtins` entries (`enabledByDefault`, `config`) or plugin files in a watched directory. There is no per-file
    precedence and no "disable row" semantics; order is declared by bands.
 2. **Native forks** (`goal-tool` replaces `@deepseek-ai/dsh-tool-goal` for one authority rule; `schedule` forks
    `@deepseek-ai/dsh-client-ui-schedule` for a catalog revision gate) exist because the Host had no seam. Port only the
-   delta onto a maocode operation or phase; if maocode lacks the seam, add the operation and update `plans/`. Never copy
-   `src/native` into maocode.
+   delta onto a notrecode operation or phase; if notrecode lacks the seam, add the operation and update `plans/`. Never copy
+   `src/native` into notrecode.
 3. **`dshx.config.ts` + `dist/` + `dshx.features.json`** → one TypeScript package with `exports` `"."` and `"./contracts"`;
    Node 24 runs the `.ts` sources, vitest runs the tests, and the entry point provides platform layers. There is no dshx
    step and no declaration build in this repo (tsrs typechecks).

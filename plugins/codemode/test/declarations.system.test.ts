@@ -34,7 +34,7 @@ const typecheck = (declarations: string, program: string) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codemode-dts-' })
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codemode-dts-' })
       yield* fs.writeFileString(path.join(directory, 'api.d.ts'), declarations)
       yield* fs.writeFileString(path.join(directory, 'program.ts'), `async function program(): Promise<unknown> {\n${program}\n}\n`)
       yield* fs.writeFileString(

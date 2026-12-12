@@ -125,7 +125,7 @@ interface Job {
  * scope closes with the runtime and kills whatever still runs.
  */
 export class ShellJobs extends Context.Service<ShellJobs, { readonly scope: Scope.Scope; readonly jobs: Map<string, Job>; readonly nextId: () => string }>()(
-  'maocode/tools-core/ShellJobs',
+  'notrecode/tools-core/ShellJobs',
 ) {
   static readonly layer: Layer.Layer<ShellJobs> = Layer.effect(
     ShellJobs,

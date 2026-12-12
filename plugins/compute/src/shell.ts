@@ -47,7 +47,7 @@ const containerRun = (input: {
   '--name',
   input.name,
   '--label',
-  `maocode.compute=${input.machineId}`,
+  `notrecode.compute=${input.machineId}`,
   '--env',
   'NOTRECODE_ENROLLMENT_TOKEN',
   ...input.extra,

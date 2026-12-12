@@ -27,7 +27,7 @@ describe('web: a burst of commands is one row while it runs', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = path.resolve(import.meta.dirname, '..')
-          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-burst-' })
+          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-burst-' })
           const gate = (viewport: Viewport) => path.join(gates, `${viewport.name}.open`)
           const script = JSON.stringify(
             viewports.flatMap(viewport => [

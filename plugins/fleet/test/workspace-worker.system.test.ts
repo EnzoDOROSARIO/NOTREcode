@@ -45,8 +45,8 @@ const startCluster = Effect.fn('workspace worker test cluster')(function* (input
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   // The installation root a thread with no placement writes into: the local fast path must keep landing here.
-  const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspace-home-' })
-  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workspace-workers-' })
+  const localRoot = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-home-' })
+  const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workspace-workers-' })
   const services = yield* Layer.build(Layer.mergeAll(Workspace.layer(localRoot), ShellJobs.layer, Layer.succeed(WorkspacePlacements, placements)))
   const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(services))
   const enrollment = yield* kernel.invoke(fleetEnroll, {})

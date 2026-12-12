@@ -7,7 +7,7 @@ as they came, and what was decided. Recalled, unchecked facts are marked _(recal
 
 ## 1. How it was asked
 
-1. `ask-rephrased` round 1 (neutral, no default) went to the maocode lead session (`session-bec16f09…`, correlation
+1. `ask-rephrased` round 1 (neutral, no default) went to the NOTREcode lead session (`session-bec16f09…`, correlation
    `r38-header-footer-layouts`) at 12:13, three questions: the per-conversation top bar, the running totals line, the
    saved layouts menu. This helper runs at subagent depth 1 and cannot start agents, so the two-provider fan-out went
    through the leads. No answer from that session by 13:10.

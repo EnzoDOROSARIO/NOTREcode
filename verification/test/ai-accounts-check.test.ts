@@ -135,7 +135,7 @@ describe('ai-accounts adopted default verdict', () => {
 })
 
 describe('ai-accounts checks', () => {
-  it('keeps the fresh-profile check free and profile-independent: it reads only profiles maocode creates', () => {
+  it('keeps the fresh-profile check free and profile-independent: it reads only profiles notrecode creates', () => {
     expect(freshIsolation.id).toBe('ai-accounts/fresh-isolation')
     expect(freshIsolation.cost).toBe('none')
     expect(freshIsolation.ledger).toBe('A1')

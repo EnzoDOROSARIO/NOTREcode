@@ -5,7 +5,7 @@ import { PlanItem, PlanStorageFailure } from './contracts.ts'
 import type { PlanWrite } from './progress.ts'
 
 /**
- * DSH folded `todo/write` session events on read; maocode has no such event, so each `todos.write` is a row. Only the
+ * DSH folded `todo/write` session events on read; notrecode has no such event, so each `todos.write` is a row. Only the
  * tail a lineage can reach is read (`historyLimit`), so a long thread's plan stays a bounded read.
  */
 export const migrations: ReadonlyArray<Migration> = [

@@ -12,7 +12,7 @@ const at = 1_796_490_000_000
 const session = (id: string, over: Partial<DshSession>): DshSession => ({
   thread: `dsh:session-${id}`,
   title: '',
-  cwd: '/Users/alex/dev/maocode',
+  cwd: '/Users/alex/dev/notrecode',
   createdAt: at - 7_200_000,
   updatedAt: at - 60_000,
   working: false,

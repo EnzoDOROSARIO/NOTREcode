@@ -31,7 +31,7 @@ const roomy: Effect.Effect<Option.Option<HostReading>> = Effect.succeed(
 const makeWorkspaceRoot = Effect.fn('worker cache gc fixture')(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-gc-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-gc-' })
   yield* fs.writeFileString(path.join(root, 'note.txt'), 'kept by the snapshot, not by the cache\n')
   return root
 })
@@ -44,7 +44,7 @@ const startOne = Effect.fn('worker cache gc cluster')(function* () {
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-gc-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-gc-worker-' })
   const blobDirectory = path.join(home, 'worker-1', 'blobs')
   yield* Effect.forkScoped(
     Effect.scoped(

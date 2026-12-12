@@ -38,7 +38,7 @@ const fakeGh = (views: ReadonlyArray<ReturnType<typeof view>>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gh-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gh-' })
     for (const [index, snapshot] of views.entries()) yield* fs.writeFileString(path.join(dir, `view-${index + 1}.json`), JSON.stringify(snapshot))
     yield* fs.writeFileString(path.join(dir, 'count'), '0')
     const script = path.join(dir, 'gh')

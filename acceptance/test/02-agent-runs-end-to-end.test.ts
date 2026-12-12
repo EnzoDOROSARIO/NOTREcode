@@ -22,7 +22,7 @@ describe('criterion 2: an agent runs end to end (loop, tools, compaction, JJ wor
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const cli = yield* buildCli
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acceptance-jj-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acceptance-jj-' })
         const project = path.join(scratch, 'project')
         yield* jjRepository(project, { 'notes.txt': 'hello\n' })
         const where = yield* installation({ project })

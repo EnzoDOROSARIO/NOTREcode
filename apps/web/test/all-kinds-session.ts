@@ -27,13 +27,13 @@ export const panelsOf = (state: typeof State.Type) => state.layout.groups.flatMa
 /** The plugins a fresh installation leaves off: the session turns every one of them on, so no view is missing. */
 export const pluginsOffByDefault = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panels-list-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-list-' })
   const listed = Schema.decodeUnknownSync(Schema.fromJsonString(Plugins))(yield* notreCli(home, ['plugins', 'list', '--json']))
   return listed.flatMap(plugin => (plugin.status === 'disabled' ? [plugin.id] : []))
 })
 
 /** jj needs an identity in a scratch repository, for the test's own commands and for the runtime's workspace commands. */
-export const jjIdentity = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+export const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /**
  * The project the session opens, as an owner's always has one: without it the views of a project (checkpoints, approval
@@ -42,7 +42,7 @@ export const jjIdentity = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.loc
 export const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panels-project-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panels-project-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const jj = (args: ReadonlyArray<string>) =>

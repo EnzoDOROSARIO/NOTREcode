@@ -69,7 +69,7 @@ const noProcesses = { ok: true as const, output: [] }
 const running = (name: string, thread: string | null, ports: Record<string, number>): Process => ({
   name,
   command: 'pnpm run dev',
-  cwd: '/home/pat/maocode',
+  cwd: '/home/pat/notrecode',
   thread,
   env: {},
   ports,

@@ -22,7 +22,7 @@ gh issue list --repo cli/cli --state all --limit 3 \
   > plugins/backlog/test/fixtures/gh-recorded/issue-list.json
 
 # The same repository, an issue of that list that is OPEN — the test comments on the first open one:
-gh issue comment <open issue number> --repo cli/cli --body 'recorded by maocode: backlog push shape' \
+gh issue comment <open issue number> --repo cli/cli --body 'recorded by notrecode: backlog push shape' \
   > plugins/backlog/test/fixtures/gh-recorded/issue-comment.txt
 ```
 

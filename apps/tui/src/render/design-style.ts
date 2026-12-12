@@ -1,5 +1,5 @@
 /**
- * The design tokens as cell styles: the TUI's side of the YumCSS maocode preset. A `DesignStyle` speaks the design
+ * The design tokens as cell styles: the TUI's side of the YumCSS notrecode preset. A `DesignStyle` speaks the design
  * system's vocabulary (semantic colors, the spacing scale, weight and decoration); this module resolves it into the
  * renderer's `Style` at the terminal's color depth, plus the cell quantities the TUI's own layout reads.
  *

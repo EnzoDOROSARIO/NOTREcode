@@ -294,7 +294,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         const cli = yield* buildCli
         const home = yield* installation()
         const secret = { NOTRECODE_SECRET_FLEET: 'handoff-token-7c2' }
-        const remoteRoot = '.maocode-handoff'
+        const remoteRoot = '.notrecode-handoff'
 
         // The other machine, before anything starts on it.
         const probeHost: Host = { target: settings.target, node: settings.node, platform: '', nodeVersion: '', jjVersion: '' }

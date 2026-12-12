@@ -32,7 +32,7 @@ const localClock = /(?<!\d)\d{2}:\d{2}:\d{2}(?!\d)/gu
 /** And it says how long the run took, as `TextKit.duration` writes it: `in 412ms`, `in 5.7s`, `in 2m 05s`, `in 1h 02m`. */
 const tookMillis = /\bin (?:\d+h \d{2}m|\d+m \d{2}s|\d+(?:\.\d+)? ?(?:ms|s))\b/gu
 /** The scratch roots a test or a by-hand recording boots in; the files under them keep their own words. */
-const tempRoot = /(?:(?:\/private)?\/var\/folders\/(?:[^\s/]+\/)+T|\/tmp)\/maocode-[A-Za-z0-9._-]+/gu
+const tempRoot = /(?:(?:\/private)?\/var\/folders\/(?:[^\s/]+\/)+T|\/tmp)\/notrecode-[A-Za-z0-9._-]+/gu
 
 const residue = [
   { category: 'ISO date', pattern: /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/u },

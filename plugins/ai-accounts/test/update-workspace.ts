@@ -73,7 +73,7 @@ export const workspace = (
     }
     for (const name of options.manual ?? []) yield* write(path.join(bin, name), `#!/bin/sh\nprintf '1.0.0\\n'\n`)
 
-    // One case per package: `printf` writes the banner around the version word maocode passed as one argv element.
+    // One case per package: `printf` writes the banner around the version word notrecode passed as one argv element.
     const cases = installed
       .map(provider => {
         const marker = '@VERSION@'

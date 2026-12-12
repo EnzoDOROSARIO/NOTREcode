@@ -35,7 +35,7 @@ export const builtinConformance = (options: {
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-conformance-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-conformance-' })
       const scratch = local({ project: null, builtins: options.catalog, pluginLoad: 'off', eventsBackend: 'in-process' }).pipe(
         Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } }))),
       )

@@ -53,7 +53,7 @@ const bundleWorker = (repoRoot: string, outFile: string) =>
  * `plans/17-verification-debt.md` CP2: compute-ssh against a real host. The target is `NOTRECODE_VERIFY_SSH_TARGET`, else
  * `MULTI_HOST_SSH_TARGET` (the variable dshfiles' multi-host integration test reads for the same Raspberry Pi). The
  * host needs Node 22+ (found on PATH or under fnm) and must reach this machine back on the address it sees in
- * `$SSH_CLIENT`. The check bundles the worker into a root only this attempt uses (`~/.maocode-verify/attempt-<id>`,
+ * `$SSH_CLIENT`. The check bundles the worker into a root only this attempt uses (`~/.notrecode-verify/attempt-<id>`,
  * removed on the way out even when an assertion fails, never the shared `worker.mjs`), then runs
  * `plugins/compute/test/ssh.system.test.ts`: `fleet.run` demand → on-demand provisioning on the host → the run reaches
  * the cloned workspace → the idle release → the host itself reports the machine directory gone. That absence is part of
@@ -95,13 +95,13 @@ export const sshReal: Check = {
 
       const scp = context.env['NOTRECODE_SCP_PATH'] ?? '/usr/bin/scp'
       const path = yield* Path.Path
-      const dir = yield* Commands.tempDirectory('maocode-ssh-real-')
+      const dir = yield* Commands.tempDirectory('notrecode-ssh-real-')
       const bundle = path.join(dir, 'worker.mjs')
       yield* bundleWorker(context.repoRoot, bundle)
       // One root per attempt: the uploaded worker and every machine directory nest inside it, so the finalizer removes
-      // exactly what this run created. The shared ~/.maocode-verify/worker.mjs belongs to no run and is left alone.
+      // exactly what this run created. The shared ~/.notrecode-verify/worker.mjs belongs to no run and is left alone.
       const attempt = (yield* Random.nextIntBetween(0, 0xff_ff_ff)).toString(16).padStart(6, '0')
-      const relative = `.maocode-verify/attempt-${attempt}`
+      const relative = `.notrecode-verify/attempt-${attempt}`
       const root = `${home}/${relative}`
       const cleanup = Commands.run({ command: ssh, args: [...sshOptions, target, `/bin/rm -rf ${quote(root)}`], timeoutMs: 60_000 }).pipe(Effect.ignore)
       return yield* Effect.gen(function* () {

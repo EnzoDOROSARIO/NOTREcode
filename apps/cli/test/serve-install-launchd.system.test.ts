@@ -53,11 +53,11 @@ const lint = (file: string, cwd: string) => run('plutil', ['-lint', file], cwd)
 const asJson = (file: string, cwd: string) => run('plutil', ['-convert', 'json', '-o', '-', file], cwd)
 
 /** A label nothing else on this machine holds, so a stale registration or a real install can never be touched. */
-const uniqueLabel = () => `dev.maocode.launchd-proof.${globalThis.crypto.randomUUID().slice(0, 8)}`
+const uniqueLabel = () => `dev.notrecode.launchd-proof.${globalThis.crypto.randomUUID().slice(0, 8)}`
 
 /** The generated agent, with only its `Label` replaced: the production label would boot the owner's own service. */
 const agentFor = (options: Parameters<typeof serveUnit.launchdAgent>[0], label: string) =>
-  serveUnit.launchdAgent(options).replaceAll('com.maocode.serve', label)
+  serveUnit.launchdAgent(options).replaceAll('com.notrecode.serve', label)
 
 /**
  * The escaping proof, run against one plist: Apple's parser accepts it, every argument decodes back to the exact string

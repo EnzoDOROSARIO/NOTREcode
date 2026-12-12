@@ -11,8 +11,8 @@ import { askRowsOf } from '../src/question-rows.ts'
  */
 
 const row = (over: Partial<BoardRow> & Pick<BoardRow, 'id' | 'text' | 'stage' | 'stageText' | 'mark'>): BoardRow => ({
-  key: `/dev/maocode:${over.id}`,
-  project: '/dev/maocode',
+  key: `/dev/notrecode:${over.id}`,
+  project: '/dev/notrecode',
   kind: 'ask',
   state: 'open',
   workstream: { id: 'wsasks01', title: 'Asks' },

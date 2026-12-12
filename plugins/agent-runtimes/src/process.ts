@@ -179,7 +179,7 @@ export interface ProcessRequest<E> {
   readonly exportDir: string | null
   /** The thread's approval mode lets tools run unasked; see `ExternalProtocolArgs.fullAccess`. */
   readonly fullAccess: boolean
-  /** maocode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
+  /** notrecode's MCP server for this CLI (`ExternalProtocolArgs.mcpGateway`); only a turn on this machine is handed one. */
   readonly mcpGateway?: McpGatewayServer | undefined
   /** The pictures a protocol with `images` receives; only a turn on this machine has them written to its workspace. */
   readonly images?: ReadonlyArray<ExternalImage> | undefined

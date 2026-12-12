@@ -214,7 +214,9 @@ export const makeAnimationFrames = Effect.fn('animation frames make')(function* 
     const window = AnimationModel.settledWindow({ window: planned.window, source, frameCount: frames.length })
     const analysis = AnimationModel.analyse(frames, size)
     const selection = AnimationModel.selectFrames(analysis, Math.min(AnimationLimits.maxFrames, request.maxFrames ?? AnimationLimits.defaultFrames))
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-animation-frames-' }).pipe(Effect.mapError(() => failure('frames-unreadable', file)))
+    const directory = yield* fs
+      .makeTempDirectoryScoped({ prefix: 'notrecode-animation-frames-' })
+      .pipe(Effect.mapError(() => failure('frames-unreadable', file)))
     const images = selection.frames.length === 0 ? [] : yield* extract({ file, window, frameIndexes: selection.frames.map(frame => frame.index), directory })
     if (images.length !== selection.frames.length) return yield* failure('decode-failed', file)
     const stem =

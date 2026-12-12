@@ -35,7 +35,7 @@ const models = [
   { provider: 'openrouter', model: 'openrouter/kimi-k2', account: null, input: 500_000, output: 2_000_000, weight: 1 },
 ] as const
 
-const projects = ['/home/me/dev/maocode', '/home/me/dev/dshfiles', '/home/me/dev/site'] as const
+const projects = ['/home/me/dev/notrecode', '/home/me/dev/dshfiles', '/home/me/dev/site'] as const
 
 /** A fixed seed, so every run draws the same month. */
 const random = (seed: number) => {

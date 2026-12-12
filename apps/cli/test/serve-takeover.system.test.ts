@@ -36,7 +36,7 @@ const Served = Schema.fromJsonString(Schema.Struct({ pid: Schema.Int, url: Schem
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-takeover-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-takeover-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
@@ -281,7 +281,7 @@ const restartAcrossACliTurn = (options: { readonly bundle: string }) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const host = yield* Host
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-keeper-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-keeper-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     const bin = path.join(root, 'bin')
@@ -408,7 +408,7 @@ const restartAcrossAnAskingCliTurn = (options: { readonly bundle: string }) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const host = yield* Host
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-asking-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-asking-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     const bin = path.join(root, 'bin')
@@ -542,7 +542,7 @@ describe('notre serve --restart', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const built = yield* servedBundle
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-takeover-dist-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-takeover-dist-' })
         const dist = path.join(root, 'dist')
         yield* fs.copy(built, dist)
         // What `notre-update` does under a running server: build beside it into dist.next, then swap by rename.

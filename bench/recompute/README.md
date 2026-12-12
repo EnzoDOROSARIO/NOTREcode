@@ -1,6 +1,6 @@
 # Recompute benches
 
-What maocode recomputes per call although its inputs did not change, ranked in
+What notrecode recomputes per call although its inputs did not change, ranked in
 [the 2026-12-07 audit](../../docs/research/recompute-audit-2026-12-07.md). Each script prints one JSON line and never
 asserts on time; the regression test beside each fix counts the work a second call does.
 

@@ -160,7 +160,7 @@ describe('web: the owner’s browser on `notre serve`', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-owner-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-owner-' })
           const home = path.join(scratch, 'home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.
           const outside = path.join(scratch, 'outside')

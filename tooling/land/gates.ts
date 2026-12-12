@@ -93,7 +93,7 @@ const registryTrees = ['apps', 'packages', 'plugins', 'verification'] as const
  * The one file both registry gates read for the operations a row may name. Declared by name, never as the `.agents` tree:
  * a skill edit the gates do not read must leave their result valid.
  */
-const featureMapFile = ['.agents/skills/verify-maocode/references/feature-map.md'] as const
+const featureMapFile = ['.agents/skills/verify-notrecode/references/feature-map.md'] as const
 
 /** What `map --check` reads: the registry trees, plus the feature map its rows cite. */
 const mapInputs = [...registryTrees, ...featureMapFile] as const
@@ -559,7 +559,7 @@ const unreadableManifest = (file: string, reason: string) =>
   })
 
 /**
- * Whether this checkout has a selector at all: the `test:select` script is what makes a checkout a maocode one, so a
+ * Whether this checkout has a selector at all: the `test:select` script is what makes a checkout a notrecode one, so a
  * fixture, a bench repository or any other checkout keeps `vitest related` instead of failing on a tool it does not have.
  * A manifest this checkout does have and cannot read is a gate failure naming it: reading that as "no selector" would
  * change which tests a land runs, and say only `vitest related`.

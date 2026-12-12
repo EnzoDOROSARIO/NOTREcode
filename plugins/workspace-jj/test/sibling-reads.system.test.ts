@@ -21,11 +21,11 @@ describe('reading a file in another workspace of the same repository', () => {
         const path = yield* Path.Path
         const thread = asThread('t1')
         yield* kernel.invoke(workspacesCreate, { thread: 't1', project: root }).pipe(withInvocation(thread))
-        const sibling = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-sibling-' }), 'helper')
+        const sibling = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-sibling-' }), 'helper')
         yield* jj.text(['workspace', 'add', sibling, '--name', 'helper'], { cwd: root })
         yield* fs.writeFileString(path.join(sibling, 'report.txt'), 'shot taken')
         yield* fs.writeFileString(path.join(sibling, '.env'), 'SECRET=1')
-        const unrelated = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-unrelated-' })
+        const unrelated = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-unrelated-' })
         yield* fs.writeFileString(path.join(unrelated, 'other.txt'), 'not this repository')
 
         const roots = (yield* kernel.invoke(workspaceReadRoots, {}).pipe(withInvocation(thread))).roots

@@ -23,9 +23,9 @@ const viewports: ReadonlyArray<Viewport> = [
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
 }
 
@@ -38,7 +38,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-graph-' })
+  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-graph-' })
   const project = path.join(parent, 'app')
   yield* fs.makeDirectory(path.join(project, 'src'), { recursive: true })
   yield* git(project, ['init', '-b', 'main'])
@@ -59,7 +59,7 @@ const makeProject = Effect.gen(function* () {
   yield* git(project, ['merge', '--no-ff', '--no-edit', '-m', 'merge: the list rows', 'list-rows'])
   yield* git(project, ['update-ref', 'refs/remotes/origin/main', 'HEAD'])
   // Uncommitted work: a modified file, a staged new one and an untracked one.
-  yield* fs.writeFileString(path.join(project, 'src/app.ts'), 'feat(app): the first screen\nexport const title = "maocode"\n')
+  yield* fs.writeFileString(path.join(project, 'src/app.ts'), 'feat(app): the first screen\nexport const title = "notrecode"\n')
   yield* fs.writeFileString(path.join(project, 'src/staged.ts'), 'export const staged = true\n')
   yield* git(project, ['add', 'src/staged.ts'])
   yield* fs.writeFileString(path.join(project, 'NOTES.md'), 'notes\n')

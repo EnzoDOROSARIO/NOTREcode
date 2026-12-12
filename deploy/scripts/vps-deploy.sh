@@ -5,7 +5,7 @@
 # deploy/test/vps-readiness.test.ts runs it here against a local responder.
 set -euo pipefail
 
-unit=maocode-threads
+unit=notrecode-threads
 # One probe a second, twenty times: a unit that has not answered in twenty seconds is not going to.
 readiness_attempts=20
 
@@ -36,8 +36,8 @@ fi
 host="${NOTRECODE_VPS_HOST:?set NOTRECODE_VPS_HOST=user@host}"
 port="${NOTRECODE_VPS_PORT:-7340}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-rsync -az --delete --exclude node_modules --exclude .jj --exclude .git --exclude '*.db' --exclude '*.db-*' --exclude dist "$root/" "$host:/opt/maocode/"
-ssh "$host" "cd /opt/maocode && pnpm install --frozen-lockfile --prod=false --filter @maocode/deploy... \
-  && install -m 644 deploy/scripts/maocode-threads.service /etc/systemd/system/maocode-threads.service \
-  && systemctl daemon-reload && systemctl enable maocode-threads && systemctl restart maocode-threads \
+rsync -az --delete --exclude node_modules --exclude .jj --exclude .git --exclude '*.db' --exclude '*.db-*' --exclude dist "$root/" "$host:/opt/notrecode/"
+ssh "$host" "cd /opt/notrecode && pnpm install --frozen-lockfile --prod=false --filter @maocode/deploy... \
+  && install -m 644 deploy/scripts/notrecode-threads.service /etc/systemd/system/notrecode-threads.service \
+  && systemctl daemon-reload && systemctl enable notrecode-threads && systemctl restart notrecode-threads \
   && bash deploy/scripts/vps-deploy.sh --check-readiness http://127.0.0.1:${port}/health"

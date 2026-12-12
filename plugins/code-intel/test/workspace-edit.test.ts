@@ -238,7 +238,7 @@ describe('planWorkspaceEdit', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.live('refuses an edit answered for a version maocode did not send', () =>
+  it.live('refuses an edit answered for a version notrecode did not send', () =>
     Effect.gen(function* () {
       const path = yield* Path.Path
       const target = yield* uriIn(path, 'src/a.ts')
@@ -257,7 +257,7 @@ describe('planWorkspaceEdit', () => {
       assert.deepStrictEqual(plan.changes, [])
       assert.strictEqual(plan.refused.length, 1)
       assert.strictEqual(plan.refused[0]?.path, 'src/a.ts')
-      assert.match(plan.refused[0]?.reason ?? '', /version 2, maocode sent 1/u)
+      assert.match(plan.refused[0]?.reason ?? '', /version 2, notrecode sent 1/u)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 

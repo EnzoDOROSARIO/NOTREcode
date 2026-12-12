@@ -28,7 +28,7 @@ const after =
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chat-refs-' })
+  const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-refs-' })
   const project = path.join(parent, 'app')
   yield* fs.makeDirectory(path.join(project, 'shots'), { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })

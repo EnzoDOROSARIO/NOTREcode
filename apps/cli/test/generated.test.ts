@@ -514,7 +514,7 @@ describe('positional arguments follow the input schema', () => {
 
 /** A third-party plugin the CLI has never heard of: four operations, all exposed with `exposeTools`. */
 const notesFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'notes',
     name: 'Notes',
     description: 'Keeps notes.',
@@ -624,7 +624,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         // is the only text that says why (a plugin API shim that never got written, an isolated child that never started).
         assert.strictEqual(installed.exitCode, 0, failed(installed))
         // The shims beside the installed plugin are what resolve its imports to this process's copies. Without them the
-        // plugin loads only because maocode's packages happen to resolve from a node_modules above it, which a CI
+        // plugin loads only because notrecode's packages happen to resolve from a node_modules above it, which a CI
         // runner's install does not provide (the install then fails on an import error, not on the plugin itself).
         const shims = path.join(home, 'plugins', 'notes', 'node_modules', '@maocode', 'kernel', 'package.json')
         assert.isTrue(yield* fs.exists(shims), `install writes the plugin API shims beside the plugin: ${shims}`)
@@ -748,7 +748,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
  * call it with `{ operation, input, output }` and print what it answers.
  */
 const journalFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'journal',
     name: 'Journal',
     description: 'Keeps a journal.',
@@ -860,7 +860,7 @@ describe('a Formatter render spec renders through its operation', () => {
 const ledgerTitle = '家計簿: ' + 'とても長い題名、'.repeat(6) + 'and the last line of the ledger'
 
 const ledgerFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'ledger',
     name: 'Ledger',
     description: 'Keeps a ledger.',

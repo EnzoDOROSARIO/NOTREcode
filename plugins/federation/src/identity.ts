@@ -125,6 +125,6 @@ export class KeyIdentities extends Context.Service<
     readonly restore: (seed: Uint8Array) => Effect.Effect<KeyIdentity>
     readonly verify: (options: VerifyOptions) => Effect.Effect<boolean>
   }
->()('maocode/federation/KeyIdentities') {
+>()('notrecode/federation/KeyIdentities') {
   static readonly layer = Layer.effect(KeyIdentities, make)
 }

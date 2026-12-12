@@ -13,7 +13,7 @@ export const selectFieldKit: KitEntry = {
   group: 'Forms',
   source: "import { SelectField } from '@maocode/web-plugin/select-field'",
   covers: ['@maocode/web-plugin/select-field', '@effect/ui-kit#Select'],
-  description: "One choice from a short list: the kit's Select with maocode's trigger, popup and check. The value is the caller's; a pick emits Changed.",
+  description: "One choice from a short list: the kit's Select with NOTREcode's trigger, popup and check. The value is the caller's; a pick emits Changed.",
   keywords: ['dropdown', 'picker', 'choose', 'option'],
   props: [
     { name: 'id', type: 'string', description: 'The trigger id; a label points at it.' },

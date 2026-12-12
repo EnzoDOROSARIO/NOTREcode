@@ -49,7 +49,7 @@ const hostileSession = Effect.gen(function* () {
 
   const relay = yield* serveRelay({})
   // An hour between the session's own re-reads: only the per-call credential check can refuse a replay in time.
-  const settings = { url: relay.wsUrl, appUrl: 'https://app.maocode.test/', revocationCheckSeconds: 3_600 }
+  const settings = { url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', revocationCheckSeconds: 3_600 }
   const services = Layer.mergeAll(Workspace.layer(project), ShellJobs.layer, SqlitePlatform.node({ filename: path.join(home, 'relay.db') }))
   const session = yield* makeAssistSession({ scope: 'files', auditPath }).pipe(Effect.provide(NodeServices.layer))
   const host = yield* makeKernel([toolsCorePlugin(), relayPlugin(settings), assistPlugin({ session })]).pipe(Effect.provide(yield* Layer.build(services)))

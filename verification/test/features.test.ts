@@ -80,7 +80,7 @@ const repository = (options: { readonly features: string; readonly files?: Reado
       'plugins/backlog/test/backlog.test.ts': testFile,
       'apps/web/artifacts/board-desktop.png': png,
       'apps/web/artifacts/board-phone.png': png,
-      '.agents/skills/verify-maocode/references/feature-map.md': map,
+      '.agents/skills/verify-notrecode/references/feature-map.md': map,
       'VISION.md': vision,
       ...options.files,
     } satisfies Record<string, string | Uint8Array>

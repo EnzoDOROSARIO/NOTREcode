@@ -199,7 +199,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
       yield* deps.fs.chmod(directory, 0o700)
     })
 
-  /** A profile under this root is maocode's to recreate; one outside it was adopted from a CLI and belongs to the user. */
+  /** A profile under this root is notrecode's to recreate; one outside it was adopted from a CLI and belongs to the user. */
   const underProfilesRoot = (directory: string) => {
     const root = deps.path.resolve(deps.settings.profilesRoot)
     return deps.path.resolve(directory).startsWith(`${root}${deps.path.sep}`)
@@ -832,7 +832,7 @@ export const makeAccounts = (deps: AccountsDeps) => {
         command: [],
         environment: {},
         shell: `export ${alias}=…`,
-        instructions: `Set ${alias} in the environment of the maocode server (never in a config file), restart it, then check with accounts.status.`,
+        instructions: `Set ${alias} in the environment of the NOTREcode server (never in a config file), restart it, then check with accounts.status.`,
         status: null,
       }
       return result

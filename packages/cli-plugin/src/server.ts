@@ -23,4 +23,4 @@ export interface ServerShape {
   readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, target?: ServerTarget) => Effect.Effect<O, CliFailure>
 }
 
-export class Server extends Context.Service<Server, ServerShape>()('maocode/cli/Server') {}
+export class Server extends Context.Service<Server, ServerShape>()('notrecode/cli/Server') {}

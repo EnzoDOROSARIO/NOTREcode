@@ -1,7 +1,7 @@
-# How should maocode show a DSH session live, read only, as one of its threads?
+# How should notrecode show a DSH session live, read only, as one of its threads?
 
-Owner, 2026-12-07: daily-drive maocode while still seeing DSH sessions, including the one he is talking in, inside
-maocode. Before this, the `sessions` plugin indexed DSH's projection cache for search only (`dsh` source, 2026-12-07
+Owner, 2026-12-07: daily-drive notrecode while still seeing DSH sessions, including the one he is talking in, inside
+notrecode. Before this, the `sessions` plugin indexed DSH's projection cache for search only (`dsh` source, 2026-12-07
 08:07) and refused to import it. Decision row: `dsh-gap`.
 
 ## 1. DSH's storage, studied read-only
@@ -37,32 +37,32 @@ Verdict: **adopt** `fzstd` for decompression, **build** the frame walker so an o
 
 ## 2. References
 
-| Product                         | What it does for "another tool's session, here, read only"                                                                                                                                                                                    | Seen how                                                          |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| DSH's own thread view and list  | The thread: prompts as bubbles, a step's work folded as "Worked for 21s", answers as prose, the composer and a meter line (`550 turns · 6440 steps`). The list: sections with counts, two-line rows (state glyph, title, age; host or model). | Live GUI at 1280 and 390 (`apps/web/artifacts/r68-dsh/dsh-*.png`) |
-| GitHub, a locked conversation   | The timeline stays; the comment box is replaced by one line saying why and what to do.                                                                                                                                                        | _(recall)_                                                        |
-| Google Docs "View only"         | A quiet bar where editing would be, with the way to ask for more.                                                                                                                                                                             | _(recall)_                                                        |
-| Slack Connect / shared channels | Another organisation's channel lists beside your own, marked by a group, opened in the same view.                                                                                                                                             | _(recall)_                                                        |
-| maocode's own "View only" line  | A guest viewer's composer place: eye icon, quiet words, the card's height and radius.                                                                                                                                                         | `thread-panel-part.ts` `viewOnly`                                 |
+| Product                          | What it does for "another tool's session, here, read only"                                                                                                                                                                                    | Seen how                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| DSH's own thread view and list   | The thread: prompts as bubbles, a step's work folded as "Worked for 21s", answers as prose, the composer and a meter line (`550 turns · 6440 steps`). The list: sections with counts, two-line rows (state glyph, title, age; host or model). | Live GUI at 1280 and 390 (`apps/web/artifacts/r68-dsh/dsh-*.png`) |
+| GitHub, a locked conversation    | The timeline stays; the comment box is replaced by one line saying why and what to do.                                                                                                                                                        | _(recall)_                                                        |
+| Google Docs "View only"          | A quiet bar where editing would be, with the way to ask for more.                                                                                                                                                                             | _(recall)_                                                        |
+| Slack Connect / shared channels  | Another organisation's channel lists beside your own, marked by a group, opened in the same view.                                                                                                                                             | _(recall)_                                                        |
+| notrecode's own "View only" line | A guest viewer's composer place: eye icon, quiet words, the card's height and radius.                                                                                                                                                         | `thread-panel-part.ts` `viewOnly`                                 |
 
-| Element                 | Best                                              | maocode before                       | Verdict                                                                                  |
-| ----------------------- | ------------------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Where DSH sessions list | Slack's grouped external channels, DSH's sections | none (search only)                   | copy: a "DSH" group under the list, the list's own section head and two-line row         |
-| Thread body             | DSH's thread view                                 | maocode's timeline already copies it | copy by mapping: DSH steps become agent messages stamped as runs, so the same folds draw |
-| Composer place          | GitHub locked conversation, Docs View only        | `viewOnly` for guests                | adapt: the same line, "Read-only DSH session · Open in DSH"                              |
-| Meter                   | DSH's meter                                       | maocode's, counting maocode runs (0) | adapt: DSH's own turns and steps                                                         |
-| Live                    | DSH itself (events)                               | `messages.watch`                     | file events on the log's folder, coalesced 150 ms, only appended bytes read              |
+| Element                 | Best                                              | notrecode before                         | Verdict                                                                                  |
+| ----------------------- | ------------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Where DSH sessions list | Slack's grouped external channels, DSH's sections | none (search only)                       | copy: a "DSH" group under the list, the list's own section head and two-line row         |
+| Thread body             | DSH's thread view                                 | notrecode's timeline already copies it   | copy by mapping: DSH steps become agent messages stamped as runs, so the same folds draw |
+| Composer place          | GitHub locked conversation, Docs View only        | `viewOnly` for guests                    | adapt: the same line, "Read-only DSH session · Open in DSH"                              |
+| Meter                   | DSH's meter                                       | notrecode's, counting notrecode runs (0) | adapt: DSH's own turns and steps                                                         |
+| Live                    | DSH itself (events)                               | `messages.watch`                         | file events on the log's folder, coalesced 150 ms, only appended bytes read              |
 
 None of them: reading a log another process appends without a lock, and the owner's live session in two harnesses.
 
 ## 3. Visual council
 
-Pairs (names shuffled for the seats): desktop `a-1280` = maocode, `b-1280` = DSH; phone `a-390` = DSH list,
-`b-390` = maocode list, `c-390` = maocode thread. Seats through the official CLIs, read-only, prompt in
-`.tmp` (232 words, no mention of maocode): GPT 6.2 Sol (`codex exec`), DeepSeek 4.1 Flash (`flash-seat.sh`, pixels),
+Pairs (names shuffled for the seats): desktop `a-1280` = notrecode, `b-1280` = DSH; phone `a-390` = DSH list,
+`b-390` = notrecode list, `c-390` = notrecode thread. Seats through the official CLIs, read-only, prompt in
+`.tmp` (232 words, no mention of NOTREcode): GPT 6.2 Sol (`codex exec`), DeepSeek 4.1 Flash (`flash-seat.sh`, pixels),
 Claude Opus 5.5 (`claude -p`, the "Claude A" profile).
 
-Scores of maocode's side (the reference's side in brackets), overall /10:
+Scores of NOTREcode's side (the reference's side in brackets), overall /10:
 
 | Round | What changed before it                                                                                      | Desktop: Sol · Flash · Opus → median                                                                              | Phone list: Sol · Flash · Opus → median                                            |
 | ----- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
@@ -75,14 +75,14 @@ Scores of maocode's side (the reference's side in brackets), overall /10:
 | 7     | the same build, the desktop capture waiting for the timeline                                                | 8.0 · 8.5 · 6.5 → **8.0**                                                                                         | 8.0 · 8.2¹ · 6.5 → **8.0**                                                         |
 
 ¹ Flash's round-7 text maps the phone pair backwards: it scores "the full-width list" 8.2 and "the drawer" 7.6 but labels
-them a and b in the other order; the full-width list is maocode's (`b-390`), so its 8.2 is maocode's score. Read either
-way, Sol and Opus put maocode's phone list ahead of or level with DSH's drawer in rounds 5–7.
+them a and b in the other order; the full-width list is notrecode's (`b-390`), so its 8.2 is notrecode's score. Read either
+way, Sol and Opus put notrecode's phone list ahead of or level with DSH's drawer in rounds 5–7.
 
 Flash answered nothing in rounds 2–4 (its reasoning spent the token budget on five images; `--describe` failed the same
 way); with four images on the `opencode-go-alex` alias it answered from round 5.
 
 What every seat asked for and was done: the group directly under the list, a legible live state, a filled Context column,
-one line instead of two stacked bars. Asked for and left, with the reason (each is the shell's, the same on every maocode
+one line instead of two stacked bars. Asked for and left, with the reason (each is the shell's, the same on every notrecode
 thread, not this view's):
 
 1. The turn navigator floats over the text column on hover (`thread.rail`).

@@ -28,4 +28,4 @@ export interface CallerShape {
   readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, CliFailure>
 }
 
-export class Caller extends Context.Service<Caller, CallerShape>()('maocode/cli/Caller') {}
+export class Caller extends Context.Service<Caller, CallerShape>()('notrecode/cli/Caller') {}

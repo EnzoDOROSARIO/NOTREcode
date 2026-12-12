@@ -51,7 +51,7 @@ describe('markdown on Effect UI', () => {
     ])
   })
 
-  // Owner, 2026-12-11: the same DSH answer read in maocode had its nested items flattened into one list numbered 1–19,
+  // Owner, 2026-12-11: the same DSH answer read in NOTREcode had its nested items flattened into one list numbered 1–19,
   // and `**The rerun (`qs-1211b`)**` showed its backticks. The fixture is that answer's first section.
   const nestedAnswer = [
     'A. Daily-driver status',

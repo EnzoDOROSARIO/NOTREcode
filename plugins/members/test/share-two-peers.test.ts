@@ -22,7 +22,7 @@ describe('members sharing one thread with several peers', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-two-peers-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-two-peers-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin()] })
         const first = yield* a.participant('first')
         const second = yield* a.participant('second')

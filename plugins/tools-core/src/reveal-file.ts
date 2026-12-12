@@ -31,7 +31,7 @@ export const revealFile = Effect.fn('fs reveal setup')(function* (options: {
           return yield* new RevealRefused({
             reason: 'remote-caller',
             message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no file manager opens for it`,
-            hint: 'Show in Finder works from the web page or the CLI of the machine maocode runs on.',
+            hint: 'Show in Finder works from the web page or the CLI of the machine notrecode runs on.',
           })
         const target = yield* options.resolve(input.path)
         if (!(yield* fs.exists(target.absolute).pipe(Effect.mapError(toFsFailure(target.relative)))))

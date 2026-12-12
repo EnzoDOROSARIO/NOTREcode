@@ -76,7 +76,7 @@ const rerunsGreen: ReadonlyArray<string> = ['-c', 'exit 0', 'sh']
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-timeout-gate-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-gate-' })
   const write = (name: string, text: string) =>
     Effect.gen(function* () {
       const target = path.join(root, name)

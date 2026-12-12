@@ -1,7 +1,7 @@
 import { Option, Schema } from 'effect'
 
 /**
- * The page's theme: a scheme (`system`, `light`, `dark`), a theme by id (a built-in one of the maocode preset, or one a
+ * The page's theme: a scheme (`system`, `light`, `dark`), a theme by id (a built-in one of the NOTREcode preset, or one a
  * plugin contributes: `ui.contributions` `Theme`), and whether its decoration may move. It is painted as two attributes
  * on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--notre-*` variable and every class
  * follows at once; a contributed theme adds its own `--notre-color-*` rules for the same attributes
@@ -30,9 +30,9 @@ export const modeLabels = { system: 'System', light: 'Light', dark: 'Dark' } sat
 /** Whether a theme id is one the preset paints itself; any other is a plugin's. */
 const isBuiltIn = (name: string) => themeNames.some(builtIn => builtIn === name)
 
-const storageKey = 'maocode.theme'
+const storageKey = 'notrecode.theme'
 /** A contributed theme's rules, as painted last (`theme-painter.ts` writes them). */
-const cssKey = 'maocode.theme.css'
+const cssKey = 'notrecode.theme.css'
 const styleId = 'notre-theme-contributed'
 const darkQuery = '(prefers-color-scheme: dark)'
 

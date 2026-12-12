@@ -23,7 +23,7 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "agent-mail",
     "tui": [
       {

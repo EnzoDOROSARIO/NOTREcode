@@ -111,7 +111,7 @@ export const bindCanvas = Effect.fnUntraced(function* (input: {
         createElement(Excalidraw, {
           // The stored scene goes through Excalidraw's own `restore()`, which fills any field an agent's JSON left out.
           initialData: loadFromBlob(
-            new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'maocode', ...board.scene })], { type: 'application/json' }),
+            new Blob([JSON.stringify({ type: 'excalidraw', version: 2, source: 'notrecode', ...board.scene })], { type: 'application/json' }),
             null,
             null,
           ).then((restored: RestoredScene) => ({ elements: restored.elements, appState: restored.appState, files: restored.files, scrollToContent: true })),

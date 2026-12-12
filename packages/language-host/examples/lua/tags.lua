@@ -1,4 +1,4 @@
--- tags: a maocode plugin written in Lua, run by the language host in a wasmoon VM (no io, os, package or debug).
+-- tags: a notrecode plugin written in Lua, run by the language host in a wasmoon VM (no io, os, package or debug).
 
 local function list(schema)
   return { type = 'array', items = schema }
@@ -55,7 +55,7 @@ return {
       operation = 'tags.owner',
       phase = 'impl',
       run = function(_, ctx)
-        local name, err = maocode.invoke(ctx, 'demo.name', {})
+        local name, err = notrecode.invoke(ctx, 'demo.name', {})
         if err ~= nil then return nil, err end
         return { owner = 'owner:' .. name }
       end,

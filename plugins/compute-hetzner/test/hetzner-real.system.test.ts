@@ -42,7 +42,7 @@ describe('compute-hetzner on the real API', () => {
         if (env.enabled !== '1') return
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hetzner-real-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hetzner-real-' })
         const workspace = path.join(root, 'workspace')
         yield* fs.makeDirectory(workspace, { recursive: true })
         yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The spawn-cache measurement maocode can actually prove, on the native agent loop (no provider account needed):
+ * The spawn-cache measurement notrecode can actually prove, on the native agent loop (no provider account needed):
  * how many bytes and estimated tokens a child adds to the prefix a provider caches, before and after the fix that
  * moved the lineage block out of the system prompt.
  *
@@ -51,7 +51,7 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const { args } = yield* argumentsOf
   const explicit = args.indexOf('--workspace')
-  const root = explicit === -1 ? yield* fs.makeTempDirectory({ prefix: 'maocode-spawn-cache-bench-' }) : (args[explicit + 1] ?? '')
+  const root = explicit === -1 ? yield* fs.makeTempDirectory({ prefix: 'notrecode-spawn-cache-bench-' }) : (args[explicit + 1] ?? '')
   // A realistic workspace: an AGENTS.md of the size a real repository carries, so the prefix is a real prefix.
   if (explicit === -1) {
     yield* fs.makeDirectory(root, { recursive: true })
@@ -61,7 +61,7 @@ const program = Effect.gen(function* () {
     )
     yield* fs.makeDirectory(path.join(root, '.jj'), { recursive: true })
   }
-  const home = path.join(root, '.maocode-bench')
+  const home = path.join(root, '.notrecode-bench')
   // `workspace.root` points at this bench's workspace, so instruction discovery reads the AGENTS.md written above.
   const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(root), ShellJobs.layer))
   const extra = [

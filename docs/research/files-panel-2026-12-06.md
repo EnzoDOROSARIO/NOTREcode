@@ -74,7 +74,7 @@ box; on a phone the tree and the code fight for the same column.
 
 ## Outside answers
 
-Round 1 (neutral need, no default) went to the maocode lead (`session-bec16f09`, correlation `r38-files-panel`) at
+Round 1 (neutral need, no default) went to the NOTREcode lead (`session-bec16f09`, correlation `r38-files-panel`) at
 12:16, asking it to answer and forward to two fresh agents on different providers: this session cannot start subagents
 (delegation depth 1 of 1). A nudge followed at 13:08. **No answer had come by the end of the work (13:25)**, so round
 2 (our default, shown for critique) was never sent: sending it before round 1 is answered would anchor the answer. The
@@ -98,7 +98,7 @@ decisions below rest on the references above alone; an outside round can still r
 Revisions (oldest first): `fs.mentions` gains `thread`; tree beside the file + breadcrumbs; Go to file; find; changes
 against the base; edit in place (+ the browser test); feature entry and evidence; the text helpers as one namespace.
 
-| Reference                                      | maocode                                                                                                                                                                             |
+| Reference                                      | notrecode                                                                                                                                                                           |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | the port (owner's `r38-img3`, not in the repo) | [after, populated scene 1280](../../apps/web/artifacts/scene-tools-core-files-populated-1280-dark.png), [phone](../../apps/web/artifacts/scene-tools-core-files-phone-390-dark.png) |
 | GitHub Go to file / VS Code Quick Open         | [desktop](../../apps/web/artifacts/desktop-files-01-go-to-file.png), [phone](../../apps/web/artifacts/phone-files-01-go-to-file.png)                                                |

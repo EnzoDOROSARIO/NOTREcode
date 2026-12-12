@@ -10,7 +10,7 @@ Question: the owner's `steam-filters.webp` asks Discover (the plugin marketplace
 
 ## Verdict
 
-| Element                | Best reference | maocode before                              | Verdict                                                                                       |
+| Element                | Best reference | notrecode before                            | Verdict                                                                                       |
 | ---------------------- | -------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | Facet placement        | Steam          | a chip bar above the grid (single-select)   | copy: one column on the RIGHT                                                                 |
 | Within-facet selection | Steam          | one value per facet                         | copy: checkboxes, ORed inside a facet                                                         |

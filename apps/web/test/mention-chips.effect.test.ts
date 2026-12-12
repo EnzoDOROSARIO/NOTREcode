@@ -201,7 +201,7 @@ describe('a sent message draws its references as DSH does', () => {
             'thread:t2': label({
               label: 'Fix the login flow',
               icon: 'chat',
-              card: ['dev/maocode', 'Updated 3h'],
+              card: ['dev/notrecode', 'Updated 3h'],
               open: { command: 'page.thread.open', input: { threadId: 't2', newTab: true } },
             }),
             'file:src/main.ts': label({ label: 'main.ts', icon: 'file', card: ['src/main.ts'] }),
@@ -212,7 +212,7 @@ describe('a sent message draws its references as DSH does', () => {
         }),
       )
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveText('Fix the login flow')
-      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-card', 'dev/maocode\nUpdated 3h')
+      s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-card', 'dev/notrecode\nUpdated 3h')
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-open-command', 'page.thread.open')
       s.expect(Locator.attr('data-mention-chip', 'thread')).toHaveAttribute('data-open-input', '{"threadId":"t2","newTab":true}')
       s.expect(Locator.attr('data-mention-chip', 'file')).toHaveText('main.ts')

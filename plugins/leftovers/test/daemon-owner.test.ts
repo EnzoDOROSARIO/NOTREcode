@@ -39,7 +39,7 @@ const waitUntil = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => bo
       Effect.gen(function* () {
         const value = yield* read
         if (done(value) || (yield* Clock.currentTimeMillis) >= deadline) return value
-        // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- the file is written by another process; no signal reaches this one
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the file is written by another process; no signal reaches this one
         yield* Effect.sleep('100 millis')
         return yield* loop()
       })
@@ -68,7 +68,7 @@ const killAndWait = (pid: number) =>
           }
         })
         if (!alive || (yield* Clock.currentTimeMillis) >= deadline) return
-        // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a just-signalled pid is the wait; no signal reaches this process
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a just-signalled pid is the wait; no signal reaches this process
         yield* Effect.sleep('50 millis')
         return yield* loop()
       })
@@ -85,7 +85,7 @@ describe('who started the shared server daemon', () => {
           const path = yield* Path.Path
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const entry = yield* path.fromFileUrl(main)
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-daemon-owner-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-daemon-owner-' })
           // `USER` is what the daemon names its starter from: a login, never the pid of the terminal that typed the
           // command (that pid is gone as soon as the terminal exits, which is the point of a shared server). A long idle
           // window keeps it up for the assertion.

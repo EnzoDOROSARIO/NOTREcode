@@ -10,7 +10,7 @@ describe('notre packs and skills', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-packs-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-packs-' })
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })

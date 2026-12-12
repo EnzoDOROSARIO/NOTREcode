@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 /**
  * VISION 9.13: "Copilot and Vibe promise one account each until a second real login is proven", and plans/17 A5 asks the
  * same of Copilot on one machine. The Copilot CLI has no non-interactive status command and keeps its token in the OS
- * keychain, which maocode refuses to read (`plugins/ai-accounts/README.md` decision 4), so no command can answer "are
+ * keychain, which notrecode refuses to read (`plugins/ai-accounts/README.md` decision 4), so no command can answer "are
  * these two profiles the same GitHub account". Only the owner can: they sign two scratch config homes in with two
  * subscriptions and say whether what the CLI showed differed.
  *

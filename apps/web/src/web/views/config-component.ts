@@ -50,7 +50,7 @@ export const ConfigMessage = UiSchema.TaggedEnum({
     plugins: Schema.Array(PluginSettings),
     settings: Schema.Array(EffectiveSetting),
     themes: Schema.Array(ThemeCard),
-    /** Which maocode this is (`installation.version`), for General's About; absent when nothing answered. */
+    /** Which notrecode this is (`installation.version`), for General's About; absent when nothing answered. */
     version: Schema.optionalKey(InstallationVersion),
     /** The profile that applies here (`profiles.list`); absent when nothing answered. */
     profile: Schema.optionalKey(Schema.NullOr(ProfileTarget)),
@@ -133,7 +133,7 @@ export class LoadConfig extends Command.Service<LoadConfig>()('config-island/Loa
             client.invoke(uiContributions, {}).pipe(Effect.orElseSucceed(() => [])),
             // Every plugin's name, for Page regions' rows; without it an item still reads by its id.
             client.invoke(pluginsList, {}).pipe(Effect.orElseSucceed(() => [])),
-            // Which maocode this is, for General's About: the same answer the CLI and agents get.
+            // Which notrecode this is, for General's About: the same answer the CLI and agents get.
             client.invoke(installationVersion, {}).pipe(Effect.option),
             // The profile Saving to names; without the config plugin's profiles the picker offers this machine only.
             SaveTargets.load(client),
@@ -320,7 +320,7 @@ const ConfigModel = Schema.Struct({
   plugins: Schema.Array(PluginSettings),
   /** Plugins the registry does not list, whose rows came from `plugins.info` and save through `plugins.configure`. */
   outside: Schema.Array(Schema.String),
-  /** Which maocode this is, for General's About; `null` until read. */
+  /** Which notrecode this is, for General's About; `null` until read. */
   version: Schema.NullOr(InstallationVersion),
   /** The ids each declared source listed, by source; `null`: unreadable, so its lists stay free text. */
   sources: Schema.Record(Schema.String, Schema.NullOr(Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })))),
@@ -1204,7 +1204,7 @@ const appearanceView = ConfigDef.fragment((h, model: ConfigModel, info: SettingI
 })
 
 /**
- * General's About: which maocode this is, from `installation.version` (the CLI and agents ask the same operation). A
+ * General's About: which notrecode this is, from `installation.version` (the CLI and agents ask the same operation). A
  * commit links to its GitHub page; what nobody could tell reads as unknown, never as missing (golden rule 19).
  */
 const aboutView = ConfigDef.fragment((h, version: InstallationVersion) =>
@@ -1508,7 +1508,7 @@ export const ConfigNoDeps = ConfigDef.make({
               .class(settingsNote)
               .children(props.modifiedOnly && props.query.trim() === '' ? 'Nothing differs from the defaults.' : 'No setting matches.')
           : [],
-        // Which maocode this is reads last, out of the settings' way (council round 2).
+        // Which notrecode this is reads last, out of the settings' way (council round 2).
         searching || model.version === null ? [] : aboutView(h, model.version),
         model.error === '' ? h.p.attr('id', 'config-error') : h.p.attr('id', 'config-error').class(inlineError).attr('role', 'alert').children(model.error),
       )

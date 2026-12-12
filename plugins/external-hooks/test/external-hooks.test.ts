@@ -316,7 +316,7 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         })
         yield* fs.writeFileString(
           path.join(home, 'compositions', 'guard.json'),
-          JSON.stringify({ format: 'maocode.composition', version: 1, use: [use('open', undefined), use('closed', 'block')] }),
+          JSON.stringify({ format: 'notrecode.composition', version: 1, use: [use('open', undefined), use('closed', 'block')] }),
         )
         const compositions = compositionsPlugin({ home, project: null, blocks: [commandHookBlock({ cwd: home })] })
         const kernel = yield* makeKernel([tools, compositions], { arrangers: ['compositions'] })
@@ -340,7 +340,7 @@ describe('external hooks: Claude Code hooks.json runs unmodified as typed contri
         yield* fs.writeFileString(
           path.join(home, 'compositions', 'guard.json'),
           JSON.stringify({
-            format: 'maocode.composition',
+            format: 'notrecode.composition',
             version: 1,
             use: [{ block: 'external-hooks/command', name: 'no-rm', operation: 'shell.run', phase: 'admit', with: { command: `/bin/sh ${home}/block-rm.sh` } }],
           }),

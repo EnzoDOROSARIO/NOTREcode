@@ -84,7 +84,7 @@ and a new signature. Nothing re-signs an older version behind a person's back.
 Every commit a thread workspace lands through `workspaces.snapshot` or `workspaces.integrate` carries one Git trailer:
 
 ```
-Maocode-Thread: notre://<installation key>/thread/<id>
+Notrecode-Thread: notre://<installation key>/thread/<id>
 ```
 
 The owner-keyed id survives a thread move (the host records resolve it), so a pushed commit names the thread that made

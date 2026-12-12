@@ -26,7 +26,7 @@ describe('threads.watch and inbox.watch across notre processes', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-e15-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-e15-' })
         yield* fs.writeFileString(
           path.join(home, 'config.json'),
           JSON.stringify({

@@ -223,7 +223,7 @@ const ExternalExecutionBinding = Schema.Struct({
   model: Schema.optionalKey(Schema.NonEmptyString),
 })
 
-/** The reasoning efforts maocode names (`agent-loop.reasoningEffort`), which every effort-taking CLI accepts as they are. */
+/** The reasoning efforts notrecode names (`agent-loop.reasoningEffort`), which every effort-taking CLI accepts as they are. */
 export const ExternalReasoningEffort = Schema.Literals(['low', 'medium', 'high'])
 export type ExternalReasoningEffort = typeof ExternalReasoningEffort.Type
 
@@ -327,12 +327,12 @@ export class ExternalAgentFailure extends Schema.TaggedError<ExternalAgentFailur
 }) {}
 
 /**
- * The MCP server a wrapped CLI is handed for one turn: maocode itself, as `notre mcp serve` on stdio, so a turn on a
+ * The MCP server a wrapped CLI is handed for one turn: notrecode itself, as `notre mcp serve` on stdio, so a turn on a
  * subscription route sees the same operations and configured MCP servers a native agent does (t3code's MCP gateway).
  * Each protocol writes it in its CLI's own config form.
  */
 export const McpGatewayServer = Schema.Struct({
-  /** The server name the CLI shows tools under (`mcp__maocode__…` in Claude Code). */
+  /** The server name the CLI shows tools under (`mcp__notrecode__…` in Claude Code). */
   name: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]+$/)),
   command: Schema.String,
   args: Schema.Array(Schema.String),
@@ -370,14 +370,14 @@ export interface ExternalProtocolArgs {
    */
   readonly trustWorkspace?: boolean
   /**
-   * Folders a person added to maocode (`projects.list`) that the CLI may reach beside the thread's own: a CLI's
+   * Folders a person added to NOTREcode (`projects.list`) that the CLI may reach beside the thread's own: a CLI's
    * permission scope starts at its working directory, so without these a restricted thread could not even read a sibling
    * project the person added, and an agent had to be handed every file by hand. Absent or empty on a turn that runs on
    * another machine, where these paths do not exist; a protocol whose CLI has no such flag ignores them.
    */
   readonly directories?: ReadonlyArray<string> | undefined
   /**
-   * maocode's own MCP server for this turn; absent or null when the gateway is off or the turn runs on a worker, where
+   * notrecode's own MCP server for this turn; absent or null when the gateway is off or the turn runs on a worker, where
    * `notre mcp serve` would reach another installation. A protocol whose CLI takes no MCP config ignores it.
    */
   readonly mcpGateway?: McpGatewayServer | null
@@ -496,7 +496,7 @@ export interface ExternalProtocol {
    */
   readonly withoutGlobalInstructions?: (scratch: string) => Readonly<Record<string, string>>
   /**
-   * The environment that hands the CLI maocode's MCP gateway, for a CLI that takes an MCP server only from its
+   * The environment that hands the CLI notrecode's MCP gateway, for a CLI that takes an MCP server only from its
    * environment (OpenCode's inline config). Absent when `args` carries the gateway or the CLI takes no MCP config.
    */
   readonly gatewayEnvironment?: (gateway: McpGatewayServer) => Readonly<Record<string, string>>
@@ -507,7 +507,7 @@ export interface ExternalProtocol {
   readonly environment?: Readonly<Record<string, string>>
   /** How the CLI asks permission mid-turn on its stdin; absent when it cannot (`asks` is then never set). */
   readonly permissionPrompt?: ExternalPermissionPrompt
-  /** How the timeline reads the CLI's own tools (its tool names), like maocode's tools read; undeclared ones read generically. */
+  /** How the timeline reads the CLI's own tools (its tool names), like notrecode's tools read; undeclared ones read generically. */
   readonly toolViews?: ReadonlyArray<ExternalToolView>
   /**
    * A turn of this CLI may ask the person a question mid-turn (Codex's `request_user_input`), which parks its run on a

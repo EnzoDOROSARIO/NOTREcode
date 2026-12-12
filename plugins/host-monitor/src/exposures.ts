@@ -17,9 +17,9 @@ export type HostMonitorExposureEntry =
   | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
 
 /**
- * `notre host metrics`: the machine in five lines, then what maocode causes, one line per owner. `notre host targets`: the
+ * `notre host metrics`: the machine in five lines, then what notrecode causes, one line per owner. `notre host targets`: the
  * machines it can read instead (`--host`). `notre host processes`: a top-like table. `notre host kill <pid> --confirm`: one
- * process maocode owns.
+ * process notrecode owns.
  */
 export const hostMonitorExposureEntries = [
   {
@@ -38,12 +38,12 @@ export const hostMonitorExposureEntries = [
         '[[disk    {disk.availableBytes|bytes} free of {disk.totalBytes|bytes} ({disk.path})]]',
         '[[network ↓ {network.receivedPerSecond|bytes}/s ↑ {network.sentPerSecond|bytes}/s]]',
         {
-          each: 'maocode',
+          each: 'notrecode',
           lines: ['{owner.kind|pad:12}{cpuPercent|fixed:1|pad:8}{memoryBytes|bytes|pad:10}{owner.label}[[ · {owner.thread}]]'],
-          empty: 'maocode runs nothing else here',
+          empty: 'NOTREcode runs nothing else here',
         },
         { each: 'unavailable', lines: ['{probe}: {reason} — {hint}'] },
-        'next: notre host processes --scope maocode',
+        'next: notre host processes --scope notrecode',
       ],
     },
   },
@@ -79,7 +79,7 @@ export const hostMonitorExposureEntries = [
   {
     _tag: 'Tool',
     operation: 'host.kill',
-    title: 'End a maocode process',
+    title: 'End a notrecode process',
     readOnly: false,
     destructive: true,
     cli: { path: ['host', 'kill'], positional: ['pid'] },

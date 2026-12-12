@@ -82,7 +82,7 @@ export const fakeCli = (fakeCliPath: string, profiles: FakeProfiles): NonNullabl
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-ai-accounts-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ai-accounts-' })
   return {
     database: path.join(root, 'accounts.db'),
     profilesRoot: path.join(root, 'profiles'),

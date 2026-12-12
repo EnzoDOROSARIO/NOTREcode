@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { openSession, platform, type Viewport } from './dev-session.ts'
 
 /**
- * The offline shell: an installed maocode opens without a network, and holds no secret while it does.
+ * The offline shell: an installed notrecode opens without a network, and holds no secret while it does.
  *
  * One online load, then Chromium is put offline and the page reloaded. What this proves, at 1280 and 390 px, light and
  * dark:
@@ -29,7 +29,7 @@ const viewports: ReadonlyArray<Viewport> = [
 ]
 
 /** The shell's cache, by the name `public/sw.js` opens it under. */
-const cacheName = 'maocode-shell-v1'
+const cacheName = 'notrecode-shell-v1'
 const offlineShell = '[data-offline-shell]'
 /**
  * A chunk name the dev server does not have: its single-page fallback answers with `index.html`, token meta included.
@@ -85,7 +85,7 @@ describe('offline shell', () => {
           if (capturing) yield* fs.makeDirectory(path.join(paths.artifacts, 'offline-shell'), { recursive: true })
           for (const viewport of viewports) {
             const page = yield* open(viewport)
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(token, 'the dev page carries the transport token (this test would prove nothing without it)')
 
             // One online load with the worker in control: the shell and the page's own assets are fetched through it.
@@ -94,7 +94,7 @@ describe('offline shell', () => {
             yield* shellCached(page, cacheName)
 
             // The manifest, and every icon the page and the manifest declare: what an installed app draws before any
-            // network answer — on a phone, the home screen icon is the only maocode a user sees.
+            // network answer — on a phone, the home screen icon is the only notrecode a user sees.
             const declaredIcons = yield* Effect.promise(() =>
               page.evaluate(async () => {
                 const links = [...document.querySelectorAll('link[rel="icon"], link[rel="apple-touch-icon"]')].map(link => link.getAttribute('href') ?? '')
@@ -112,7 +112,7 @@ describe('offline shell', () => {
               page.evaluate(async chunk => {
                 const response = await fetch(chunk)
                 const text = await response.text()
-                return { contentType: response.headers.get('content-type') ?? '', token: text.includes('maocode-token') }
+                return { contentType: response.headers.get('content-type') ?? '', token: text.includes('notrecode-token') }
               }, missingChunk),
             )
             assert.include(fallback.contentType, 'text/html', 'the fallback answers a missing chunk with the page')
@@ -125,7 +125,7 @@ describe('offline shell', () => {
               // Only the sanitized shell may be stored as a page: an asset path that answered HTML is a leak.
               if (pathname !== '/') assert.notInclude(entry.contentType, 'text/html', `${entry.url} holds a page, not an asset`)
               assert.notInclude(entry.body, token ?? 'no token', `${entry.url} holds the transport token`)
-              assert.notInclude(entry.body, 'maocode-token', `${entry.url} holds a page with a token meta tag`)
+              assert.notInclude(entry.body, 'notrecode-token', `${entry.url} holds a page with a token meta tag`)
             }
             const shell = entries.find(entry => new URL(entry.url).pathname === '/')
             assert.isDefined(shell, 'the shell page is cached')
@@ -170,8 +170,8 @@ describe('offline shell', () => {
               page.evaluate(
                 async ({ cacheName, chunk }) => {
                   const cache = await caches.open(cacheName)
-                  await cache.put(chunk, new Response('<meta name="maocode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
-                  await caches.open('maocode-shell-v0').then(old => old.put('/stale', new Response('stale')))
+                  await cache.put(chunk, new Response('<meta name="notrecode-token" content="leaked">', { headers: { 'Content-Type': 'text/html' } }))
+                  await caches.open('notrecode-shell-v0').then(old => old.put('/stale', new Response('stale')))
                   const registration = await navigator.serviceWorker.register('/sw.js?generation=2', { scope: '/' })
                   const worker = registration.installing ?? registration.waiting ?? registration.active
                   if (worker === null) return false

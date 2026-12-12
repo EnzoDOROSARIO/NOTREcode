@@ -30,7 +30,7 @@ const setup = (fixture: Fixture = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-shared-profile-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shared-profile-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })

@@ -8,7 +8,7 @@ interface Size {
 
 /**
  * Where the scene picture lies, in the canvas's device pixels: covering the viewport, centred top to bottom and held to
- * its right edge, as the resting picture's `object-position: right center` places it (maocode: the gallery scenes draw
+ * its right edge, as the resting picture's `object-position: right center` places it (notrecode: the gallery scenes draw
  * their art in the right gutter, which a centred crop left off a phone).
  */
 function viewOf(viewBox: Rect, viewport: Size, host: { readonly left: number; readonly top: number }, dpr: number): Matrix {

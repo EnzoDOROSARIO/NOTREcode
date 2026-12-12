@@ -71,7 +71,7 @@ const failure = (message: string, hint: string, server: string) => new CodeIntel
 const serverRequestResult = (method: string): Json => {
   if (method === 'workspace/configuration') return []
   if (method === 'workspace/applyEdit')
-    return { applied: false, failureReason: 'maocode applies language-server edits only through code.rename and code.applyAction' }
+    return { applied: false, failureReason: 'notrecode applies language-server edits only through code.rename and code.applyAction' }
   return null
 }
 

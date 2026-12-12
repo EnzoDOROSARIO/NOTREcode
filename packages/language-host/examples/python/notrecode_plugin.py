@@ -1,4 +1,4 @@
-"""maocode language-host SDK for Python: JSON lines over stdio, standard library only.
+"""notrecode language-host SDK for Python: JSON lines over stdio, standard library only.
 
 Protocol 1 (packages/language-host/src/protocol.ts): the plugin writes a `hello` line, then answers `invoke` frames with
 `result`, `error` (the operation's typed error) or `fault` (a bug, with a recovery hint). While a call runs it may

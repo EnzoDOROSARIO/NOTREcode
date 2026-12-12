@@ -33,7 +33,7 @@ developer tool (raw ids, prose walls, button rows), 3–4 broken at one size or 
 | 9   | Budgets                                                                           | 4 → 7 | No title; ids as names (`daily-tokens`); `costMicros` as a metric label; `$5.2000 of $5.0000`; the create form's free-text Id; the phone form overflows the right edge.            | Rebuilt: GitHub's budgets page                            |
 | 10  | Side chat                                                                         | 4     | Shows the raw thread UUID ("Reads this thread's transcript · db25fc25-…"); on a phone a floating "Back to thread" sits mid-page.                                                   | Open                                                      |
 | 11  | VCS graph (no thread)                                                             | 4     | Fetch, Push, Undo and the toolbar stay live with nothing focused; the phone toolbar wraps into two rows of buttons.                                                                | Open                                                      |
-| 12  | Update maocode (rebuilt since ⚠ not re-scored), Settings › Fork                   | 4     | "Reading the maocode checkout…" never resolves on a scratch home: no answer, no error, no next step.                                                                               | Open                                                      |
+| 12  | Update NOTREcode (rebuilt since ⚠ not re-scored), Settings › Fork                 | 4     | "Reading the NOTREcode checkout…" never resolves on a scratch home: no answer, no error, no next step.                                                                             | Open                                                      |
 | 13  | Activity (live)                                                                   | 5     | Two prose walls ("Decision activity is hidden from you. Kind decision entries name…") with backticks above three rows; the scene version is a 7.                                   | Open                                                      |
 | 14  | Checkpoints                                                                       | 5     | `seq 21` as a title; a red outlined "Rewind to here" on every row is the loudest thing on the page.                                                                                | Open                                                      |
 | 15  | Portals (rebuilt since, `panels-n8-2026-12-06.md`, ⚠ not re-scored)               | 5     | "closed" said twice per row; an empty Process select; the open form is a cramped row of four fields.                                                                               | Open                                                      |
@@ -55,7 +55,7 @@ developer tool (raw ids, prose walls, button rows), 3–4 broken at one size or 
 ### Re-check, 2026-12-06 (afternoon)
 
 Against the current captures (`node --run captures:check` clean), the views rebuilt since the ranking (Team, Inspect,
-Review, Terminal, Portals, Agent browser, Update maocode, Traces, the Settings editors, Discover) are out of the ranking's head; those this pass did not re-photograph keep their old score marked ⚠. The Reviews
+Review, Terminal, Portals, Agent browser, Update NOTREcode, Traces, the Settings editors, Discover) are out of the ranking's head; those this pass did not re-photograph keep their old score marked ⚠. The Reviews
 scene's 3 was the scene viewer laying the caption beside the frame (`apps/web/sandbox/styles.ts`, fixed), and What's new
 on a phone is the generated capture's empty body, so the next three views rebuilt were Harnesses, Health and Budgets
 (`panels-b14-2026-12-06.md`, scenes `ai-accounts-*-harnesses`, `health-*`, `budgets-*`). Next worst still standing:
@@ -63,7 +63,7 @@ Side chat, VCS graph (no thread), Settings › Fork (4), then Activity (live) an
 
 ## Patterns behind the low scores
 
-1. **Raw text where an empty state belongs** (Review, Terminal, Update maocode, Fork): a plain `p` with a backticked
+1. **Raw text where an empty state belongs** (Review, Terminal, Update NOTREcode, Fork): a plain `p` with a backticked
    command. `PanelParts.empty` with one action exists; these views do not use it.
 2. **Ids as titles** (Health, Budgets, Checkpoints, Evals, Operations): the operation or record id is the row's name.
    The row should say what it is in words and keep the id in mono on the second line, as Runs does.
@@ -71,7 +71,7 @@ Side chat, VCS graph (no thread), Settings › Fork (4), then Activity (live) an
    Linear and GitHub keep one primary per page and put row actions behind a hover or a `…` menu.
 4. **Backticks rendered literally** in hints (Inbox, Health, Activity, Review, Terminal): the shared Markdown renderer
    would draw them as code.
-5. **Reads that never settle** (Update maocode, Fork): a loading line with no timeout, error or next step.
+5. **Reads that never settle** (Update NOTREcode, Fork): a loading line with no timeout, error or next step.
 
 ## Keeping the pictures current
 

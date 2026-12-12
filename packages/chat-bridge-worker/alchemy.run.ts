@@ -10,7 +10,7 @@ import { Config, Effect } from 'effect'
  * never in the repository. `wrangler.jsonc` stays the local workerd config the system test runs.
  */
 const BridgeWorker = Cloudflare.Worker('ChatBridge', {
-  name: 'maocode-chat-bridge',
+  name: 'notrecode-chat-bridge',
   main: './src/worker.ts',
   compatibility: { date: '2026-11-01' },
   observability: { enabled: true },
@@ -28,7 +28,7 @@ const BridgeWorker = Cloudflare.Worker('ChatBridge', {
 })
 
 export default Alchemy.Stack(
-  'maocode-chat-bridge',
+  'notrecode-chat-bridge',
   { providers: Cloudflare.providers(), state: Cloudflare.state() },
   Effect.gen(function* () {
     const worker = yield* BridgeWorker

@@ -47,18 +47,18 @@ export const pluginPanel = {
 } satisfies UiContribution
 
 /**
- * Update maocode (owner round 9, dshfiles' Settings › Update DSH): the revisions the checkout maocode runs from is
+ * Update NOTREcode (owner round 9, dshfiles' Settings › Update DSH): the revisions the checkout notrecode runs from is
  * behind, Check for updates and Update…, read through `installation.updates`. Its rail item counts those revisions, as
  * the inbox's counts its rows: one declaration, the badges every rail item, tab and launcher row already draw.
  */
 export const updatePanel = {
   _tag: 'PanelKind',
   plugin: 'plugin-manager',
-  id: 'maocode-update',
-  title: 'Update maocode',
+  id: 'notrecode-update',
+  title: 'Update NOTREcode',
   icon: 'download',
   multiple: false,
-  description: 'The revisions the maocode checkout is behind its remote branch, Check for updates and Update.',
+  description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
   badge: { operation: 'installation.updates', field: 'behind' },
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
 } satisfies UiContribution
@@ -68,8 +68,8 @@ export const updateChip = {
   _tag: 'SlotItem',
   plugin: 'plugin-manager',
   slot: 'statusbar.items',
-  id: 'maocode-update.chip',
-  title: 'Update maocode',
+  id: 'notrecode-update.chip',
+  title: 'Update NOTREcode',
   source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' },
 } satisfies UiContribution
 

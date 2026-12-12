@@ -409,7 +409,7 @@ describe('replay', () => {
         Effect.gen(function* () {
           const archive = yield* readFixture(archiveFixture)
           assert.notInclude(archive, '/Users/', 'no absolute path')
-          assert.notInclude(archive, 'maocode-tui-', 'no scratch home')
+          assert.notInclude(archive, 'notrecode-tui-', 'no scratch home')
           assert.notInclude(archive, 'Bearer', 'no credential header')
           const decode = yield* Codec.decodeArchive(archive)
           const manifest = Archive.manifestOf(decode)

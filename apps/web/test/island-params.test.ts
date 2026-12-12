@@ -31,7 +31,7 @@ describe('island panel params', () => {
   it.effect('an island opened without its thread param refuses with a hint naming it', () =>
     Effect.sync(() => {
       const refusal = failureOf(islandParams(ThreadParams).pipe(Effect.provideService(IslandParams, IslandParams.of({}))))
-      assert.strictEqual(refusal._tag, 'maocode/web/IslandParamsInvalid')
+      assert.strictEqual(refusal._tag, 'notrecode/web/IslandParamsInvalid')
       assert.strictEqual(refusal.param, 'threadId')
       assert.include(refusal.message, 'threadId')
       assert.include(refusal.hint, 'threadId')

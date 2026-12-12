@@ -40,7 +40,7 @@ export interface SkillsOptions {
 }
 
 /** Written next to an installed skill's files: which pack added it. */
-const markerFile = '.maocode-skill.json'
+const markerFile = '.notrecode-skill.json'
 const Marker = Schema.fromJsonString(Schema.Struct({ pack: Schema.NullOr(Schema.String) }))
 
 const failed = (message: string) => (error: { readonly message: string }) =>
@@ -211,7 +211,7 @@ const makeSkills = (options: SkillsOptions) =>
           return yield* new SkillConflict({
             name: skill.name,
             message: `${skill.source}'s ${skill.name} cannot be copied: ${skill.reason ?? 'its files are not a skill folder a copy can carry'}`,
-            hint: 'Import it with mode link: it stays in the other harness and maocode reads it where it is.',
+            hint: 'Import it with mode link: it stays in the other harness and notrecode reads it where it is.',
           })
         return yield* add({ name: skill.name, files: skill.contents, pack: `import:${skill.source}`, replace })
       })

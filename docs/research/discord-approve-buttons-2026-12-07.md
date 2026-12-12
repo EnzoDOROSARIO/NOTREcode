@@ -23,7 +23,7 @@ line, replaced by "Approved by @alex" once answered.
 
 ## What we took
 
-| Element                                       | Best at it                  | maocode before                     | Verdict                                                             |
+| Element                                       | Best at it                  | notrecode before                   | Verdict                                                             |
 | --------------------------------------------- | --------------------------- | ---------------------------------- | ------------------------------------------------------------------- |
 | Buttons under the request, in the channel     | GitHub, CircleCI            | a line naming `notre runs approve` | copy: Approve (success) and Deny (danger), line kept                |
 | Say what is asked                             | GitHub (environment, run)   | nothing                            | adapt: the run's own approval sentence, quoted                      |

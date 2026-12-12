@@ -45,7 +45,7 @@ import {
   type InvalidConfig,
   ConfigLayers,
   loadInstallation,
-  type MaocodeConfig,
+  type NotrecodeConfig,
   type PluginLoad,
   type ProfileConfig,
   RuntimeConfig,
@@ -98,7 +98,7 @@ interface HostedExtras {
   readonly expose: ReadonlyArray<string>
 }
 
-const federationUrl = (config: MaocodeConfig) => config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
+const federationUrl = (config: NotrecodeConfig) => config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
 
 const trustInfoOf = (report: TrustReport): TrustInfo => ({
   project: report.project,
@@ -122,8 +122,8 @@ const isInstalledSource = (source: PluginSource) => source.name.startsWith('inst
  * the project's own directories.
  */
 const candidateSources = (options: {
-  readonly merged: MaocodeConfig
-  readonly installation: MaocodeConfig
+  readonly merged: NotrecodeConfig
+  readonly installation: NotrecodeConfig
   readonly projectSources: ReadonlyArray<PluginSource>
 }) =>
   dedupeSources([
@@ -148,7 +148,7 @@ const hostedFederation = (
   federation: FederationModule,
   node: FederationNodeModule,
   url: string,
-  settings: MaocodeConfig['federation'],
+  settings: NotrecodeConfig['federation'],
   relay: RelayPeerModule,
 ) =>
   definePlugin({
@@ -180,7 +180,7 @@ const hostedFederation = (
  * The optional built-ins, imported only when config enables them: the fleet coordinator (server profile only) and the
  * federation identity plus peer-facing app. Keeping the imports dynamic is what keeps a default boot free of them.
  */
-const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: { readonly profile: Profile; readonly config: MaocodeConfig }) {
+const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: { readonly profile: Profile; readonly config: NotrecodeConfig }) {
   const plugins: Array<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> = []
   const ids: Array<string> = []
   const expose: Array<string> = []
@@ -297,7 +297,7 @@ interface HostLifetimeShape {
  * a pump forked into it would die and leave its target claimed, while a server, daemon or embedded kernel pumps and
  * recovers. Default: long-lived, which is every runtime that outlives one call.
  */
-const HostLifetime = Context.Reference<HostLifetimeShape>('maocode/runtime/HostLifetime', {
+const HostLifetime = Context.Reference<HostLifetimeShape>('notrecode/runtime/HostLifetime', {
   defaultValue: (): HostLifetimeShape => ({ submitOnly: false }),
 })
 
@@ -310,7 +310,7 @@ const hostLifetimeCatalog = (catalog: ReadonlyArray<BuiltinPlugin>, submitOnly: 
   submitOnly ? catalog.map(entry => (entry.id === 'integration-queue' ? integrationQueueBuiltin({ submitOnly: true }) : entry)) : catalog
 
 /** The bus settings a runtime starts with: the installation's, else the profile's default, never SQLite for `:memory:`. */
-const eventSettings = (config: MaocodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {
+const eventSettings = (config: NotrecodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {
   const configured = config.events?.backend ?? fallback
   const backend = configured === 'sqlite' && config.sqlite.endsWith(':memory:') ? 'in-process' : configured
   return { ...config.events, backend }
@@ -319,7 +319,7 @@ const eventSettings = (config: MaocodeConfig, fallback: 'in-process' | 'sqlite')
 export interface RuntimeShape {
   readonly profile: Profile
   /** The configuration at boot. `LiveConfig.current` is the one the current generation runs with. */
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   readonly info: Effect.Effect<RuntimeInfo>
   /** Waits for boot recovery, when enabled and the runs plugin is present. Workers never recover. */
   readonly recovery: Effect.Effect<Option.Option<RecoveryReport>, unknown>
@@ -346,7 +346,7 @@ export interface RuntimeShape {
   readonly rebind: Effect.Effect<Option.Option<RunningServer>, unknown>
 }
 
-export class Runtime extends Context.Service<Runtime, RuntimeShape>()('maocode/runtime/Runtime') {}
+export class Runtime extends Context.Service<Runtime, RuntimeShape>()('notrecode/runtime/Runtime') {}
 
 const serverModule = Effect.promise(() => import('./server.ts'))
 
@@ -362,7 +362,7 @@ const profileJson = (config: ProfileConfig): JsonObject =>
  */
 const withRuntimeServices = <R>(options: {
   readonly plugin: Plugin<R>
-  readonly config: Effect.Effect<MaocodeConfig>
+  readonly config: Effect.Effect<NotrecodeConfig>
   readonly profile: Effect.Effect<ResolvedProfile | null>
 }): Plugin<R> => ({
   get id() {
@@ -432,7 +432,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
       // A worker serves what its coordinator pins; it never picks up plugin files on its own. Safe mode loads none.
       const load: PluginLoad = profile === 'worker' || safe ? 'off' : (options.pluginLoad ?? loaded.plugins.load)
-      const withOverrides = (file: MaocodeConfig, sources: MaocodeConfig['plugins']['sources']): MaocodeConfig => ({
+      const withOverrides = (file: NotrecodeConfig, sources: NotrecodeConfig['plugins']['sources']): NotrecodeConfig => ({
         ...file,
         project: paths.project,
         server: {
@@ -472,7 +472,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
       // What the current generation runs with. Setups read it through `withRuntimeServices` (the configuration and the
       // resolved profile); `config.resolve` and the live services (secrets, server, trust) read it per call.
-      const bootState: LiveState & { readonly file: MaocodeConfig } = {
+      const bootState: LiveState & { readonly file: NotrecodeConfig } = {
         config,
         file: loaded,
         installation: installation.raw,
@@ -728,7 +728,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
           Option.match(factory, { onNone: (): ReadonlyArray<MountedRoute> => [], onSome: make => [{ prefix: '/federation/', app: make(shape) }] }),
         )
         /** The `/v8/artifacts` tokens, resolved from `secret:` aliases on every apply: a rotated token needs no restart. */
-        const cacheTokensFor = (next: MaocodeConfig): Effect.Effect<CacheTokens | undefined> =>
+        const cacheTokensFor = (next: NotrecodeConfig): Effect.Effect<CacheTokens | undefined> =>
           cacheTokensOf(next).pipe(Effect.provideService(Secrets, secretsForCache))
         const serverRef = yield* Ref.make<Option.Option<ServerControl>>(Option.none())
 

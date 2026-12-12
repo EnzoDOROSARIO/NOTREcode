@@ -307,7 +307,7 @@ describe('installation.doctor', () => {
   )
 
   it.live(
-    'a CLI newer or older than the versions maocode recorded is a warning that names both versions and the next step',
+    'a CLI newer or older than the versions notrecode recorded is a warning that names both versions and the next step',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch

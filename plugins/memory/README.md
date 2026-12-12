@@ -125,7 +125,7 @@ import { Effect } from 'effect'
 
 const alice: Invocation = {
   participant: { id: 'alice', kind: 'human' },
-  scope: { project: 'maocode', thread: 'thread-1' },
+  scope: { project: 'notrecode', thread: 'thread-1' },
   correlationId: 'corr-1',
 }
 
@@ -142,7 +142,7 @@ const program = Effect.gen(function* () {
     .pipe(withInvocation(alice))
 
   const hits = yield* kernel.invoke(memorySearch, { query: 'migrations', limit: 5 })
-  const digest = yield* kernel.invoke(memoryDigest, { project: 'maocode', maxBytes: 1_200 }).pipe(withInvocation(alice))
+  const digest = yield* kernel.invoke(memoryDigest, { project: 'notrecode', maxBytes: 1_200 }).pipe(withInvocation(alice))
   return { hits, digest }
 })
 

@@ -182,14 +182,14 @@ const failure = (what: string) => (error: SqlError) =>
   new TeamFailure({
     reason: 'storage',
     message: `the team roster could not ${what}: ${error.message}`,
-    hint: 'Check that the maocode data directory is writable and the SQLite file is intact, then retry; nothing was half-written.',
+    hint: 'Check that the NOTREcode data directory is writable and the SQLite file is intact, then retry; nothing was half-written.',
   })
 
 const decodeFailure = (what: string) => (error: Schema.SchemaError) =>
   new TeamFailure({
     reason: 'storage',
     message: `${what} is unreadable: ${error.message}`,
-    hint: 'The team rows were written by a newer version, or the database is damaged; update maocode, or remove the team tables to start empty.',
+    hint: 'The team rows were written by a newer version, or the database is damaged; update notrecode, or remove the team tables to start empty.',
   })
 
 const toRow = (row: typeof TeamRowSchema.Type): TeamRow => ({

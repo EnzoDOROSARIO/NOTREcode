@@ -28,7 +28,7 @@ describe('smolvm engine on a real smolvm', () => {
           yield* Effect.logInfo(`smolvm-real skipped: no smolvm at ${env.smolvm} (set NOTRECODE_SMOLVM_PATH)`)
           return
         }
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smolvm-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-smolvm-' })
         const stateDir = path.join(dir, 'state')
         yield* fs.makeDirectory(stateDir)
         const sh = (script: string, what: string, stdin?: Redacted.Redacted<string>) =>
@@ -59,7 +59,7 @@ describe('smolvm engine on a real smolvm', () => {
             homeRoot: dir,
             machineId: 'real-1',
             smolvm: env.smolvm,
-            name: 'maocode-real-1',
+            name: 'notrecode-real-1',
             image: env.image,
             cpu: 1,
             memoryMb: 512,
@@ -68,7 +68,7 @@ describe('smolvm engine on a real smolvm', () => {
           'create',
         )
         assert.include(created.stdout, `home=`)
-        const kernel = (yield* guest('maocode-real-1', 'uname -sr; echo tools-installed > /root/prepared')).stdout.trim()
+        const kernel = (yield* guest('notrecode-real-1', 'uname -sr; echo tools-installed > /root/prepared')).stdout.trim()
         assert.match(kernel, /^Linux \d+\.\d+/)
 
         const token = Redacted.make('0123456789abcdef0123456789abcdef')
@@ -78,12 +78,12 @@ describe('smolvm engine on a real smolvm', () => {
           '-c',
           'if [ "$NOTRECODE_ENROLLMENT_TOKEN" = 0123456789abcdef0123456789abcdef ]; then echo token-ok > /root/token-check; fi; exec sleep 600',
         ]
-        yield* sh(MicrovmScripts.startSmolvm({ smolvm: env.smolvm, name: 'maocode-real-1', command: standIn }), 'start', token)
+        yield* sh(MicrovmScripts.startSmolvm({ smolvm: env.smolvm, name: 'notrecode-real-1', command: standIn }), 'start', token)
         // The detached stand-in writes its file right away; exec returns before it ran, so wait on the file in the guest.
         assert.strictEqual(
           (yield* guest(
-            'maocode-real-1',
-            'i=0; while [ ! -f /root/token-check ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; cat /root/token-check; cat /tmp/maocode-worker.pid >/dev/null && echo pid-ok',
+            'notrecode-real-1',
+            'i=0; while [ ! -f /root/token-check ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; cat /root/token-check; cat /tmp/notrecode-worker.pid >/dev/null && echo pid-ok',
           )).stdout.trim(),
           'token-ok\npid-ok',
         )
@@ -91,27 +91,27 @@ describe('smolvm engine on a real smolvm', () => {
         const forked = (machineId: string) =>
           Effect.map(
             sh(
-              MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId, smolvm: env.smolvm, parent: 'maocode-real-1', name: `maocode-${machineId}` }),
+              MicrovmScripts.forkSmolvm({ homeRoot: dir, machineId, smolvm: env.smolvm, parent: 'notrecode-real-1', name: `notrecode-${machineId}` }),
               `fork ${machineId}`,
             ),
             outcome => /^vm=(\S+)$/mu.exec(outcome.stdout)?.[1] ?? '',
           )
         // What the provider runs in the background once a fork returned.
-        const refill = sh(MicrovmScripts.refillSmolvmPool({ homeRoot: dir, smolvm: env.smolvm, parent: 'maocode-real-1', poolSize: 1 }), 'refill')
+        const refill = sh(MicrovmScripts.refillSmolvmPool({ homeRoot: dir, smolvm: env.smolvm, parent: 'notrecode-real-1', poolSize: 1 }), 'refill')
         const inherited = (name: string) =>
-          Effect.map(guest(name, 'cat /root/prepared; if [ -f /tmp/maocode-worker.pid ]; then echo worker-kept; else echo worker-stopped; fi'), outcome =>
+          Effect.map(guest(name, 'cat /root/prepared; if [ -f /tmp/notrecode-worker.pid ]; then echo worker-kept; else echo worker-stopped; fi'), outcome =>
             outcome.stdout.trim(),
           )
         // Cold: no held slot yet, so it branches; the refill then fills the pool with one held slot.
         const coldStarted = Date.now()
         const cold = yield* forked('real-1-f1')
         const coldMs = Date.now() - coldStarted
-        assert.strictEqual(cold, 'maocode-real-1-f1')
+        assert.strictEqual(cold, 'notrecode-real-1-f1')
         assert.strictEqual(yield* inherited(cold), 'tools-installed\nworker-stopped')
         const refillStarted = Date.now()
         assert.include((yield* refill).stdout, 'held=1')
         const refillMs = Date.now() - refillStarted
-        const held = yield* fs.readDirectory(path.join(dir, 'pool', 'maocode-real-1'))
+        const held = yield* fs.readDirectory(path.join(dir, 'pool', 'notrecode-real-1'))
         assert.strictEqual(held.length, 1)
         // Warm: handed the held slot, which carries the prepared state too; the refill is no longer part of it.
         const warmStarted = Date.now()
@@ -121,11 +121,11 @@ describe('smolvm engine on a real smolvm', () => {
         assert.strictEqual(warm, held[0])
         assert.strictEqual(yield* inherited(warm), 'tools-installed\nworker-stopped')
         // Batch: two copies in one `branch --count`.
-        yield* sh(MicrovmScripts.forkBatchSmolvm({ smolvm: env.smolvm, parent: 'maocode-real-1', prefix: 'maocode-real-1-fb', count: 2 }), 'batch fork')
+        yield* sh(MicrovmScripts.forkBatchSmolvm({ smolvm: env.smolvm, parent: 'notrecode-real-1', prefix: 'notrecode-real-1-fb', count: 2 }), 'batch fork')
         // As compute.fork does: each copy's own fork step then finds its batch child (not a pool slot) and stops its worker.
         for (const machineId of ['real-1-fb-0', 'real-1-fb-1']) {
           const name = yield* forked(machineId)
-          assert.strictEqual(name, `maocode-${machineId}`)
+          assert.strictEqual(name, `notrecode-${machineId}`)
           assert.strictEqual(yield* inherited(name), 'tools-installed\nworker-stopped')
         }
         yield* Effect.logInfo(
@@ -133,18 +133,18 @@ describe('smolvm engine on a real smolvm', () => {
         )
 
         for (const [name, machineId] of [
-          ['maocode-real-1-f1', 'real-1-f1'],
+          ['notrecode-real-1-f1', 'real-1-f1'],
           [warm, 'real-1-f2'],
-          ['maocode-real-1-fb-0', 'real-1-fb-0'],
-          ['maocode-real-1-fb-1', 'real-1-fb-1'],
-          ['maocode-real-1', 'real-1'],
+          ['notrecode-real-1-fb-0', 'real-1-fb-0'],
+          ['notrecode-real-1-fb-1', 'real-1-fb-1'],
+          ['notrecode-real-1', 'real-1'],
         ] as const)
           yield* sh(
             MicrovmScripts.destroySmolvm({ smolvm: env.smolvm, name, home: path.join(dir, machineId), pool: MicrovmScripts.poolDir(dir, name) }),
             `destroy ${name}`,
           )
         const listed = yield* sh(`${smolvm} machine ls`, 'list')
-        assert.notInclude(listed.stdout, 'maocode-')
+        assert.notInclude(listed.stdout, 'notrecode-')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // 600 s: a real microVM boot (an image pull on first use), four branches and a held refill on a heavily loaded Mac.
     600_000,

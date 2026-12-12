@@ -68,7 +68,7 @@ describe('cache Worker: Turborepo /v8/artifacts over R2 in workerd', () => {
           })
           assert.deepStrictEqual(bundle.imports, [], 'the cache Worker bundle has no external imports, node: included')
           const config = path.join(deploy, 'wrangler.cache.jsonc')
-          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-worker-' })
+          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-worker-' })
           const key = 'deadbeef'.repeat(8)
           const missing = yield* withWorkerd({ config, persist }, worker => call(worker, `/v8/artifacts/${key}`, { method: 'GET', token: readToken }))
           assert.deepStrictEqual(missing, { status: 404, body: '{"error":"no cached entry for this key; run the task to earn one"}' })

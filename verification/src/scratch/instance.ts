@@ -5,7 +5,7 @@ import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * One scratch maocode instance for verification: the real web dev entry (`apps/web/src/dev.ts`, kernel + transport +
+ * One scratch notrecode instance for verification: the real web dev entry (`apps/web/src/dev.ts`, kernel + transport +
  * Vite) on `--port 0` with its own `NOTRECODE_HOME`, the scripted model and a sealed environment, so it can never read the
  * user's home, accounts or keys and never spends a token. It runs detached in its own process group; `down` signals that
  * group, removes the scratch directory and proves nothing that names it is left. `up` records an owner (the process that
@@ -102,7 +102,7 @@ const repoLayout = Effect.gen(function* () {
     dev: path.join(root, 'apps', 'web', 'src', 'dev.ts'),
     cli: path.join(root, 'apps', 'cli', 'src', 'main.ts'),
     results: path.join(root, 'verification', 'results', 'scratch'),
-    featureMap: path.join(root, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md'),
+    featureMap: path.join(root, '.agents', 'skills', 'verify-notrecode', 'references', 'feature-map.md'),
   }
 })
 
@@ -293,7 +293,7 @@ const recordOwnership = Effect.fn('scratch record ownership')(function* (state: 
       kind: 'scratch',
       key: state.dir,
       title: `scratch instance ${path.basename(state.dir)}`,
-      detail: `a verification scratch maocode instance at ${state.dir} (dev process group ${state.devPid})`,
+      detail: `a verification scratch notrecode instance at ${state.dir} (dev process group ${state.devPid})`,
       owner: { thread: null, by: { id: 'verification', kind: 'service' }, test: true, pid: host.pid, since: Date.now() },
       pid: null,
       command: null,
@@ -366,7 +366,7 @@ const up = Effect.fn('scratch up')(function* (options: {
   if (project !== undefined && !(yield* fs.exists(project).pipe(Effect.orElseSucceed(() => false))))
     return yield* new ScratchFailure({ message: `--project ${options.project} does not exist`, hint: 'Name an existing folder: the server boots on it.' })
   // Canonical path: on macOS `/var/…` and `/private/var/…` name the same directory but compare differently.
-  const created = yield* fs.makeTempDirectory({ prefix: 'maocode-verify-' }).pipe(Effect.mapError(platformError('could not create the scratch directory')))
+  const created = yield* fs.makeTempDirectory({ prefix: 'notrecode-verify-' }).pipe(Effect.mapError(platformError('could not create the scratch directory')))
   const dir = yield* fs.realPath(created).pipe(Effect.mapError(platformError('could not resolve the scratch directory')))
   const stamp = new Date().toISOString().replace(/[:.]/gu, '-')
   const partial = {
@@ -729,7 +729,7 @@ const gc = Effect.fn('scratch gc')(function* (options: { readonly tmp?: string |
   const now = yield* Clock.currentTimeMillis
   const found: Array<Reaped> = []
   // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one teardown at a time, each proven before the next
-  for (const name of names.filter(each => each.startsWith('maocode-verify-')).sort()) {
+  for (const name of names.filter(each => each.startsWith('notrecode-verify-')).sort()) {
     const dir = path.join(root, name)
     const state = yield* readState(dir).pipe(Effect.option)
     if (Option.isNone(state)) continue
@@ -770,7 +770,7 @@ const doctor = Effect.fn('scratch doctor')(function* (dir: string) {
   const alive = yield* host.isGroupAlive(state.devPid)
   lines.push({ ok: alive, what: `dev process group ${state.devPid} is running`, fix: `Read ${state.log}; run \`down --dir ${dir}\` then \`up\`.` })
   const page = yield* HttpClient.get(state.url).pipe(
-    Effect.flatMap(response => Effect.map(response.text, text => response.status === 200 && text.includes('maocode-ws'))),
+    Effect.flatMap(response => Effect.map(response.text, text => response.status === 200 && text.includes('notrecode-ws'))),
     Effect.provide(FetchHttpClient.layer),
     Effect.orElseSucceed(() => false),
   )

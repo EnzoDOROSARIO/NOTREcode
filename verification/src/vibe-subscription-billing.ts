@@ -9,7 +9,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
  * procedure has to contain before it counts as a measurement.
  *
  * The procedure ([bench/vibe-billing/README.md](../../bench/vibe-billing/README.md)) drives one short text-only turn
- * through maocode's already shipped forced-OIDC path (`notre -p 'Reply only OK; do not use tools' --agent vibe`), and
+ * through notrecode's already shipped forced-OIDC path (`notre -p 'Reply only OK; do not use tools' --agent vibe`), and
  * reads both buckets from `accounts.quota` or the official console before and after. `readMistralBilling`
  * (`plugins/ai-accounts/src/mistral-billing.ts`) is what names the two windows: `api-credit` and `vibe-studio`. The read
  * may use a separate explicit API account; the Vibe process never inherits it, and nothing here reads a key.

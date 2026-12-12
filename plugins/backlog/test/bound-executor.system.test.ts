@@ -46,7 +46,7 @@ const workersOf = new Map([
   ['vibe-spent', 'w1'],
 ])
 
-const profileOf = (worker: string) => `/srv/maocode/${worker}/vibe`
+const profileOf = (worker: string) => `/srv/notrecode/${worker}/vibe`
 
 /** What one lease asked the account seam: the quota rule, and the exact account a bound turn names. */
 interface Asked {

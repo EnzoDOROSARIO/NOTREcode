@@ -74,7 +74,7 @@ const failure = (what: string) =>
   new ProvisionFailure({
     reason: 'storage',
     message: `could not ${what} in the provisioning receipts table`,
-    hint: 'Check that the maocode database is writable and migrated (`notre doctor`), then retry.',
+    hint: 'Check that the NOTREcode database is writable and migrated (`notre doctor`), then retry.',
   })
 
 const decodeReceipt = Schema.decodeUnknownEffect(ProvisionReceipt)

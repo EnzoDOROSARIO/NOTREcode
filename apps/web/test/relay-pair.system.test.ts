@@ -26,7 +26,7 @@ const installationBehindRelay = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const sqlite = yield* Layer.build(
-    SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-relay-' }), 'installation.sqlite') }),
+    SqlitePlatform.node({ filename: path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-relay-' }), 'installation.sqlite') }),
   )
   const kernel = yield* makeKernelWithBus([
     threadsPlugin,

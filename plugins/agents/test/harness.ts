@@ -35,7 +35,7 @@ const offline = <R>(plugin: Plugin<R | NodeServices.NodeServices | HttpClient.Ht
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agents-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-agents-' })
   return { home: path.join(root, 'home') }
 })
 

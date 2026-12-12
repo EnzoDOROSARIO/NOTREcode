@@ -57,7 +57,7 @@ const buildCandidate = (options: { readonly checkout: string; readonly node: str
     }),
   )
 
-/** The maocode checkout a candidate is built from: where it is, which revision, and the build. */
+/** The NOTREcode checkout a candidate is built from: where it is, which revision, and the build. */
 export class Checkout {
   static readonly find = findCheckout
   static readonly describe = describeCheckout

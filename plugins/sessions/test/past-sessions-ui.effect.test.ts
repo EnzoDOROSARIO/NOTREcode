@@ -9,7 +9,7 @@ import { AskConfirm, ImportSession, PastSessionsMessage, PastSessionsNoDeps, pas
 /**
  * Settings › Past sessions (channel parity rank 7): the sessions of Claude Code, Codex, opencode and pi that
  * `sessions.search` ranks, one session read again with `sessions.show`, and `sessions.import` turning it into a real
- * maocode thread behind a confirmation. Before this section the archive had a CLI and agent surface only, so a browser
+ * notrecode thread behind a confirmation. Before this section the archive had a CLI and agent surface only, so a browser
  * could not reach a session it had recorded elsewhere. Two sessions keep the case small: the one opened must not be
  * confused with the one beside it.
  */
@@ -135,7 +135,7 @@ describe('Settings › Past sessions on Effect UI', () => {
         .expectHas(
           AskConfirm.make({
             title: 'Import “Fix the flaky checkout test” as a thread?',
-            body: 'Its messages become a maocode thread, its tool calls and results as typed parts, redacted; its raw file stays as it is.',
+            body: 'Its messages become a notrecode thread, its tool calls and results as typed parts, redacted; its raw file stays as it is.',
             confirmLabel: 'Import',
             danger: false,
           }),

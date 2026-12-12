@@ -31,7 +31,7 @@ import { scrub, writeRecording } from './scrub.ts'
 /**
  * What `start.ts` does before any command runs: a plugin file resolves its imports through the shims written beside it,
  * and those shims re-export this process's copies. The harness drives `runCli`/`runMain` directly, bypassing `start.ts`,
- * so it registers the same module list; without it an installed plugin loads only when maocode's packages happen to
+ * so it registers the same module list; without it an installed plugin loads only when notrecode's packages happen to
  * resolve from a `node_modules` above it — true in the monorepo, not on a CI runner's install.
  */
 registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
@@ -69,7 +69,7 @@ const recordScratchHome = (deps: { readonly fs: FileSystem.FileSystem; readonly 
     const now = yield* Clock.currentTimeMillis
     const id = `owned:scratch/${deps.root}`
     const file = deps.path.join(deps.home, 'leftovers', 'owners.json')
-    const marker = deps.path.join(deps.root, '.maocode-owned')
+    const marker = deps.path.join(deps.root, '.notrecode-owned')
     const existing: ReadonlyArray<unknown> = yield* deps.fs.readFileString(file).pipe(
       Effect.map(text =>
         Option.getOrElse(Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Array(Schema.Unknown)))(text), (): ReadonlyArray<unknown> => []),
@@ -102,7 +102,7 @@ export const scratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Pa
   const path = yield* Path.Path
   // Canonical, so the root a recording replaces is the path a command prints: macOS keeps its temp directories under
   // `/var`, which links to `/private/var`, and `notre trust status` prints the project's canonical path.
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cli-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-' }))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

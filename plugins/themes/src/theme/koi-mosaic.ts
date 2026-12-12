@@ -27,6 +27,6 @@ export default defineAnimatedTheme({
   // The dark half's decoration is `koi-mosaic-night`; the worker reads which from its name.
   scene: name =>
     Promise.resolve({
-      worker: () => new Worker(new URL('./koi-mosaic-worker.ts', import.meta.url), { type: 'module', name: `maocode-${name}` }),
+      worker: () => new Worker(new URL('./koi-mosaic-worker.ts', import.meta.url), { type: 'module', name: `notrecode-${name}` }),
     }),
 })

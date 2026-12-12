@@ -51,7 +51,7 @@ const openFromPalette = (page: Page, query: string) =>
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-panel-actions-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-panel-actions-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
@@ -92,8 +92,8 @@ describe('web: panel header actions', () => {
           for (const viewport of viewports) {
             const page = yield* open(viewport)
             const shoot = (name: string) => paths.shoot(page, `panel-header-actions/${viewport.name}-${name}.png`)
-            const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server, 'the page carries its transport URL')
             assert.isNotNull(token, 'the page carries its token')
             if (!seeded) {

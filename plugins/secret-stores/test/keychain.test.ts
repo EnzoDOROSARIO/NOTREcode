@@ -5,7 +5,7 @@ import { addArguments, keychainBackend } from '../src/keychain.ts'
 
 /**
  * The macOS keychain, against the real `/usr/bin/security`: opt-in (`NOTRECODE_TEST_KEYCHAIN=1`) so a normal run never
- * writes to this person's keychain, and always under a `maocode-test-<hex>` service, deleted when the test ends.
+ * writes to this person's keychain, and always under a `notrecode-test-<hex>` service, deleted when the test ends.
  */
 const optedIn = globalThis.process.env['NOTRECODE_TEST_KEYCHAIN'] === '1'
 const absent =
@@ -22,14 +22,14 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), 20_000)
 
 /**
- * A scratch home (for the names index) and a `maocode-test-<hex>` service. `cleanup` deletes every alias the test wrote;
+ * A scratch home (for the names index) and a `notrecode-test-<hex>` service. `cleanup` deletes every alias the test wrote;
  * it runs from `Effect.ensuring` rather than a scope finalizer, because deleting spawns `security` and a scope that is
  * closing refuses new child processes.
  */
 const session = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-keychain-' })
-  const namespace = `maocode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-keychain-' })
+  const namespace = `notrecode-test-${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
   const backend = yield* keychainBackend({ home, namespace })
   const written = yield* Ref.make<ReadonlyArray<string>>([])
   const remove = backend.remove
@@ -84,7 +84,7 @@ describe.skipIf(absent)('the macOS keychain backend', () => {
         // `-w` last means `security` reads the value from stdin twice; `-w VALUE` would have put it in `ps`.
         assert.strictEqual(argv.at(-1), '-w')
         assert.notInclude(JSON.stringify(argv), value)
-        // The service is namespaced, so a normal `maocode` item is never touched by this test.
+        // The service is namespaced, so a normal `notrecode` item is never touched by this test.
         assert.include(argv, namespace)
         // The label names the alias only.
         assert.include(argv, 'NOTRECODE_TEST_ARGV')

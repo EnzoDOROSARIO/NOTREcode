@@ -58,7 +58,7 @@ describe('web: MCP servers from the composer', () => {
           yield* press(desktop, `${panel} [data-mcp-transport-choice="stdio"]`)
           yield* fill(desktop, '#mcp-form-name', 'fake')
           yield* fill(desktop, '#mcp-form-commandLine', `node ${fake}`)
-          yield* seeText(desktop, `${panel} [data-mcp-runs]`, `Runs node ${fake} on the maocode server`)
+          yield* seeText(desktop, `${panel} [data-mcp-runs]`, `Runs node ${fake} on the NOTREcode server`)
           yield* paths.shoot(desktop, 'mcp-servers/popover-form-desktop.png')
           yield* press(desktop, `${panel} [data-action="save"]`)
           assert.strictEqual(yield* answer(desktop), 'connected')

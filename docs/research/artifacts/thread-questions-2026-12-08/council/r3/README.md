@@ -1,6 +1,6 @@
 # Questions: visual-council captures, round 3 (r123-q2r3)
 
-One scratch instance (`verify-maocode`, scripted model, no tokens; home in a temp dir, evidence in `.tmp/evidence-r123`),
+One scratch instance (`verify-notrecode`, scripted model, no tokens; home in a temp dir, evidence in `.tmp/evidence-r123`),
 captured 2026-12-09 02:03 from this workspace's working copy on top of `7ff28de9` (queued l-r116-q2fix), then stopped.
 The fixture (one thread, "Questions check"): two person messages, one scripted reply, four questions — two open (one with
 two choices), one answered with a typed answer and a commit link (`373bd54b` in the fixture repository), one withdrawn —
@@ -11,7 +11,7 @@ The answer to "Keep the old API for one release?" is taken _after_ the first thr
 (`capture-r3.mjs` runs `questions answer` / `questions link` between the first open and the reload), so the thread card
 has something to count as new: it shows `New today` beside its title. The list's own marker is device-local: each browser
 context starts as a person who last opened the panel two days ago
-(`localStorage['maocode.questions.seen'] = now − 2 days`), so the panel's section header shows `New since Mon`.
+(`localStorage['notrecode.questions.seen'] = now − 2 days`), so the panel's section header shows `New since Mon`.
 
 The reply "Behind a flag for one release." appears once, as one chat message: the round-2 captures had it twice because
 the round-2 fixture sent it twice with two `notre threads send` calls (`.tmp/evidence-r116/cli.txt` in the r116 workspace,

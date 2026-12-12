@@ -27,7 +27,7 @@ const closeRefused = 4401
 export type RelayOutgoing = { readonly _tag: 'Rewatch' } | { readonly _tag: 'Touch'; readonly place: string }
 
 interface RelayListenerOptions {
-  /** The Worker's address, e.g. `https://maocode-chat-bridge.<account>.workers.dev`. */
+  /** The Worker's address, e.g. `https://notrecode-chat-bridge.<account>.workers.dev`. */
   readonly url: string
   /** The Worker's `RELAY_TOKEN`: the socket's first frame, the HTTP pull's bearer. */
   readonly token: Redacted.Redacted<string>

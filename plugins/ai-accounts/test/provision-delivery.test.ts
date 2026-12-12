@@ -107,7 +107,7 @@ const pairingRegistry = (machines: () => ReadonlyArray<PairedMachine>) =>
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-provision-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-provision-' })
   return {
     sender: { database: path.join(root, 'sender.db'), profilesRoot: path.join(root, 'profiles-sender') },
     receiver: { database: path.join(root, 'receiver.db'), profilesRoot: path.join(root, 'profiles-receiver'), home: path.join(root, 'home-receiver') },

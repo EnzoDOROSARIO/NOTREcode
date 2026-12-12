@@ -11,7 +11,7 @@ const DiskConfig = Schema.Struct({
         kind: Schema.optionalKey(Schema.Literals(['thread', 'store', 'artifacts', 'other'])),
       }),
     ),
-  ).annotate({ description: 'Extra folders to measure, beside each thread’s workspace and the caches maocode knows.' }),
+  ).annotate({ description: 'Extra folders to measure, beside each thread’s workspace and the caches notrecode knows.' }),
   floorBytes: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))).annotate({
     description: 'Free space below which the warning fires. Default 15 GiB.',
   }),
@@ -30,7 +30,7 @@ const DiskConfig = Schema.Struct({
     description: 'Stop a walk after this many files and mark it partial. Default 2 000 000.',
   }),
   includeCaches: Schema.optionalKey(Schema.Boolean).annotate({
-    description: 'Measure the shared caches maocode knows (the pnpm store, the compile cache). Default on.',
+    description: 'Measure the shared caches notrecode knows (the pnpm store, the compile cache). Default on.',
   }),
 })
 type DiskConfig = typeof DiskConfig.Type

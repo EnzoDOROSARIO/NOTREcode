@@ -51,8 +51,8 @@ describe('docs build', () => {
         const path = yield* Path.Path
         if (!(yield* fs.exists(path.join(site, 'src', 'content', 'docs', 'index.md'))))
           yield* node({ args: [path.join(site, '..', 'src', 'main.ts'), 'build'], cwd: path.join(site, '..', '..') })
-        const first = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-a-' })
-        const second = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-docs-b-' })
+        const first = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-a-' })
+        const second = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-docs-b-' })
         const astro = path.join(site, '..', 'node_modules', 'astro', 'bin', 'astro.mjs')
         yield* node({ args: [astro, 'build'], cwd: site, env: { NOTRECODE_DOCS_OUT_DIR: first } })
         yield* node({ args: [astro, 'build'], cwd: site, env: { NOTRECODE_DOCS_OUT_DIR: second } })

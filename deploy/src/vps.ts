@@ -8,7 +8,7 @@ const announce = Layer.effectDiscard(
   Effect.gen(function* () {
     const runtime = yield* Runtime
     const info = yield* runtime.info
-    yield* Effect.logInfo(`maocode VPS listening on ${info.server?.url ?? 'no server'} (home ${info.home}, sqlite ${info.sqlite})`)
+    yield* Effect.logInfo(`notrecode VPS listening on ${info.server?.url ?? 'no server'} (home ${info.home}, sqlite ${info.sqlite})`)
   }),
 )
 

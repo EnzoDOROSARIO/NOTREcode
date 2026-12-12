@@ -69,7 +69,7 @@ export const expandWake = (input: WakeInput, threadId: string): Expanded => {
         return target === '' ? need('a command whose stdout lines wake you') : source('script', { command: target })
       case 'pr': {
         const parsed = /^([\w.-]+\/[\w.-]+)#(\d+)$/.exec(target)
-        if (parsed === null) return invalid(`cannot read "${target}" as owner/repo#number`, 'Use e.g. astahmer/maocode#12.')
+        if (parsed === null) return invalid(`cannot read "${target}" as owner/repo#number`, 'Use e.g. astahmer/notrecode#12.')
         return source(
           'github.pr',
           Template.present({
@@ -119,6 +119,6 @@ const examples = {
   event: 'mcp:github',
   poll: '"gh run list --limit 1 --json status"',
   script: './check.sh',
-  pr: 'astahmer/maocode#12',
+  pr: 'astahmer/notrecode#12',
   webhook: 'github',
 } satisfies Readonly<Record<WakeInput['on'], string>>

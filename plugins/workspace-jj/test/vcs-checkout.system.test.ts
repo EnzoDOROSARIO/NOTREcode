@@ -18,7 +18,7 @@ describe.concurrent('vcs checkout', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const git = yield* testGit
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-git-' })
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-git-' })
         const { root } = yield* initGitRepo(path.join(parent, 'repo'))
         const tree = path.join(parent, 'side-tree')
         yield* git.text(['worktree', 'add', '-b', 'side', tree], { cwd: root })
@@ -63,7 +63,7 @@ describe.concurrent('vcs checkout', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-thread-' })
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-thread-' })
         const { root } = yield* initGitRepo(path.join(parent, 'repo'))
         const plain = path.join(parent, 'plain')
         yield* fs.makeDirectory(plain)

@@ -37,7 +37,7 @@ interface FleetHarness {
 const copyFixtures = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-landing-fleet-files-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-files-' })
   const fixtures = path.resolve(yield* path.fromFileUrl(new URL('.', import.meta.url)), 'fixtures/fleet')
   const fleet: FleetPaths = { queue: path.join(directory, 'land-queue.txt'), ledger: path.join(directory, 'ledger.tsv') }
   yield* fs.copy(path.join(fixtures, 'land-queue.txt'), fleet.queue)
@@ -53,7 +53,7 @@ const withQueue = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-landing-fleet-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
     const fleet = yield* copyFixtures
     // `fleet: false` is the unconfigured kernel; anything else, the copied fixtures unless the case names its own.
     const configured = options.fleet === false ? null : (options.fleet ?? fleet)
@@ -246,8 +246,8 @@ describe('landing writes', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-landing-fleet-' })
-        const allowed = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-landing-fleet-allowed-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
+        const allowed = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-allowed-' })
         const fleet = yield* copyFixtures
         // A stand-in for the lead's qadd: the adapter contract is the argv, the two env paths, and the queue it leaves.
         const script = path.join(directory, 'qadd-fake.sh')

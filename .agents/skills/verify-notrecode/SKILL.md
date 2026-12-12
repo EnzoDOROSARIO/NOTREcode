@@ -1,9 +1,9 @@
 ---
-name: verify-maocode
-description: Verify a maocode change on the real app through ONE scripted scratch instance — start web + kernel on a scratch NOTRECODE_HOME and --port 0 with the scripted model (no tokens), drive it from the CLI and the browser, capture screenshots (desktop and phone) and CLI recordings, tear it down completely. Use instead of hand-building a dev environment, whenever a change needs proof on the running app (golden rule 9), when looking for existing evidence of a feature, or after adding or renaming an operation (the feature map must follow).
+name: verify-notrecode
+description: Verify a notrecode change on the real app through ONE scripted scratch instance — start web + kernel on a scratch NOTRECODE_HOME and --port 0 with the scripted model (no tokens), drive it from the CLI and the browser, capture screenshots (desktop and phone) and CLI recordings, tear it down completely. Use instead of hand-building a dev environment, whenever a change needs proof on the running app (golden rule 9), when looking for existing evidence of a feature, or after adding or renaming an operation (the feature map must follow).
 ---
 
-# Verify maocode
+# Verify notrecode
 
 One command family, `node verification/src/scratch/main.ts` (from the repo root), owns the whole loop. Never start
 `apps/web/src/dev.ts` by hand, never reuse `~/.notrecode`, never kill by pattern.

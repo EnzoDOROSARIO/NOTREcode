@@ -19,7 +19,7 @@
     "@maocode/storage": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "discovery",
     "tui": [
       {

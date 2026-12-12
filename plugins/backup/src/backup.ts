@@ -80,8 +80,8 @@ const backup = Effect.fn('installation backup')(function* (options: {
   const io = (what: string) => (error: { readonly message: string }) =>
     failed(`${what}: ${error.message}`, 'Check the permissions and free space of the target directory, then retry.')
   const hashOf = (file: string) => BackupArchive.hash(fs.stream(file, { chunkSize: BackupArchive.chunkSize }))
-  const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `maocode-${timestamp(createdAt)}.tar.gz`))
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backup-' }).pipe(Effect.mapError(io('could not create a scratch directory')))
+  const archive = path.resolve(options.input.out ?? path.join(options.home, 'backups', `notrecode-${timestamp(createdAt)}.tar.gz`))
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backup-' }).pipe(Effect.mapError(io('could not create a scratch directory')))
   const snapshot = path.join(scratch, 'database.sqlite')
   yield* sql.unsafe(`VACUUM INTO '${snapshot.replaceAll("'", "''")}'`).pipe(Effect.mapError(io('the database snapshot failed')))
   const migrationRows = yield* sql`SELECT plugin, id FROM _migrations ORDER BY plugin, id`.pipe(Effect.orElseSucceed(() => []))
@@ -116,7 +116,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
     ),
   )
   const manifest: BackupManifest = {
-    format: 'maocode-backup',
+    format: 'notrecode-backup',
     version: 1,
     createdAt,
     source: { home: options.home, dataDir: options.dataDir, sqlite: options.sqlite },
@@ -135,7 +135,7 @@ const backup = Effect.fn('installation backup')(function* (options: {
   // A staging directory of this attempt's own, beside the destination: the rename stays on one filesystem, two attempts
   // never share a path, and the scope removes the stage when the backup fails or is interrupted.
   const stage = yield* fs
-    .makeTempDirectoryScoped({ directory: destination, prefix: '.maocode-backup-' })
+    .makeTempDirectoryScoped({ directory: destination, prefix: '.notrecode-backup-' })
     .pipe(Effect.mapError(io('could not create a staging directory')))
   const staged = path.join(stage, path.basename(archive))
   const written = yield* BackupArchive.write({
@@ -205,7 +205,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
   const manifestBytes = yield* opened.bytesOf('manifest.json').pipe(Effect.option)
   if (Option.isNone(manifestBytes) || !opened.ranges.has('database.sqlite'))
     return yield* new ArchiveInvalid({
-      message: `${archivePath} is not a maocode backup (no manifest.json or database.sqlite)`,
+      message: `${archivePath} is not a notrecode backup (no manifest.json or database.sqlite)`,
       hint: 'Pass an archive `installation.backup` wrote.',
     })
   const manifest = yield* decodeManifest(new TextDecoder().decode(manifestBytes.value)).pipe(
@@ -213,7 +213,7 @@ const plan = Effect.fn('installation restore plan')(function* (options: {
       error =>
         new ArchiveInvalid({
           message: `the manifest is not readable: ${error.message}`,
-          hint: 'The archive is from another tool or a newer maocode; restore it with the build that wrote it.',
+          hint: 'The archive is from another tool or a newer notrecode; restore it with the build that wrote it.',
         }),
     ),
   )
@@ -336,7 +336,7 @@ const restore = Effect.fn('installation restore')(function* (options: {
     ...planned.plan,
     applied: true,
     next: planned.plan.database.atRestart
-      ? 'Restart maocode (stop `notre serve` and the web server first): the restored database is swapped in at the next start.'
+      ? 'Restart NOTREcode (stop `notre serve` and the web server first): the restored database is swapped in at the next start.'
       : `Restored. Use it with NOTRECODE_HOME=${planned.plan.home} notre status; export the secret variables the config references, then run \`notre plugins sync\` if plugins had dependencies.`,
   } satisfies RestorePlan
 }, Effect.scoped)

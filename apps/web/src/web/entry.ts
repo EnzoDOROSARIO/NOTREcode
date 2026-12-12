@@ -23,7 +23,7 @@ import { LoginLink } from './login/link-fragment.ts'
 const meta = (name: string): string => document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ?? ''
 
 /** The server serves its own build: no Vite meta tags, one login link, and the page connects to its own origin. */
-const served = meta('maocode-served') === '1'
+const served = meta('notrecode-served') === '1'
 viewer.served = served
 // The served page's own origin says which machine is reading it: the login link names 127.0.0.1, a LAN or tailnet bind
 // is another machine's browser, and the first-run card is only ever the host's own setup.
@@ -43,7 +43,7 @@ if (container === null) throw new Error('the page has no #app element; restore i
  * connects through the relay with the credentials this browser paired with; otherwise the address the page was given.
  * The pairing page and the relay client (its X25519/AES-GCM handshake) load only on their paths.
  */
-const declarations = () => ({ served, search: globalThis.location.search, ws: meta('maocode-ws'), token: meta('maocode-token') })
+const declarations = () => ({ served, search: globalThis.location.search, ws: meta('notrecode-ws'), token: meta('notrecode-token') })
 const connection = () => connectionOf(declarations())
 // Pictures and videos a thread shows are fetched over HTTP from the server that stores them, never inlined as data.
 viewer.artifactBase = artifactBaseOf(declarations())
@@ -62,11 +62,11 @@ const relayConnection = async () => {
 }
 
 const devConnection = () => {
-  const url = meta('maocode-ws')
-  const token = meta('maocode-token')
+  const url = meta('notrecode-ws')
+  const token = meta('notrecode-token')
   if (url === '' || token === '')
     throw new Error(
-      'this browser is not paired and the page has no maocode-ws/maocode-token meta tags: open a pairing link from `notre pair`, or run the dev server with `pnpm run dev`.',
+      'this browser is not paired and the page has no notrecode-ws/notrecode-token meta tags: open a pairing link from `notre pair`, or run the dev server with `pnpm run dev`.',
     )
   return kernelClientLayer({ url, token }).pipe(Layer.provide(BrowserSocket.layerWebSocketConstructor), Layer.orDie)
 }

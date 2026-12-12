@@ -10,7 +10,7 @@ export const platform = NodeServices.layer
 export const tree = (files: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-instructions-' }))
+    const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-instructions-' }))
     yield* write(root, files)
     return root
   })

@@ -91,7 +91,7 @@ const readSnapshot = async () => {
       .slice(0, 200)
       .map((element, index) => {
         const ref = `g${current}e${index + 1}`
-        element.setAttribute('data-maocode-ref', ref)
+        element.setAttribute('data-notrecode-ref', ref)
         const tag = element.tagName.toLowerCase()
         const role = element.getAttribute('role') ?? implicit(tag, element.getAttribute('type'))
         const labelled = element.getAttribute('aria-label')
@@ -106,7 +106,7 @@ const readSnapshot = async () => {
 const targetOf = async (ref: string) => {
   if (!/^g\d+e\d+$/u.test(ref)) throw new Error(`ref ${ref} is not a ref a snapshot minted; take a new snapshot`)
   const open = await currentPage()
-  const locator = open.locator(`[data-maocode-ref="${ref}"]`).first()
+  const locator = open.locator(`[data-notrecode-ref="${ref}"]`).first()
   if ((await locator.count()) === 0) throw new Error(`ref ${ref} is stale or unknown: the page changed, take a new snapshot`)
   return locator
 }

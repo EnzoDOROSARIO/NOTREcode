@@ -1,9 +1,9 @@
 {
-  "name": "maocode-cache",
+  "name": "notrecode-cache",
   "main": "dist/cache-worker.js",
   "compatibility_date": "2026-11-01",
   "no_bundle": true,
-  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "maocode-cache-local" }],
+  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "notrecode-cache-local" }],
   "vars": {
     "NOTRECODE_CACHE_READ_TOKEN": "local-test-read-token",
     "NOTRECODE_CACHE_WRITE_TOKEN": "local-test-write-token",

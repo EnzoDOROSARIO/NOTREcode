@@ -1,6 +1,6 @@
 # @maocode/instructions
 
-Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rule files apply to work in a directory and to the files touched so far, in a fixed order, with the reason each one loaded. There was no PoC; the design ports opencode's `instruction-discovery` / `config/plugin/instruction.ts` walk and Claude Code's memory rules (imports, path-scoped rules), against maocode contracts.
+Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rule files apply to work in a directory and to the files touched so far, in a fixed order, with the reason each one loaded. There was no PoC; the design ports opencode's `instruction-discovery` / `config/plugin/instruction.ts` walk and Claude Code's memory rules (imports, path-scoped rules), against notrecode contracts.
 
 ## Provides
 
@@ -20,7 +20,7 @@ import { describeReason, instructionsPlugin, instructionsResolve } from '@maocod
 import { Effect } from 'effect'
 
 const program = Effect.gen(function* () {
-  const kernel = yield* makeKernel([instructionsPlugin({ globalRoots: ['~/.config/maocode', '~/.dsh'] })])
+  const kernel = yield* makeKernel([instructionsPlugin({ globalRoots: ['~/.config/notrecode', '~/.dsh'] })])
   const resolved = yield* kernel.invoke(instructionsResolve, { cwd: '/repo/packages/web', paths: ['src/api/users.ts'] })
   for (const document of resolved.documents) console.log(document.path, '—', describeReason(document))
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
@@ -30,7 +30,7 @@ const program = Effect.gen(function* () {
 
 | Option             | Default                                         | Meaning                                                                                                                                                       |
 | ------------------ | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `globalRoots`      | `['~/.config/maocode']`                         | Directories searched for `fileNames` before the project; `~/` expands to `home`.                                                                              |
+| `globalRoots`      | `['~/.config/notrecode']`                       | Directories searched for `fileNames` before the project; `~/` expands to `home`.                                                                              |
 | `fileNames`        | `['AGENTS.md', 'CLAUDE.md', 'CLAUDE.local.md']` | Checked in each directory, in this order.                                                                                                                     |
 | `ruleDirectories`  | `['.claude/rules']`                             | Relative to each project directory; every `.md` inside (recursively) is a rule.                                                                               |
 | `workspaceMarkers` | `['.jj', '.git']`                               | The nearest ancestor of `cwd` holding one is the workspace root; none found means `cwd`.                                                                      |

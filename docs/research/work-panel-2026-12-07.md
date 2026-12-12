@@ -236,7 +236,7 @@ Median 7.25. Claude seats not used (brief: visual seats are Flash, Vibe, Codex).
 
 ## Built (lead "go" 2026-12-07)
 
-1. `workstream.board`: one query, every project in one answer (`projects.list` roots, thread workspaces of one repository folded into the workspace that owns the store), one `jj log` per repository (0.8 s on maocode, M4), stage, attention, stalled handoff and landing-queue place computed server-side.
+1. `workstream.board`: one query, every project in one answer (`projects.list` roots, thread workspaces of one repository folded into the workspace that owns the store), one `jj log` per repository (0.8 s on NOTREcode, M4), stage, attention, stalled handoff and landing-queue place computed server-side.
 2. The Work panel (`plugins/workstream/src/ui/work.ts`): List grouped by stage (Linear's list), Board on a desktop (Linear's board), Changelog of the landed `Changelog:` lines by day then project with Copy as Markdown, Needs you as a preset (Linear's Inbox), a detail pane (Linear's peek) with threads, commits on trunk and the person's Close and Decline. Every filter is the panel's URL state.
 3. The thread's Work card reads the same operation limited to the thread: its linked items and the items of its linked plans, the stage in words, pinned while an ask needs the person.
 4. Kept out: a strip over the composer (round 2 split 2–2), per-row actions on the card (the shared column draws cards as data; a row opens the panel instead), a Board on a phone.

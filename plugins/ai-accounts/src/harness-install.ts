@@ -127,9 +127,9 @@ const recipes = {
 /** The install step for a runtime: every runtime `harness.versions` inventories has one, so this never misses. */
 const recipeOf = (runtime: InstallRuntime): Recipe => recipes[runtime]
 
-/** Signing in is the CLI's own prompt: the plan says so, and nothing maocode does reads what it writes. */
+/** Signing in is the CLI's own prompt: the plan says so, and nothing notrecode does reads what it writes. */
 const signInNote = (label: string) =>
-  `${label} signs in itself: run the command and follow its own prompt. maocode never reads, copies or prints the token that writes.`
+  `${label} signs in itself: run the command and follow its own prompt. notrecode never reads, copies or prints the token that writes.`
 
 const fingerprintOf = (target: Omit<HarnessInstallTarget, 'fingerprint'>) =>
   fnv1a(
@@ -212,7 +212,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
   /** The vendor's own shell, found on this machine rather than on PATH: a pinned PATH must not decide whether it exists. */
   const shellOf = Effect.gen(function* () {
     const candidates = deps.path.sep === '\\' ? [] : ['/bin/sh', '/usr/bin/sh']
-    // A candidate that cannot be stat'ed is simply not there: no shell is a plan maocode cannot drive, not a failure.
+    // A candidate that cannot be stat'ed is simply not there: no shell is a plan notrecode cannot drive, not a failure.
     const found = yield* Effect.findFirst(candidates, candidate => deps.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)))
     return Option.getOrUndefined(found)
   })
@@ -260,7 +260,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         state: 'manual',
         resolvedPath: null,
         command: null,
-        effects: 'None: maocode has no install step it can run on this machine.',
+        effects: 'None: notrecode has no install step it can run on this machine.',
         rollback: 'None needed: nothing was run.',
         signIn,
         hint: `Install ${recipe.label} the way its documentation says (${recipe.script?.documentedAt ?? recipe.managers[0]?.documentedAt ?? 'its own site'}), then run \`notre harness versions\` to see it.`,
@@ -273,7 +273,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
       command,
       effects:
         command.pipesScript === true
-          ? `Downloads ${recipe.label} by running the vendor's own install line in a shell. Nothing of maocode's own is written, and the installer sees no credential of this installation.`
+          ? `Downloads ${recipe.label} by running the vendor's own install line in a shell. Nothing of NOTREcode's own is written, and the installer sees no credential of this installation.`
           : `Installs ${recipe.label} through ${command.manager}; nothing else on this machine is touched, and the installer sees no credential of this installation.`,
       rollback:
         command.manager === 'npm'
@@ -360,7 +360,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         planId: input.planId,
         message: `This machine changed since the plan was printed (${
           target === undefined ? 'it has no step for this CLI' : `${input.runtime} is now ${target.state}`
-        }), so the command the person approved is not the one maocode would run. Nothing was run.`,
+        }), so the command the person approved is not the one notrecode would run. Nothing was run.`,
         hint: `Run \`notre ops run harness.installPlan '{"runtime":"${input.runtime}"}'\` again and approve the command it prints.`,
       })
     const startedAt = yield* Clock.currentTimeMillis
@@ -384,7 +384,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
     if (target.state === 'installed') return yield* finish({ state: 'already-installed', message: target.hint, hint: signInStep })
     const command = target.command
     if (command === null)
-      return yield* finish({ state: 'manual', message: `maocode does not install ${target.executable} on this machine.`, hint: target.hint })
+      return yield* finish({ state: 'manual', message: `notrecode does not install ${target.executable} on this machine.`, hint: target.hint })
     const answer = yield* spawnAnswer({ argv: command.argv, env: yield* installerEnv, limit: 8_192, timeoutMs: installTimeoutMs })
     const byHand = `Run \`${command.argv.join(' ')}\` yourself`
     if (answer.kind === 'timeout')
@@ -401,7 +401,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
         hint: `${byHand} to see the whole output, then \`notre harness versions\`.`,
         exitCode: answer.exitCode,
       })
-    // Exit 0 alone is not success: the CLI has to be on PATH and start, or nothing was installed that maocode can use.
+    // Exit 0 alone is not success: the CLI has to be on PATH and start, or nothing was installed that notrecode can use.
     const installed = Option.getOrUndefined(yield* findOnPath(target.executable))
     if (installed === undefined)
       return yield* finish({
@@ -414,7 +414,7 @@ export const makeHarnessInstall = Effect.fnUntraced(function* () {
       return yield* finish({
         state: 'failed',
         message: `The installer exited 0, but ${installed} does not answer \`--version\`, so the install did not prove itself.`,
-        hint: `Run \`${installed} --version\` by hand: it must exit 0 before maocode runs this CLI.`,
+        hint: `Run \`${installed} --version\` by hand: it must exit 0 before notrecode runs this CLI.`,
         exitCode: 0,
       })
     return yield* finish({

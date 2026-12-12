@@ -53,7 +53,7 @@ const installation = Effect.gen(function* () {
     threadsPlugin,
     relayPlugin({
       url: relay.wsUrl,
-      appUrl: 'https://app.maocode.test/',
+      appUrl: 'https://app.notrecode.test/',
       expandExposure,
       requestDecisionCheck: Duration.millis(20),
     }),

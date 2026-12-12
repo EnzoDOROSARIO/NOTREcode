@@ -40,7 +40,7 @@ const Refusal = Schema.Struct({ error: Schema.String, hint: Schema.optionalKey(S
  * The owner-approved way in: the browser asks for access and keeps the request id this origin's own tab holds, then
  * polls until the owner approves. Neither the request id nor the session token is ever printed; both stay in this tab.
  */
-const requestStorageKey = 'maocode.accessRequest'
+const requestStorageKey = 'notrecode.accessRequest'
 
 const AccessCreated = Schema.Struct({
   requestId: Schema.String,
@@ -261,7 +261,7 @@ const verdictOf = (call: Effect.Effect<unknown, ClientError>): Effect.Effect<Ses
 const probe = (token: string): Effect.Effect<SessionProblem> =>
   verdictOf(
     Effect.scoped(
-      connect(wsOrigin, { token, client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) } }).pipe(
+      connect(wsOrigin, { token, client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) } }).pipe(
         Effect.flatMap(client => client.invoke(uiContributions, {})),
       ),
     ).pipe(Effect.provide(BrowserSocket.layerWebSocketConstructor)),
@@ -289,7 +289,7 @@ const stillServed = (client: TransportClient): Effect.Effect<SessionProblem> =>
  * own check refused gets the sign-in screen that names why. Per tab, and spent by the load that reads it, so it can
  * never loop.
  */
-const strictKey = 'maocode.strictBoot'
+const strictKey = 'notrecode.strictBoot'
 
 const strictNext = (): void => globalThis.sessionStorage.setItem(strictKey, '1')
 
@@ -307,7 +307,7 @@ const takeStrict = (): boolean => {
  */
 const unservedUi = (token: string): Effect.Effect<{ readonly mode: 'exposure' } | { readonly mode: 'plugin-off'; readonly plugin: string }> =>
   Effect.scoped(
-    connect(wsOrigin, { token, client: { kind: 'web', name: 'maocode web', platform: navigator.platform.slice(0, 40) } }).pipe(
+    connect(wsOrigin, { token, client: { kind: 'web', name: 'NOTREcode web', platform: navigator.platform.slice(0, 40) } }).pipe(
       Effect.flatMap(client => client.invoke(pluginsList, {})),
     ),
   ).pipe(

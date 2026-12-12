@@ -124,7 +124,7 @@ describe('the served web UI on the server profile', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const page = yield* get(`${running.url}/`)
             assert.strictEqual(page.status, 200)
-            assert.include(page.body, '<meta name="maocode-served" content="1">', 'the page carries the served marker')
+            assert.include(page.body, '<meta name="notrecode-served" content="1">', 'the page carries the served marker')
             assert.strictEqual(page.headers['cache-control'], 'no-store')
             assert.include(page.headers['content-security-policy'] ?? '', "frame-ancestors 'none'")
             assert.strictEqual(page.headers['referrer-policy'], 'no-referrer')

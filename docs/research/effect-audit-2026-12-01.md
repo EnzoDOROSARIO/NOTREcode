@@ -154,7 +154,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 - Evidence: packages/runtime/src/secrets-catalog.ts:252-253; packages/runtime/src/builtins.ts:576-577; packages/runtime/src/server.ts:255
 - Evidence: packages/runtime/src/plugin-api.ts:58 — `Effect.promise(registered)`: host-supplied loader, already has `PluginApiShimFailed` to map to
 - Why it matters: ~25 sites; a missing/broken optional package becomes an untyped defect with no recovery hint (golden rule 11), and can crash boot instead of disabling one built-in.
-- Fix: one helper `loadPluginEffect(name)` in plugin-loaders using `Effect.tryPromise` → `PluginPackageMissing` Schema.TaggedError `{ package, hint: 'Reinstall maocode or run notre doctor' }`; plugin-api.ts:58 maps to `PluginApiShimFailed`.
+- Fix: one helper `loadPluginEffect(name)` in plugin-loaders using `Effect.tryPromise` → `PluginPackageMissing` Schema.TaggedError `{ package, hint: 'Reinstall notrecode or run notre doctor' }`; plugin-api.ts:58 maps to `PluginApiShimFailed`.
 - Own: packages/runtime/src/plugin-loaders.gen.ts (its generator), packages/runtime/src/compute-hosted.ts, packages/runtime/src/profiles.ts, packages/runtime/src/secrets-catalog.ts, packages/runtime/src/builtins.ts, packages/runtime/src/server.ts, packages/runtime/src/plugin-api.ts
 - Failing-first: `preparePluginApiSource` with `registerPluginApiModules(() => Promise.reject(new Error('x')))` → expect `Exit.fail(PluginApiShimFailed)`; today `Exit.die`.
 
@@ -209,7 +209,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 ##### krt-12. Justified-but-unchecked casts at type erasure points (impact: low; category: TypeHole)
 
 - Evidence: packages/ui-control/src/input.ts:14 — `schema as Schema.Codec<Schema.Json, unknown>` (any Schema.Top accepted)
-- Evidence: packages/sdk/src/client.ts:102,106,108 — `namespaces as Namespaces`, `call as MaocodeClient['call']`
+- Evidence: packages/sdk/src/client.ts:102,106,108 — `namespaces as Namespaces`, `call as NotrecodeClient['call']`
 - Evidence: packages/kernel/src/erase.ts:22, packages/kernel/src/codecs.ts:25, packages/design/src/tokens.ts:286 & preset.ts:75
 - Why it matters: `commandInput` accepts a non-JSON Schema (e.g. Date) and the cast hides it until load; others are SAFETY-commented erasure.
 - Fix: constrain `commandInput` to `Schema.Codec<A, Schema.Json>` (encoded side) or decode via `Schema.toCodecJson`; leave kernel/sdk erasure as is.

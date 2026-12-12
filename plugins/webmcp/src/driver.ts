@@ -153,7 +153,7 @@ const inPage = async (request: Request): Promise<typeof Schema.Json.Type> => {
                 new Error(
                   everywhere
                     ? `the page registered no ${request.names.length === 1 ? 'tool' : 'tools'} ${request.names.join(', ')} within ${timeout} ms: check the name with page.state or the page's other tools, and that webmcp is on for its origin`
-                    : `the page registered no tools within ${timeout} ms: is this the maocode web UI, is webmcp on, and does \`notre webmcp page <origin>\` allow its origin?`,
+                    : `the page registered no tools within ${timeout} ms: is this the NOTREcode web UI, is webmcp on, and does \`notre webmcp page <origin>\` allow its origin?`,
                 ),
               ),
             ),

@@ -145,7 +145,7 @@ const transformer = (options: { readonly root: string }) => {
 
 const plugin = (options: { readonly root: string }): Plugin => {
   const transform = transformer(options)
-  return { name: 'maocode:ui-sources', apply: 'serve', enforce: 'pre', transform: (code, id) => transform(code, id) }
+  return { name: 'notrecode:ui-sources', apply: 'serve', enforce: 'pre', transform: (code, id) => transform(code, id) }
 }
 
 export const UiSourceStamp = { stamp, transformer, plugin } as const

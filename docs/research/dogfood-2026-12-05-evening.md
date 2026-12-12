@@ -53,13 +53,13 @@ Screenshots: [apps/web/artifacts/dogfood-2026-12-05/evening/](../../apps/web/art
 1. Every panel in the brief opens from ⌘K at both widths with a title, a count and an empty state that names its next
    step: Discover (109 cards, categories, On/Off), Workspaces, Host, Operations (690, kind filters), Clients (this
    browser, earlier sessions), Landing queue, Runs, Processes (start form), Subscriptions.
-2. Host: CPU, memory, load, disk and network tiles, maocode's own processes by owner with a Total row, the process
-   table defaulting to maocode with an All switch.
+2. Host: CPU, memory, load, disk and network tiles, notrecode's own processes by owner with a Total row, the process
+   table defaulting to NOTREcode with an All switch.
 3. Backlog: Board, List and Feed share the panel and keep the layout in the URL (`p.backlog.board.p7.layout=feed`);
    clicking a card opens the peek with Status, Priority, Assignee, Labels, Estimate, Due date; Esc closes it and focus
    stays on the card.
 4. Settings › Chat bridge: `0 channels · Add channels` and the empty "The bot listens in no channel"; plugin sections
-   wear a `Plugin` tag, core ones `maocode`.
+   wear a `Plugin` tag, core ones `notrecode`.
 5. Keyboard: Tab walks the desktop header (back, forward, palette, board) with visible focus; the palette's Esc returns
    focus to the composer.
 6. Phone 390: Settings opens as a pushed page with Back; panels open as tabs in the phone tab bar.

@@ -42,7 +42,7 @@ export const Migration = Schema.Struct({ plugin: Schema.String, id: Schema.Strin
  * (relative to the data directory), so a restore can place them under another home with another data directory.
  */
 export const BackupManifest = Schema.Struct({
-  format: Schema.Literal('maocode-backup'),
+  format: Schema.Literal('notrecode-backup'),
   version: Schema.Literal(1),
   createdAt: Schema.Int,
   source: Schema.Struct({ home: Schema.String, dataDir: Schema.String, sqlite: Schema.String }),
@@ -57,7 +57,7 @@ export const BackupManifest = Schema.Struct({
 export type BackupManifest = typeof BackupManifest.Type
 
 export const BackupInput = Schema.Struct({
-  /** Archive file to write. Default `<home>/backups/maocode-<UTC timestamp>.tar.gz`. */
+  /** Archive file to write. Default `<home>/backups/notrecode-<UTC timestamp>.tar.gz`. */
   out: Schema.optionalKey(Schema.NonEmptyString),
   /** Also store `<home>/artifacts` (attachments, screenshots). Off by default: they can be large and are re-creatable. */
   artifacts: Schema.optionalKey(Schema.Boolean),

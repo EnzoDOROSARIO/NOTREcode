@@ -59,9 +59,9 @@ describe('the terminal panel', () => {
     Effect.gen(function* () {
       const restart = Locator.attr('data-terminal-action', 'restart-supervisor')
       const s = yield* HtmlScene.make(TerminalNoDeps, {})
-      s.resolve(OpenTerminal, TerminalMessage.Failed({ message: 'a supervisor from an older maocode build runs 8 processes', outdated: true }))
+      s.resolve(OpenTerminal, TerminalMessage.Failed({ message: 'a supervisor from an older notrecode build runs 8 processes', outdated: true }))
         .expect(Locator.attr('data-terminal-error'))
-        .toHaveText('A supervisor from an older maocode build runs 8 processes')
+        .toHaveText('A supervisor from an older notrecode build runs 8 processes')
         .click(restart)
         .expect(restart)
         .toHaveText('Restarting supervisor…')

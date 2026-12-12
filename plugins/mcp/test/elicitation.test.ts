@@ -57,7 +57,7 @@ const endpoint = (kernel: KernelShape, options: Partial<McpServeOptions> = {}) =
     const post = (message: typeof Schema.Json.Type, session: string | undefined) =>
       Effect.promise(() =>
         handler(
-          new Request('http://maocode.local/mcp', {
+          new Request('http://notrecode.local/mcp', {
             method: 'POST',
             headers: session === undefined ? headers : { ...headers, 'mcp-session-id': session },
             body: JSON.stringify(message),

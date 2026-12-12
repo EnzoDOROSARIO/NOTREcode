@@ -68,7 +68,7 @@ const wire = (options: WireOptions) =>
               return { inside, peak: Math.max(counts.peak, inside) }
             })
             return yield* Effect.gen(function* () {
-              // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- the stand-in's own latency is what overlaps the two ticks; the test waits on the POST count, not this sleep
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the stand-in's own latency is what overlaps the two ticks; the test waits on the POST count, not this sleep
               if (options.postDelayMs !== undefined) yield* Effect.sleep(`${options.postDelayMs} millis`)
               const mode = options.post ?? 'accepted'
               if (mode === 'refused') return HttpServerResponse.text('{"message":"nope"}', { status: 422, contentType: 'application/json' })
@@ -89,7 +89,7 @@ const wire = (options: WireOptions) =>
             if (mode === 'refused') return HttpServerResponse.text('{"message":"Insights is down"}', { status: 500, contentType: 'application/json' })
             // The read's own timeout is 20 s; an interruptible sleep lets the stand-in close at once when the case ends.
             if (mode === 'hang') {
-              // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- an Insights request that never answers: the product's own 20 s timeout is the wait this case proves
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- an Insights request that never answers: the product's own 20 s timeout is the wait this case proves
               yield* Effect.interruptible(Effect.sleep('25 seconds'))
               return HttpServerResponse.text('{"message":"late"}', { status: 500, contentType: 'application/json' })
             }
@@ -155,9 +155,9 @@ const checkout = () =>
     const env = {
       PATH: process.env['PATH'] ?? '',
       HOME: home,
-      GIT_AUTHOR_NAME: 'maocode CI',
+      GIT_AUTHOR_NAME: 'notrecode CI',
       GIT_AUTHOR_EMAIL: 'ci@maocode.invalid',
-      GIT_COMMITTER_NAME: 'maocode CI',
+      GIT_COMMITTER_NAME: 'notrecode CI',
       GIT_COMMITTER_EMAIL: 'ci@maocode.invalid',
       GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
       GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',

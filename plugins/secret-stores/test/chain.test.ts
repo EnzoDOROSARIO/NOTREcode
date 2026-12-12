@@ -43,7 +43,7 @@ const session = (options: {
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-stores-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-stores-' })
     const external = options.external
     const kernel = yield* makeKernel([
       ...(options.plugin === false

@@ -72,7 +72,7 @@ export const session = <A, E>(input: SessionInput, use: Effect.Effect<A, E, Kern
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-thread-notify-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-thread-notify-' })
   return { home: path.join(root, 'home') }
 }).pipe(Effect.provide(NodeServices.layer))
 

@@ -14,7 +14,7 @@ describe('notreCommandFor', () => {
 
   it.effect('another home is named, quoted for the shell when it has to be', () =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* notreCommandFor({ home: '/srv/maocode' }), 'NOTRECODE_HOME=/srv/maocode notre')
+      assert.strictEqual(yield* notreCommandFor({ home: '/srv/notrecode' }), 'NOTRECODE_HOME=/srv/notrecode notre')
       assert.strictEqual(yield* notreCommandFor({ home: "/srv/ada's home" }), `NOTRECODE_HOME='/srv/ada'\\''s home' notre`)
     }).pipe(Effect.provide(environment({ HOME: '/home/ada' }))),
   )

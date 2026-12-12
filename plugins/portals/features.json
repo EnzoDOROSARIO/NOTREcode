@@ -4,7 +4,7 @@
     {
       "id": "open",
       "title": "Open a local dev server to everyone reading a thread",
-      "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved maocode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `notre ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
+      "summary": "A portal is one loopback port on the owner's machine: it is probed before it is recorded, never a reserved notrecode port, and always bound to `127.0.0.1`; a process's exported port can be picked instead of typing one. Try the Portals panel's Open, `notre ops run portals.open '{\"thread\":\"<thread>\",\"port\":5173}'`, or `/portals` in the TUI.",
       "surfaces": ["web", "tui", "agent"],
       "operations": ["portals.open", "portals.list"],
       "evidence": {
@@ -28,7 +28,7 @@
         {
           "kind": "unit",
           "file": "plugins/portals/test/portals.test.ts",
-          "test": "open refuses a reserved port: never maocode’s own server"
+          "test": "open refuses a reserved port: never notrecode’s own server"
         },
         {
           "kind": "unit",
@@ -163,7 +163,7 @@
     {
       "id": "share",
       "title": "Open a portal in a browser, or hand a teammate a link",
-      "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `notre-portal` link a teammate opens in their own maocode. A browser with no cookie gets a recovery page, never the app.",
+      "summary": "`portals.ticket` mints a one-use ticket the browser gateway exchanges for an HttpOnly cookie before it forwards the page to the local app, and `portals.link` reads the `notre-portal` link a teammate opens in their own notrecode. A browser with no cookie gets a recovery page, never the app.",
       "surfaces": ["web", "agent", "server"],
       "operations": ["portals.ticket", "portals.link"],
       "evidence": {
@@ -204,7 +204,7 @@
     {
       "id": "attach",
       "title": "Carry a local app over the relay to a teammate",
-      "summary": "`notre portals attach <portal>` serves the owner's local app through the owner installation's relay, so a teammate reaches it without a public address; closing or revoking the portal drops the viewer's channel and refuses a new attach. The wire rewrites the upstream Location and strips maocode cookies, authorization and the browser Host.",
+      "summary": "`notre portals attach <portal>` serves the owner's local app through the owner installation's relay, so a teammate reaches it without a public address; closing or revoking the portal drops the viewer's channel and refuses a new attach. The wire rewrites the upstream Location and strips notrecode cookies, authorization and the browser Host.",
       "surfaces": ["server"],
       "operations": ["portals.attach"],
       "proof": [
@@ -221,7 +221,7 @@
         {
           "kind": "unit",
           "file": "plugins/portals/test/mux.test.ts",
-          "test": "rewrites an upstream Location and strips maocode cookies, authorization and the browser Host"
+          "test": "rewrites an upstream Location and strips notrecode cookies, authorization and the browser Host"
         }
       ]
     },

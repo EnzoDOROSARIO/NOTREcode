@@ -13,7 +13,7 @@ runs="${2:-3}"
 run() {
   local name="$1"
   shift
-  local out="/tmp/maocode-gate-${name//[ \/:]/_}.log"
+  local out="/tmp/notrecode-gate-${name//[ \/:]/_}.log"
   for index in $(seq 1 "$runs"); do
     local start end code
     start=$(date +%s%N)

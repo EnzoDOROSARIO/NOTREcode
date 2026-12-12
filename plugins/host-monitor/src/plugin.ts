@@ -25,7 +25,7 @@ import { hostMonitorUi } from './ui-metadata.ts'
 
 /**
  * `host-monitor`: the host dashboard's server half. `host.metrics` and `host.processes` read this machine through one
- * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process maocode owns.
+ * shared sampler (a reading per interval, history only while somebody reads); `host.kill` ends one process notrecode owns.
  * With `host`, both readings are produced by a paired installation and come back through federation's `peers.call`, so
  * the fleet view reads every machine with the same two operations. Nothing here samples in the background.
  */
@@ -36,7 +36,7 @@ export interface HostMonitorOptions {
   readonly historySize?: number | undefined
   /** The volume the Disk tile shows. Default the installation home (`NOTRECODE_HOME`, else `HOME`). */
   readonly diskPath?: string | undefined
-  /** The processes `host.processes` lists when the caller names no scope. Default `maocode`: what maocode runs. */
+  /** The processes `host.processes` lists when the caller names no scope. Default `notrecode`: what notrecode runs. */
   readonly processScope?: ProcessScope | undefined
 }
 
@@ -64,7 +64,7 @@ const matches = (row: HostProcess, query: string): boolean => {
 /** The `host.processes` answer a reading gives: filtered, sorted, cut to `limit`; no scope asked takes the setting's. */
 const listProcesses = (reading: Reading, input: HostProcessesInput, defaultScope: ProcessScope): HostProcesses => {
   const scope = input.scope ?? defaultScope
-  const rows = processRows(reading).filter(row => (scope !== 'maocode' || row.owner !== null) && matches(row, input.query ?? ''))
+  const rows = processRows(reading).filter(row => (scope !== 'notrecode' || row.owner !== null) && matches(row, input.query ?? ''))
   const sorted = rows.toSorted(sorters[input.sort ?? 'cpu'])
   return { at: reading.at, scope, matched: rows.length, processes: sorted.slice(0, input.limit ?? 200) }
 }
@@ -166,14 +166,14 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
               () =>
                 new HostMonitorFailure({
                   message: `${target} answered ${operation.id} in a shape this version cannot read`,
-                  hint: 'Update maocode on both machines to the same version.',
+                  hint: 'Update NOTREcode on both machines to the same version.',
                 }),
             ),
           )
         })
 
       const refuse = (pid: number, reason: KillRefused['reason'], message: string, hint: string) => new KillRefused({ pid, reason, message, hint })
-      const defaultScope = options.processScope ?? 'maocode'
+      const defaultScope = options.processScope ?? 'notrecode'
 
       // Each thread's title through the threads plugin when it is loaded, so a row reads as the conversation, not its id.
       const titled = (metrics: HostMetrics) =>
@@ -217,7 +217,7 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
             connected: host.connected,
             freeDiskBytes: host.freeDiskBytes,
             freeMemoryBytes: host.freeMemoryBytes,
-            reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
+            reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
             hint: `Pair it to read it here: run \`notre pair\` on this machine and \`notre join <link>\` on ${host.id}.`,
           }))
         return { targets: [{ _tag: 'Local', name: 'This machine' } satisfies HostTarget, ...paired, ...workers] }
@@ -277,15 +277,15 @@ export const makeHostMonitorPlugin = (options: HostMonitorOptions = {}) =>
                 return yield* refuse(
                   input.pid,
                   'not-owned',
-                  `${row.name} (${input.pid}) was not started by maocode`,
-                  'Only processes maocode started can be ended here; use your system monitor for the others.',
+                  `${row.name} (${input.pid}) was not started by NOTREcode`,
+                  'Only processes notrecode started can be ended here; use your system monitor for the others.',
                 )
               if (!row.killable)
                 return yield* refuse(
                   input.pid,
                   'protected',
-                  `${row.owner.label} (${input.pid}) runs maocode itself`,
-                  'Stop maocode with `notre server stop`, or the supervisor with `notre processes shutdown --confirm`.',
+                  `${row.owner.label} (${input.pid}) runs notrecode itself`,
+                  'Stop NOTREcode with `notre server stop`, or the supervisor with `notre processes shutdown --confirm`.',
                 )
               const owner = row.owner
               yield* spawner.spawn(ChildProcess.make('kill', ['-s', 'TERM', String(input.pid)], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })).pipe(

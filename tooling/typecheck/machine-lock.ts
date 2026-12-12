@@ -55,9 +55,9 @@ export class MachineLock {
     const given = env['NOTRECODE_TYPECHECK_LOCK_DIR']
     if (given !== undefined && given !== '') return given
     const cache = env['XDG_CACHE_HOME']
-    if (cache !== undefined && cache !== '') return `${cache}/maocode`
+    if (cache !== undefined && cache !== '') return `${cache}/notrecode`
     const home = env['HOME']
-    return home === undefined || home === '' ? undefined : `${home}/.cache/maocode`
+    return home === undefined || home === '' ? undefined : `${home}/.cache/notrecode`
   }
 
   /** `NOTRECODE_TYPECHECK_LOCK=off` (or `0`): CI and a machine that can afford parallel checkers skip the wait. */

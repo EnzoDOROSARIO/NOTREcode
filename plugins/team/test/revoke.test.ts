@@ -103,7 +103,7 @@ describe('a revoked team grant ends the watches it authorized', () => {
     'a removal ends the removed member’s live watch with a denial',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-revoke-watch-')
+        const world = yield* installations('notrecode-team-revoke-watch-')
         const { resource } = yield* sharedThread(world)
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
         const watching = yield* openWatch(world, resource)
@@ -126,7 +126,7 @@ describe('a revoked team grant ends the watches it authorized', () => {
     'a downgrade to private ends the watch of the thread that left the team',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-revoke-hide-')
+        const world = yield* installations('notrecode-team-revoke-hide-')
         const { thread, resource } = yield* sharedThread(world)
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
         const watching = yield* openWatch(world, resource)
@@ -145,7 +145,7 @@ describe('a revoked team grant ends the watches it authorized', () => {
     'leaving a team revokes every grant the leaving installation issued for it',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-revoke-leave-')
+        const world = yield* installations('notrecode-team-revoke-leave-')
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
         // `b` puts a thread of its own under the team: the grant this installation issues, and the one it must revoke.
         const thread = yield* world.b.kernel.invoke(threadsCreate, { title: 'b plan' }).pipe(as(world.bob))

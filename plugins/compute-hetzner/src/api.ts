@@ -12,7 +12,7 @@ const ErrorBody = Schema.Struct({ error: Schema.Struct({ code: Schema.String, me
 const decodeError = Schema.decodeUnknownOption(Schema.fromJsonString(ErrorBody))
 
 /** The label every server this adapter creates carries: destroy and resumed provisioning find servers by it. */
-export const machineLabel = 'maocode-machine'
+export const machineLabel = 'notrecode-machine'
 
 /** What to do about each Hetzner error code (https://docs.hetzner.cloud/reference/cloud#errors). */
 const hintFor = (code: string, tokenRef: string) => {
@@ -94,7 +94,7 @@ export const makeHetznerApi = (input: {
   const authorized = (request: HttpClientRequest.HttpClientRequest, token: Redacted.Redacted<string>) => HttpClientRequest.bearerToken(request, token)
 
   return {
-    /** Servers carrying `maocode-machine=<machineId>`: at most one in practice. */
+    /** Servers carrying `notrecode-machine=<machineId>`: at most one in practice. */
     findByMachine: (machineId: string) =>
       Effect.map(
         call(

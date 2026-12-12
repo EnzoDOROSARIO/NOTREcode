@@ -33,7 +33,7 @@ describe('compute.microvm.image.build', () => {
           yield* Effect.logInfo('image-build skipped: no mke2fs (set NOTRECODE_MKE2FS_PATH)')
           return
         }
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-image-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-image-' })
         const busybox = path.join(dir, 'busybox')
         const node = path.join(dir, 'node')
         yield* fs.writeFileString(busybox, '#!/bin/sh\necho busybox stand-in\n')
@@ -41,7 +41,7 @@ describe('compute.microvm.image.build', () => {
         yield* fs.chmod(busybox, 0o755)
         yield* fs.chmod(node, 0o755)
         const kernel = yield* makeKernel([microvmComputePlugin({ hosts: [{ name: 'here', transport: 'local', homeRoot: path.join(dir, 'home'), mke2fs }] })])
-        const recipe = { sizeMb: 64, busybox, node, files: [{ path: '/etc/maocode/hello.conf', content: 'region=eu\n' }] }
+        const recipe = { sizeMb: 64, busybox, node, files: [{ path: '/etc/notrecode/hello.conf', content: 'region=eu\n' }] }
 
         const first = yield* kernel.invoke(microvmImageBuild, { recipe })
         assert.deepStrictEqual([first.host, first.cached, first.sizeMb], ['here', false, 64])
@@ -52,7 +52,7 @@ describe('compute.microvm.image.build', () => {
         const rebuilt = yield* kernel.invoke(microvmImageBuild, { recipe, rebuild: true })
         assert.deepStrictEqual([rebuilt.cached, rebuilt.imageSha256], [false, first.imageSha256])
         // Any input change is a new image.
-        const other = yield* kernel.invoke(microvmImageBuild, { recipe: { ...recipe, files: [{ path: '/etc/maocode/hello.conf', content: 'region=us\n' }] } })
+        const other = yield* kernel.invoke(microvmImageBuild, { recipe: { ...recipe, files: [{ path: '/etc/notrecode/hello.conf', content: 'region=us\n' }] } })
         assert.notStrictEqual(other.hash, first.hash)
         // Nothing but the images is left in the cache directory.
         assert.deepStrictEqual((yield* fs.readDirectory(path.join(dir, 'home', 'images'))).sort(), [`${first.hash}.ext4`, `${other.hash}.ext4`].sort())
@@ -64,12 +64,12 @@ describe('compute.microvm.image.build', () => {
               sh(`${Shell.quote(debugfs)} -R ${Shell.quote(`cat ${file}`)} ${Shell.quote(first.path)} 2>/dev/null`, `read ${file}`),
               outcome => outcome.stdout,
             )
-          const init = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'guest', 'maocode-guest-init.sh'))
+          const init = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'guest', 'notrecode-guest-init.sh'))
           assert.strictEqual(yield* cat('/sbin/init'), init)
           assert.strictEqual(yield* cat('/usr/local/bin/notre'), ImageScripts.notreWrapper)
-          assert.strictEqual(yield* cat('/etc/maocode/hello.conf'), 'region=eu\n')
-          assert.strictEqual(yield* cat('/opt/maocode/node'), '#!/bin/sh\necho node stand-in\n')
-          assert.include(yield* cat('/opt/maocode/worker.mjs'), 'worker')
+          assert.strictEqual(yield* cat('/etc/notrecode/hello.conf'), 'region=eu\n')
+          assert.strictEqual(yield* cat('/opt/notrecode/node'), '#!/bin/sh\necho node stand-in\n')
+          assert.include(yield* cat('/opt/notrecode/worker.mjs'), 'worker')
         }
 
         const enabled = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
@@ -79,7 +79,7 @@ describe('compute.microvm.image.build', () => {
           )[0]
           const print = (output: typeof first, input: typeof microvmImageBuild.input.Type) =>
             render === undefined ? '' : (renderOutput({ spec: render, output, input })?.lines ?? []).map(line => line.text).join('\n')
-          const redact = (text: string) => text.replaceAll(dir, '/tmp/maocode-image')
+          const redact = (text: string) => text.replaceAll(dir, '/tmp/notrecode-image')
           yield* fs.writeFileString(
             path.resolve(import.meta.dirname, '..', '..', '..', 'apps', 'cli', 'artifacts', 'compute-microvm-image.txt'),
             redact(

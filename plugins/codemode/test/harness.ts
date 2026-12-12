@@ -133,7 +133,7 @@ export const kernelLayer = (options: { readonly ledger: Ledger; readonly setting
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codemode-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codemode-' })
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })

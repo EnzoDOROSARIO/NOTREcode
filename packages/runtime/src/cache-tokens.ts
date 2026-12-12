@@ -1,4 +1,4 @@
-import type { MaocodeConfig } from './config.ts'
+import type { NotrecodeConfig } from './config.ts'
 import { cacheTokenSources } from '@maocode/cache/settings'
 import { Effect, Redacted } from 'effect'
 import { Secrets } from './secrets.ts'
@@ -21,7 +21,7 @@ export interface CacheTokens {
  * Both tokens for the mounted route, or `undefined` when the cache built-in is off: an installation that does not share
  * results serves no cache route at all, so a client gets the transport's own answer rather than a dead cache endpoint.
  */
-export const cacheTokensOf = (config: MaocodeConfig): Effect.Effect<CacheTokens | undefined, never, Secrets> => {
+export const cacheTokensOf = (config: NotrecodeConfig): Effect.Effect<CacheTokens | undefined, never, Secrets> => {
   const sources = cacheTokenSources(config.plugins.builtin['cache'])
   if (sources === undefined) return Effect.succeed(undefined)
   const resolved = (ref: string | undefined): Effect.Effect<string | undefined, never, Secrets> =>

@@ -238,7 +238,7 @@ describe('a hint names the plugin the manifest records, never a guess', () => {
     cliErrors.printWith({ owners: declared })
     const { failure, hint } = unreadableFor('agent.tools')
     assert.strictEqual(failure.message, 'agent.tools got an answer it could not read')
-    assert.include(hint, 'notre upgrade', 'a built-in plugin is updated with maocode')
+    assert.include(hint, 'notre upgrade', 'a built-in plugin is updated with NOTREcode')
     assert.include(hint, 'agent-loop', 'the plugin the manifest says serves it')
     assert.include(hint, 'notre doctor', 'and the version check stays the fallback')
   })
@@ -266,7 +266,7 @@ describe('a hint names the plugin the manifest records, never a guess', () => {
     cliErrors.printWith({ owners: new Map([['greeter.greet', { plugin: 'greeter', kind: 'installed' as const }]]) })
     const { hint } = unreadableFor('greeter.greet')
     assert.include(hint, 'notre plugins update greeter')
-    assert.notInclude(hint, 'notre upgrade', 'an installed plugin is not maocode’s to update')
+    assert.notInclude(hint, 'notre upgrade', 'an installed plugin is not notrecode’s to update')
   })
 
   /**

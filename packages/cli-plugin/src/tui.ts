@@ -130,7 +130,7 @@ export interface ScreenSpec {
 }
 
 /**
- * A screen a plugin declares in its manifest (`maocode.tui`), with the module that implements it. The declaration is
+ * A screen a plugin declares in its manifest (`notrecode.tui`), with the module that implements it. The declaration is
  * data, so the palette, its `/slash` name and the remote gating never load a plugin's screen code.
  */
 export interface ContributedScreen {

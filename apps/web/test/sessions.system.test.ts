@@ -11,7 +11,7 @@ import { openSession, openSettings, platform, seeAttached, seeText, settingsTab,
  * A login link is redeemed by the page that renders it — `POST /web/login`, same-origin, which is the route the served
  * page calls and the only caller `web.redeem` has (`plugins/web-app/src/route.ts`). The dev entry's Vite page is not
  * that page: it declares its transport through meta tags and has no sign-in route, so a link cannot be redeemed there
- * at all. The same process serves its own build at its transport address (`maocode-server` in the page's meta tags), and
+ * at all. The same process serves its own build at its transport address (`notrecode-server` in the page's meta tags), and
  * that page does the whole product path: it trades the code for a session, keeps the id the redeem answered
  * (`LoginSession`), connects with that token, and the island then marks the row whose id matches. Nothing is seeded: both
  * rows are the two browsers this test opened.
@@ -102,7 +102,7 @@ describe('web: Settings › Signed-in browsers', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-sessions-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-sessions-' })
           const outside = path.join(scratch, 'outside')
           yield* fs.makeDirectory(outside, { recursive: true })
           const outDir = path.join(scratch, 'web')
@@ -115,8 +115,8 @@ describe('web: Settings › Signed-in browsers', () => {
             const page = yield* open(viewport)
             // The dev page declares the transport it was served by; the build that same process serves is where a link
             // is redeemed.
-            const server = yield* meta(page, 'maocode-server')
-            const token = yield* meta(page, 'maocode-token')
+            const server = yield* meta(page, 'notrecode-server')
+            const token = yield* meta(page, 'notrecode-token')
             assert.match(server, /^http:\/\/127\.0\.0\.1:\d+$/u)
             assert.notStrictEqual(token, '')
             const link = yield* mintLink({ server, token })

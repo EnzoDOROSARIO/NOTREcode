@@ -37,13 +37,13 @@ describe('the import-dsh onboarding step', () => {
   })
 
   it.live(
-    'is open while DSH holds an account maocode has not imported, and done once its action ran',
+    'is open while DSH holds an account notrecode has not imported, and done once its action ran',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-import-dsh-step-' }))
+          const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-import-dsh-step-' }))
           const home = path.join(root, 'home')
           const claude = path.join(root, 'claude-work')
           const dsh = path.join(root, 'dsh')
@@ -54,7 +54,7 @@ describe('the import-dsh onboarding step', () => {
             JSON.stringify({ accounts: [{ instanceId: 'claude_work', kind: 'claude', displayName: 'Claude work', enabled: true, homePath: claude }] }),
           )
           const env = {
-            NOTRECODE_HOME: path.join(root, 'maocode'),
+            NOTRECODE_HOME: path.join(root, 'notrecode'),
             HOME: home,
             DSH_HOME: dsh,
             CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
@@ -69,7 +69,7 @@ describe('the import-dsh onboarding step', () => {
           assert.isTrue(step.optional, 'a machine without DSH skips it')
           yield* Effect.gen(function* () {
             const before = yield* invokeJson(step.check.operation, step.check.input ?? {})
-            assert.isFalse(OnboardingEvaluation.isDone(step, before), 'an account DSH holds and maocode does not is a step to do')
+            assert.isFalse(OnboardingEvaluation.isDone(step, before), 'an account DSH holds and notrecode does not is a step to do')
             yield* invokeJson(step.action?.operation ?? '', step.action?.input ?? {})
             const after = yield* invokeJson(step.check.operation, step.check.input ?? {})
             assert.isTrue(OnboardingEvaluation.isDone(step, after), 'once imported, the step is done')
@@ -88,14 +88,14 @@ describe('the import-dsh onboarding step', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-import-dsh-none-' }))
+          const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-import-dsh-none-' }))
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const step = steps().find(each => each.id === 'import-dsh')
           assert.isDefined(step)
           if (step === undefined) return
           const answer = yield* invokeJson(step.check.operation, step.check.input ?? {}).pipe(
-            Effect.provide(installation({ NOTRECODE_HOME: path.join(root, 'maocode'), HOME: home })),
+            Effect.provide(installation({ NOTRECODE_HOME: path.join(root, 'notrecode'), HOME: home })),
           )
           assert.isTrue(OnboardingEvaluation.isDone(step, answer), 'nothing to bring over is a step already done')
         }).pipe(Effect.provide(NodeServices.layer)),

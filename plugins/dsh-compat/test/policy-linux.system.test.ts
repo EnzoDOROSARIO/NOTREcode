@@ -81,7 +81,7 @@ const probe = (options: { readonly prefix: ReadonlyArray<string>; readonly outsi
 const demoNoop = defineOperation({
   id: 'demo.noop',
   kind: 'query',
-  description: 'Stands in for a maocode operation this installation serves beside the imported plugin.',
+  description: 'Stands in for a notrecode operation this installation serves beside the imported plugin.',
   input: Schema.Struct({}),
   output: Schema.String,
 })
@@ -166,7 +166,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
-            const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-policy-home-' }))
+            const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-policy-home-' }))
             const compat = yield* makeKernel([base, dshCompatPlugin({ home, pluginsRoot: dshfiles })])
             // A dry run writes the generated plugin directory the language host starts, without installing anything.
             const imported = yield* compat.invoke(dshImport, { path: `${dshfiles}/policies`, dryRun: true })
@@ -174,7 +174,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('an imported DSH plugin
             assert.strictEqual(imported.report.state, 'active')
             const root = path.join(home, 'dsh-compat', imported.report.pluginId)
             const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))(
-              yield* fs.readFileString(path.join(root, 'maocode.plugin.json')),
+              yield* fs.readFileString(path.join(root, 'notrecode.plugin.json')),
             )
             const languages = yield* makeLanguageHost()
             const spec: LanguagePluginSpec = { id: manifest.id, version: manifest.version, kind: 'stdio', root, entry: manifest.command, grant: noGrant }

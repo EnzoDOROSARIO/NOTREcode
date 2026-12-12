@@ -15,7 +15,7 @@ const skillMd = (description: string, body = 'Instructions.') => `---\nname: ign
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-skills-import-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-skills-import-' })
   const harness = path.join(root, 'harness')
   const installed = path.join(root, 'skills')
   const write = (relative: string, text: string) =>

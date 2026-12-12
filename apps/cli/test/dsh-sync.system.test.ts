@@ -35,7 +35,7 @@ describe.skipIf(!hasDshfiles)('notre dsh sync: an upstream rebuild reaches the i
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-sync-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-sync-' }))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         // A writable upstream: the whole package except `node_modules`, whose resolution is the original's (read-only).

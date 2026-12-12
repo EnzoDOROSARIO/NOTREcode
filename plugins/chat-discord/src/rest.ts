@@ -336,7 +336,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
           return [messages, next === after ? Option.none() : Option.fromUndefinedOr(next)] as const
         }),
       ),
-    /** A public thread in `channelId`, named after the maocode thread: the Discord side of one mirror. */
+    /** A public thread in `channelId`, named after the NOTREcode thread: the Discord side of one mirror. */
     startThread: (input: { readonly channelId: string; readonly name: string; readonly fromMessage?: string | undefined }) =>
       call(
         HttpClientRequest.post(
@@ -423,7 +423,7 @@ export const makeDiscordRest = Effect.fn('discord rest make')(function* (options
     /** Delete one of the bot's own messages. */
     remove: (input: { readonly channelId: string; readonly messageId: string }) =>
       call(HttpClientRequest.delete(`/channels/${input.channelId}/messages/${input.messageId}`), 'delete a Discord message').pipe(Effect.asVoid),
-    /** A thread's new name, after the maocode thread was renamed or the mirror is closed. */
+    /** A thread's new name, after the NOTREcode thread was renamed or the mirror is closed. */
     rename: (input: { readonly channelId: string; readonly name: string }) =>
       call(
         HttpClientRequest.patch(`/channels/${input.channelId}`).pipe(HttpClientRequest.bodyJsonUnsafe({ name: clip(input.name, maxThreadName) })),

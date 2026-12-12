@@ -82,7 +82,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
     yield* run(['init', '--quiet'])
     yield* run([
       '-c',
-      'user.name=maocode CI',
+      'user.name=notrecode CI',
       '-c',
       'user.email=ci@maocode.invalid',
       '-c',

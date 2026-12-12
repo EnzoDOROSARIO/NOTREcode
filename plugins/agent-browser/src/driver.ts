@@ -4,7 +4,7 @@ import { SidecarConsole, SidecarNetwork, SidecarScreenshot, SidecarSnapshot } fr
 import { makeBrowserSupervisor, type BrowserSessionInfo } from './supervisor.ts'
 
 /**
- * The seam a driver implements, in maocode terms: every method is one thread's browser, every failure is a
+ * The seam a driver implements, in NOTREcode terms: every method is one thread's browser, every failure is a
  * `BrowserRefused` that names the next step. A second adapter (Chrome DevTools MCP, agent-browser) implements this and
  * the operations below do not change; today there is one, the Playwright sidecar.
  */

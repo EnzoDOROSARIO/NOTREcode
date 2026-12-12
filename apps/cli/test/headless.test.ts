@@ -364,7 +364,7 @@ describe('notre -p', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.write('spec.md', 'the secret word is maocode\n')
+        yield* dirs.write('spec.md', 'the secret word is notrecode\n')
         const result = yield* runCliIn({
           home: dirs.home,
           project: dirs.project,
@@ -378,7 +378,7 @@ describe('notre -p', () => {
         assert.isTrue(result.success, result.output)
         const summary = decodeResult(result.stdout)
         const shown = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['threads', 'show', summary.threadId, '--json'] })
-        assert.include(shown.stdout, 'the secret word is maocode', 'the mention attached the file content')
+        assert.include(shown.stdout, 'the secret word is notrecode', 'the mention attached the file content')
         assert.include(shown.stdout, `thread=${summary.threadId} run=${summary.runId}`, 'the shell saw the turn context')
       }),
     15_000,

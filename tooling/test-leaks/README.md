@@ -13,7 +13,7 @@ of leak is named instead of accumulating.
    repo's test harnesses made. A process that appeared during the run and names one is a leak whether that home was
    deleted or is still there; one that predates the run is another session's, and one whose files sit in another checkout
    (`/home/…/wt/other/apps/web/src/dev.ts`) is that run's — several agents test in their own worktrees on this machine,
-   and their web dev servers name `maocode-web-…` homes of exactly the shape ours make. A command that names no checkout
+   and their web dev servers name `notrecode-web-…` homes of exactly the shape ours make. A command that names no checkout
    at all stays this run's, because it may well have started here: the scan fails closed, never silent.
 3. It lists the temporary directories that appeared during the run and still exist, and fails on the ones nothing alive
    names that are older than a minute — a parallel run's home is young and has its own processes, so the check never
@@ -42,6 +42,6 @@ The pure parsing and classification live under `TestLeaks` (`leaks.ts`) and are 
 `test/leaks.test.ts` (`leakedOf` with a run-created home, `temporaryHomes`, `homeReport`, `leakReport`). To prove the
 teardown itself fails, add a throwaway test that spawns a detached child with `--home <a temp home you then delete>` (see
 the probe described in the commit that added this check), run `pnpm exec vitest run --project unit <that test>`, and
-confirm the run exits 1 naming the pid. A second throwaway test that creates a `maocode-cli-…` directory, sleeps past the
+confirm the run exits 1 naming the pid. A second throwaway test that creates a `notrecode-cli-…` directory, sleeps past the
 grace period and leaves it proves the directory half the same way. Remove both and stop or delete exactly what they
 created afterwards.

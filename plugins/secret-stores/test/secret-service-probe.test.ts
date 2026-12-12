@@ -20,12 +20,12 @@ const live = (name: string, stderr: string, check: (probe: { readonly state: str
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-tool-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-tool-' })
         const binary = path.join(directory, 'secret-tool')
         yield* fs.writeFileString(binary, ['#!/bin/sh', `printf '%s\\n' '${stderr.replaceAll("'", "'\\''")}' >&2`, 'exit 1', ''].join('\n'))
         yield* fs.chmod(binary, 0o755)
         const backend = yield* secretServiceBackend({
-          namespace: 'maocode-test',
+          namespace: 'notrecode-test',
           binary,
           environment: { DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus' },
         })
@@ -71,7 +71,7 @@ describe('the Secret Service probe', () => {
     'no session bus is unsupported before any binary is started',
     () =>
       Effect.gen(function* () {
-        const backend = yield* secretServiceBackend({ namespace: 'maocode-test', environment: {} })
+        const backend = yield* secretServiceBackend({ namespace: 'notrecode-test', environment: {} })
         const probe = yield* backend.probe
         assert.strictEqual(probe.state, 'unsupported')
         assert.include(probe.location, 'no session bus')

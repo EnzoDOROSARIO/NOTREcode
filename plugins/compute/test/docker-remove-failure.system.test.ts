@@ -38,7 +38,7 @@ const kernelOn = (dir: Scratch, dockerPath: string) =>
 const startInput = {
   provider: 'docker',
   machineId: 'm1',
-  handle: 'maocode-compute-m1',
+  handle: 'notrecode-compute-m1',
   spec: {},
   coordinatorUrl: 'ws://127.0.0.1:7341',
   token: Redacted.make('one-time-token'),
@@ -58,11 +58,11 @@ describe('compute-docker removal outcomes', () => {
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const log = path.join(dir.root, 'docker.log')
-        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('maocode-compute-m1', true)))
+        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('notrecode-compute-m1', true)))
         yield* kernel.invoke(computeAdapterStart, startInput)
         const calls = yield* fs.readFileString(log)
-        assert.include(calls, 'rm --force maocode-compute-m1')
-        assert.include(calls, 'run --detach --name maocode-compute-m1')
+        assert.include(calls, 'rm --force notrecode-compute-m1')
+        assert.include(calls, 'run --detach --name notrecode-compute-m1')
       }),
     ),
   )
@@ -74,9 +74,9 @@ describe('compute-docker removal outcomes', () => {
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const log = path.join(dir.root, 'docker.log')
-        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('maocode-compute-m1', false)))
+        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('notrecode-compute-m1', false)))
         yield* kernel.invoke(computeAdapterStart, startInput)
-        assert.include(yield* fs.readFileString(log), 'run --detach --name maocode-compute-m1')
+        assert.include(yield* fs.readFileString(log), 'run --detach --name notrecode-compute-m1')
       }),
     ),
   )
@@ -93,10 +93,10 @@ describe('compute-docker removal outcomes', () => {
         assert.instanceOf(error, ComputeFailure)
         assert.include(error._tag === 'ComputeFailure' ? error.message : '', 'permission denied')
         assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'docker info')
-        assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'inspect maocode-compute-m1')
+        assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'inspect notrecode-compute-m1')
         const calls = yield* fs.readFileString(log)
         assert.notInclude(calls, 'run')
-        assert.deepStrictEqual(calls.trim().split('\n'), ['rm --force maocode-compute-m1'])
+        assert.deepStrictEqual(calls.trim().split('\n'), ['rm --force notrecode-compute-m1'])
       }),
     ),
   )
@@ -108,7 +108,7 @@ describe('compute-docker removal outcomes', () => {
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         const log = path.join(dir.root, 'docker.log')
-        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('maocode-compute-other', true)))
+        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('notrecode-compute-other', true)))
         const error = yield* Effect.flip(kernel.invoke(computeAdapterStart, startInput))
         assert.strictEqual(error._tag, 'ComputeFailure')
         assert.notInclude(yield* fs.readFileString(log), 'run')
@@ -124,10 +124,10 @@ describe('compute-docker removal outcomes', () => {
         const fs = yield* FileSystem.FileSystem
         const log = path.join(dir.root, 'docker.log')
         const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, daemonRefused))
-        const error = yield* Effect.flip(kernel.invoke(computeAdapterDestroy, { provider: 'docker', machineId: 'm1', handle: 'maocode-compute-m1' }))
+        const error = yield* Effect.flip(kernel.invoke(computeAdapterDestroy, { provider: 'docker', machineId: 'm1', handle: 'notrecode-compute-m1' }))
         assert.strictEqual(error._tag, 'ComputeFailure')
         assert.include(error._tag === 'ComputeFailure' ? error.hint : '', 'docker info')
-        assert.deepStrictEqual((yield* fs.readFileString(log)).trim().split('\n'), ['rm --force maocode-compute-m1'])
+        assert.deepStrictEqual((yield* fs.readFileString(log)).trim().split('\n'), ['rm --force notrecode-compute-m1'])
       }),
     ),
   )
@@ -138,8 +138,8 @@ describe('compute-docker removal outcomes', () => {
         const dir = yield* scratch
         const path = yield* Path.Path
         const log = path.join(dir.root, 'docker.log')
-        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('maocode-compute-m1', true)))
-        yield* kernel.invoke(computeAdapterDestroy, { provider: 'docker', machineId: 'm1', handle: 'maocode-compute-m1' })
+        const kernel = yield* kernelOn(dir, yield* fakeDocker(dir, log, noSuchContainer('notrecode-compute-m1', true)))
+        yield* kernel.invoke(computeAdapterDestroy, { provider: 'docker', machineId: 'm1', handle: 'notrecode-compute-m1' })
       }),
     ),
   )

@@ -173,7 +173,7 @@ const program = Effect.gen(function* () {
         // The prompt is written without a trailing newline, so match the stream's text chunks, not split lines.
         const ready = yield* handle.stderr.pipe(
           Stream.decodeText(),
-          Stream.takeUntil(text => text.includes('notre ›') || text.includes('maocode REPL')),
+          Stream.takeUntil(text => text.includes('notre ›') || text.includes('notrecode REPL')),
           Stream.runDrain,
           Effect.timeoutOption('60 seconds'),
         )

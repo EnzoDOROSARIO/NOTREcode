@@ -31,7 +31,7 @@ interface FileSpec {
   /** Handlers already decoded (the `hooks` setting) instead of a file to read. */
   readonly inline?: HooksFile
   readonly scope: 'installation' | 'project'
-  /** The installation's own `hooks.json` is written by the person who runs maocode: its handlers need no approval. */
+  /** The installation's own `hooks.json` is written by the person who runs notrecode: its handlers need no approval. */
   readonly preapproved: boolean
 }
 
@@ -133,20 +133,20 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       yield* migrate({ plugin: 'external-hooks', migrations })
       const settings = options.settings ?? {}
-      const kinds = new Set(settings.sources ?? ['maocode'])
+      const kinds = new Set(settings.sources ?? ['notrecode'])
       const defaultTimeout = settings.timeoutSeconds ?? 60
       const cwd = options.project ?? options.home
       const trusted = options.project === null ? true : yield* options.projectTrusted ?? Effect.succeed(true)
 
       const files: Array<FileSpec> = []
-      if (kinds.has('maocode')) {
+      if (kinds.has('notrecode')) {
         files.push({ path: path.join(options.home, 'hooks.json'), scope: 'installation', preapproved: true })
         const directory = path.join(options.home, 'hooks')
         const names = (yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []))).filter(name => name.endsWith('.json')).sort()
         for (const name of names) files.push({ path: path.join(directory, name), scope: 'installation', preapproved: false })
       }
       if (options.project !== null) {
-        if (kinds.has('maocode')) files.push({ path: path.join(options.project, '.notrecode', 'hooks.json'), scope: 'project', preapproved: false })
+        if (kinds.has('notrecode')) files.push({ path: path.join(options.project, '.notrecode', 'hooks.json'), scope: 'project', preapproved: false })
         if (kinds.has('claude'))
           for (const name of ['settings.json', 'settings.local.json'])
             files.push({ path: path.join(options.project, '.claude', name), scope: 'project', preapproved: false })
@@ -212,12 +212,12 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
                 listed.push({
                   ...base,
                   status: 'unsupported',
-                  why: `a "${handler.type}" handler runs inside Claude Code (a model or an agent); maocode runs command handlers`,
+                  why: `a "${handler.type}" handler runs inside Claude Code (a model or an agent); notrecode runs command handlers`,
                 })
                 continue
               }
               if (!ClaudeHooks.isHookEvent(event)) {
-                listed.push({ ...base, status: 'unsupported', why: unsupportedEvents[event] ?? `maocode has no ${event} seam` })
+                listed.push({ ...base, status: 'unsupported', why: unsupportedEvents[event] ?? `notrecode has no ${event} seam` })
                 continue
               }
               const approved = file.preapproved || approvedIds.has(id)

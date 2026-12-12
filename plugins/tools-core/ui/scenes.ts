@@ -182,7 +182,7 @@ export default defineScenes({
       label: 'The listing was refused',
       state: 'error',
       viewport: 'desktop',
-      fixtures: [{ operation: 'fs.list', reply: { ok: false, error: 'FsError: the workspace folder is gone: /home/pat/maocode-threads/t1' } }],
+      fixtures: [{ operation: 'fs.list', reply: { ok: false, error: 'FsError: the workspace folder is gone: /home/pat/notrecode-threads/t1' } }],
     },
     {
       id: 'tools-core-files-populated',

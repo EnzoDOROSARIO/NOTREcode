@@ -23,7 +23,7 @@ describe('plugins.asset (D3: declared screenshot files only)', () => {
         const dirs = yield* scratch
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
-        const manifestFile = path.join(source, 'maocode.plugin.json')
+        const manifestFile = path.join(source, 'notrecode.plugin.json')
         const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(PluginManifest))(yield* fs.readFileString(manifestFile))
         yield* fs.writeFileString(
           manifestFile,
@@ -57,7 +57,7 @@ describe('plugins.asset (D3: declared screenshot files only)', () => {
 
             const refusal = (file: string) => Effect.flip(kernel.invoke(pluginsAsset, { id: 'greeter', file }))
             assert.include((yield* refusal('artifacts/secret.png')).message, 'not a screenshot greeter declares')
-            assert.include((yield* refusal('../maocode.plugin.json')).message, 'not a screenshot greeter declares')
+            assert.include((yield* refusal('../notrecode.plugin.json')).message, 'not a screenshot greeter declares')
             assert.include((yield* refusal('artifacts/../artifacts/greeter-desktop-1.png')).message, 'not a screenshot greeter declares')
             assert.include((yield* refusal('artifacts/escape-desktop-1.png')).message, 'outside its package')
           }),

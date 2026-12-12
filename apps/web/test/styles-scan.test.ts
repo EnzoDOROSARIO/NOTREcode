@@ -63,7 +63,7 @@ describe('web styles: the source scan', () => {
               Effect.catch(error => Effect.succeed([`failed: ${String(error)}`])),
             )
           assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
-          assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])
+          assert.deepStrictEqual(yield* pushed('.runtime/home/notrecode.db'), [])
           assert.deepStrictEqual(yield* pushed('src/web/shell/shell-view.ts'), ['\0yumcss:css.css'])
         }).pipe(Effect.scoped),
       // CPU-bound, no timer or watcher to wait on: it boots a Vite dev server, scans every UI source (most of the time)

@@ -7,7 +7,7 @@ screen while keeping the content in view, with the rarely used settings one tap 
 
 ## References
 
-| Element             | Who does it best                                                                                                                                                                           | What maocode did (r43)          | Verdict                                                                          |
+| Element             | Who does it best                                                                                                                                                                           | What notrecode did (r43)        | Verdict                                                                          |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- | -------------------------------------------------------------------------------- |
 | Transport           | YouTube mobile and the iOS player: bare icons (previous, play/pause, next), the time as text (`0:48 / 6:44`)                                                                               | bordered words `‹ Play ›`       | copy: icon buttons, 44 px targets, `12:04 · 3/18` (clock and step)               |
 | Settings entry      | YouTube's gear                                                                                                                                                                             | a gear-in-a-box                 | copy: a bare gear                                                                |

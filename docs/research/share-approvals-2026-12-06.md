@@ -3,7 +3,7 @@
 Owner round 38, items 1–3: the Share dialog "really sucks", the approval card is ugly (and has more issues than the long
 temp path), and a shared thread needs permission modes. Process: `replicate-best` and `ask-rephrased` (round 1 neutral,
 round 2 with the default), then `ask-council` on the final Share design. This agent could not start subagents (depth
-limit), so both rounds and the council request went to the maocode lead (`session-bec16f09…`, correlation
+limit), so both rounds and the council request went to the NOTREcode lead (`session-bec16f09…`, correlation
 `r38-share-approval-r1` / `-r2`), as the brief allows.
 
 ## 1. What was wrong (private notes, never sent)
@@ -54,19 +54,19 @@ Marked _(recall)_ where the anatomy comes from memory of the product rather than
 
 ## 4. Element table
 
-| Element                      | Best at it            | maocode before                  | Verdict                                                                                                             |
-| ---------------------------- | --------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Invite where you share       | Docs, Figma, Notion   | a separate Invite panel         | **Copy**: name + role + Invite on the sheet's first row; the minted link appears inline with Copy (Loom).           |
-| Role changed in place        | Docs                  | read-only role text             | **Copy**: a role select per row; "Remove access" is its last option (Docs).                                         |
-| Link state                   | Docs "General access" | mixed into "Guests and links"   | **Adapt**: one "Anyone with the link" row: role · joined of max · expires in; Create link / Revoke.                 |
-| Who approves others' changes | none of them          | nothing                         | **Build** (D48): a select in the sheet, three choices in plain words.                                               |
-| Action-first approval title  | Claude Code           | "Allow **Fs write**?"           | **Copy**: verb + target ("Write notes.txt", "Run `pnpm test`").                                                     |
-| Diff / command preview       | Claude Code, Codex    | `path notes.txt · content plan` | **Copy**: `+`/`-` lines for writes and edits, `$ command` for shell, folded after 8 lines.                          |
-| Where, short                 | VS Code breadcrumbs   | 90-character temp path          | **Adapt**: `…/maocode-multiplayer-composer-mhNLut/outside`: the last two segments, full path in the title tooltip.  |
-| Risk at a glance             | Cursor allowlist      | nothing                         | **Adapt**: one quiet tag: "Outside the project", "Runs a command", "Network" — none for an in-project edit.         |
-| Remember                     | Claude Code, Codex    | nothing                         | **Copy** (D49): "Allow for this thread" next to "Allow once".                                                       |
-| Keys                         | Claude Code, Cursor   | none                            | **Copy**: ⌘/Ctrl+Enter allows once, Esc-free (Esc closes other things): the buttons carry the keys in their titles. |
-| Reject with a reason         | Claude Code, Codex    | reject only                     | **Skip for now**: the composer is right below; recorded in plans/31-deferred.md.                                    |
+| Element                      | Best at it            | notrecode before                | Verdict                                                                                                              |
+| ---------------------------- | --------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Invite where you share       | Docs, Figma, Notion   | a separate Invite panel         | **Copy**: name + role + Invite on the sheet's first row; the minted link appears inline with Copy (Loom).            |
+| Role changed in place        | Docs                  | read-only role text             | **Copy**: a role select per row; "Remove access" is its last option (Docs).                                          |
+| Link state                   | Docs "General access" | mixed into "Guests and links"   | **Adapt**: one "Anyone with the link" row: role · joined of max · expires in; Create link / Revoke.                  |
+| Who approves others' changes | none of them          | nothing                         | **Build** (D48): a select in the sheet, three choices in plain words.                                                |
+| Action-first approval title  | Claude Code           | "Allow **Fs write**?"           | **Copy**: verb + target ("Write notes.txt", "Run `pnpm test`").                                                      |
+| Diff / command preview       | Claude Code, Codex    | `path notes.txt · content plan` | **Copy**: `+`/`-` lines for writes and edits, `$ command` for shell, folded after 8 lines.                           |
+| Where, short                 | VS Code breadcrumbs   | 90-character temp path          | **Adapt**: `…/notrecode-multiplayer-composer-mhNLut/outside`: the last two segments, full path in the title tooltip. |
+| Risk at a glance             | Cursor allowlist      | nothing                         | **Adapt**: one quiet tag: "Outside the project", "Runs a command", "Network" — none for an in-project edit.          |
+| Remember                     | Claude Code, Codex    | nothing                         | **Copy** (D49): "Allow for this thread" next to "Allow once".                                                        |
+| Keys                         | Claude Code, Cursor   | none                            | **Copy**: ⌘/Ctrl+Enter allows once, Esc-free (Esc closes other things): the buttons carry the keys in their titles.  |
+| Reject with a reason         | Claude Code, Codex    | reject only                     | **Skip for now**: the composer is right below; recorded in plans/31-deferred.md.                                     |
 
 ## 5. Default design (round 2, sent)
 
@@ -91,7 +91,7 @@ thread · **Allow once** (⌘⏎).
 
 ## 6. Round 1 answers
 
-None arrived from the maocode lead (`session-bec16f09…`, idle) during the session: round 1 (`r38-share-approval-r1`,
+None arrived from the NOTREcode lead (`session-bec16f09…`, idle) during the session: round 1 (`r38-share-approval-r1`,
 12:12) and round 2 with the default plus a council request (`r38-share-approval-r2`, 12:33) both sit in its inbox. This is
 recorded as missing, not as agreement (golden rule 19). The web-ux lead steered the Share layout mid-session (§7).
 
@@ -113,7 +113,7 @@ prefix allow-list) in [plans/31-deferred.md](../../plans/31-deferred.md).
 
 ## 9. Side by side
 
-| Reference                  | maocode before (r38-img1, r38-img2)                          | maocode now                                                                                               |
+| Reference                  | notrecode before (r38-img1, r38-img2)                        | notrecode now                                                                                             |
 | -------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
 | Docs / Figma share         | owner, "Guests and links", red Remove, Invite people → panel | `apps/web/artifacts/scene-invites-populated-1280-dark.png`, `scene-invites-phone-390-dark.png`            |
 | Claude Code / Codex prompt | "Allow **Fs write**?", temp path, key-values                 | `apps/web/artifacts/multiplayer-approval-desktop-03-bound.png`, `multiplayer-approval-phone-01-asked.png` |
@@ -125,17 +125,17 @@ call id), it reads "Write a file" with the answers; a link code cannot be shown 
 
 ## 10. Council
 
-Not convened: this agent could not start subagents, and the council request to the maocode lead got no answer in the
+Not convened: this agent could not start subagents, and the council request to the NOTREcode lead got no answer in the
 session. The Share design should get one before it is called final; the request (`r38-share-approval-r2`) has the whole
 default.
 
 ## 11. Round 40: presence and follow (2026-12-06, afternoon)
 
 The owner on the "2 watching" pill and the "Following Bea · Stop" toast (r40-img3, r40-img4): good idea, ugly and
-impractical. Round 1 went to the maocode lead (`r40-presence-follow-r1`, neutral: see who is here and where, follow one,
+impractical. Round 1 went to the NOTREcode lead (`r40-presence-follow-r1`, neutral: see who is here and where, follow one,
 stop and know you stopped); no answer came in the session, recorded as missing. References, checked today:
 
-| Element              | Best at it                                                                                                                                                                                                                                             | maocode before                 | Verdict                                                                   |
+| Element              | Best at it                                                                                                                                                                                                                                             | notrecode before               | Verdict                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------- |
 | Who is here          | Figma, Zed title bar, Google Docs: an avatar stack in each person's colour                                                                                                                                                                             | "2 watching" pill + initials   | **Copy**: avatars only, colours from profiles, list behind a chevron      |
 | Start following      | Zed ("click on their avatar", [docs](https://zed.dev/docs/collaboration/channels)), Google Docs (avatar → their cursor)                                                                                                                                | a row in a popover list        | **Copy**: a press on the avatar; the list's rows too                      |

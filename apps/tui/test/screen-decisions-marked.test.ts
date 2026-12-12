@@ -19,7 +19,7 @@ import { scratchHome } from './harness.ts'
  * `tui.screen.act` refuses a key that carries `confirm: true` or the screen's own `human: true` mark, and nothing else:
  * a key one of those misses runs from a paired agent's call as the person, because the press lands on the person's TUI
  * connection and the server's guard sees a human caller. So the mark has to be on the declaration, and this guard is
- * what keeps it there: every registered screen — the shell’s and every plugin’s `maocode.tui` row — is loaded and
+ * what keeps it there: every registered screen — the shell’s and every plugin’s `notrecode.tui` row — is loaded and
  * every action that runs a decision has to be marked. `/budgets` `u` is the case that showed the hole: it resumes the
  * runs a spent budget holds in one press, and the server's `budgets.resume` guard only ever sees the press' caller.
  */

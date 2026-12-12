@@ -30,7 +30,7 @@ import { ToolkitFilter } from './filter.ts'
  * back; only the tool set itself is required, because without an agent loop there is no agent to describe.
  */
 
-/** The fields every maocode error carries, read once at this boundary: a failure becomes a sentence and a next step. */
+/** The fields every notrecode error carries, read once at this boundary: a failure becomes a sentence and a next step. */
 const Explained = Schema.Struct({ message: Schema.String, hint: Schema.optionalKey(Schema.String) })
 
 const Tagged = Schema.Struct({ _tag: Schema.String })

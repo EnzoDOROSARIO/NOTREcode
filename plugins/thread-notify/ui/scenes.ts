@@ -12,7 +12,7 @@ const at = 1_796_490_000_000
 const hour = 3_600_000
 
 const threads = [
-  { id: 'th-lead', title: 'Lead — maocode roadmap' },
+  { id: 'th-lead', title: 'Lead — notrecode roadmap' },
   { id: 'th-dweb', title: 'dogfood d-web: what colour is the focus ring' },
   { id: 'th-phone', title: 'dogfood d-phone: the composer on a 390 px screen' },
   { id: 'th-login', title: 'Fix the flaky login test' },
@@ -23,7 +23,7 @@ const threads = [
 const asThread = (thread: { readonly id: string; readonly title: string }, index: number) => ({
   id: thread.id,
   title: thread.title,
-  project: '/Users/me/dev/maocode',
+  project: '/Users/me/dev/notrecode',
   createdBy: { id: 'owner', kind: 'human' as const, installation: null },
   createdAt: at - (index + 2) * hour,
   updatedAt: at - index * 600_000,

@@ -22,7 +22,7 @@ Artifacts: [artifacts/account-switch-context-2026-12-11/](artifacts/account-swit
 | Letta _(recall)_       | Small memory blocks always in the prompt, the rest in recall storage behind search tools.                                                                                                                                                                       | seats Opus, Sol, Flash                                                                                                                              |
 | Claude Code `/compact` | A tested summary shape: intent, decisions, files, errors, pending tasks, current work, next step.                                                                                                                                                               | seats Opus, Flash                                                                                                                                   |
 
-maocode already had t3code's builder in `plugins/handoff/src/brief.ts` (for an explicit `threads.handoff`), but a turn that
+notrecode already had t3code's builder in `plugins/handoff/src/brief.ts` (for an explicit `threads.handoff`), but a turn that
 started a fresh CLI session never used anything like it.
 
 ## 2. Outside answers (ask-rephrased)
@@ -46,12 +46,12 @@ Declined, with the reason:
 
 1. A rolling checkpoint the agent writes every turn: all three seats dropped it themselves (it costs tokens every turn
    and goes stale).
-2. Window exhaustion as a switch cause: Claude Code and Codex compact inside their own session; maocode does not move a
+2. Window exhaustion as a switch cause: Claude Code and Codex compact inside their own session; notrecode does not move a
    thread to another account for size. A turn that ever does gets the brief, since any fresh session does.
 3. Carrying to a profile on a worker (Opus): the copy would cross machines; such a turn gets the brief instead.
 4. Grouping accounts that may share transcripts (Opus): every account of an installation is its owner's.
 
-## 3. What maocode does now
+## 3. What notrecode does now
 
 1. **Quotes reach the CLI.** A person's message is read with its quotes (`Quotes.prompt`), as the agent loop reads it.
 2. **Carry first.** A turn leased to another account asks `agent.external.session.carry`; ai-accounts copies a Claude
@@ -74,7 +74,7 @@ its usage limit until 22:27, so the round has two providers.
 | Seat           | Round 1 | Folded in                                                                                                                                 |
 | -------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Claude Opus    | 6/10    | session id checked before it names a file; prefix test instead of mtimes; todos and file mode carried; lost-session fallback; linear clip |
-| DeepSeek Flash | 7/10    | exclusive cursor given ready; CLI command when the session has no maocode tools; steered messages kept; other authors named               |
+| DeepSeek Flash | 7/10    | exclusive cursor given ready; CLI command when the session has no notrecode tools; steered messages kept; other authors named             |
 | GPT Sol        | failed  | usage limit                                                                                                                               |
 
 Declined: asking before a transcript moves between accounts (Flash): every account here is the owner's, and the owner

@@ -86,8 +86,8 @@ describe('web: the watching chip', () => {
             // real tap lands on Branches; the chip's own handler still opens its list, which is what this proves here.
             // A finding for the shell's header (thread-panel.ts), not fixed from this chunk.
             yield* Effect.promise(() => (viewport.touch ? first.locator('#presence-chip').dispatchEvent('click') : first.locator('#presence-chip').click()))
-            // D47: the run is named by its agent (the default one is `maocode`), never "Agent".
-            yield* seeText(first, 'ul[aria-label="Watching this thread"]', 'maocode')
+            // D47: the run is named by its agent (the default one is `notrecode`), never "Agent".
+            yield* seeText(first, 'ul[aria-label="Watching this thread"]', 'notrecode')
             yield* paths.shoot(first, `presence-${viewport.name}-02-watching.png`)
 
             yield* Effect.promise(() => first.getByRole('button', { name: 'Allow once', exact: true }).click())

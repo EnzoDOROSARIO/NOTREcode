@@ -28,7 +28,7 @@ const binding = 'b_discord_7_general'
 const thread = 'thread-1'
 const participant = 'ana@laptop'
 
-/** A link one person proved: the code was announced in maocode, then sent to the bot in a DM. */
+/** A link one person proved: the code was announced in NOTREcode, then sent to the bot in a DM. */
 const link = (over: Partial<ChatLink> = {}): ChatLink => ({
   participant,
   actor: discord,
@@ -66,7 +66,7 @@ const refused = (decision: Admission): Refused => {
   return decision
 }
 
-describe('a chat actor is not a maocode principal', () => {
+describe('a chat actor is not a notrecode principal', () => {
   it('names the author of an inbound message by platform and user id, never by nickname', () => {
     assert.strictEqual(ChatIdentity.ref(discord), 'chat:discord:42')
     assert.strictEqual(ChatIdentity.ref({ ...discord, user: 'ana' }), 'chat:discord:ana')

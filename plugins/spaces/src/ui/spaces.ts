@@ -300,7 +300,7 @@ export class LoadTree extends Command.Service<LoadTree>()('spaces-island/LoadTre
  * in its own meta tag, and a plugin's bytes are never on the page's origin (a dev page is served by Vite).
  */
 const servedUrl = (path: string): string => {
-  const origin = typeof document === 'undefined' ? '' : (document.querySelector('meta[name="maocode-server"]')?.getAttribute('content') ?? '')
+  const origin = typeof document === 'undefined' ? '' : (document.querySelector('meta[name="notrecode-server"]')?.getAttribute('content') ?? '')
   if (origin === '') return path
   try {
     return new URL(path, origin).href

@@ -127,7 +127,7 @@ describe('web: who must approve in a shared thread', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-share-permissions-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-share-permissions-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           const scriptFile = path.join(scratch, 'turns.json')

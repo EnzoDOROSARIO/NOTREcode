@@ -23,7 +23,7 @@ const locked =
   'Unlock the login keyring (it unlocks with your desktop session). On a headless machine, start a session bus first: `dbus-run-session -- gnome-keyring-daemon --unlock`. Or use the plain file backend: `notre config set secret-stores.writeTo file`.'
 
 export interface SecretServiceOptions {
-  /** The Secret Service service name: `maocode` for `~/.notrecode`, `maocode-<hash>` for any other home. */
+  /** The Secret Service service name: `notrecode` for `~/.notrecode`, `notrecode-<hash>` for any other home. */
   readonly namespace: string
   /** Overrides `secret-tool`, for a test that pins its own binary. */
   readonly binary?: string | undefined
@@ -113,7 +113,7 @@ export const secretServiceBackend = (
           const binary = yield* located
           const answer = yield* run(spawner, binary, {
             backend: 'secret-service',
-            args: ['store', `--label=maocode ${input.alias}`, service, options.namespace, account, input.alias],
+            args: ['store', `--label=notrecode ${input.alias}`, service, options.namespace, account, input.alias],
             stdin: { value: input.value, newline: false },
             next: locked,
           })

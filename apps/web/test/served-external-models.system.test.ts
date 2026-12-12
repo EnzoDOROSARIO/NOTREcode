@@ -92,7 +92,7 @@ const served = <A, E>(use: (installed: Served) => Effect.Effect<A, E, Kernel | F
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-external-models-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-external-models-' })
     const home = path.join(root, 'home')
     const workspace = path.join(root, 'workspace')
     const record = path.join(root, 'catalog-starts')

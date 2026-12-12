@@ -24,7 +24,7 @@ const installRelay = (dirs: Scratch, relay: { readonly wsUrl: string }) =>
     const settings = [
       ['relay.enabled', 'true'],
       ['relay.url', relay.wsUrl],
-      ['relay.appUrl', 'https://app.maocode.test/'],
+      ['relay.appUrl', 'https://app.notrecode.test/'],
     ] as const
     for (const [key, value] of settings) {
       const result = yield* settle(dirs.home, dirs.project, ['config', 'set', key, value])

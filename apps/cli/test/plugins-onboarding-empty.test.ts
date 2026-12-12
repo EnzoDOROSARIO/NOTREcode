@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 const files = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'trophy',
     name: 'Trophy',
     description: 'Counts achievements.',

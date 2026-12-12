@@ -176,7 +176,7 @@ describe('a bounded team feed', () => {
     'one wedged teammate is one problem, with the rows of the teammates that answered',
     () =>
       Effect.gen(function* () {
-        const world = yield* hungTeammate('maocode-team-hung-')
+        const world = yield* hungTeammate('notrecode-team-hung-')
         const feed = yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
 
         assert.deepStrictEqual(

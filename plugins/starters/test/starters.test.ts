@@ -27,7 +27,7 @@ const facts = (overrides: Partial<ProjectFacts> = {}): ProjectFacts => ({
 const project = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-starters-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-starters-' })
   yield* fs.makeDirectory(path.join(root, 'src'), { recursive: true })
   yield* fs.makeDirectory(path.join(root, 'node_modules', 'left-pad'), { recursive: true })
   yield* fs.makeDirectory(path.join(root, 'dist'), { recursive: true })
@@ -131,7 +131,7 @@ describe('the starter tasks of a project', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-starters-missing-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-starters-missing-' })
         const failure = yield* Effect.result(readFacts({ fs, path, root: path.join(root, 'gone') }))
         assert.strictEqual(failure._tag, 'Failure')
         if (failure._tag === 'Failure') {

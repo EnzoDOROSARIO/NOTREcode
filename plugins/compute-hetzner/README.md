@@ -8,7 +8,7 @@ the server. Answers the cloud-VM part of `MUST` L8 ([plans/14-gap-audit.md](../.
 
 | Adapter step | What happens                                                                                                                                                                                                                            |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create`     | Lists the project's servers labelled `maocode-machine==<id>`: proves the token and the API answer before the durable run journals a machine. No server yet, nothing billed.                                                             |
+| `create`     | Lists the project's servers labelled `notrecode-machine==<id>`: proves the token and the API answer before the durable run journals a machine. No server yet, nothing billed.                                                           |
 | `start`      | Deletes any server of an earlier attempt (its token is spent), creates `<id>-<time>` (`serverType`, `spec.region` or `location`, `spec.image` or `image`) with the cloud-init user data, and polls `GET /servers/{id}` until `running`. |
 | `destroy`    | Deletes every server labelled with the machine id. A 404 counts as deleted, and no server left is success: safe to repeat, and it cleans up a server whose create answer was lost.                                                      |
 

@@ -8,7 +8,7 @@ import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
  * and writes nothing, so a cache hit reports the same verdict the run would have.
  *
  * The key is a content hash, never a timestamp: a changed input always reruns the gate. The cache lives under
- * `node_modules/.cache/maocode-gates` (never committed, `NOTRECODE_GATE_CACHE_DIR` points it elsewhere and the tests use a
+ * `node_modules/.cache/notrecode-gates` (never committed, `NOTRECODE_GATE_CACHE_DIR` points it elsewhere and the tests use a
  * temporary directory), and `--no-cache` forces the run.
  */
 
@@ -128,7 +128,7 @@ const directoryOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const env = yield* (yield* Host).env
   const given = env['NOTRECODE_GATE_CACHE_DIR']
-  return given === undefined || given === '' ? path.join('node_modules', '.cache', 'maocode-gates') : given
+  return given === undefined || given === '' ? path.join('node_modules', '.cache', 'notrecode-gates') : given
 })
 
 const entryPath = (scope: GateScope) =>

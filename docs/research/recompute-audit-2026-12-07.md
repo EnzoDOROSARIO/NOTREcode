@@ -1,6 +1,6 @@
 # Recompute audit, 2026-12-07
 
-Question (owner): what do we recompute on every call that we could cache, and where does maocode spend too much time?
+Question (owner): what do we recompute on every call that we could cache, and where does notrecode spend too much time?
 
 ## How it was measured
 

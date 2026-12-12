@@ -171,7 +171,7 @@ const privateKeyOf = (pair: KeyAgreement.KeyPair<KeyAgreement.X25519>) => KeyAgr
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-provision-copy-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-provision-copy-' })
   const home = (name: string) => ({
     database: path.join(root, `${name}.db`),
     profiles: path.join(root, `profiles-${name}`),
@@ -294,7 +294,7 @@ describe('accounts.provision over the federation peer channel', () => {
             // The carrier speaks through the kernel that now exists, like a plugin's own `KernelHandle` does.
             yield* Deferred.succeed(handle, source.kernel)
             yield* grantCopy({ target, caller: source, resource })
-            // The target's public half is registered with the sender, as opening maocode once there does.
+            // The target's public half is registered with the sender, as opening notrecode once there does.
             yield* source.kernel.invoke(dropKeysRegister, { key: yield* publicKeyOf(targetKeys) }).pipe(withInvocation(as(target.did)))
 
             yield* source.kernel

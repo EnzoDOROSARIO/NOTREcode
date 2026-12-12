@@ -12,7 +12,7 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
    with activity in the last 5 minutes is read every 2 s; each empty read after that doubles the delay up to 60 s. Idle places share one
    one-minute grid and are read early when an alarm fires anyway, so ten idle channels cost one alarm a minute. A 429
    or an empty bucket reschedules the place, never sleeps.
-3. **The owner's maocode server dials out** to the object: a hibernatable WebSocket (`/relay/socket`, first frame
+3. **The owner's NOTREcode server dials out** to the object: a hibernatable WebSocket (`/relay/socket`, first frame
    `Hello` with the relay token) pushes each event as the alarm queues it; `GET /relay/events` + `POST /relay` is the
    HTTP pull for hosts that cannot hold a socket. Events are acked after the server handled them and replayed otherwise.
 
@@ -37,7 +37,7 @@ chat-discord's.
 
 ## Deploy (the owner)
 
-Deployed 2026-12-06 with [Alchemy](https://alchemy.run) to `https://maocode-chat-bridge.astahmer.workers.dev`.
+Deployed 2026-12-06 with [Alchemy](https://alchemy.run) to `https://notrecode-chat-bridge.astahmer.workers.dev`.
 `alchemy.run.ts` declares the Worker, the `ChatBridgeObject` Durable Object namespace (SQLite; Alchemy ships the
 `new_sqlite_classes` migration) and the bindings. Alchemy keeps its state in the Cloudflare account
 (`Cloudflare.state()`), so nothing lands in the repository; `wrangler.jsonc` is only the local workerd config the system
@@ -54,23 +54,23 @@ come from the environment at deploy time and are bound as `secret_text`:
    `notre secrets set CHAT_BRIDGE_RELAY_TOKEN` on this Mac and on notre-live (stdin or the masked prompt), which is what
    `chat-bridge.relayToken` reads.
 
-On macOS, where `notre secrets` keeps both in the keychain (service `maocode`), from `packages/chat-bridge-worker`:
+On macOS, where `notre secrets` keeps both in the keychain (service `notrecode`), from `packages/chat-bridge-worker`:
 
 ```sh
-export DISCORD_BOT_TOKEN="$(security find-generic-password -s maocode -a DISCORD_BOT_TOKEN -w)"
-export RELAY_TOKEN="$(security find-generic-password -s maocode -a CHAT_BRIDGE_RELAY_TOKEN -w)"
+export DISCORD_BOT_TOKEN="$(security find-generic-password -s notrecode -a DISCORD_BOT_TOKEN -w)"
+export RELAY_TOKEN="$(security find-generic-password -s notrecode -a CHAT_BRIDGE_RELAY_TOKEN -w)"
 app="$(curl -s -H "Authorization: Bot $DISCORD_BOT_TOKEN" https://discord.com/api/v10/applications/@me)"
 export DISCORD_PUBLIC_KEY="$(printf '%s' "$app" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).verify_key))')"
 export DISCORD_APPLICATION_ID="$(printf '%s' "$app" | node -e 'process.stdin.on("data",d=>console.log(JSON.parse(d).id))')"
 
 node --run plan            # alchemy plan --stage prod: the Worker, the namespace and 8 bindings
-node --run deploy -- --yes # prints { url: 'https://maocode-chat-bridge.<account>.workers.dev' }
+node --run deploy -- --yes # prints { url: 'https://notrecode-chat-bridge.<account>.workers.dev' }
 ```
 
 Check it:
 
-1. `curl https://maocode-chat-bridge.astahmer.workers.dev/health` → `{"ok":true}`.
-2. `curl -H "Authorization: Bearer $RELAY_TOKEN" https://maocode-chat-bridge.astahmer.workers.dev/relay/status` →
+1. `curl https://notrecode-chat-bridge.astahmer.workers.dev/health` → `{"ok":true}`.
+2. `curl -H "Authorization: Bearer $RELAY_TOKEN" https://notrecode-chat-bridge.astahmer.workers.dev/relay/status` →
    `configured.botToken: true`, `applicationId: true`, no places, `servers: 0` until notre-live dials it.
 3. Discord accepts the endpoint: `PATCH /applications/@me` with
    `{"interactions_endpoint_url": "<url>/discord/interactions"}` answers 200 only after the Worker answered Discord's
@@ -81,43 +81,43 @@ Check it:
 
 Developer Portal › Bot: keep **Message Content Intent** on (REST history returns empty `content` without it). The bot
 needs View Channel and Read Message History in every watched channel and thread. Watch costs in the Cloudflare
-dashboard › Workers & Pages › maocode-chat-bridge › Metrics and the Durable Objects analytics: requests, duration (GB-s)
+dashboard › Workers & Pages › notrecode-chat-bridge › Metrics and the Durable Objects analytics: requests, duration (GB-s)
 and rows written per day against the table linked above.
 
 Remove it: clear the Interactions Endpoint URL (below), then `pnpm exec alchemy destroy --stage prod --yes alchemy.run.ts`.
 
 ## Switch notre-live to the relay (the owner)
 
-`chat-bridge.transport` picks how a maocode server hears Discord: `gateway` (default) holds Discord's Gateway itself,
+`chat-bridge.transport` picks how a NOTREcode server hears Discord: `gateway` (default) holds Discord's Gateway itself,
 `relay` dials out to this Worker. Posting, thread creation, history catch-up and the single-listener lock still use
 Discord's REST API from notre-live with `secret:DISCORD_BOT_TOKEN`, so keep that token there. While the Interactions
 Endpoint URL is set, Discord sends slash commands only to the Worker, never over the Gateway: that is why the URL is
 empty until notre-live is on the relay. `CHAT_BRIDGE_RELAY_TOKEN` is already stored on notre-live (2026-12-06). On notre-live
 (`ssh cachyos`, `cd ~/.notrecode`, `NOTRECODE_HOME=~/.notrecode`):
 
-1. `notre config set chat-bridge.relayUrl https://maocode-chat-bridge.astahmer.workers.dev`
-2. `notre config set chat-bridge.transport relay`, then `systemctl --user restart maocode-serve`.
+1. `notre config set chat-bridge.relayUrl https://notrecode-chat-bridge.astahmer.workers.dev`
+2. `notre config set chat-bridge.transport relay`, then `systemctl --user restart notrecode-serve`.
 3. `notre chat-bridge status` → `discord: ready`. `curl -H "Authorization: Bearer $RELAY_TOKEN" <worker>/relay/status`
    → `servers: 1`, and `places` lists the configured channel, every mirrored thread and every added channel.
 4. Set the Interactions Endpoint URL, from this Mac (Discord sends a signed PING and saves only on the Worker's PONG):
 
    ```sh
    curl -X PATCH https://discord.com/api/v10/applications/@me \
-     -H "Authorization: Bot $(security find-generic-password -s maocode -a DISCORD_BOT_TOKEN -w)" \
+     -H "Authorization: Bot $(security find-generic-password -s notrecode -a DISCORD_BOT_TOKEN -w)" \
      -H 'content-type: application/json' \
-     -d '{"interactions_endpoint_url":"https://maocode-chat-bridge.astahmer.workers.dev/discord/interactions"}'
+     -d '{"interactions_endpoint_url":"https://notrecode-chat-bridge.astahmer.workers.dev/discord/interactions"}'
    ```
 
    (or Developer Portal › General Information › Interactions Endpoint URL › Save). Commands sent between steps 2 and 4
    reach nobody: Discord still sent them over the Gateway nobody holds.
 
-5. Reply in a mirrored thread: the message reaches maocode within about 2 s while the thread is active (60 s after a
+5. Reply in a mirrored thread: the message reaches notrecode within about 2 s while the thread is active (60 s after a
    long silence); `/model` answers at once.
 
 What changes: only one server consumes the relay, through the same lock message as the Gateway listener (a second
 server, in either transport, reports `standby` and `notre chat-bridge takeover` moves it). The server dials
 `wss://<worker>/relay/socket`; when that socket cannot get through (a proxy refusing WebSockets) it pulls
-`GET /relay/events` every 2 s and tries the socket again every 5 minutes. Each event is acked only after maocode handled
+`GET /relay/events` every 2 s and tries the socket again every 5 minutes. Each event is acked only after notrecode handled
 it, so a restart replays what was not. A wrong relay token stops the listener with `refused` and the repair in
 `notre chat-bridge status`. A mirror removed while the server runs is still read until the next reconnect or new mirror.
 
@@ -125,7 +125,7 @@ Roll back, in this order:
 
 1. Clear the endpoint, so slash commands go back to the Gateway: the `curl -X PATCH` above with
    `-d '{"interactions_endpoint_url":null}'`.
-2. On notre-live: `notre config set chat-bridge.transport gateway`, then `systemctl --user restart maocode-serve`.
+2. On notre-live: `notre config set chat-bridge.transport gateway`, then `systemctl --user restart notrecode-serve`.
 
 Tuning: `POLL_ACTIVE_MS` (≥ 1000; 1000 is affordable on the $5 plan), `POLL_IDLE_MS`, `POLL_ACTIVE_WINDOW_MS` are read
 from the environment at deploy time (defaults 2000, 60000, 300000); `POLL_MAX_PER_TICK` (≤ 45; Workers Free allows 50

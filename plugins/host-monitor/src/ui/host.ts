@@ -28,9 +28,9 @@ import { HostFormat } from './format.ts'
 
 /**
  * The Host panel (owner round 28 item 6; `docs/research/host-performance-2026-12-05.md`). Stats' and btop's summary on
- * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what maocode causes on the
+ * top — CPU, Memory, Load, Disk and Network, each a current value over its history — then what notrecode causes on the
  * machine, one row per owner, then htop's and Activity Monitor's process table: sortable columns, one filter field, a
- * maocode / All scope, and End on the rows maocode owns, asked once on the row as btop does. It polls every two
+ * notrecode / All scope, and End on the rows notrecode owns, asked once on the row as btop does. It polls every two
  * seconds while open and not paused; the history is the server's, so a reopened panel keeps its charts.
  *
  * Grafana's instance picker and Netdata's node filter put the machine in the header: this one, the paired hosts
@@ -40,7 +40,7 @@ import { HostFormat } from './format.ts'
 
 const pollEvery = '2 seconds'
 const rowLimit = 200
-/** Owners listed under "maocode on this machine"; the table's filter reaches the rest. */
+/** Owners listed under "NOTREcode on this machine"; the table's filter reaches the rest. */
 const ownerRows = 20
 
 /** The machine the panel reads, as the URL names it: '' this one, a paired host's resource, or `worker:<id>`. */
@@ -128,7 +128,7 @@ export class LoadTargets extends Command.Service<LoadTargets>()('host-monitor/Lo
   )
 }
 
-/** `host.kill`: the server checks the owner again and refuses anything maocode did not start. */
+/** `host.kill`: the server checks the owner again and refuses anything notrecode did not start. */
 export class EndProcess extends Command.Service<EndProcess>()('host-monitor/EndProcess', {
   args: { pid: Schema.Int },
   success: HostMessage,
@@ -188,11 +188,11 @@ const ownerWords = {
   harness: 'Agent CLI',
   test: 'Tests',
   worker: 'Worker',
-  notre: 'maocode',
+  notre: 'NOTREcode',
   child: 'Server child',
 } satisfies Record<OwnerKind, string>
 
-/** maocode itself in the accent, an agent CLI as success, a test run as a warning, the rest quiet. */
+/** notrecode itself in the accent, an agent CLI as success, a test run as a warning, the rest quiet. */
 const ownerTones = {
   server: panelClasses.chipAccent,
   supervisor: panelClasses.chipAccent,
@@ -276,7 +276,7 @@ const styles = {
   chartUp: css.class({ alignItems: 'flex-end', borderBottomWidth: '1px', borderBottomStyle: 'solid', borderBottomColor: 'border' }),
   chartDown: css.class({ alignItems: 'flex-start' }),
   bar: css.class({ flex: '1 1 0', minWidth: 0, borderTopLeftRadius: 'px', borderTopRightRadius: 'px', backgroundColor: 'accent' }),
-  barMaocode: css.class({ backgroundColor: 'success' }),
+  barNotrecode: css.class({ backgroundColor: 'success' }),
   barSent: css.class({
     backgroundColor: 'warning',
     borderTopLeftRadius: 0,
@@ -286,11 +286,11 @@ const styles = {
   }),
   meter: css.class({ display: 'flex', height: '6px', borderRadius: 'xs', backgroundColor: 'bg-muted', overflow: 'hidden' }),
   meterFill: css.class({ height: '100%', backgroundColor: 'accent' }),
-  meterMaocode: css.class({ height: '100%', backgroundColor: 'success' }),
+  meterNotrecode: css.class({ height: '100%', backgroundColor: 'success' }),
   legend: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1.5, color: 'fg-subtle', fontSize: 'xs' }),
   swatch: css.class({ display: 'inline-block', width: '8px', height: '8px', marginRight: 0.5, borderRadius: 'px' }),
   swatchMachine: css.class({ backgroundColor: 'accent' }),
-  swatchMaocode: css.class({ backgroundColor: 'success' }),
+  swatchNotrecode: css.class({ backgroundColor: 'success' }),
   swatchSent: css.class({ backgroundColor: 'warning' }),
   table: css.class({
     margin: 0,
@@ -432,7 +432,7 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
   const cores = metrics.host.cores
   const loadMax = Math.max(cores, ...history.map(sample => sample.load1 ?? 0))
   const netMax = Math.max(1, ...history.flatMap(sample => [sample.receivedPerSecond ?? 0, sample.sentPerSecond ?? 0]))
-  const maocodeCpu = history.at(-1)?.maocodeCpuPercent ?? 0
+  const notrecodeCpu = history.at(-1)?.notrecodeCpuPercent ?? 0
   return h.ul
     .attr('data-host-tiles', '')
     .class(styles.tiles)
@@ -441,7 +441,7 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         id: 'cpu',
         label: 'CPU',
         value: metrics.cpuPercent === null ? '—' : HostFormat.percent(metrics.cpuPercent),
-        detail: `maocode ${HostFormat.percent(maocodeCpu)} · ${cores} cores`,
+        detail: `notrecode ${HostFormat.percent(notrecodeCpu)} · ${cores} cores`,
         chart: h.div.class(styles.chart).children(...bars(h, { values: series(history, sample => sample.cpuPercent), max: 100 })),
       }),
       tile(h, {
@@ -451,7 +451,7 @@ const tilesView = HostDef.fragment((h, metrics: HostMetrics) => {
         detail:
           metrics.memory === null
             ? 'not readable here'
-            : `of ${HostFormat.bytes(metrics.memory.totalBytes)} · maocode ${HostFormat.bytes(history.at(-1)?.maocodeMemoryBytes ?? 0)}`,
+            : `of ${HostFormat.bytes(metrics.memory.totalBytes)} · notrecode ${HostFormat.bytes(history.at(-1)?.notrecodeMemoryBytes ?? 0)}`,
         chart: h.div
           .class(styles.chart)
           .children(...bars(h, { values: series(history, sample => sample.memoryUsedBytes), max: metrics.memory?.totalBytes ?? 0 })),
@@ -533,20 +533,20 @@ const totalRow = (
     )
 }
 
-/** What maocode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
-const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
-  const totalCpu = metrics.maocode.reduce((sum, usage) => sum + usage.cpuPercent, 0)
-  const totalMemory = metrics.maocode.reduce((sum, usage) => sum + usage.memoryBytes, 0)
-  const processes = metrics.maocode.reduce((sum, usage) => sum + usage.processes, 0)
+/** What notrecode causes: its share of the machine over time, then one row per owner; a row filters the table to it. */
+const notrecodeView = HostDef.fragment((h, metrics: HostMetrics) => {
+  const totalCpu = metrics.notrecode.reduce((sum, usage) => sum + usage.cpuPercent, 0)
+  const totalMemory = metrics.notrecode.reduce((sum, usage) => sum + usage.memoryBytes, 0)
+  const processes = metrics.notrecode.reduce((sum, usage) => sum + usage.processes, 0)
   const titles = new Map(metrics.threads.map(usage => [usage.thread, usage.title ?? usage.thread]))
   return h.section
-    .attr('data-host-maocode', '')
+    .attr('data-host-notrecode', '')
     .class(panelClasses.section)
     .children(
       h.div
         .class(panelClasses.sectionHead)
         .children(
-          h.h2.class(panelClasses.sectionTitle).children(`maocode on ${metrics.host.name}`),
+          h.h2.class(panelClasses.sectionTitle).children(`notrecode on ${metrics.host.name}`),
           h.span
             .class(panelClasses.mono)
             .children(
@@ -558,17 +558,17 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
         .children(
           h.div
             .class(styles.chart)
-            .children(...bars(h, { values: series(metrics.history, sample => sample.maocodeCpuPercent), max: 100, tone: styles.barMaocode })),
+            .children(...bars(h, { values: series(metrics.history, sample => sample.notrecodeCpuPercent), max: 100, tone: styles.barNotrecode })),
           h.div
             .class(styles.legend)
             .children(
-              h.span.children(h.span.attr('aria-hidden', 'true').class(classes(styles.swatch, styles.swatchMaocode)), 'maocode CPU, share of every core'),
+              h.span.children(h.span.attr('aria-hidden', 'true').class(classes(styles.swatch, styles.swatchNotrecode)), 'notrecode CPU, share of every core'),
             ),
         ),
-      metrics.maocode.length === 0
-        ? h.p.class(panelClasses.note).children('maocode runs nothing besides this page’s server here.')
+      metrics.notrecode.length === 0
+        ? h.p.class(panelClasses.note).children('NOTREcode runs nothing besides this page’s server here.')
         : h.div.class(styles.table).children(
-            ...metrics.maocode.slice(0, ownerRows).map(usage =>
+            ...metrics.notrecode.slice(0, ownerRows).map(usage =>
               h.button
                 .key(`${usage.owner.kind}:${usage.owner.label}:${usage.owner.thread ?? ''}`)
                 .attr('type', 'button')
@@ -588,7 +588,7 @@ const maocodeView = HostDef.fragment((h, metrics: HostMetrics) => {
                   h.span.class(classes(styles.number, styles.ownerCount)).children(String(usage.processes)),
                 ),
             ),
-            totalRow(h, { id: 'owners', cores: metrics.host.cores, rows: metrics.maocode, thread: false }),
+            totalRow(h, { id: 'owners', cores: metrics.host.cores, rows: metrics.notrecode, thread: false }),
           ),
     )
 })
@@ -723,9 +723,9 @@ const processesView = HostDef.fragment((h, model: HostModel) =>
           .on('input', ({ value }) => HostMessage.Typed({ value })),
         PanelParts.segmented(h, {
           label: 'Which processes',
-          value: model.scope ?? 'maocode',
+          value: model.scope ?? 'notrecode',
           options: [
-            { value: 'maocode', label: 'maocode' },
+            { value: 'notrecode', label: 'NOTREcode' },
             { value: 'all', label: 'All' },
           ],
           onPick: value => HostMessage.PickedScope({ value }),
@@ -856,12 +856,12 @@ export const HostNoDeps = HostDef.make({
     Loaded: ($, { metrics, processes, matched, scope }) => $.evolve({ metrics, processes, matched, scope, error: '' }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     PickedScope: ($, { value }) => {
-      const scope = value === 'maocode' ? 'maocode' : 'all'
+      const scope = value === 'notrecode' ? 'notrecode' : 'all'
       return $.evolve({ scope }).run(ask($.model, { scope }))
     },
     PickedSort: ($, { value }) => $.evolve({ sort: value }).run(ask($.model, { sort: value })),
     Typed: ($, { value }) => $.evolve({ query: value }).run(ask($.model, { query: value })),
-    ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'maocode' }).run(ask($.model, { scope: 'maocode', query: label })),
+    ClickedOwner: ($, { label }) => $.evolve({ query: label, scope: 'notrecode' }).run(ask($.model, { scope: 'notrecode', query: label })),
     ClickedPause: $ => $.evolve({ paused: !$.model.paused }),
     ClickedEnd: ($, { pid }) => $.evolve({ confirming: pid, notice: '' }),
     CancelledEnd: $ => $.evolve({ confirming: 0 }),
@@ -932,7 +932,7 @@ export const HostNoDeps = HostDef.make({
                       .class(panelClasses.note)
                       .children(model.metrics.unavailable.map(entry => `${entry.probe}: ${entry.reason}. ${entry.hint}`).join(' ')),
                 threadsView(h, model.metrics),
-                maocodeView(h, model.metrics),
+                notrecodeView(h, model.metrics),
                 processesView(h, model),
               ],
       )

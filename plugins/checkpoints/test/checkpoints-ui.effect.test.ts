@@ -18,8 +18,8 @@ const checkpoint = (id: string, over: Partial<Checkpoint> = {}): Checkpoint => (
   threadId: 't1',
   messageSeq: 4,
   kind: 'jj',
-  project: '/p/maocode',
-  workspacePath: '/p/maocode-threads/thread-t1',
+  project: '/p/notrecode',
+  workspacePath: '/p/notrecode-threads/thread-t1',
   jjOperationId: 'op-1',
   jjChangeId: 'k1abcdefghij',
   jjCommitId: 'c1abcdefghij',
@@ -50,7 +50,7 @@ const diff = (checkpointId: string, over: Partial<CheckpointDiffResult> = {}): C
 
 const rewind = (over: Partial<RewindResult> = {}): RewindResult => ({
   checkpointId: 'cp1',
-  files: { threadId: 't1', kind: 'jj', workspacePath: '/p/maocode-threads/thread-t1', restored: 2, removed: 1, conflicted: false, repos: [] },
+  files: { threadId: 't1', kind: 'jj', workspacePath: '/p/notrecode-threads/thread-t1', restored: 2, removed: 1, conflicted: false, repos: [] },
   conversation: { sourceThreadId: 't1', threadId: 't2', messageSeq: 4 },
   ...over,
 })
@@ -166,7 +166,7 @@ describe('Checkpoints on Effect UI', () => {
         .resolve(AskConfirm, CheckpointsMessage.Confirmed())
         .expectExact(Rewind.make({ checkpointId: 'cp1' }))
         .resolve(Rewind, CheckpointsMessage.Rewound({ result: rewind() }))
-        .expect(Locator.text('Files restored in /p/maocode-threads/thread-t1: 2 put back, 1 removed.'))
+        .expect(Locator.text('Files restored in /p/notrecode-threads/thread-t1: 2 put back, 1 removed.'))
         .toExist()
         .expect(Locator.text('Conversation forked at seq 4: continue in thread t2.'))
         .toExist()

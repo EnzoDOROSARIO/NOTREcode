@@ -39,7 +39,7 @@ export interface ServerTarget {
 
 const decodeWireError = Schema.decodeUnknownOption(WireError)
 
-/** The `x-maocode-client` header: the same struct as `Hello.client`, encoded as JSON. */
+/** The `x-notrecode-client` header: the same struct as `Hello.client`, encoded as JSON. */
 const encodeClient = Schema.encodeSync(Schema.fromJsonString(ClientInfo))
 
 /**
@@ -97,7 +97,7 @@ const post = (target: ServerTarget, operationId: string, input: Schema.Json): Ef
     const client = yield* HttpClient.HttpClient
     const request = HttpClientRequest.post(invokeAddress(target, operationId)).pipe(
       HttpClientRequest.setHeader('authorization', `Bearer ${target.token}`),
-      HttpClientRequest.setHeader('x-maocode-client', encodeClient(target.client)),
+      HttpClientRequest.setHeader('x-notrecode-client', encodeClient(target.client)),
       HttpClientRequest.bodyJsonUnsafe(input),
     )
     const response = yield* client.execute(request).pipe(Effect.mapError(unreachable(target)))

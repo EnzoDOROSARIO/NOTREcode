@@ -423,7 +423,7 @@ const readHello = (
 
 const ClientHeader = Schema.decodeUnknownOption(Schema.fromJsonString(ClientInfo))
 
-/** The `x-maocode-client` header is untrusted and optional: an undecodable or oversized one leaves the client unknown. */
+/** The `x-notrecode-client` header is untrusted and optional: an undecodable or oversized one leaves the client unknown. */
 const clientOf = (header: string | undefined): ClientInfo | undefined => {
   if (header === undefined || frameBytes(header, 1024) > 1024) return undefined
   const decoded = ClientHeader(header)
@@ -889,7 +889,7 @@ const serveHttp = (options: {
     const authenticated = yield* options.authenticate.authenticate(token)
     const correlationId = request.headers['x-correlation-id'] ?? `http:${crypto.randomUUID()}`
     const remoteAddress = Option.getOrUndefined(request.remoteAddress)
-    const client = clientOf(request.headers['x-maocode-client'])
+    const client = clientOf(request.headers['x-notrecode-client'])
     const text = yield* request.text.pipe(Effect.orElseSucceed(() => ''))
     const bytes = frameBytes(text, options.maxBodyBytes)
     if (bytes > options.maxBodyBytes) return yield* frameTooLarge({ operation, bytes, limit: options.maxBodyBytes })

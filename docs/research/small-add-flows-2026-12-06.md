@@ -6,7 +6,7 @@ then build.
 
 ## Status: lead decision, confirmed and refined by the council
 
-1. Round 1 (neutral need, no default) went to the maocode lead (session bec16f09, `dshx_comm_send`, correlation
+1. Round 1 (neutral need, no default) went to the NOTREcode lead (session bec16f09, `dshx_comm_send`, correlation
    `r37-small-add-flow-container`) at 11:58; no answer by 12:13.
 2. This helper could not start subagents (delegation depth 0), so the council was handed to the web-ux lead, whose 12
    child slots were all busy. The web-ux lead decided instead (below) and will run the three seats (Opus, GPT Sol,
@@ -31,7 +31,7 @@ page), on a phone too; which 2–4 products to copy; the rules of thumb; one ide
 
 | Product                                      | How a small add starts from a picker                                                                          | Source                                                                           |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| maocode's own MCP servers popover (r35)      | The composer popover; Add and Edit replace the list in place (Raycast's push), the draft under it never moves | `docs/research/mcp-servers-composer-2026-12-06.md`, council of three, 2026-12-06 |
+| notrecode's own MCP servers popover (r35)    | The composer popover; Add and Edit replace the list in place (Raycast's push), the draft under it never moves | `docs/research/mcp-servers-composer-2026-12-06.md`, council of three, 2026-12-06 |
 | VS Code Remote-SSH "Add New SSH Host…"       | The last row of the host quick pick turns the same quick pick into the next input step; Escape leaves         | _(recall)_                                                                       |
 | Raycast                                      | Actions push a view in the same window; Escape pops back                                                      | _(recall)_                                                                       |
 | Linear "Create new label" in a label menu    | The creation happens in the dropdown itself, anchored where the person looked                                 | _(recall)_                                                                       |

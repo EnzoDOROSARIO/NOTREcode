@@ -60,7 +60,7 @@ falls back to the system font.
 ## Not migrated
 
 1. Mermaid conversion (`@excalidraw/mermaid-to-excalidraw` needs the browser DOM): agents draw with shapes.
-2. `xstate-diagram` (`machineToMermaid`): maocode's machines are XState v6; port it when a caller needs it.
+2. `xstate-diagram` (`machineToMermaid`): notrecode's machines are XState v6; port it when a caller needs it.
 3. The project-preference page and its "Recently deleted" view: the web panel lists live boards; deleted ones come back
    with `whiteboard.restore`.
 4. "Keep mine" on a conflict (upstream overwrote the newer scene): the panel only offers the newer version.

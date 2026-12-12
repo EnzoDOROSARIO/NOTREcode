@@ -32,7 +32,7 @@ export interface HarnessUpdateCheckAnswer {
 /**
  * One opt-in pass over the local inventory: preview an update the way `harness.updatePlan` does (registry lookups
  * allowed, metadata untrusted and cached for `versionCacheTtlMs`), then publish one owner notice per CLI the plan
- * marked ready. A CLI maocode cannot drive — Nix, brew, a manual install — never gets a notice: its row stays in the
+ * marked ready. A CLI notrecode cannot drive — Nix, brew, a manual install — never gets a notice: its row stays in the
  * Settings panel with the step a person runs instead.
  */
 export const checkHarnessUpdates = Effect.fn('harness update check')(function* (): Effect.fn.Return<HarnessUpdateCheckAnswer, never, Kernel> {

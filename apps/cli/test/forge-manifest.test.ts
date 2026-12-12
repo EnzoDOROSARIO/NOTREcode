@@ -36,7 +36,7 @@ describe('the forge manifest the CLI build writes', () => {
           const path = yield* Path.Path
           const digest = yield* Digest.Digest
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-forge-manifest-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-forge-manifest-' })
           const dist = path.join(scratch, 'dist')
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)

@@ -1,8 +1,8 @@
 import type { UiContribution } from '@maocode/runtime-contracts/ui'
 
 /**
- * The Host panel: this machine's CPU, memory, load, disk and network with their history, what maocode causes on it, and
- * every process with its maocode owner, as Activity Monitor, btop and Stats show a machine
+ * The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode causes on it, and
+ * every process with its notrecode owner, as Activity Monitor, btop and Stats show a machine
  * (`docs/research/host-performance-2026-12-05.md`). Installation-wide, so it opens with or without a thread.
  */
 export const hostPanel = {
@@ -10,7 +10,7 @@ export const hostPanel = {
   plugin: 'host-monitor',
   id: 'host',
   title: 'Host',
-  description: 'This machine’s CPU, memory, disk and network, and what maocode runs on it.',
+  description: 'This machine’s CPU, memory, disk and network, and what notrecode runs on it.',
   icon: 'activity',
   multiple: false,
   keywords: 'performance cpu memory ram load disk network processes activity monitor top htop btop kill',

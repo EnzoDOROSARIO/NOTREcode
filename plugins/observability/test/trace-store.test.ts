@@ -43,7 +43,7 @@ describe('local trace store', () => {
         'participant.kind': 'agent',
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
-        'scope.project': 'maocode',
+        'scope.project': 'notrecode',
       })
       assert.notInclude(JSON.stringify(detail), 'secret prompt text')
     }).pipe(Effect.provide(services())),

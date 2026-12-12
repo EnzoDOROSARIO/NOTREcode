@@ -64,21 +64,21 @@ describe('plugin requirements', () => {
 
             // The plugin API a plugin was written against.
             const future = path.join(dirs.sources, 'future')
-            yield* writeFixture({ directory: future, id: 'future', manifest: { requires: { maocode: '^99' } } })
+            yield* writeFixture({ directory: future, id: 'future', manifest: { requires: { notrecode: '^99' } } })
             const tooNew = yield* Effect.flip(kernel.invoke(pluginsInstall, { source: future, grant: ['trusted'] }))
             assert.strictEqual(tooNew._tag, 'PluginRequirementsMissing')
             if (tooNew._tag !== 'PluginRequirementsMissing') return
             assert.deepStrictEqual(tooNew.missing, [
               {
                 kind: 'runtime',
-                id: 'maocode',
+                id: 'notrecode',
                 wanted: '^99',
                 found: pluginApiVersion,
-                fix: `update maocode, or install a release of future written for plugin API ${pluginApiVersion}`,
+                fix: `update notrecode, or install a release of future written for plugin API ${pluginApiVersion}`,
               },
             ])
             const current = path.join(dirs.sources, 'current')
-            yield* writeFixture({ directory: current, id: 'current', manifest: { requires: { maocode: '^1' } } })
+            yield* writeFixture({ directory: current, id: 'current', manifest: { requires: { notrecode: '^1' } } })
             yield* kernel.invoke(pluginsInstall, { source: current, grant: ['trusted'] })
             assert.strictEqual(yield* kernel.invokeEncoded('current.ping', {}), 'current')
 

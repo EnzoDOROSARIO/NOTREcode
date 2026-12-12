@@ -47,7 +47,7 @@ export const harnessUpdateAvailableKind = NotificationKinds.define({
     provider: Schema.String.check(Schema.isMaxLength(200)),
     from: Schema.NullOr(Schema.String.check(Schema.isMaxLength(200))),
     to: Schema.String.check(Schema.isMaxLength(200)),
-    /** Who installs this CLI: the update only runs when maocode drives that installer (today, an npm global package). */
+    /** Who installs this CLI: the update only runs when notrecode drives that installer (today, an npm global package). */
     owner: Schema.String.check(Schema.isMaxLength(40)),
   }),
 })

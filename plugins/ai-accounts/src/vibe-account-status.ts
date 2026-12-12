@@ -17,7 +17,7 @@ const decodeReplyId = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.St
 
 // Vibe 3.1.5 serializes camelCase on the wire. setup/status needs no session, provider request or turn.
 const requests = [
-  { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'maocode', version: '0.1.0' }, capabilities: {} } },
+  { jsonrpc: '2.0', id: 1, method: 'initialize', params: { clientInfo: { name: 'notrecode', version: '0.1.0' }, capabilities: {} } },
   { jsonrpc: '2.0', method: 'initialized', params: {} },
   { jsonrpc: '2.0', id: 2, method: 'setup/status', params: {} },
 ].map(request => JSON.stringify(request))

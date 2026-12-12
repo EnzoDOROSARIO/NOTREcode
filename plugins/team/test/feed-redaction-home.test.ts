@@ -10,7 +10,7 @@ import { teamCreate, teamFeed, teamVisibility } from '../src/contracts.ts'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** The home this kernel is told it runs in: never the one the test process happens to have. */
-const kernelHome = '/tmp/maocode-redaction-home'
+const kernelHome = '/tmp/notrecode-redaction-home'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never an Invocation. */
 const as = (participant: Participant) => withInvocation({ participant, scope: {}, correlationId: `test-${participant.id.slice(-6)}` })
@@ -42,7 +42,7 @@ describe('team feed redaction', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-redaction-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-redaction-' })
         const started = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
         // A team is keyed by a repository: a plain git project with a remote is what `team.create` reads the key from.
         const project = path.join(directory, 'app')

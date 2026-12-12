@@ -20,7 +20,7 @@ describe('the checkout this code runs from', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const outer = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-checkout-' })
+      const outer = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-checkout-' })
       const nested = path.join(outer, 'apps', 'cli', 'test')
       yield* fs.makeDirectory(nested, { recursive: true })
       yield* fs.writeFileString(path.join(outer, 'apps', 'cli', 'build.ts'), '')
@@ -32,7 +32,7 @@ describe('the checkout this code runs from', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-no-checkout-' })
+      const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-no-checkout-' })
       assert.isTrue(Option.isNone(yield* checkoutAbove(scratch)))
       yield* fs.makeDirectory(path.join(scratch, 'apps', 'cli'), { recursive: true })
       yield* fs.writeFileString(path.join(scratch, 'apps', 'cli', 'build.ts'), '')

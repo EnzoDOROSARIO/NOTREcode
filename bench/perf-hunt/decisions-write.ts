@@ -20,7 +20,7 @@ const decisions = Number(process.argv[2] ?? 2000)
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-decisions-bench-' }), 'decisions.sqlite')
+  const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-decisions-bench-' }), 'decisions.sqlite')
   // Migrate and warm the connection first, so the measurement is the writes alone.
   yield* Effect.scoped(
     Effect.gen(function* () {

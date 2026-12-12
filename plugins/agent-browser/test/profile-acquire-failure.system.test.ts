@@ -16,7 +16,7 @@ import { makeBrowserSupervisor } from '../src/supervisor.ts'
  * is installed, borrowed or lent here.
  */
 
-const profileMarker = 'maocode-browser-'
+const profileMarker = 'notrecode-browser-'
 
 /** A directory this test owns and removes on the way out: the profile root a caller would configure. */
 const scratchDirectory = (prefix: string): Effect.Effect<string, never, FileSystem.FileSystem | Scope.Scope> =>
@@ -87,7 +87,7 @@ describe('browser profile acquisition', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const host = yield* Host
-          const root = yield* scratchDirectory('maocode-profile-root-')
+          const root = yield* scratchDirectory('notrecode-profile-root-')
           // No executable at all: the sidecar this machine would start is not there, which is the refusal a person gets
           // on a host that never installed Playwright's Chromium.
           const supervisor = yield* makeBrowserSupervisor({ profileRoot: root }).pipe(
@@ -116,8 +116,8 @@ describe('browser profile acquisition', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const host = yield* Host
-          const root = yield* scratchDirectory('maocode-profile-root-')
-          const fixture = yield* scratchDirectory('maocode-sidecar-stand-in-')
+          const root = yield* scratchDirectory('notrecode-profile-root-')
+          const fixture = yield* scratchDirectory('notrecode-sidecar-stand-in-')
           const executable = yield* sidecarStandIn(fixture)
           const hold: Hold = {
             first: yield* Ref.make(true),
@@ -166,8 +166,8 @@ describe('browser profile acquisition', () => {
       Effect.scoped(
         Effect.gen(function* () {
           const host = yield* Host
-          const root = yield* scratchDirectory('maocode-profile-root-')
-          const fixture = yield* scratchDirectory('maocode-sidecar-stand-in-')
+          const root = yield* scratchDirectory('notrecode-profile-root-')
+          const fixture = yield* scratchDirectory('notrecode-sidecar-stand-in-')
           const executable = yield* sidecarStandIn(fixture)
           const supervisor = yield* makeBrowserSupervisor({ profileRoot: root }).pipe(Effect.provideService(Host, { ...host, execPath: executable }))
           try {

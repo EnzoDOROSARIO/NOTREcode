@@ -28,7 +28,7 @@ export class McpGatewayServers {
     const serve = ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*']
     const entry = options.host.script
     return {
-      name: 'maocode',
+      name: 'notrecode',
       command: options.host.execPath,
       args: entry === undefined || !/\.(?:[cm]?[jt]s)$/u.test(entry) ? serve : [entry, ...serve],
       env: { NOTRECODE_HOME: options.home },

@@ -168,7 +168,7 @@ CLI: `apps/cli/test/docklayout.test.ts` drives the generated `notre docklayout p
 
 1. `OpenedPanel.panel`: retarget that panel (same kind) instead of the focused one, so a thread panel that created its thread moves its own tab.
 2. Presets in the group menu: a Layouts section lists `docklayout.presets.list` (read when the menu opens), applies one (`presets.get` → `AppliedDocument`), saves the current arrangement under a typed name (`presets.save`) and resets to the default. Since owner round 33 (JetBrains' Window > Layouts, Arc's spaces): the list is in name order with each of the first nine rows naming its key (Ctrl+Alt+1…9 switches to it), the shown layout is checked (`LayoutModel.preset`: applied or saved under its name, forgotten by a reset) and the save field starts on its name, so Save keeps the changes in it. `LayoutStoreShape.presets` is optional: a store without it (the demo's `browserStore`) shows the section with no presets and refuses to save with a notice. The calls live in `preset-calls.ts`, a lazy chunk.
-3. The web shell saves through `kernelStore` (device id per browser profile, `localStorage` `maocode.device`); a layout an older build left in `localStorage` is read once and dropped after the first kernel save (`apps/web/test/layout-store.system.test.ts`).
+3. The web shell saves through `kernelStore` (device id per browser profile, `localStorage` `notrecode.device`); a layout an older build left in `localStorage` is read once and dropped after the first kernel save (`apps/web/test/layout-store.system.test.ts`).
 
 ## Progress (2026-11-25, h-web-shell: user feedback items 4 and 5)
 

@@ -407,7 +407,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
             return Effect.fail(
               transport(
                 'no key registry answers this installation, so nothing can be sealed for the machine',
-                'Enable it (`notre plugins enable drop`), open maocode once on that machine so it registers its key, then send again.',
+                'Enable it (`notre plugins enable drop`), open notrecode once on that machine so it registers its key, then send again.',
               ),
             )
           const decoded = MessageOf(error)
@@ -415,7 +415,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
             ? Effect.fail(
                 transport(
                   `the machine’s key could not be read: ${decoded.value.message}`,
-                  decoded.value.hint ?? 'Open maocode once on that machine, then send again.',
+                  decoded.value.hint ?? 'Open NOTREcode once on that machine, then send again.',
                 ),
               )
             : Effect.die(error)
@@ -430,7 +430,7 @@ export const makeProvision = (deps: ProvisionDeps) => {
       if (decoded.value.key === null)
         return yield* transport(
           `machine ${target.deviceId} has not registered a key, so nothing can be sealed for it`,
-          'Open maocode once on that machine (it registers its key with this installation), then send again.',
+          'Open NOTREcode once on that machine (it registers its key with this installation), then send again.',
         )
       return decoded.value.key
     })

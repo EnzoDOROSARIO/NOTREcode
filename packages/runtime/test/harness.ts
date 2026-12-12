@@ -7,7 +7,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-runtime-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-runtime-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
@@ -32,7 +32,7 @@ export const scratch = Effect.gen(function* () {
 export const toolchainOnPath = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-doctor-tools-' })
+  const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-doctor-tools-' })
   const hostPath = process.env.PATH ?? ''
   const onHost = (tool: string) =>
     Effect.findFirst(

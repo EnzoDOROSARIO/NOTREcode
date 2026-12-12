@@ -49,7 +49,7 @@ const request = (worker: DevWorker, method: string, path: string, body?: Schema.
   Effect.promise(async () => {
     const headers = new Headers({ 'content-type': 'application/json' })
     const init = body === undefined ? { method, headers } : { method, headers, body: JSON.stringify(body) }
-    const response = await worker.fetch(`http://maocode.local${path}`, init)
+    const response = await worker.fetch(`http://notrecode.local${path}`, init)
     return await response.json()
   })
 
@@ -67,9 +67,9 @@ const tick = (worker: DevWorker) => Effect.flatMap(request(worker, 'POST', '/del
 const pastDue = (instant: number, attempts = 200) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < attempts; attempt++) {
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- workerd compares a wake's instant to the host clock; no signal reaches this process
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- workerd compares a wake's instant to the host clock; no signal reaches this process
       if (Date.now() > instant) return
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- the alarm ticks on that same host clock; the poll bound replaces a signal
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the alarm ticks on that same host clock; the poll bound replaces a signal
       yield* Effect.sleep('25 millis')
     }
     assert.fail(`the wakes were not due after ${attempts} polls`)
@@ -83,7 +83,7 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-alarm-delivery-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-alarm-delivery-' })
           const entry = yield* path.fromFileUrl(new URL('./fixtures/alarm-delivery/worker.ts', import.meta.url))
           const file = path.join(directory, 'worker.js')
           yield* bundleWorker({ entry, file, minify: true })
@@ -91,7 +91,7 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
           yield* fs.writeFileString(
             config,
             JSON.stringify({
-              name: 'maocode-alarm-delivery-test',
+              name: 'notrecode-alarm-delivery-test',
               main: 'worker.js',
               compatibility_date: '2026-11-01',
               no_bundle: true,
@@ -104,7 +104,7 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
           // A wake is due at an instant on the host's clock, so the test names those instants in wall-clock time. Two
           // milliseconds apart: both are due at the same alarm tick, and the scheduler orders equal claims oldest
           // instant first, so A is always handed over before B — the order the assertion reads.
-          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
           const due = Date.now() + 1_000
           const dueB = due + 2
           const refused = { at: due, thread: 'thread-a', payload: { refuse: true } }

@@ -106,7 +106,7 @@ export const serve = (cli: string, where: Installation, env: Readonly<Record<str
 export const client = (wsUrl: string, token: string) => connect(wsUrl, { token })
 
 /** JJ needs an author; commands that run `jj` (workspace provisioning) get the same one. */
-export const jjEnvironment = { JJ_USER: 'Maocode Acceptance', JJ_EMAIL: 'acceptance@maocode.local' }
+export const jjEnvironment = { JJ_USER: 'Notrecode Acceptance', JJ_EMAIL: 'acceptance@maocode.local' }
 
 /** A JJ repository with a `main` bookmark on a base revision holding `files`, and an empty working copy on top. */
 export const jjRepository = (directory: string, files: Readonly<Record<string, string>>) =>

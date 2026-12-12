@@ -495,10 +495,10 @@ describe("a phone's context strip", () => {
         facts: [
           {
             label: 'Folder',
-            value: 'maocode own workspace',
+            value: 'notrecode own workspace',
             icon: 'folder',
-            tip: '/w/maocode-threads/thread-1',
-            copy: '/w/maocode-threads/thread-1',
+            tip: '/w/notrecode-threads/thread-1',
+            copy: '/w/notrecode-threads/thread-1',
             open: null,
           },
           {
@@ -512,9 +512,9 @@ describe("a phone's context strip", () => {
         ],
       })
       const scene = yield* loaded([folder])
-      scene.expect(Locator.attr('data-context-fact', 'Folder')).toHaveText(/Folder.*maocode own workspace/su)
-      scene.expect(Locator.attr('data-context-fact-value', 'Folder')).toHaveAttribute('data-tip', '/w/maocode-threads/thread-1')
-      scene.click(Locator.attr('data-context-copy', 'Folder')).expectExact(CopyFact.make({ label: 'Folder', text: '/w/maocode-threads/thread-1' }))
+      scene.expect(Locator.attr('data-context-fact', 'Folder')).toHaveText(/Folder.*notrecode own workspace/su)
+      scene.expect(Locator.attr('data-context-fact-value', 'Folder')).toHaveAttribute('data-tip', '/w/notrecode-threads/thread-1')
+      scene.click(Locator.attr('data-context-copy', 'Folder')).expectExact(CopyFact.make({ label: 'Folder', text: '/w/notrecode-threads/thread-1' }))
       scene.resolve(CopyFact, ContextColumnMessage.Copied({ label: 'Folder', copied: true }))
       scene
         .click(Locator.attr('data-context-fact-value', 'Files'))

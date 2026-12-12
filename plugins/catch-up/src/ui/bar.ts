@@ -30,7 +30,7 @@ export const BarMessage = UiSchema.TaggedEnum({
 type BarMessage = typeof BarMessage.Type
 
 /** × is remembered per thread for the place it hid, on this device: a newer place shows the row again. */
-const dismissedKey = (threadId: string) => `maocode.catch-up.dismissed.${threadId}`
+const dismissedKey = (threadId: string) => `notrecode.catch-up.dismissed.${threadId}`
 
 export class RememberDismissed extends Command.Service<RememberDismissed>()('catch-up/RememberDismissed', {
   args: { after: Schema.Number },

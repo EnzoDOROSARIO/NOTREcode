@@ -14,7 +14,7 @@ const turnsSchema = Schema.fromJsonString(Schema.Array(Schema.Unknown))
 const tempDir = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'maocode-turns-test-' }))
+  const dir = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'notrecode-turns-test-' }))
   yield* Effect.addFinalizer(() => fs.remove(dir, { recursive: true }).pipe(Effect.ignore))
   const at = (name: string) => path.join(dir, name)
   return {

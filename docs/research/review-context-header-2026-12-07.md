@@ -2,7 +2,7 @@
 
 Owner remarks of 2026-12-07 (r54): the Review panel, the context column's cards, where a panel opened from a card goes, the thread header's right edge, the status bar meters. The owner was asleep; the decisions below are the council's.
 
-## Round 1 (neutral description, no maocode version shown)
+## Round 1 (neutral description, no notrecode version shown)
 
 Prompt:
 
@@ -106,7 +106,7 @@ Fixed between rounds: folder chevrons and guide lines, file icons and one status
 Gaps left, with reasons:
 
 1. Review 1280 median 7.5 < 8. Every seat's top ask is syntax colour in the diff (the shared `@maocode/web-plugin/highlight` exists; tokenising per hunk and merging with word ranges is the next change). The 1280 capture also carries the scene viewer's left rail, which the seats penalised in rounds 1–2.
-2. GitHub's boxed status icons and avatar-style right-edge status in the sidebar: not copied (maocode's status letters and left dots are the shared pattern elsewhere).
+2. GitHub's boxed status icons and avatar-style right-edge status in the sidebar: not copied (notrecode's status letters and left dots are the shared pattern elsewhere).
 3. Remembering where each view was last placed (Sol's default): deferred.
 
 ## Syntax colour (r57, 2026-12-07)

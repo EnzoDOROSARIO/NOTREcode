@@ -11,7 +11,7 @@ export interface InstallFacts {
   readonly execPath: string
   /** This module's URL: `/$bunfs/…` inside a Bun-compiled binary. */
   readonly moduleUrl: string
-  /** The maocode checkout above the running code, when there is one. */
+  /** The NOTREcode checkout above the running code, when there is one. */
   readonly checkout: string | undefined
   /**
    * `NOTRE_UPDATE_COMMAND`: the update a launcher that runs a checkout declares (nixfiles devClis exports `notre-update`,
@@ -56,18 +56,18 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
       kind: 'nix',
       evidence: nix,
       update: [
-        'nix flake update maocode   # in the flake that pins maocode, then re-apply it (nixapply, home-manager switch, …)',
-        "nix profile upgrade --regex '.*maocode.*'   # for a profile install",
+        'nix flake update notrecode   # in the flake that pins notrecode, then re-apply it (nixapply, home-manager switch, …)',
+        "nix profile upgrade --regex '.*notrecode.*'   # for a profile install",
       ],
       builds: false,
-      run: ['nix', 'profile', 'upgrade', '--regex', '.*maocode.*'],
+      run: ['nix', 'profile', 'upgrade', '--regex', '.*notrecode.*'],
     }
   if (facts.moduleUrl.includes('/$bunfs/') || (facts.script === undefined && facts.checkout === undefined))
     return {
       kind: 'bun-binary',
       evidence: facts.execPath,
       update: [
-        'node apps/cli/build.ts   # in a maocode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+        'node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
         `cp <checkout>/apps/cli/dist/notre-bun-bytecode ${facts.execPath}`,
       ],
       builds: false,

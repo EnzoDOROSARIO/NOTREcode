@@ -1,5 +1,5 @@
 /**
- * The push endpoints maocode may talk to. A subscription's endpoint is a capability URL that the server later POSTs to,
+ * The push endpoints notrecode may talk to. A subscription's endpoint is a capability URL that the server later POSTs to,
  * so an arbitrary endpoint is a server-side request forgery: it could aim the installation at a cloud metadata service
  * or anything else on its network. Only the four browser push services are accepted by default; tests and a
  * self-hosted push service list their origin in `inbox.webPush.allowedEndpoints`.

@@ -127,7 +127,7 @@ describe('notre config against a running notre serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profile-live-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         const profileFile = path.join(home, 'profiles', 'live.json')
         const writeProfile = (builtins: Readonly<Record<string, { readonly enabled: boolean }>>) =>
@@ -166,7 +166,7 @@ describe('notre config against a running notre serve', () => {
         transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline})`)
         assert.notInclude(before.plugins.builtin, 'backlog')
 
-        // The edit below is a plain file write, never a `config.set` or `profiles.*` call through maocode.
+        // The edit below is a plain file write, never a `config.set` or `profiles.*` call through notrecode.
         yield* writeProfile({ backlog: { enabled: true } })
         transcript.push("$ printf '…backlog.enabled=true…' > ~/.notrecode/profiles/live.json  # an editor's save")
         const applied = yield* client.generations.pipe(
@@ -200,7 +200,7 @@ describe('notre config against a running notre serve', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profile-live-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profile-live-' })
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'alex.json'),

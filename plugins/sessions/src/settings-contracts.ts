@@ -4,7 +4,7 @@ import { SessionsStorageFailure } from './contracts.ts'
 
 /**
  * Importing another harness's settings: MCP servers, deny rules, the approval mode and the default model become
- * maocode operations (`mcp.servers.add`, `policies.save`, `config.set`). Ids live under `sessions.` so the existing
+ * notrecode operations (`mcp.servers.add`, `policies.save`, `config.set`). Ids live under `sessions.` so the existing
  * `sessions` capability loads them; nothing here imports another plugin, so one that is missing degrades to an
  * `unavailable` item instead of failing the preview.
  *

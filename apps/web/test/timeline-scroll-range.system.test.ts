@@ -54,7 +54,7 @@ const exported = (now: number) => {
     at: start + turn * 2 * 60_000 + (author === human ? 0 : 60_000),
   })
   return {
-    format: 'maocode.threads.export',
+    format: 'notrecode.threads.export',
     version: 1,
     exportedAt: now,
     thread: {

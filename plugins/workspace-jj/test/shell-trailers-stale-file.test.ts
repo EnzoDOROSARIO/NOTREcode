@@ -81,7 +81,7 @@ const userJjConfig = (config: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-jj-user-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-jj-user-' })
     const file = path.join(directory, 'config.toml')
     yield* fs.writeFileString(file, config)
     return file
@@ -114,7 +114,7 @@ describe('a trailer file written before an installation key changed', () => {
           }),
         )
         const description = yield* repo.jj.text(['log', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
-        assert.include(description, 'Maocode-Thread: notre://z6MkSecondKey/thread/tr1', 'the next commit names the key that is current now')
+        assert.include(description, 'Notrecode-Thread: notre://z6MkSecondKey/thread/tr1', 'the next commit names the key that is current now')
       }).pipe(Effect.provide(services)),
     60_000,
   )

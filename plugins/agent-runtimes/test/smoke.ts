@@ -120,7 +120,7 @@ const messagesOf = (threadId: string) =>
 
 const main = (agent: 'claude-code' | 'codex') =>
   Effect.gen(function* () {
-    const home = yield* scratchHome(`maocode-smoke-${agent}-`)
+    const home = yield* scratchHome(`notrecode-smoke-${agent}-`)
     const workspace = yield* workspaceOf
     const binary = yield* binaryOf(agent === 'codex' ? 'NOTRECODE_CODEX_BIN' : 'NOTRECODE_CLAUDE_BIN')
     const readings = yield* Ref.make<ReadonlyArray<RateLimitReading>>([])
@@ -271,11 +271,11 @@ const switchRoundTrip = Effect.gen(function* () {
     )
 
   yield* scrub
-  const home = yield* scratchHome('maocode-smoke-switch-')
+  const home = yield* scratchHome('notrecode-smoke-switch-')
   const runtime = smokeRuntime({ home, workspace, plugins: [claudeCodeRuntime(runtimeOptionsOf(claudeBinary)), codexRuntime(runtimeOptionsOf(codexBinary))] })
   yield* Effect.gen(function* () {
     const kernel = yield* Kernel
-    const marker = `MAOCODE-HANDOFF-${yield* Clock.currentTimeMillis}`
+    const marker = `NOTRECODE-HANDOFF-${yield* Clock.currentTimeMillis}`
     const [greeting, recall, resume] = switchPrompts(marker)
     const thread = yield* kernel.invoke(threadsCreate, { title: 'claude-code → codex → claude-code smoke' })
     const claude = yield* turn({ threadId: thread.id, agent: 'claude-code', text: greeting })

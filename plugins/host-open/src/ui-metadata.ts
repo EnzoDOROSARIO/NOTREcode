@@ -24,7 +24,7 @@ export const openInEditorPicker = {
 
 /**
  * `page.hostopen.open { editor }`: open the focused thread's workspace in one editor. A person decides it (`human`): a
- * window opens on the machine maocode runs on, and `host.open` refuses every caller that is not this machine's own user.
+ * window opens on the machine notrecode runs on, and `host.open` refuses every caller that is not this machine's own user.
  * The palette's rows come from `host.editors`, one per editor this machine actually has.
  */
 export const openInEditorCommand = {
@@ -33,7 +33,7 @@ export const openInEditorCommand = {
   id: 'page.hostopen.open',
   title: 'Open in editor',
   description:
-    "Open the focused thread's workspace folder in an editor installed on the machine maocode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the user asked.",
+    "Open the focused thread's workspace folder in an editor installed on the machine notrecode runs on (`host.open`), optionally on a file and line. Only on that machine; runs only when the user asked.",
   input: PageCommands.input(
     Schema.Struct({
       editor: Schema.optionalKey(EditorId),
@@ -64,7 +64,7 @@ export const openPathCommand = {
   id: 'page.hostopen.path',
   title: 'Open file in editor',
   description:
-    "Open one file of a thread's workspace in the preferred editor on the machine maocode runs on (`host.open`), on a line when given. Only on that machine; runs only when the user asked.",
+    "Open one file of a thread's workspace in the preferred editor on the machine notrecode runs on (`host.open`), on a line when given. Only on that machine; runs only when the user asked.",
   input: PageCommands.input(
     Schema.Struct({
       thread: Schema.NonEmptyString,

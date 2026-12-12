@@ -11,7 +11,7 @@ const bench = Effect.gen(function* () {
   const argv = yield* (yield* Stdio.Stdio).args
   const runs = Number(argv[0] ?? 20)
   const pluginLoad = argv[1] === 'once' ? 'once' : 'off'
-  const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-boot-' })
+  const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-boot-' })
 
   const importStart = performance.now()
   const { local, Runtime } = yield* Effect.promise(() => import('../src/index.ts'))

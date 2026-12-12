@@ -106,7 +106,7 @@ const commandOf = (area: Area, index: number) => `mkdir -p out/${area} && wc -c 
 const makeWorkspace = Effect.fn('cross-host workspace')(function* (input: { readonly bytes: number; readonly files: number }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cross-host-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cross-host-' })
   yield* fs.makeDirectory(path.join(root, 'data'), { recursive: true })
   const each = Math.floor(input.bytes / input.files)
   const sizes: Array<number> = []
@@ -202,7 +202,7 @@ const bench = Effect.scoped(
     const joinLine = `notre worker join ${enrollment.url} --token ${enrollment.token} --id cross-host-1 --slots ${flags.slots}`
     const workerLog = yield* Ref.make<ReadonlyArray<string>>([])
     const keep = (text: string) => Ref.update(workerLog, lines => [...lines, text].slice(-20))
-    const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cross-host-worker-' })
+    const workerHome = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cross-host-worker-' })
     if (flags.worker === 'local') {
       const child = yield* ChildProcess.make(
         host.execPath,

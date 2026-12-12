@@ -42,7 +42,7 @@ const side = (name: string, options: { readonly owners: boolean } = { owners: tr
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: `maocode-sections-${name}-` })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: `notrecode-sections-${name}-` })
     const database = yield* Layer.build(Layer.provideMerge(temporaryDatabase(`${name}.db`), NodeServices.layer))
     const kernel = yield* makeKernel(
       [

@@ -32,7 +32,7 @@
     "@maocode/triggers": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "fleet",
     "tui": [
       {

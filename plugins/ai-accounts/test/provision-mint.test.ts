@@ -55,7 +55,7 @@ function mint(options: MintOptions) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const configDir = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-claude-mint-' }).pipe(Effect.orDie), 'claude-pinned')
+    const configDir = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-claude-mint-' }).pipe(Effect.orDie), 'claude-pinned')
     yield* fs.makeDirectory(configDir).pipe(Effect.orDie)
     const call = { binary: new URL('./fixtures/fake-setup-token.mjs', import.meta.url).pathname, configDir, spawner }
     return yield* withEnvironment(

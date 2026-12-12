@@ -3,7 +3,7 @@ import { Effect, Schema } from 'effect'
 
 /**
  * Watchtower: a weekly watch of related harnesses, orchestrators and workbenches (t3code, OpenCode, DSH, Claude Code,
- * Codex, Paperclip, Gas City, Paseo, …; `defaultSources` lists them) that keeps a feature map — what they do that maocode does not, and the reverse — current. Every behavior is an operation, so the
+ * Codex, Paperclip, Gas City, Paseo, …; `defaultSources` lists them) that keeps a feature map — what they do that notrecode does not, and the reverse — current. Every behavior is an operation, so the
  * CLI (`notre op run watchtower.scan`), the weekly run kind and agents call the same code.
  */
 
@@ -149,7 +149,7 @@ export const FeatureRow = Schema.Struct({
   id: Schema.String,
   group: FeatureGroup,
   name: Schema.String,
-  /** Lower is more important when maocode lacks it; from the curated catalog. */
+  /** Lower is more important when notrecode lacks it; from the curated catalog. */
   priority: Count,
   ours: Cell,
   cells: Schema.Record(Schema.String, Cell),
@@ -278,7 +278,7 @@ export const watchtowerFeaturemap = defineOperation({
   id: 'watchtower.featuremap',
   kind: 'query',
   description:
-    'The current feature map: features × projects with yes/partial/no/unknown and evidence, plus an `ours` column read from maocode’s live operation registry and its plugin READMEs. Curated statuses win; extractor disagreements are flagged in `review`. Read-only.',
+    'The current feature map: features × projects with yes/partial/no/unknown and evidence, plus an `ours` column read from NOTREcode’s live operation registry and its plugin READMEs. Curated statuses win; extractor disagreements are flagged in `review`. Read-only.',
   input: Schema.Struct({ group: Schema.optionalKey(FeatureGroup) }),
   output: FeatureMap,
   error: WatchtowerStorageFailure,

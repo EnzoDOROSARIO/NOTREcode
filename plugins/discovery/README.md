@@ -94,12 +94,12 @@ notre discovery search reviewer
 ## Optional ATProto identity adapter — deferred
 
 ATProto (bluesky) identity is `did:plc` + a PDS account + a handle resolved through DNS/HTTPS. An adapter could publish
-entries as custom lexicon records (`app.maocode.discovery.entry`) to a user’s PDS and let other installations resolve
+entries as custom lexicon records (`app.notrecode.discovery.entry`) to a user’s PDS and let other installations resolve
 `did:plc` to those records.
 
 **Verdict: defer, not adopt yet.** Reasons:
 
-1. **A second identity system for one feature.** maocode’s installations and participants are self-certifying
+1. **A second identity system for one feature.** notrecode’s installations and participants are self-certifying
    `did:key`s; an ATProto identity is an account on someone else’s PDS, with OAuth app passwords, handle resolution and a
    network dependency. Today nothing else in the product needs it, and the discovery entry format already maps cleanly
    onto a lexicon record if a user brings a PDS.

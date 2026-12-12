@@ -20,7 +20,7 @@ best settings screens get right about the list, the states (built-in, edited, hi
 
 ## What we took
 
-| Element                                                       | Best source         | maocode before                 | Verdict                                                                      |
+| Element                                                       | Best source         | notrecode before               | Verdict                                                                      |
 | ------------------------------------------------------------- | ------------------- | ------------------------------ | ---------------------------------------------------------------------------- |
 | Row anatomy: name, state badge, one-line description          | Raycast, VS Code    | one dense column of everything | copy: name + badge + counts on line one, description wrapping on line two    |
 | State labels Built in / Edited / Hidden rather than absence   | VS Code, Cursor     | no state language at all       | copy: a quiet chip per row, Hidden takes the chip's place                    |
@@ -39,7 +39,7 @@ best settings screens get right about the list, the states (built-in, edited, hi
 ## Visual council
 
 Seats: DeepSeek 4.1 Flash (OpenCode Go, mathias), DeepSeek 4.1 Flash (alex), GPT Sol (codex). Three rounds, images at
-1280 and 390 px, rounds 2 and 3 shuffled. Every seat said "both sides are maocode": no public screenshot of Raycast or
+1280 and 390 px, rounds 2 and 3 shuffled. Every seat said "both sides are notrecode": no public screenshot of Raycast or
 Cursor settings could be fetched cleanly from this machine, so no real reference image reached the seats — a gap recorded
 here rather than papered over.
 

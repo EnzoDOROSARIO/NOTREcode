@@ -372,7 +372,7 @@ const runtimeVariants = (dist: string) =>
   })
 
 /** The scenarios `run.ts` measures without `--harnesses`, in report order. */
-const maocodeScenarios: ReadonlyArray<Scenario> = [
+const notrecodeScenarios: ReadonlyArray<Scenario> = [
   { name: 'oneshot.version', measure: oneShot(['--version']) },
   { name: 'oneshot.threads-list', measure: oneShot(['threads', 'list', '--json']) },
   { name: 'repl.idle', measure: repl('idle') },
@@ -532,7 +532,7 @@ const harnessScenario = (harness: Harness, mode: 'idle' | 'midturn'): Scenario =
         const project = path.join(context.work, 'project')
         const env = yield* harness.prepare({ dir, project, mock: context.mock })
         const command = mode === 'midturn' ? harnessCommand(harness) : harness.command
-        const session = `maocode-memory-${context.runtime.name.replace(/[^A-Za-z0-9]+/gu, '-')}-${globalThis.crypto.randomUUID().slice(0, 8)}`
+        const session = `notrecode-memory-${context.runtime.name.replace(/[^A-Za-z0-9]+/gu, '-')}-${globalThis.crypto.randomUUID().slice(0, 8)}`
         // The pane's pid is the harness itself (`exec`), so the tree sample starts there, not at a wrapper.
         const tmux = (args: ReadonlyArray<string>) =>
           Effect.gen(function* () {
@@ -591,8 +591,8 @@ const installedHarnesses = () =>
 
 /** The scenario table and the harness discovery, one entry point for `run.ts`. */
 export class Scenarios {
-  /** Every maocode scenario, in report order. */
-  static readonly maocode = maocodeScenarios
+  /** Every notrecode scenario, in report order. */
+  static readonly notrecode = notrecodeScenarios
   static readonly runtimeVariants = runtimeVariants
   /** `--harnesses`: only the harnesses this machine has, so a missing binary is a skip rather than a failure. */
   static readonly harnesses = harnessScenarios

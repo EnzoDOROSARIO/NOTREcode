@@ -105,7 +105,7 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: serversCheck.id,
       cli: { positional: ['url'], capabilities: [] },
-      render: { _tag: 'Text', lines: ['{url} answers as a maocode server; pair it as {name}'] },
+      render: { _tag: 'Text', lines: ['{url} answers as a NOTREcode server; pair it as {name}'] },
     },
     {
       _tag: 'Tool',

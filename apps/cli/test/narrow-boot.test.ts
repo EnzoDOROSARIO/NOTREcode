@@ -38,7 +38,7 @@ const environment = (dirs: { readonly home: string; readonly project: string }) 
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-narrow-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-narrow-' })
   const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
   yield* fs.makeDirectory(dirs.home, { recursive: true })
   yield* fs.makeDirectory(dirs.project, { recursive: true })

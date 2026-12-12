@@ -28,13 +28,13 @@ import { makeEntryStore } from '../src/store.ts'
  * The jj-and-kernel fixture both integration-queue suites drive: a real project repository per test, a kernel with
  * runs, threads, jj workspaces, the file/shell tools, project checks and the queue itself.
  */
-const installationRoot = '/maocode-installation'
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const installationRoot = '/notrecode-installation'
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 const gitEnvironment = {
   ...jjEnvironment,
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -225,7 +225,7 @@ export const initRepo = Effect.gen(function* () {
   const command = yield* executable('jj')
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(command, ['git', 'init'], root)
@@ -239,7 +239,7 @@ export const initRepo = Effect.gen(function* () {
 export const database = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-' }), 'queue.db')
+  return path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-' }), 'queue.db')
 })
 
 /** A thread with a workspace branched from `root`, its file changed and snapshotted under `message`. */

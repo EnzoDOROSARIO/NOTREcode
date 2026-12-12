@@ -21,7 +21,7 @@
     "@maocode/threads": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "task-collab",
     "tui": [
       {

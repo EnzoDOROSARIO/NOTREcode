@@ -72,7 +72,7 @@ That keeps the human-in-the-loop gate with the person whose machine runs the cal
 
 `notre pair --confirm` pairs a device that reaches **nothing** until a person on the installation compares the code both
 screens show and confirms it. The code is `XXXX-XXXX`, Crockford base32 (no `I`, `L`, `O` or `U`, so nobody misreads
-one aloud): the first 40 bits of `SHA-256("maocode-relay/1 sas" ‖ transcript hash)`, where the transcript holds both
+one aloud): the first 40 bits of `SHA-256("notrecode-relay/1 sas" ‖ transcript hash)`, where the transcript holds both
 ephemeral X25519 keys, the rendezvous and the pinned installation did. `sasOf` in `src/channel.ts` derives it on each
 side from its own handshake, so **neither side chooses it**: a relay that terminates two handshakes (a man in the
 middle) makes the two screens read two different codes, and guessing a matching one costs 40 bits in a single online
@@ -205,7 +205,7 @@ endpoint id is the key the did:key embeds, so no second identity exists); see `p
 
 ## Protocol
 
-1. **Rendezvous.** `rendezvous = base64url(SHA-256("maocode-relay/1 rendezvous" ‖ installation Ed25519 key))[0..32]`. The
+1. **Rendezvous.** `rendezvous = base64url(SHA-256("notrecode-relay/1 rendezvous" ‖ installation Ed25519 key))[0..32]`. The
    installation connects `?role=host`, gets `Challenge { nonce }`, answers `Auth { key, sig }`; the relay checks the key
    hashes to the rendezvous and the signature, then sends `Ready`. A newer authenticated host replaces an older one
    (`4409`), so a stale connection cannot lock the installation out; nobody else can host it.

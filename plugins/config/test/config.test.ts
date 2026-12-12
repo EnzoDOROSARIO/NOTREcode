@@ -43,7 +43,7 @@ const setup = (fixture: Fixture = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
@@ -538,7 +538,7 @@ describe('export and import', () => {
 
       const newer = yield* Effect.flip(target.service.import({ document: { ...onlyRuns.document, version: 2 } }))
       assert.strictEqual(newer._tag, 'ConfigImportInvalid')
-      assert.include(newer.hint, 'Upgrade maocode')
+      assert.include(newer.hint, 'Upgrade NOTREcode')
       const garbled = yield* Effect.flip(target.service.import({ share: `${ConfigShare.prefix}not-gzip` }))
       assert.strictEqual(garbled._tag, 'ConfigImportInvalid')
     }),
@@ -582,7 +582,7 @@ describe('config plugin in a runtime', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-runtime-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-runtime-' })
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 8080 } }))
@@ -707,7 +707,7 @@ describe('config plugin in a runtime', () => {
   live('the change history keeps the newest entries only', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-history-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-history-' })
       const history = yield* ConfigHistory.file(`${root}/config-history.json`)
       yield* Effect.forEach(
         Array.from({ length: ConfigHistory.keep + 5 }, (_, index) => index),

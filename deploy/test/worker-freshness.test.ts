@@ -58,7 +58,7 @@ describe('worker freshness', () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-freshness-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-freshness-' })
           const scratch = yield* fixture(directory)
           const where = { ...scratch, minify: false }
 
@@ -110,7 +110,7 @@ describe('worker freshness', () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-freshness-' })
+          const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-freshness-' })
           const scratch = yield* fixture(directory)
           const where = { ...scratch, minify: false }
           // Past 256 KiB the module is identified chunk by chunk: the edit lands in the second chunk, the length stays.

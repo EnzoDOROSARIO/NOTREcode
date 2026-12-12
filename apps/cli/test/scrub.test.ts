@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { scrub, writeRecording } from './scrub.ts'
 
 const uuid = (seed: string) => `${seed}-aaaa-4bbb-8ccc-dddddddddddd`
-const scratch = (seed: string) => `/var/folders/x1/y2/T/maocode-cli-${seed}`
+const scratch = (seed: string) => `/var/folders/x1/y2/T/notrecode-cli-${seed}`
 
 /** One recorded session: a status line with a run id, a temp path, and a tab-separated inbox section. */
 const session = (options: { readonly runId: string; readonly root: string }) =>
@@ -72,7 +72,7 @@ describe('scrubbed recordings', () => {
 
   it('turns a temp root into <tmp> and the recorded HOME into <home>, without eating the files under them', () => {
     const text = scrub({
-      text: `stored under ${scratch('abc')}/home/lkg and /private/var/folders/q/T/maocode-x/data.db in /home/me/.notrecode`,
+      text: `stored under ${scratch('abc')}/home/lkg and /private/var/folders/q/T/notrecode-x/data.db in /home/me/.notrecode`,
       home: '/home/me',
     })
     assert.strictEqual(text, 'stored under <tmp>/home/lkg and <tmp>/data.db in <home>/.notrecode')

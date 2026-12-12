@@ -12,7 +12,7 @@ import { Config, Effect, Option } from 'effect'
  * handover: the agent is restarted (`launchctl kickstart -k`), so the old server drains and launchd starts the new one.
  */
 
-/** The variable the unit sets: its label (`maocode-serve.service`, `com.maocode.serve`). */
+/** The variable the unit sets: its label (`notrecode-serve.service`, `com.notrecode.serve`). */
 const variable = 'NOTRECODE_SERVE_UNIT'
 
 const optionalVariable = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>()))

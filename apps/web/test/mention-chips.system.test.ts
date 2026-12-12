@@ -65,7 +65,7 @@ describe('web: picked @ references are chips', () => {
             viewport =>
               Effect.gen(function* () {
                 // A plain project folder (no VCS, so no Jujutsu pane takes a phone's one pane) with a file deep enough to show a folder.
-                const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chips-project-' })
+                const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chips-project-' })
                 yield* fs.makeDirectory(path.join(project, 'apps', 'web', 'src', 'web', 'views'), { recursive: true })
                 yield* fs.writeFileString(path.join(project, 'apps', 'web', 'src', 'web', 'views', 'mention-chips.ts'), 'export {}\n')
                 yield* fs.writeFileString(path.join(project, 'README.md'), '# chips\n')

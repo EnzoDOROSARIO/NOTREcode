@@ -47,7 +47,7 @@ describe('an empty thread', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-starters-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-starters-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'widget')
           yield* fs.makeDirectory(home, { recursive: true })

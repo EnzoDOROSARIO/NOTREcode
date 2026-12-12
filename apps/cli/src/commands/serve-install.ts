@@ -16,13 +16,13 @@ import { Output, type OutputShape } from '../output.ts'
  * `notre serve` drains on SIGTERM/SIGINT and exits 0, so a plain `Restart=on-failure` unit needs no `SuccessExitStatus`.
  */
 
-/** The service manager this platform has, or `undefined` where maocode ships no unit for it. */
+/** The service manager this platform has, or `undefined` where notrecode ships no unit for it. */
 export type ServiceFlavor = 'systemd' | 'launchd'
 
 const flavorOf = (platform: string): ServiceFlavor | undefined => (platform === 'linux' ? 'systemd' : platform === 'darwin' ? 'launchd' : undefined)
 
 /** The unit or agent name, shared by the file, the service manager and the messages. */
-const serviceName = 'maocode-serve'
+const serviceName = 'notrecode-serve'
 
 /** What the unit runs: this executable, then `serve --host … --port …` (a Node checkout adds its script argument). */
 export interface ServiceCommand {
@@ -50,7 +50,7 @@ const systemdArgument = (argument: string): string =>
 const systemdUnit = (options: ServiceUnitOptions): string => {
   const execStart = [options.command.executable, ...options.command.args].map(systemdArgument).join(' ')
   return `[Unit]
-Description=maocode server (notre serve on ${options.host}:${options.port})
+Description=NOTREcode server (notre serve on ${options.host}:${options.port})
 After=network-online.target
 
 [Service]
@@ -89,7 +89,7 @@ const launchdAgent = (options: ServiceUnitOptions): string => {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.maocode.serve</string>
+  <string>com.notrecode.serve</string>
   <key>ProgramArguments</key>
   <array>
 ${argumentsXml}
@@ -124,15 +124,15 @@ ${argumentsXml}
 }
 
 /** The unit file or plist name, which removal and the tests both need. */
-const fileNameOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `${serviceName}.service` : 'com.maocode.serve.plist')
+const fileNameOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `${serviceName}.service` : 'com.notrecode.serve.plist')
 
-const labelOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `${serviceName}.service` : 'com.maocode.serve')
+const labelOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? `${serviceName}.service` : 'com.notrecode.serve')
 
 /** Where a user installs it: `$XDG_CONFIG_HOME/systemd/user` (else `~/.config/systemd/user`), or `~/Library/LaunchAgents`.
  *
  * The OS user's home, never the installation home: systemd and launchd only read their own directory, and NOTRECODE_HOME
- * relocates maocode's data. The VPS trial wrote the unit under the installation home and `systemctl --user enable`
- * answered `Unit maocode-serve.service does not exist`.
+ * relocates notrecode's data. The VPS trial wrote the unit under the installation home and `systemctl --user enable`
+ * answered `Unit notrecode-serve.service does not exist`.
  */
 const unitsDirectory = (input: { readonly flavor: ServiceFlavor; readonly userHome: string; readonly xdgConfigHome: string | undefined }): string =>
   input.flavor === 'launchd' ? `${input.userHome}/Library/LaunchAgents` : `${input.xdgConfigHome ?? `${input.userHome}/.config`}/systemd/user`
@@ -197,17 +197,17 @@ const healthUrlFor = (input: { readonly host: string; readonly port: number }): 
   return `http://${probe.includes(':') ? `[${probe}]` : probe}:${input.port}/health`
 }
 
-const journalCommand = 'journalctl --user -u maocode-serve.service -n 50 --no-pager'
+const journalCommand = 'journalctl --user -u notrecode-serve.service -n 50 --no-pager'
 
 /** What `--now` reports instead of "started" when the service manager took the unit but the server never answered. */
 const notStartedFailure = (input: { readonly flavor: ServiceFlavor; readonly url: string; readonly logFile: string; readonly problem: string }) =>
   failure(
     input.flavor === 'systemd'
-      ? `systemd: maocode-serve.service is installed but ${input.problem}`
-      : `launchd: com.maocode.serve is loaded but ${input.problem}`,
+      ? `systemd: notrecode-serve.service is installed but ${input.problem}`
+      : `launchd: com.notrecode.serve is loaded but ${input.problem}`,
     input.flavor === 'systemd'
-      ? `Read why with \`${journalCommand}\`, then \`systemctl --user status maocode-serve.service\`; fix what it reports and re-run \`notre serve install --now\`.`
-      : `Read why with \`launchctl print gui/$(id -u)/com.maocode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`notre serve install --now\`.`,
+      ? `Read why with \`${journalCommand}\`, then \`systemctl --user status notrecode-serve.service\`; fix what it reports and re-run \`notre serve install --now\`.`
+      : `Read why with \`launchctl print gui/$(id -u)/com.notrecode.serve\` and the agent's log at ${input.logFile}; fix what it reports and re-run \`notre serve install --now\`.`,
   )
 
 const serviceArgs = (resolved: { readonly host: string; readonly port: number }, profile: string | undefined) => [
@@ -363,7 +363,7 @@ const enable = (input: { readonly flavor: ServiceFlavor; readonly file: string }
   Effect.gen(function* () {
     if (input.flavor === 'systemd') {
       yield* expectOk(['systemctl', '--user', 'daemon-reload'], 'systemctl --user daemon-reload')
-      yield* expectOk(['systemctl', '--user', 'enable', '--now', labelOf(input.flavor)], 'systemctl --user enable --now maocode-serve.service')
+      yield* expectOk(['systemctl', '--user', 'enable', '--now', labelOf(input.flavor)], 'systemctl --user enable --now notrecode-serve.service')
       return
     }
     const uid = (yield* expectOk(['id', '-u'], 'id -u')).trim()
@@ -386,7 +386,7 @@ const activeProbe = (flavor: ServiceFlavor): Effect.Effect<boolean, never, Child
     ? runProcess(['systemctl', '--user', 'is-active', '--quiet', labelOf(flavor)]).pipe(Effect.map(result => result.code === 0))
     : Effect.gen(function* () {
         const uid = (yield* runProcess(['id', '-u'])).output.trim()
-        const printed = yield* runProcess(['launchctl', 'print', `gui/${uid}/com.maocode.serve`])
+        const printed = yield* runProcess(['launchctl', 'print', `gui/${uid}/com.notrecode.serve`])
         return printed.code === 0
       })
 
@@ -439,9 +439,9 @@ const disable = (input: { readonly flavor: ServiceFlavor; readonly out: OutputSh
       return
     }
     const uid = yield* runProcess(['id', '-u'])
-    const booted = yield* runProcess(['launchctl', 'bootout', `gui/${uid.output.trim()}/com.maocode.serve`])
+    const booted = yield* runProcess(['launchctl', 'bootout', `gui/${uid.output.trim()}/com.notrecode.serve`])
     if (booted.code !== 0) yield* input.out.status(`launchd: bootout answered ${booted.code}: ${booted.output.trim()}`)
-    else yield* input.out.line('launchd: unloaded com.maocode.serve')
+    else yield* input.out.line('launchd: unloaded com.notrecode.serve')
   })
 
 /** The failure `install --remove` exits with when the detached supervisor outlived the unit it started under. */

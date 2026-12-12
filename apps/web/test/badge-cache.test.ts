@@ -20,53 +20,53 @@ const registry = createRegistry<ShellBodyRequirements>()
 ShellLayout.registerKinds(registry)
 const shell = makeShellUpdate({ registry, shellActions: makeShellActions(Effect.succeed(pageActions)), dialogs: makeDialogHost() })
 
-const storageKey = 'maocode.panel-badges'
+const storageKey = 'notrecode.panel-badges'
 
 describe('rail pills from the counts this device last saw', () => {
   it.effect('the first paint draws the last counts before any kind registers, and a live answer replaces and keeps its own', () =>
     Effect.gen(function* () {
-      globalThis.localStorage.setItem(storageKey, JSON.stringify({ 'maocode-update': { count: 9, tone: 'accent' } }))
+      globalThis.localStorage.setItem(storageKey, JSON.stringify({ 'notrecode-update': { count: 9, tone: 'accent' } }))
       const booted = shell.init('').model
       // Nothing registered the plugin's kind yet: the pill is the stored one, drawn with the page.
-      assert.deepStrictEqual(PanelBadgeCounts.badgeOf({ counts: booted.badges, id: 'maocode-update', kind: undefined, registered: false }), {
+      assert.deepStrictEqual(PanelBadgeCounts.badgeOf({ counts: booted.badges, id: 'notrecode-update', kind: undefined, registered: false }), {
         count: 9,
         tone: 'accent',
       })
 
-      const answered = shell.update(booted, ShellMessage.ReceivedBadge({ kind: 'maocode-update', count: 4, tone: 'accent' }))
-      assert.deepStrictEqual(answered.model.badges['maocode-update'], { count: 4, tone: 'accent' })
+      const answered = shell.update(booted, ShellMessage.ReceivedBadge({ kind: 'notrecode-update', count: 4, tone: 'accent' }))
+      assert.deepStrictEqual(answered.model.badges['notrecode-update'], { count: 4, tone: 'accent' })
       assert.isDefined(answered.commands.find(command => command._tag === 'Effect' && command.name === 'RememberBadges'))
       const remember = RememberBadges.make({ badges: answered.model.badges })
       if (remember._tag === 'Effect') yield* remember.effect
-      assert.deepStrictEqual(readBadges(), { 'maocode-update': { count: 4, tone: 'accent' } })
+      assert.deepStrictEqual(readBadges(), { 'notrecode-update': { count: 4, tone: 'accent' } })
 
       // The same answer again writes nothing.
-      assert.deepStrictEqual(shell.update(answered.model, ShellMessage.ReceivedBadge({ kind: 'maocode-update', count: 4, tone: 'accent' })).commands, [])
+      assert.deepStrictEqual(shell.update(answered.model, ShellMessage.ReceivedBadge({ kind: 'notrecode-update', count: 4, tone: 'accent' })).commands, [])
       globalThis.localStorage.removeItem(storageKey)
     }),
   )
 
   it.effect('once the kinds registered, a kind that declares no badge or is gone draws no stored pill', () =>
     Effect.sync(() => {
-      const counts = { gone: { count: 3, tone: 'danger' as const }, 'maocode-update': { count: 2, tone: 'accent' as const } }
+      const counts = { gone: { count: 3, tone: 'danger' as const }, 'notrecode-update': { count: 2, tone: 'accent' as const } }
       assert.isUndefined(PanelBadgeCounts.badgeOf({ counts, id: 'gone', kind: undefined, registered: true }))
-      assert.isUndefined(PanelBadgeCounts.badgeOf({ counts, id: 'maocode-update', kind: { id: 'maocode-update' }, registered: true }))
+      assert.isUndefined(PanelBadgeCounts.badgeOf({ counts, id: 'notrecode-update', kind: { id: 'notrecode-update' }, registered: true }))
       assert.deepStrictEqual(
         PanelBadgeCounts.badgeOf({
           counts,
-          id: 'maocode-update',
-          kind: { id: 'maocode-update', badge: { operation: 'installation.updates', field: 'behind' } },
+          id: 'notrecode-update',
+          kind: { id: 'notrecode-update', badge: { operation: 'installation.updates', field: 'behind' } },
           registered: true,
         }),
         { count: 2, tone: 'accent' },
       )
-      assert.isUndefined(PanelBadgeCounts.badgeOf({ counts: {}, id: 'maocode-update', kind: undefined, registered: false }))
+      assert.isUndefined(PanelBadgeCounts.badgeOf({ counts: {}, id: 'notrecode-update', kind: undefined, registered: false }))
     }),
   )
 
   it.effect('a stored value of another shape is ignored', () =>
     Effect.sync(() => {
-      globalThis.localStorage.setItem(storageKey, '{"maocode-update": 9}')
+      globalThis.localStorage.setItem(storageKey, '{"notrecode-update": 9}')
       assert.deepStrictEqual(readBadges(), {})
       globalThis.localStorage.removeItem(storageKey)
     }),

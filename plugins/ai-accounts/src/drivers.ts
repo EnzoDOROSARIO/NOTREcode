@@ -139,7 +139,7 @@ const ClaudeUsageResponse = Schema.Struct({
 })
 const decodeClaudeUsage = Schema.decodeUnknownOption(ClaudeUsageResponse)
 
-const usageRequestId = 'maocode-usage'
+const usageRequestId = 'notrecode-usage'
 
 const claudeWindow = (
   id: string,
@@ -338,7 +338,7 @@ const codexDriver: Driver = {
   quota: {
     args: ['app-server'],
     stdin: [
-      JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'maocode', title: 'maocode', version: '0.1.0' } } }),
+      JSON.stringify({ id: 1, method: 'initialize', params: { clientInfo: { name: 'notrecode', title: 'NOTREcode', version: '0.1.0' } } }),
       JSON.stringify({ method: 'initialized' }),
       JSON.stringify({ id: 2, method: 'account/rateLimits/read' }),
     ],
@@ -518,7 +518,7 @@ const vibeDriver: Driver = {
   loginEnvironment: { VIBE_CLI_OIDC_ENABLED: '1', MISTRAL_API_KEY: null },
   quota: null,
   quotaUnknown:
-    'maocode cannot read Vibe & Studio or API credit from this CLI login. Check the interactive footer for Vibe usage or console.mistral.ai for both buckets.',
+    'notrecode cannot read Vibe & Studio or API credit from this CLI login. Check the interactive footer for Vibe usage or console.mistral.ai for both buckets.',
   turnWindows: {},
 }
 

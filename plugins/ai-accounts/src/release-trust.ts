@@ -6,13 +6,13 @@ import { boundedText } from './version-registry.ts'
 import { findOnPath } from '@maocode/runtime-contracts/which'
 
 /**
- * What a machine accepts before it runs a downloaded maocode binary, in the order that fails closed: the file's SHA-256
+ * What a machine accepts before it runs a downloaded notrecode binary, in the order that fails closed: the file's SHA-256
  * must be the one SHA256SUMS names, and GitHub's build-provenance attestation for the release repository, workflow and
  * `cli-v*` tag must verify. A same-origin checksum is corruption detection, not authenticity: the attestation is the
  * trust root, and without `gh` on PATH nothing is trusted — a hint names the command that would decide it.
  */
 export interface ReleaseTrustSettings {
-  /** `owner/name` the attestation must name: `releases.trust.repository`, default `astahmer/maocode`. */
+  /** `owner/name` the attestation must name: `releases.trust.repository`, default `astahmer/notrecode`. */
   readonly repository: string
   /** The workflow the release binary was built by, inside `repository`. */
   readonly workflow: string
@@ -21,7 +21,7 @@ export interface ReleaseTrustSettings {
 }
 
 const defaultReleaseTrust: ReleaseTrustSettings = {
-  repository: 'astahmer/maocode',
+  repository: 'astahmer/notrecode',
   workflow: '.github/workflows/release-cli.yml',
   refPrefix: 'refs/tags/cli-v',
 }

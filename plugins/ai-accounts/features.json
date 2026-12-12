@@ -4,7 +4,7 @@
     {
       "id": "detect-and-adopt",
       "title": "Use the logins already on this machine",
-      "summary": "accounts.detect finds the official CLI profiles that exist (Claude, Codex, OpenCode, Copilot, Vibe) without opening a file, and accounts.adopt takes one over as an account on the CLI's own profile, never owned by maocode. A profile may declare the accounts a person expects and accounts.declare creates or adopts them once; the first-run checklist offers the detection inline, so nobody retypes a login in a new install.",
+      "summary": "accounts.detect finds the official CLI profiles that exist (Claude, Codex, OpenCode, Copilot, Vibe) without opening a file, and accounts.adopt takes one over as an account on the CLI's own profile, never owned by notrecode. A profile may declare the accounts a person expects and accounts.declare creates or adopts them once; the first-run checklist offers the detection inline, so nobody retypes a login in a new install.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["accounts.detect", "accounts.adopt", "accounts.declare", "accounts.list"],
       "settings": ["ai-accounts.profilesRoot"],
@@ -83,7 +83,7 @@
     {
       "id": "subscription-profiles",
       "title": "A subscription stays behind its official CLI",
-      "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; maocode never reads, copies or prints the tokens inside. accounts.add, accounts.login and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile maocode created.",
+      "summary": "A subscription account is one private profile directory (mode 0700) selected by the CLI's own environment variables, which also drop inherited credentials that would win over it; notrecode never reads, copies or prints the tokens inside. accounts.add, accounts.login and accounts.remove manage it: login prints one copyable shell line (or runs the official CLI on the terminal for a person), a remove needs an explicit confirm and deletes only a profile notrecode created.",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["accounts.add", "accounts.login", "accounts.remove"],
       "settings": ["ai-accounts.cli", "ai-accounts.loginTimeoutMs", "ai-accounts.remoteTurns"],
@@ -101,7 +101,7 @@
         {
           "kind": "unit",
           "file": "plugins/ai-accounts/test/accounts.test.ts",
-          "test": "remove requires confirm: true and deletes only a profile maocode created"
+          "test": "remove requires confirm: true and deletes only a profile notrecode created"
         },
         {
           "kind": "unit",
@@ -253,7 +253,7 @@
     {
       "id": "harness-update",
       "title": "Update a harness CLI, and prove the version changed",
-      "summary": "harness.updatePlan previews one row per known CLI: the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. harness.update runs only the installs it can drive — an npm global package whose path crosses its own package — after confirm:true and the planId a person approved, one install at a time, and it re-reads the executable afterwards because exit 0 alone is not success. A Nix store path and a manual install are described with the step a person runs, never modified.",
+      "summary": "harness.updatePlan previews one row per known CLI: the installer that owns it, the exact argv notrecode would run, the version it targets and how to undo it. harness.update runs only the installs it can drive — an npm global package whose path crosses its own package — after confirm:true and the planId a person approved, one install at a time, and it re-reads the executable afterwards because exit 0 alone is not success. A Nix store path and a manual install are described with the step a person runs, never modified.",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
         "cli": {
@@ -319,7 +319,7 @@
     {
       "id": "harness-update-notice",
       "title": "A notice when a harness CLI release is out, one press from updating it",
-      "summary": "An opt-in background check (ai-accounts.updateCheckIntervalMs, off by default and off in tests) previews an update the way harness.updatePlan does and publishes one neutral harness.update-available notice per CLI and release to the installation owner, deduped by CLI and version. The card's Update action runs harness.updateNow, which plans and then runs the plan after the person confirms, and the notice closes when the update proved its version. A CLI maocode cannot install — Nix, brew, a manual install — never gets a notice: the panel keeps its row with the step a person runs instead, so no card leads to a dead button.",
+      "summary": "An opt-in background check (ai-accounts.updateCheckIntervalMs, off by default and off in tests) previews an update the way harness.updatePlan does and publishes one neutral harness.update-available notice per CLI and release to the installation owner, deduped by CLI and version. The card's Update action runs harness.updateNow, which plans and then runs the plan after the person confirms, and the notice closes when the update proved its version. A CLI notrecode cannot install — Nix, brew, a manual install — never gets a notice: the panel keeps its row with the step a person runs instead, so no card leads to a dead button.",
       "surfaces": ["server"],
       "operations": ["harness.updateNow"],
       "settings": ["ai-accounts.updateCheckIntervalMs", "ai-accounts.versionCacheTtlMs"],
@@ -332,7 +332,7 @@
         {
           "kind": "system",
           "file": "plugins/ai-accounts/test/harness-update-notify.system.test.ts",
-          "test": "offers nothing for a CLI maocode cannot install, so no card leads to a dead button"
+          "test": "offers nothing for a CLI notrecode cannot install, so no card leads to a dead button"
         },
         {
           "kind": "system",

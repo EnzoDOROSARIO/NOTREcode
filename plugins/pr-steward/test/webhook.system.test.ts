@@ -25,7 +25,7 @@ const echo = (request: ModelRequest) => {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-steward-webhook-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-steward-webhook-' })
   return { home, path, fs }
 })
 

@@ -44,7 +44,7 @@ const Closure = Schema.Union([
 const Totals = Schema.Struct({ chunks: Schema.Number, modules: Schema.Number, bytes: Schema.Number })
 
 const Manifest = Schema.Struct({
-  format: Schema.Literal('maocode.forge'),
+  format: Schema.Literal('notrecode.forge'),
   version: Schema.Literal(1),
   /** sha256 over the distribution's hash and every chunk's name and hash: equal fingerprints, byte-identical builds. */
   fingerprint: Schema.String,
@@ -126,7 +126,7 @@ const packageOf = (specifier: string): string =>
 const resolutions = () => {
   const resolved = new Map<string, string>()
   const plugin: RolldownPlugin = {
-    name: 'maocode-forge-command-resolutions',
+    name: 'notrecode-forge-command-resolutions',
     resolveId: {
       // Only the loader table's own `@maocode` imports reach this hook: every other import of the graph stays in
       // rolldown's native resolver instead of a call into JavaScript each.
@@ -217,7 +217,7 @@ const manifest = Effect.fn('forge manifest')(function* (options: {
   const fingerprint = yield* sha256(JSON.stringify([distributionHash, ...sortedRows.map(row => [row.chunk.fileName, row.sha256])]))
 
   return {
-    format: 'maocode.forge',
+    format: 'notrecode.forge',
     version: 1,
     fingerprint,
     distribution: { file: options.distribution.file, sha256: distributionHash, packages: [...options.distribution.packages], profile: profile.name, builtins },

@@ -329,14 +329,14 @@ describe('Settings › Config on Effect UI', () => {
     }),
   )
 
-  /** Owner r26 #5: General names which maocode runs, the commit linked to GitHub, and when it was made. */
+  /** Owner r26 #5: General names which notrecode runs, the commit linked to GitHub, and when it was made. */
   it.effect('scene: General’s About shows the version, the linked commit and the release time; unknown reads as unknown', () =>
     Effect.gen(function* () {
       const commit = 'a'.repeat(40)
       const stamped = {
         version: '0.0.2',
         commit,
-        commitUrl: `https://github.com/astahmer/maocode/commit/${commit}`,
+        commitUrl: `https://github.com/astahmer/notrecode/commit/${commit}`,
         releasedAt: '2026-12-05T09:30:00Z',
         source: 'build' as const,
       }
@@ -348,7 +348,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-version', '0.0.2'))
         .toHaveText('NOTREcode 0.0.2')
         .expect(Locator.attr('id', 'config-version-commit'))
-        .toHaveAttribute('href', `https://github.com/astahmer/maocode/commit/${commit}`)
+        .toHaveAttribute('href', `https://github.com/astahmer/notrecode/commit/${commit}`)
         .expect(Locator.attr('id', 'config-version-commit'))
         .toHaveText('aaaaaaaaaaaa')
         .expect(Locator.attr('id', 'config-version-released'))
@@ -1162,12 +1162,12 @@ describe('Settings › Config on Effect UI', () => {
         // No empty row to fill in: the entry field is where a new word goes.
         .expect(Locator.inside(row('x.clients'), HtmlLocator.role('button', { name: 'Add' })))
         .toBeAbsent()
-        .type(entry, ' maocode ')
-        .change(entry, ' maocode ')
-        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['claude-code', 'maocode'] }))
+        .type(entry, ' notrecode ')
+        .change(entry, ' notrecode ')
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['claude-code', 'notrecode'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
         .click(HtmlLocator.role('button', { name: 'Remove claude-code' }))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['maocode'] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'x.clients', value: ['notrecode'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'x.clients', message: 'scene' }))
     }),
   )

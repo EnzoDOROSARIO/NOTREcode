@@ -57,7 +57,7 @@ const exported = (now: number) => {
     ]
   }).flat()
   return {
-    format: 'maocode.threads.export',
+    format: 'notrecode.threads.export',
     version: 1,
     exportedAt: now,
     thread: {

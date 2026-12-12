@@ -166,7 +166,7 @@ export class LoadThreadDiff extends Command.Service<LoadThreadDiff>()('review-is
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(ReviewMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(ReviewMessage.Refused({ hint: error.hint }))),
         )
     }),
   )

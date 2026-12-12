@@ -99,8 +99,8 @@ const attachmentLine = (part: Attachment, images: boolean) => {
   const label = `${reference}${part.name ?? part.uri} (${part.mediaType}${part.size === undefined ? '' : `, ${sizeLabel(part.size)}`})`
   if (isStoredImage(part) && images) return `[image ${label}: attached to this message]`
   const instead = isImage(part)
-    ? `if your tools include maocode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
-    : 'ask the person to describe it or to switch the thread to a maocode model that reads files'
+    ? `if your tools include notrecode's vision_look, call it with image "${part.uri}" and your question to have a model with vision describe it; otherwise ask the person to describe it`
+    : 'ask the person to describe it or to switch the thread to a notrecode model that reads files'
   return `[attachment ${label}, ${part.uri}: this runtime reads text only, so the file is not passed to this runtime; ${instead}]`
 }
 
@@ -261,7 +261,7 @@ export class ExternalThreadHistory {
       readonly threadId: string
       readonly cause: string
       /**
-       * How the session can read the rest: maocode's tools (its MCP gateway), the `notre` CLI on this machine, or neither (a
+       * How the session can read the rest: notrecode's tools (its MCP gateway), the `notre` CLI on this machine, or neither (a
        * worker, whose home holds no copy of the thread).
        */
       readonly reach: 'tools' | 'cli' | 'none'
@@ -313,12 +313,12 @@ export class ExternalThreadHistory {
     const oldestShown = Math.min(input.after + 1, ...[...keptRequests, ...keptAnswers].map(line => Number(/^\[seq (\d+)\]/u.exec(line)?.[1] ?? input.after)))
     const reading =
       input.reach === 'tools'
-        ? `Read older messages with the maocode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief, or search with \`threads_search\`.`
+        ? `Read older messages with the NOTREcode \`messages_list\` tool, e.g. { "thread": "${input.threadId}", "order": "desc", "cursor": ${String(oldestShown)}, "limit": 100, "view": "text" } for the 100 before this brief, or search with \`threads_search\`.`
         : input.reach === 'cli'
           ? `Read older messages with \`notre threads messages ${input.threadId}\`.`
-          : 'Older messages stay on the machine that serves maocode, out of reach of this session: ask the person for anything this block leaves out.'
+          : 'Older messages stay on the machine that serves notrecode, out of reach of this session: ask the person for anything this block leaves out.'
     return [
-      '<conversation-context source="maocode">',
+      '<conversation-context source="notrecode">',
       `This conversation continues in a new ${input.agent} session: ${input.cause}. Your earlier session is not available here, so this block recalls the thread; it is context, not a new request.`,
       `Thread \`${input.threadId}\` holds ${String(earlier.length)} earlier message(s). ${reading}`,
       ...section(`Plan you last published (seq ${String(planCall?.seq ?? 0)})`, newestWithin(plan, briefBudget.plan)),

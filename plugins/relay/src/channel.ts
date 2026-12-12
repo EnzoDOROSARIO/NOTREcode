@@ -13,7 +13,7 @@ import { Base64Url } from 'effect/encoding'
  * transcript hash. Every record carries a 64-bit counter that must be exactly the next one: a replayed, dropped,
  * reordered or reflected record ends the session. Keys ratchet forward (HKDF) every `rekeyEvery` records.
  */
-const protocolId = 'maocode-relay/1'
+const protocolId = 'notrecode-relay/1'
 
 const ChannelErrorReason = Schema.Literals(['handshake', 'tampered', 'replayed', 'refused'])
 

@@ -73,7 +73,7 @@ describe('web: a page older than the server it reconnects to', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-contract-drift-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-contract-drift-' })
           const newer = path.join(scratch, 'build-newer')
           const older = path.join(scratch, 'build-older')
           yield* buildWeb(newer)
@@ -137,8 +137,8 @@ describe('web: a page older than the server it reconnects to', () => {
           const reloaded = yield* Effect.promise(() => page.locator('body').innerText())
           assert.notInclude(reloaded, "differs from the server's", 'the reloaded page speaks the server’s contracts')
           assert.strictEqual(
-            yield* Effect.promise(() => page.locator('meta[name="maocode-build"]').getAttribute('content')),
-            (yield* fs.readFileString(path.join(newer, 'index.html'))).match(/name="maocode-build" content="([^"]+)"/u)?.[1],
+            yield* Effect.promise(() => page.locator('meta[name="notrecode-build"]').getAttribute('content')),
+            (yield* fs.readFileString(path.join(newer, 'index.html'))).match(/name="notrecode-build" content="([^"]+)"/u)?.[1],
           )
         }).pipe(Effect.scoped),
       // One `vite build` of the web app, two servers from source (one takeover) and a browser.

@@ -3,7 +3,7 @@ import type { PluginApiShimFailed } from '@maocode/plugin-host'
 import { Context, type Effect, Schema } from 'effect'
 import type { FileSystem, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
-import type { MaocodeConfig } from './config.ts'
+import type { NotrecodeConfig } from './config.ts'
 
 export class PluginApplyFailed extends Schema.TaggedError<PluginApplyFailed>()('PluginApplyFailed', {
   message: Schema.String,
@@ -40,7 +40,7 @@ export interface PluginControlShape {
   /** Whether the project's `.notrecode/` may load (true without a project). */
   readonly projectTrusted: Effect.Effect<boolean>
   /** The effective configuration as the files say now (the project file only while trusted). */
-  readonly read: Effect.Effect<MaocodeConfig, PluginApplyFailed>
+  readonly read: Effect.Effect<NotrecodeConfig, PluginApplyFailed>
   readonly active: Effect.Effect<ActivePlugins>
   /** `plugins.installed.<id>.config` as of the last boot or apply: how an installed plugin's setup reads its settings. */
   readonly settingsOf: (id: string) => Effect.Effect<Schema.Json | undefined>
@@ -54,4 +54,4 @@ export interface PluginControlShape {
   readonly apply: Effect.Effect<GenerationInfo, PluginApplyFailed>
 }
 
-export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('maocode/runtime/PluginControl') {}
+export class PluginControl extends Context.Service<PluginControl, PluginControlShape>()('notrecode/runtime/PluginControl') {}

@@ -47,7 +47,7 @@ const invalid = (error: Schema.SchemaError) =>
     operationId: 'federation',
     by: 'federation',
     message: error.message,
-    hint: 'Send a signed federation request envelope; peers on another maocode version must upgrade to match.',
+    hint: 'Send a signed federation request envelope; peers on another notrecode version must upgrade to match.',
   })
 
 const deny = (reason: string, by = 'federation') =>

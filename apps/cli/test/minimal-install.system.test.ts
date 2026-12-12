@@ -30,7 +30,7 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-minimal-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-minimal-' })
         const dist = path.join(scratch, 'dist')
         const built = yield* runChild({
           command: process.execPath,

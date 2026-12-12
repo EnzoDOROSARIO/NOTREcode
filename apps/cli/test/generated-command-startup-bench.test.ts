@@ -48,7 +48,7 @@ const fixture = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-generated-startup-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-generated-startup-' })
     const executable = options.executable ?? verbose
     const write = (name: string, content: string, mode?: number) =>
       Effect.gen(function* () {

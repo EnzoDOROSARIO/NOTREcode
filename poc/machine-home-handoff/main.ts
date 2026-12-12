@@ -185,7 +185,7 @@ export const AnchorState = Schema.Struct({ authorities: Schema.Array(Authority) 
 
 /** The checkpoint manifest: what a target has to verify before it may open the restored copy. */
 export const CheckpointManifest = Schema.Struct({
-  format: Schema.Literal('maocode-home-checkpoint'),
+  format: Schema.Literal('notrecode-home-checkpoint'),
   version: Schema.Literal(1),
   installation: Schema.String,
   generation: Schema.Int,
@@ -431,7 +431,7 @@ const checkpoint = (home: Home, input: { readonly to: string; readonly out: stri
         const database = yield* fs.readFile(snapshot)
         const createdAt = yield* Clock.currentTimeMillis
         const manifest: CheckpointManifest = {
-          format: 'maocode-home-checkpoint',
+          format: 'notrecode-home-checkpoint',
           version: 1,
           installation: home.installation,
           generation: yield* Ref.get(home.generation),

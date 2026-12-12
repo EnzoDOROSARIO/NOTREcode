@@ -30,7 +30,7 @@ const legacyCopy = (text: string): boolean => {
 export const copyText = (text: string): Effect.Effect<boolean> =>
   Effect.suspend((): Effect.Effect<boolean> => {
     // SAFETY: `navigator.clipboard` is missing outside a secure context, which the `undefined` branch below handles.
-    // oxlint-disable-next-line maocode/no-secure-context-api -- guarded: a page without a secure context takes the textarea fallback below
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context takes the textarea fallback below
     const clipboard = navigator.clipboard as Clipboard | undefined
     if (clipboard === undefined) return Effect.sync(() => legacyCopy(text))
     return Effect.tryPromise({
@@ -65,7 +65,7 @@ const pngOf = async (dataUrl: string): Promise<Blob | undefined> => {
 export const copyRich = (input: { readonly text: string; readonly image: string }): Effect.Effect<boolean> =>
   Effect.suspend((): Effect.Effect<boolean> => {
     // SAFETY: `navigator.clipboard` is missing outside a secure context, which the guarded branch below handles.
-    // oxlint-disable-next-line maocode/no-secure-context-api -- guarded: a page without a secure context copies the text
+    // oxlint-disable-next-line notrecode/no-secure-context-api -- guarded: a page without a secure context copies the text
     const clipboard = navigator.clipboard as Clipboard | undefined
     if (clipboard === undefined || typeof ClipboardItem !== 'function' || typeof clipboard.write !== 'function') return copyText(input.text)
     const attempt = async (): Promise<boolean> => {

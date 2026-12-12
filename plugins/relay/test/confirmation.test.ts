@@ -35,7 +35,7 @@ const installation = Effect.gen(function* () {
   const relay = yield* serveRelay({})
   const kernel = yield* makeKernelWithBus([
     threadsPlugin,
-    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/', expandExposure, revocationCheckSeconds: 1 }),
+    relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/', expandExposure, revocationCheckSeconds: 1 }),
   ])
   const events = yield* Queue.unbounded<RelayEvent>()
   const connected = yield* Deferred.make<void>()

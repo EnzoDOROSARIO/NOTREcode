@@ -1,6 +1,6 @@
 # Vision for blind models (2026-12-07)
 
-Owner, 2026-12-07: "DeepSeek 4.1 Flash (in maocode and as a council seat) can't see images, so it said 'I could not look at
+Owner, 2026-12-07: "DeepSeek 4.1 Flash (in NOTREcode and as a council seat) can't see images, so it said 'I could not look at
 the screenshots'. Make a plugin or something: a dedicated tool for models that can't see, that asks another model that
 CAN see (ideally cheap) for a proper visual description or an answer to a question about the image."
 
@@ -24,12 +24,12 @@ CAN see (ideally cheap) for a proper visual description or an answer to a questi
    ([provider.ts:76-84](../../plugins/models/src/provider.ts#L76)). The model is told to switch, never offered a way to see.
 4. **External CLI runtimes are blind by transport.** Every image becomes "this runtime reads text only … ask the person to
    describe it" ([agent-runtimes/history.ts:32](../../plugins/agent-runtimes/src/history.ts#L32)), whatever model the CLI runs.
-   Those CLIs get maocode's exposed operations as MCP tools only when the MCP gateway is configured
+   Those CLIs get notrecode's exposed operations as MCP tools only when the MCP gateway is configured
    ([mcp-gateway.ts:5](../../plugins/agent-runtimes/src/mcp-gateway.ts#L5)).
 5. **The reported blind model is not blind.** models.dev lists `opencode-go/deepseek-v4.1-flash` input `[text, image]` (no
    pdf). A live probe (OpenCode Go chat completions, one 1440×900 screenshot, `image_url` data URI) answered its heading
    "AI accounts" correctly. The council seat said "I could not look" because `briefs/flash-seat.sh` sent the prompt as
-   text only. In a maocode thread on that model, images already reached it as file parts.
+   text only. In a notrecode thread on that model, images already reached it as file parts.
 6. **Truly blind on a typical install:** DeepSeek V4 Pro, `deepseek-chat`, `deepseek-reasoner`, Codestral, OpenRouter's
    Qwen coder and GLM, and every external CLI runtime turn. Cheap seeing models usually configured: Claude Haiku, GPT
    Luna/Terra, Mistral small, DeepSeek Flash.

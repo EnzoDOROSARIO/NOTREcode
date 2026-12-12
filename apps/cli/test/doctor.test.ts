@@ -16,7 +16,7 @@ const toolchainOnPath = (pnpm: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-doctor-tools-' })
+    const bin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-doctor-tools-' })
     const hostPath = process.env.PATH ?? ''
     const onHost = (tool: string) =>
       Effect.findFirst(

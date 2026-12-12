@@ -1,4 +1,4 @@
-// hash-tools: a maocode plugin written in Go, standard library only. It speaks the language host's protocol 1:
+// hash-tools: a notrecode plugin written in Go, standard library only. It speaks the language host's protocol 1:
 // JSON lines over stdio (packages/language-host/src/protocol.ts).
 package main
 

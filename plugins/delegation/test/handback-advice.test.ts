@@ -140,7 +140,7 @@ const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel 
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-handback-advice-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handback-advice-' })
 })
 
 /**

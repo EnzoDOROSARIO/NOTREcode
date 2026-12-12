@@ -233,7 +233,7 @@ export const readFacts = (input: { readonly fs: FileSystem.FileSystem; readonly 
       return yield* Effect.fail(
         new StartersProjectNotFound({
           project: input.root,
-          hint: 'Start maocode with an existing project directory (--project <dir>), or pass one to the command.',
+          hint: 'Start NOTREcode with an existing project directory (--project <dir>), or pass one to the command.',
         }),
       )
 

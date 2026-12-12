@@ -81,7 +81,7 @@ export class LoadSideChat extends Command.Service<LoadSideChat>()('side-chat-isl
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
         )
     }),
   )
@@ -103,7 +103,7 @@ export class Ask extends Command.Service<Ask>()('side-chat-island/Ask', { args: 
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
         )
     }),
   )
@@ -146,7 +146,7 @@ export class Promote extends Command.Service<Promote>()('side-chat-island/Promot
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(SideChatMessage.Refused({ hint: error.hint }))),
         )
     }),
   )

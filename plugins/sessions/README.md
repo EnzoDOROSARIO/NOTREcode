@@ -1,12 +1,12 @@
 # @maocode/sessions
 
 A searchable archive of agent sessions: Claude Code, Codex, opencode, pi and DSH session files on this machine (read only,
-the user's own profile and every AI-account profile) plus maocode's own threads, in one SQLite FTS5 index. The raw
+the user's own profile and every AI-account profile) plus notrecode's own threads, in one SQLite FTS5 index. The raw
 files stay the source of truth: the index is derived, incremental by modification time and size, and rebuildable at any
 time. Adapted from joelclaw's run archive ([plans/15-inspiration.md](../../plans/15-inspiration.md), JC1–JC4): blob store
 authoritative, index rebuildable, interactive queries ahead of bulk work. Local only; nothing leaves the machine.
 
-A maocode thread is in the archive the moment it is created: its title is searchable at once, and its conversation
+A notrecode thread is in the archive the moment it is created: its title is searchable at once, and its conversation
 arrives with the next `sessions.index` (the row it leaves behind says no pass computed it, so that pass reads the thread
 in rather than skipping it). An empty `notre sessions search` names that command.
 
@@ -14,7 +14,7 @@ in rather than skipping it). An empty `notre sessions search` names that command
 
 | Operation               | Kind     | What                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions.sources`      | query    | Each source (`claude`, `codex`, `opencode`, `pi`, `dsh`, `maocode`): enabled or not, the directories it reads, indexed sessions, last index time and a `hint` with the next step; `enabledExternal` counts enabled other tools, `indexedExternal` their indexed sessions, `importedExternal` the sessions imported as threads.                                                               |
+| `sessions.sources`      | query    | Each source (`claude`, `codex`, `opencode`, `pi`, `dsh`, `notrecode`): enabled or not, the directories it reads, indexed sessions, last index time and a `hint` with the next step; `enabledExternal` counts enabled other tools, `indexedExternal` their indexed sessions, `importedExternal` the sessions imported as threads.                                                             |
 | `sessions.enable`       | mutation | `{ source, enabled }`. Enabling lets the next index read that tool's files; disabling drops its sessions from the index (reversible: enable and index again).                                                                                                                                                                                                                                |
 | `sessions.index`        | mutation | `{ source?, rebuild? }` → `{ scanned, indexed, unchanged, removed, unsupported, failed[] }`. Only changed files are read; gone files are dropped; `rebuild` clears and reads everything.                                                                                                                                                                                                     |
 | `sessions.search`       | query    | `{ query, source?, limit? }` → hits `{ session, snippet, matches, words }` and `indexing`. More distinct query words first, then BM25, then newest. Snippets are redacted.                                                                                                                                                                                                                   |
@@ -22,8 +22,8 @@ in rather than skipping it). An empty `notre sessions search` names that command
 | `sessions.importRecent` | mutation | `{ limit? (3), source? }`: imports the newest sessions of other tools never imported (recorded in `sessions_imports`, kept across re-indexes), newest file first. Indexes only those files: a file already indexed and unchanged is known from its row, and an already imported session is skipped without a second import. The `sessions/import-recent` setup step (`unattended: 'leave'`). |
 | `sessions.import`       | mutation | `{ id, again? }`: an external session as a thread via `threads.import`: user text as the caller, assistant text as `agent:<tool>`, tool calls and results as typed parts with their call ids, redacted, tool output clipped at 32 000 characters. Importing again returns that thread unless `again`. Explicit only.                                                                         |
 
-Ids are `<source>:<the tool's own id>` (`claude:81e6…`, `codex:01a1…`, `opencode:ses_…`, `pi:…`, `dsh:<sessionId>`, `maocode:<threadId>`).
-Errors: `SessionNotFound`, `SessionImportUnsupported` (a maocode thread is already a thread; a DSH session is an outline), `SessionsStorageFailure`;
+Ids are `<source>:<the tool's own id>` (`claude:81e6…`, `codex:01a1…`, `opencode:ses_…`, `pi:…`, `dsh:<sessionId>`, `notrecode:<threadId>`).
+Errors: `SessionNotFound`, `SessionImportUnsupported` (a notrecode thread is already a thread; a DSH session is an outline), `SessionsStorageFailure`;
 each carries a `hint`.
 
 CLI: `notre sessions sources | enable <source> [--off] | index [--source s] [--rebuild] | search <words> | show <id> | import <id>`
@@ -32,21 +32,21 @@ optional onboarding step (`session-sources`) that enables a source.
 
 ## Formats read
 
-| Source     | Where (defaults, plus `<profileDir>` of each local AI account)                                                    | What becomes a message                                                                                                                                                                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `claude`   | `~/.claude/projects/<project>/<session>.jsonl`, `<CLAUDE_CONFIG_DIR>/projects`                                    | `user`/`assistant` text (string or `text` parts), `tool_result` parts as tool output; title from `custom-title`, `summary` or the first prompt. A subagent's `<session>/subagents/agent-*.jsonl` side chain is skipped: it repeats the parent's `sessionId`. |
-| `codex`    | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions`, `<CODEX_HOME>/…`                            | `response_item` messages (`input_text`/`output_text`), `function_call_output`; the replayed `<environment_context>` is skipped                                                                                                                               |
-| `opencode` | `$XDG_DATA_HOME/opencode/storage` (`session/<project>/<id>.json`, `message/<id>/*.json`, `part/<message>/*.json`) | `text` parts by message role, a `tool` part's `state.output`                                                                                                                                                                                                 |
-| `pi`       | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl`                                                                    | `message` lines: `user`, `assistant`, `toolResult`                                                                                                                                                                                                           |
-| `dsh`      | `~/.dsh/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)                   | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable; read it whole and live with `dshLive` (below)                                                                        |
-| `maocode`  | `threads.list` + `messages.list` (never the threads tables)                                                       | human text as user, other text as assistant, tool results as tool output                                                                                                                                                                                     |
+| Source      | Where (defaults, plus `<profileDir>` of each local AI account)                                                    | What becomes a message                                                                                                                                                                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `claude`    | `~/.claude/projects/<project>/<session>.jsonl`, `<CLAUDE_CONFIG_DIR>/projects`                                    | `user`/`assistant` text (string or `text` parts), `tool_result` parts as tool output; title from `custom-title`, `summary` or the first prompt. A subagent's `<session>/subagents/agent-*.jsonl` side chain is skipped: it repeats the parent's `sessionId`. |
+| `codex`     | `~/.codex/sessions/**/rollout-*.jsonl`, `~/.codex/archived_sessions`, `<CODEX_HOME>/…`                            | `response_item` messages (`input_text`/`output_text`), `function_call_output`; the replayed `<environment_context>` is skipped                                                                                                                               |
+| `opencode`  | `$XDG_DATA_HOME/opencode/storage` (`session/<project>/<id>.json`, `message/<id>/*.json`, `part/<message>/*.json`) | `text` parts by message role, a `tool` part's `state.output`                                                                                                                                                                                                 |
+| `pi`        | `~/.pi/agent/sessions/<cwd>/<time>_<id>.jsonl`                                                                    | `message` lines: `user`, `assistant`, `toolResult`                                                                                                                                                                                                           |
+| `dsh`       | `~/.dsh/storages/session_projcache/sessions/session-<id>.json` (DSH's session projection cache)                   | `turnOutline` turns: each prompt as user, each answer as assistant; title, folder and times from its rows. Search only: not importable; read it whole and live with `dshLive` (below)                                                                        |
+| `notrecode` | `threads.list` + `messages.list` (never the threads tables)                                                       | human text as user, other text as assistant, tool results as tool output                                                                                                                                                                                     |
 
 `sources.<id>.roots` adds directories; `home` replaces `HOME` (and then the environment's `XDG_DATA_HOME` is ignored).
 
 ## Design decisions
 
 1. **Off until enabled.** Another tool's directory is read only once the user enables its source (`sessions.enable`, the
-   onboarding step, or `sources.<id>.enabled` in config as the default). maocode threads are on by default: they are
+   onboarding step, or `sources.<id>.enabled` in config as the default). notrecode threads are on by default: they are
    already the installation's own data. Disabling forgets the source's rows.
 2. **Raw files are the truth.** The index keeps a clipped copy of each message's text (8 000 characters) for search and
    nothing else; `sessions.show` and `sessions.import` re-read the file. `--rebuild` regenerates everything.
@@ -61,8 +61,8 @@ optional onboarding step (`session-sources`) that enables a source.
 5. **Interactive before bulk.** Two lanes (`lanes.ts`, a `SubscriptionRef` per lane): indexing writes batches of
    `batchSize` (20) sessions, and each batch starts only while no search is in flight; a search never waits for an index
    pass and reports `indexing: true` while one runs.
-6. **Search fills in maocode's own threads on a miss.** A query answers from the index; when it matches nothing and a
-   maocode thread changed after the archive's last pass over them, that pass runs (those threads only: no other tool's
+6. **Search fills in NOTREcode's own threads on a miss.** A query answers from the index; when it matches nothing and a
+   notrecode thread changed after the archive's last pass over them, that pass runs (those threads only: no other tool's
    files, no rebuild) and the query answers again. A thread made a minute ago is found without knowing `sessions.index`,
    and the second miss costs nothing. Another tool's sources still need the pass the empty state names.
 7. **Redaction before output.** Titles, snippets and shown messages go through `@maocode/memory/redaction` (credential
@@ -71,7 +71,7 @@ optional onboarding step (`session-sources`) that enables a source.
    as searchable text: a thread created a minute ago is found by the words of its title, before it has a message to index.
    Sessions are ordered by the distinct query words they contain, then summed relevance, then recency (`rank.ts`, pure and
    unit-tested).
-9. **Import reuses the thread format.** `sessions.import` builds a `maocode.threads.export` v1 document and calls
+9. **Import reuses the thread format.** `sessions.import` builds a `notrecode.threads.export` v1 document and calls
    `threads.import { asNew: true }`, so provenance (`importedFrom`) and new ids follow the threads plugin's rules. Tool
    traffic stays typed (`ToolCall`/`ToolResult` with their call ids) instead of being flattened into notes, so a thread
    shows what the agent ran and what came back. Every part is redacted before it is stored and every tool output is
@@ -91,7 +91,7 @@ The FTS5 table `sessions_fts` is created at setup when the SQLite build has FTS5
 
 | Setting                | What                                                                                                                                                                                    |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sources.<id>.enabled` | Whether that source is indexed until `sessions.enable` says otherwise. `maocode` alone starts enabled.                                                                                  |
+| `sources.<id>.enabled` | Whether that source is indexed until `sessions.enable` says otherwise. `notrecode` alone starts enabled.                                                                                |
 | `sources.<id>.roots`   | Extra directories to read for that source (a Claude Code or Codex profile outside the defaults).                                                                                        |
 | `home`                 | The user home the default directories are under; default `HOME` (and then `XDG_DATA_HOME` counts). An explicit home ignores `XDG_DATA_HOME`.                                            |
 | `batchSize`            | Sessions written per bulk batch, 1–1000; default 20. A waiting search runs between batches.                                                                                             |
@@ -116,14 +116,14 @@ unchanged: its `lastIndexedAt` is when the schedule last brought that source up 
 1. Each parser on its fixture: ids, titles, cwd, roles, ignored lines (thinking, environment context, unknown types),
    opencode ordered by time, a file with no conversation is no session.
 2. Ranking: more distinct words first, then relevance, then newest.
-3. Off by default: only the maocode thread is indexed and found until a source is enabled.
+3. Off by default: only the NOTREcode thread is indexed and found until a source is enabled.
 4. Every format indexed (one compressed rollout reported unsupported), ranked search, redacted snippet and shown text,
    paging and `SessionNotFound`.
 5. Incremental: a second pass reads nothing; an appended file is re-read, a deleted one dropped; `rebuild` reads all;
    disabling forgets. Claude Code subagent side chains are skipped, so a tree that holds them indexes once.
 6. Import through `threads.import`: order, authors, times, `importedFrom`; tool calls and results arrive as typed
    parts with their call ids; imported text is redacted; importing again returns the same thread and `again: true` makes
-   a copy; the imported thread is searchable as a maocode thread; importing a maocode thread is refused.
+   a copy; the imported thread is searchable as a notrecode thread; importing a notrecode thread is refused.
 7. Lanes: a bulk batch waits for the running query.
 8. Schedule: with `indexMinutes`, a run at boot and one per interval as `automation:sessions-index`, seen by an
    observer on `sessions.index` (`scheduled-index.test.ts`, `TestClock`); nothing runs without it, and a source enabled
@@ -143,7 +143,7 @@ unchanged: its `lastIndexedAt` is when the schedule last brought that source up 
 
 ## DSH sessions, live and read only
 
-`sessions.dshLive` (off by default) shows DSH's sessions inside maocode while DSH keeps running them. A second plugin in
+`sessions.dshLive` (off by default) shows DSH's sessions inside notrecode while DSH keeps running them. A second plugin in
 this package, `sessions-dsh`, contributes everything; with the setting off it contributes nothing but the three
 operations, which answer `DshLiveDisabled` with the command that turns it on.
 
@@ -152,7 +152,7 @@ operations, which answer `DshLiveDisabled` with the command that turns it on.
 | Thread list    | `sidebar.sections` item `sessions.dsh` (`ui/dsh-sessions.ts`): a DSH group under the list, DSH's threads (`session-*`; subagent sessions stay under their parent, as DSH lists them) newest first, each with its working glyph, title, age and folder. It follows `sessions.dshWatch`.                                                                                                                                                                                                                                                                                                                     |
 | Opening one    | The thread id is `dsh:<session id>`. `threads.get`, `messages.list` and `messages.watch` are wrapped (`around`, band `transport`) and answer such ids from DSH's files; every other id goes on untouched.                                                                                                                                                                                                                                                                                                                                                                                                  |
 | Timeline       | Each DSH step becomes an agent message stamped `agent.step { runId: dsh-turn-<n>, step }`, so the timeline folds a DSH turn as its own ("Worked for …"); reasoning is `agent.reasoning`, calls and results are typed parts with their call ids, a compaction is `agent.compaction`. A person's prompt is the reader's own message (as an import does); a relayed agent message is `agent:dsh-relay`. Injected context (time, instructions, skill catalog, job notices) is left out. Every part is redacted and tool output clipped at 32 000 characters (`redact-part.ts`, shared with `sessions.import`). |
-| Read only      | `thread.composer` item `sessions.dsh-read-only` replaces the composer card on `dsh:` threads (`when: [{ param: threadId, prefix: dsh: }]`): "Read-only DSH session · Open in DSH", linking to `<sessions.dshGuiUrl>/?thread=<id>` (default `http://127.0.0.1:3080`). `thread.composer.meter` item `sessions.dsh-meter` shows DSH's own turns and steps in place of maocode's meter. While DSH works on the thread the line starts with "DSH is working" (`sessions.dshWatch` with `thread`); the context card `sessions-dsh.dsh-session` names the harness and the folder.                                 |
+| Read only      | `thread.composer` item `sessions.dsh-read-only` replaces the composer card on `dsh:` threads (`when: [{ param: threadId, prefix: dsh: }]`): "Read-only DSH session · Open in DSH", linking to `<sessions.dshGuiUrl>/?thread=<id>` (default `http://127.0.0.1:3080`). `thread.composer.meter` item `sessions.dsh-meter` shows DSH's own turns and steps in place of NOTREcode's meter. While DSH works on the thread the line starts with "DSH is working" (`sessions.dshWatch` with `thread`); the context card `sessions-dsh.dsh-session` names the harness and the folder.                               |
 | CLI and agents | `notre sessions dsh-list`, `notre sessions dsh-get dsh:<id>` (@admin, like `sessions.show`); `sessions.dshWatch` is the list subscription.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Storage read (format version 4, studied read-only on 2026-12-07):
@@ -177,7 +177,7 @@ ids are checked against `[A-Za-z0-9-]` before any path is built. Tests: `test/ds
 ## Settings import
 
 `sessions.settings.preview` and `sessions.settings.apply` (`@maocode/sessions/settings-contracts`, `settings-*.ts`) read
-another harness's own settings and import what maocode has an operation for. They live under `sessions.` so the existing
+another harness's own settings and import what notrecode has an operation for. They live under `sessions.` so the existing
 `sessions` capability loads them; they are a second plugin (`sessions-settings`) with no dependency on the other plugins,
 and every call goes through `kernel.invokeEncoded`, so a plugin that is not loaded degrades to an `unavailable` item
 instead of failing the preview.
@@ -201,7 +201,7 @@ its content.
 | `default-model` | `config.set agent-loop.defaultModel`: a bare claude id gains `anthropic/`, a bare codex id `openai/`; a model `models.list` does not offer is `unsupported`.                                                                                                                                                                                                  |
 
 Statuses: `new` (nothing like it yet), `same`, `differs` (an existing server or rule with a different shape), `loosens`
-(a looser approval mode), `unsupported` (no maocode equivalent) and `unavailable` (the plugin that would carry it is not
+(a looser approval mode), `unsupported` (no notrecode equivalent) and `unavailable` (the plugin that would carry it is not
 loaded). Names are `<source>: <native rule> → <operation>` for a rule that maps to several operations, clipped to 120.
 
 `sessions.settings.apply` recomputes the preview first — a client's items are never trusted — then runs one operation per

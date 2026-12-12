@@ -40,7 +40,7 @@ describe('a failed isolated load', () => {
         assert.include(message, firstSentence, 'the cause keeps the sentence the plugin failed with')
         assert.notInclude(message, secondLine, 'the second line the child’s error carried is not a report’s line')
         assert.notInclude(message, '\n', 'one line: no raw child error, no stack')
-        assert.include(finding?.fix ?? '', 'capabilities.access of maocode.plugin.json', 'the recovery is the one a person acts on')
+        assert.include(finding?.fix ?? '', 'capabilities.access of notrecode.plugin.json', 'the recovery is the one a person acts on')
         const cause = message.slice('the isolated load ended Kept: '.length)
         assert.isTrue(cause.endsWith(firstSentence), `the cause ends on the sentence that failed: ${cause}`)
         assert.isAtMost(graphemesOf(cause), 161, 'one report line')

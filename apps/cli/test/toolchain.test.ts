@@ -11,7 +11,7 @@ import { recordOutput, runCliIn, scratch } from './harness.ts'
 const oldGitHost = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-toolchain-host-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-toolchain-host-' }))
   const bin = path.join(root, 'bin')
   const tool = (file: string, banner: string) =>
     Effect.gen(function* () {

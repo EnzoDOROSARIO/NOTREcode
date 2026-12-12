@@ -31,7 +31,7 @@ export const ChatBridgeConfig = Schema.Struct({
   ),
   relayUrl: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^https?:\/\/\S+$/u, { message: 'a relay address is the Worker’s http(s) address' })).annotate({
-      description: 'The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://maocode-chat-bridge.<account>.workers.dev.',
+      description: 'The Cloudflare chat-bridge Worker the relay transport dials, e.g. https://notrecode-chat-bridge.<account>.workers.dev.',
     }),
   ),
   relayToken: Schema.optionalKey(
@@ -43,7 +43,7 @@ export const ChatBridgeConfig = Schema.Struct({
   lockChannel: Schema.optionalKey(
     DiscordId.annotate({
       description:
-        'A quiet Discord channel id for the single-listener lock (one message naming which maocode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.',
+        'A quiet Discord channel id for the single-listener lock (one message naming which NOTREcode server listens to the bot); defaults to chat-bridge.discordChannel, where busy traffic can push it out of the recent messages a new server reads.',
     }),
   ),
   prompters: Schema.optionalKey(

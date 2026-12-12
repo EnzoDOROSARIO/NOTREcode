@@ -2,7 +2,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { semanticColors } from '../src/tokens.ts'
 import { ThemeColors, type ThemeRoles } from '../src/theme.ts'
 
-/** dshfiles' warm stone, as its generator paints it: the roles maocode's own default came from. */
+/** dshfiles' warm stone, as its generator paints it: the roles notrecode's own default came from. */
 const warmStone = {
   light: {
     bg: '#fefcfa',

@@ -3,8 +3,8 @@ import type { PolicyRule } from './contracts.ts'
 
 /**
  * Ported from `@dshfiles/policies` 0.1.0 `src/policies.ts` (MIT): the tool glob, the argument pattern, fail-closed
- * compilation and the refusal text. Delta: a rule names a maocode operation id or the agent tool name derived from it
- * (`shell.run` or `shell_run`), and the refusal points at maocode's commands instead of DSH Settings.
+ * compilation and the refusal text. Delta: a rule names a notrecode operation id or the agent tool name derived from it
+ * (`shell.run` or `shell_run`), and the refusal points at notrecode's commands instead of DSH Settings.
  */
 
 const patterns = new Map<string, RegExp>()

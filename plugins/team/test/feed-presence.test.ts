@@ -147,7 +147,7 @@ describe('team feed presence', () => {
     'a teammate watching the thread shows as a count on every member’s feed',
     () =>
       Effect.gen(function* () {
-        const started = yield* world('maocode-team-feed-presence-')
+        const started = yield* world('notrecode-team-feed-presence-')
         const quiet = yield* rowOnC(started)
         assert.deepStrictEqual({ watchers: quiet.row.watchers, attended: quiet.row.attended }, { watchers: 0, attended: false }, 'nobody has it open')
 

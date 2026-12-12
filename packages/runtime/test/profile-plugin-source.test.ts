@@ -16,14 +16,14 @@ describe('a profile names its plugins by source and range', () => {
   it.effect('decodes each source form, with or without a range', () =>
     Effect.gen(function* () {
       const profile = yield* decode({
-        threads: { source: 'maocode:standard' },
-        backlog: { source: 'maocode:standard', version: '0.4.x', enabled: false },
-        acme: { source: 'npm:@acme/maocode-plugin', version: '^1.2.0' },
-        forked: { source: 'github:acme/maocode-forked#v2', version: '>=1.0.0 <2.0.0 || 3.x' },
+        threads: { source: 'notrecode:standard' },
+        backlog: { source: 'notrecode:standard', version: '0.4.x', enabled: false },
+        acme: { source: 'npm:@acme/notrecode-plugin', version: '^1.2.0' },
+        forked: { source: 'github:acme/notrecode-forked#v2', version: '>=1.0.0 <2.0.0 || 3.x' },
         local: { source: 'workspace:' },
         plain: {},
       })
-      assert.deepStrictEqual(profile.config?.plugins?.builtin?.['acme'], { source: 'npm:@acme/maocode-plugin', version: '^1.2.0' })
+      assert.deepStrictEqual(profile.config?.plugins?.builtin?.['acme'], { source: 'npm:@acme/notrecode-plugin', version: '^1.2.0' })
       assert.strictEqual(profile.config?.plugins?.builtin?.['backlog']?.enabled, false)
     }),
   )
@@ -46,7 +46,7 @@ describe('a profile names its plugins by source and range', () => {
 
   it.effect('refuses a source it cannot install from', () =>
     Effect.gen(function* () {
-      for (const source of ['ftp://acme/x', 'maocode:extras', 'npm:', 'github:acme']) {
+      for (const source of ['ftp://acme/x', 'notrecode:extras', 'npm:', 'github:acme']) {
         const error = yield* Effect.flip(decode({ acme: { source } }))
         assert.include(error.message, 'expected a plugin source', source)
       }
@@ -57,7 +57,7 @@ describe('a profile names its plugins by source and range', () => {
     const builtin = distributionProfile.document.config?.plugins?.builtin ?? {}
     assert.isAbove(Object.keys(builtin).length, 50)
     assert.deepStrictEqual(
-      Object.entries(builtin).filter(([, entry]) => entry.source !== 'maocode:standard'),
+      Object.entries(builtin).filter(([, entry]) => entry.source !== 'notrecode:standard'),
       [],
     )
   })

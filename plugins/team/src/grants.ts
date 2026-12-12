@@ -65,7 +65,7 @@ const asShareFailure =
         return failure(
           'storage',
           `${operation} failed: ${String(error.error)}`,
-          error.hint ?? 'Retry; if it keeps failing, check that the maocode data directory is writable.',
+          error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
         )
       default:
         // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
@@ -75,7 +75,7 @@ const asShareFailure =
           `${operation} failed: ${error._tag}`,
           'hint' in error && error.hint !== undefined
             ? error.hint
-            : 'Retry; if it keeps failing, check that the maocode data directory is writable and that both installations run the same federation contract.',
+            : 'Retry; if it keeps failing, check that the NOTREcode data directory is writable and that both installations run the same federation contract.',
         )
     }
   }

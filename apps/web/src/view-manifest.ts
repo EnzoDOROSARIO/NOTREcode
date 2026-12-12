@@ -30,7 +30,7 @@ export interface ViewTable {
 }
 
 interface ViewManifest {
-  /** Changes when anything in this manifest changes: what the page's `maocode-build` meta names. */
+  /** Changes when anything in this manifest changes: what the page's `notrecode-build` meta names. */
   readonly build: string
   readonly shell: string
   /** The one atomic stylesheet; a view swap brings the new one in when it changed. */

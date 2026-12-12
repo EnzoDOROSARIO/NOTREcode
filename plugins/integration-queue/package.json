@@ -29,7 +29,7 @@
     "@maocode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "integration-queue",
     "tui": [
       {

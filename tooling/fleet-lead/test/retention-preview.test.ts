@@ -265,7 +265,7 @@ describe('retention preview as an operator runs it', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-retention-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-retention-' })
         const file = yield* inputFile(home, observationOf())
 
         const ran = yield* runTool(file, home)
@@ -291,7 +291,7 @@ describe('retention preview as an operator runs it', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-retention-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-retention-' })
         const file = yield* inputFile(home, { version: 1, entry: entryOf() })
 
         const ran = yield* runTool(file, home)

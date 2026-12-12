@@ -127,7 +127,7 @@ const setEnabled = (control: PluginControlShape, input: { readonly id: string; r
       return yield* new PluginNotFound({ id: input.id, message: `no plugin named ${input.id}`, hint: '`notre plugins list` shows every plugin.' })
     if (!input.enabled && entry.core)
       return yield* ConfigFile.failed(
-        `${entry.id} is a core plugin: maocode cannot run without it`,
+        `${entry.id} is a core plugin: notrecode cannot run without it`,
         `Set plugins.builtin.${entry.id}.enabled to false in ${control.files.installation} by hand if you really want it off.`,
       )
     const file = yield* scopeFile(control, input.scope)

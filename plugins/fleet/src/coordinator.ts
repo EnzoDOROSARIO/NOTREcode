@@ -316,15 +316,15 @@ export const streamsUnsupported = (workerId: string, capabilities: WorkerCapabil
     ? undefined
     : new WorkerUnavailable({
         workerId,
-        message: `worker ${workerId} runs a maocode without streamed commands`,
-        hint: 'Upgrade maocode on that machine (notre upgrade), then rejoin it with notre worker join.',
+        message: `worker ${workerId} runs a notrecode without streamed commands`,
+        hint: 'Upgrade NOTREcode on that machine (notre upgrade), then rejoin it with notre worker join.',
       })
 
 /**
  * What a worker whose wire versions do not overlap this coordinator's reads: the enrollment is refused before any session
  * exists, and the next step is an upgrade on one side, not a second attempt with the same pair.
  */
-const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade maocode on the worker or coordinator, then run notre worker join again.`
+const noCommonWireVersion = `${noCommonWireVersionPrefix}; upgrade notrecode on the worker or coordinator, then run notre worker join again.`
 
 /**
  * How long the rejoin token in each `Welcome` stays valid: a day, so a worker whose coordinator restarted, whose lease

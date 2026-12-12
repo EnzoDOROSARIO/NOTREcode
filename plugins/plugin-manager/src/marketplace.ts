@@ -19,7 +19,7 @@ type MarketLine = typeof MarketLine.Type
 
 const MarketLines = Schema.Array(MarketLine)
 
-const rebuildHint = 'Rebuild maocode: `node --run regen` writes plugins/plugin-manager/src/marketplace.gen.json from every features.json and catalog page.'
+const rebuildHint = 'Rebuild notrecode: `node --run regen` writes plugins/plugin-manager/src/marketplace.gen.json from every features.json and catalog page.'
 
 /**
  * The data the build carries, read once and decoded at the boundary. The JSON is imported lazily, so a command that never
@@ -136,7 +136,7 @@ const checkoutRoot = Effect.fn('marketplace checkout root')(function* (from: URL
       Effect.flatMap(found => {
         if (found) return Effect.succeed(directory)
         const parent = path.dirname(directory)
-        return parent === directory ? Effect.fail(Store.failed('this build sits outside a maocode checkout', notInBuildHint)) : climb(parent)
+        return parent === directory ? Effect.fail(Store.failed('this build sits outside a NOTREcode checkout', notInBuildHint)) : climb(parent)
       }),
     )
   return yield* climb(path.dirname(yield* path.fromFileUrl(from)))

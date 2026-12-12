@@ -1,17 +1,17 @@
 import { BootFlags } from './url-state.ts'
 /**
  * Which transport a page opens, decided from what the page itself declares: the served marker, `?relay=1`, and the
- * `maocode-ws`/`maocode-token` meta tags a server or a verification run injects. Kept out of `entry.ts` so the choice is
+ * `notrecode-ws`/`notrecode-token` meta tags a server or a verification run injects. Kept out of `entry.ts` so the choice is
  * a unit under test: the wrong branch lands on the sign-in screen with no error to read.
  */
 export interface PageDeclarations {
-  /** `maocode-served=1`: the server's own build, which signs in through its origin. */
+  /** `notrecode-served=1`: the server's own build, which signs in through its origin. */
   readonly served: boolean
   /** `location.search`, `?relay=1` naming the relay explicitly. */
   readonly search: string
-  /** `maocode-ws`: the WebSocket address a page was given, empty when it declares none. */
+  /** `notrecode-ws`: the WebSocket address a page was given, empty when it declares none. */
   readonly ws: string
-  /** `maocode-token`: the token that address accepts, empty when it declares none. */
+  /** `notrecode-token`: the token that address accepts, empty when it declares none. */
   readonly token: string
 }
 

@@ -45,7 +45,7 @@ const desktop: Viewport = { name: 'desktop', width: 1280, height: 800 }
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-islands-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-islands-' })
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
@@ -69,8 +69,8 @@ const fixture = (options: { readonly page: Page; readonly project: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const server = yield* Effect.promise(() => options.page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => options.page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => options.page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => options.page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     const call = (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -166,8 +166,8 @@ const waitForHealthEntry = (call: DoorCall) =>
 /** The dev server's door as the page's own connection calls it, for the fixture writes and the waits above. */
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -485,8 +485,8 @@ const writeClaudeSession = (folder: string) =>
 /** One operation through the page's own connection: the metas the served page carries name the server and its token. */
 const callOperation = (page: Page, operation: string, input: Schema.Json) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server, 'the page carries its transport URL')
     assert.isNotNull(token, 'the page carries its token')
     return yield* invokeOperation({ server, token, operation, input })
@@ -546,7 +546,7 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
             description: 'Which module owns what.',
             body: 'Read the module before you grep.',
           })
-          const harnessHome = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-harness-' })
+          const harnessHome = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-harness-' })
           yield* writeSkill({
             folder: path.join(harnessHome, '.claude', 'skills', 'imported'),
             name: 'imported',
@@ -556,7 +556,7 @@ describe('web: Skills, Memory and Instructions in Settings', () => {
           // The archive of another harness, under the scratch HOME the sessions plugin reads.
           yield* writeClaudeSession(path.join(harnessHome, '.claude', 'projects', '-tmp-fixture-project'))
           // The instruction files that apply here: one in the scratch HOME's global root, one at the project root.
-          yield* writeText({ file: path.join(harnessHome, '.config', 'maocode', 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
+          yield* writeText({ file: path.join(harnessHome, '.config', 'notrecode', 'AGENTS.md'), text: '# Global rules\n\nBe terse.\n' })
           yield* writeText({ file: path.join(project, 'AGENTS.md'), text: '# Project rules\n\nUse pnpm.\n' })
           // HOME is the scratch harness home, not the machine's: `skills.importable` and the global instruction root read
           // that folder and nothing else.

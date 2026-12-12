@@ -145,7 +145,7 @@ describe('Problems panel', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-problems-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-problems-' })
           const project = path.join(scratch, 'project')
           yield* fs.makeDirectory(project, { recursive: true })
 

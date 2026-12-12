@@ -30,8 +30,8 @@ describe('tracker auto-start', () => {
       const project = yield* initRepo(dirs.root)
       const linear = fakeLinear({
         issues: [
-          { identifier: 'ENG-1', title: 'Labeled one', labels: ['maocode'] },
-          { identifier: 'ENG-2', title: 'Labeled two', labels: ['maocode'] },
+          { identifier: 'ENG-1', title: 'Labeled one', labels: ['notrecode'] },
+          { identifier: 'ENG-2', title: 'Labeled two', labels: ['notrecode'] },
           { identifier: 'ENG-3', title: 'Unlabeled' },
         ],
       })
@@ -43,7 +43,7 @@ describe('tracker auto-start', () => {
           // One turn per started run: two syncs start two issues.
           turns: [{ text: ['done'] }, { text: ['done'] }],
           backlog: {
-            sources: [{ ...linearSource, autoStart: { project, label: 'maocode', maxActive: 1 } }],
+            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', maxActive: 1 } }],
             http: linear.layer,
             resolveSecret,
           },
@@ -166,14 +166,14 @@ describe('tracker auto-start', () => {
       const path = yield* Path.Path
       const dirs = yield* scratch
       const project = yield* initRepo(dirs.root)
-      const linear = fakeLinear({ issues: [{ identifier: 'ENG-9', title: 'From a trigger', labels: ['maocode'] }] })
+      const linear = fakeLinear({ issues: [{ identifier: 'ENG-9', title: 'From a trigger', labels: ['notrecode'] }] })
       yield* session(
         {
           home: dirs.home,
           workspace: dirs.workspace,
           turns: [{ text: ['done'] }],
           backlog: {
-            sources: [{ ...linearSource, autoStart: { project, label: 'maocode', maxActive: 1 } }],
+            sources: [{ ...linearSource, autoStart: { project, label: 'notrecode', maxActive: 1 } }],
             http: linear.layer,
             resolveSecret,
           },

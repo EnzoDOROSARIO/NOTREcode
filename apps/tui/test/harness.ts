@@ -233,7 +233,7 @@ export const scratchHome = (config: Schema.Json) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-' })
     const home = path.join(root, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(config))

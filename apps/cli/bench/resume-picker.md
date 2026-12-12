@@ -54,14 +54,14 @@ boot that never shows the picker.
 
 `notre repl` (nothing resumed):
 
-    maocode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
+    notrecode REPL · new thread with your first message · /help for commands · Ctrl-D to leave
     notre ›
 
 `notre repl --resume <id>` (the thread opened directly):
 
     [thread b979ee55-167f-4999-8c20-b6ae44185801: First seeded thread]
     human: the first thread says hello
-    maocode REPL · thread b979ee55-167f-4999-8c20-b6ae44185801 · /help for commands · Ctrl-D to leave
+    notrecode REPL · thread b979ee55-167f-4999-8c20-b6ae44185801 · /help for commands · Ctrl-D to leave
     notre b979ee55 ›
 
 `notre repl --resume` (the picker frame, then Esc):

@@ -25,7 +25,7 @@ const skillMd = (description: string, body: string) => `---\nname: ignored\ndesc
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-skills-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-skills-' })
   const installed = path.join(root, 'src', 'skills')
   const harness = path.join(root, 'src', 'harness')
   const write = (file: string, text: string) =>

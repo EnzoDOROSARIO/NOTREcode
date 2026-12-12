@@ -46,7 +46,7 @@ const entry = (overrides: Partial<UsageEntry>): UsageEntry => ({
   participant: 'agent:a',
   thread: 't1',
   account: 'claude-work',
-  project: '/src/maocode',
+  project: '/src/notrecode',
   inputTokens: 1_000,
   outputTokens: 100,
   cachedTokens: 400,

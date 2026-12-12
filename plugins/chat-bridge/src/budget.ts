@@ -15,7 +15,7 @@ interface Ceilings {
 /** One definition `budgets.set` takes, narrowed to what a chat binding sets. */
 interface BudgetDocument {
   readonly id: string
-  /** `thread` counts the binding's own maocode thread; `participant` gives each speaker their own cap. */
+  /** `thread` counts the binding's own notrecode thread; `participant` gives each speaker their own cap. */
   readonly scope: 'thread' | 'participant'
   readonly subject?: string
   readonly metric: 'tokens'
@@ -133,7 +133,7 @@ export class ChatBudget {
   /**
    * Whether this mention may start a turn: not while paused, not without the budgets that judge it, and not once the
    * binding or the speaker has spent its cap. The binding's row is the one counting `thread` — the binding's own
-   * maocode thread, never another binding's — and the speaker's row is the one counting `speaker`. `reserve` is the
+   * notrecode thread, never another binding's — and the speaker's row is the one counting `speaker`. `reserve` is the
    * tokens this turn may spend, so two mentions admitted together cannot overspend the cap; at the cap nothing is left
    * and the mention is refused.
    */

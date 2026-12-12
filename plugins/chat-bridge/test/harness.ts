@@ -48,8 +48,8 @@ const recordingAdapter = (owners: ReadonlyArray<string>) =>
     let takeovers = 0
     /** The channels the bot can see; a test adds its own. */
     const visible: Array<ChatChannelOption> = [
-      { channel: 'channel-1', name: 'notrebot', guild: 'guild-1', guildName: 'Maocode' },
-      { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Maocode' },
+      { channel: 'channel-1', name: 'notrebot', guild: 'guild-1', guildName: 'Notrecode' },
+      { channel: 'channel-2', name: 'links', guild: 'guild-1', guildName: 'Notrecode' },
       { channel: 'channel-9', name: 'general', guild: 'guild-9', guildName: 'Friends' },
     ]
     const adapter: ChatAdapter = {
@@ -169,7 +169,7 @@ export const session = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-chat-bridge-' }), 'home')
+    const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-chat-bridge-' }), 'home')
     const chat = yield* recordingAdapter(options.owners ?? ['discord-owner'])
     const script = options.script ?? (() => ({ text: ['parser fixed'] }))
     const runtime = local({

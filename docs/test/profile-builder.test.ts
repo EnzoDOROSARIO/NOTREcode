@@ -33,13 +33,13 @@ describe('the docs profile builder', () => {
     presets: [{ name: 'minimal', description: 'small', enables: [], disables: [] }],
   }
 
-  it('exports a maocode.config document from the shared model, without secrets', () => {
+  it('exports a notrecode.config document from the shared model, without secrets', () => {
     const document = ProfileBuilder.exportDocument({
       catalog,
       state: { switches: new Map(), values: new Map([['goals.maxRounds', 6]]) },
       exportedAt: '2026-11-28T00:00:00.000Z',
     })
-    expect(document.format).toBe('maocode.config')
+    expect(document.format).toBe('notrecode.config')
     expect(document.settings).toEqual([{ key: 'goals.maxRounds', scope: 'installation', value: 6 }])
     expect(document.secrets).toEqual([])
   })

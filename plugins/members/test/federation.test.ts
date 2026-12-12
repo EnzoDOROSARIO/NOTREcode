@@ -25,7 +25,7 @@ describe('members on federation', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-federation-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-federation-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin({ owners: ['root'] })] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
         const peer = yield* b.participant('peer')
@@ -70,7 +70,7 @@ describe('members on federation', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-share-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-share-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin()] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite') })
         const peer = yield* b.participant('peer')

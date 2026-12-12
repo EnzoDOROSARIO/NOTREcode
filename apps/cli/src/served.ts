@@ -58,7 +58,7 @@ export const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Ef
   if (Option.isSome(explicit) && explicit.value.trim().length > 0) return path.resolve(explicit.value)
   const userHome = yield* configOption('HOME')
   if (Option.isSome(userHome)) return path.join(userHome.value, '.notrecode')
-  return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the directory maocode keeps its data in.', 'config_invalid')
+  return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the directory notrecode keeps its data in.', 'config_invalid')
 })
 
 /** What a person reads when the record says `safe: true`: the two ways back to the configured boot. */

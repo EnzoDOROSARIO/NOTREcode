@@ -252,7 +252,7 @@ const imageVerbs = {
   reveal: {
     title: 'Show an image in Finder',
     description:
-      "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine maocode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the user asked.",
+      "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine notrecode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the user asked.",
   },
 } as const
 

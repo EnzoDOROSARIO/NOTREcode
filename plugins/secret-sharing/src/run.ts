@@ -65,7 +65,7 @@ export const untilOwnerAnswers = Effect.fn('secret owner wait')(function* <A, E,
       return yield* failure(
         'owner-unreachable',
         `waiting for owner machine: it did not answer after ${waited} attempts`,
-        'Start maocode on the owner machine (`notre serve`) and check this machine reaches it, then run the command again. No value is cached here.',
+        'Start NOTREcode on the owner machine (`notre serve`) and check this machine reaches it, then run the command again. No value is cached here.',
       )
     yield* Effect.sleep(Duration.millis(options.retryMs))
   }
@@ -116,7 +116,7 @@ export const makeRun = (deps: RunDeps) =>
     })
     const answer = ResolveAnswer(asked.value)
     if (Option.isNone(answer))
-      return yield* failure('owner-refused', 'the owner machine answered a shape this version cannot read', 'Update maocode on both machines, then retry.')
+      return yield* failure('owner-refused', 'the owner machine answered a shape this version cannot read', 'Update NOTREcode on both machines, then retry.')
     const privateText = Base64Url.encode(privateRaw)
     const values = new Map<string, string>()
     yield* Effect.forEach(

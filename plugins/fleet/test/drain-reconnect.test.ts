@@ -44,7 +44,7 @@ describe('fleet drain ends the worker it drained', () => {
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           // Bound to w1 and spent by this join: the only way back is the rejoin token its Welcome hands out.
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
-          const home = yield* workerHome('maocode-drain-worker-')
+          const home = yield* workerHome('notrecode-drain-worker-')
           const joins = yield* Ref.make(0)
           const held = yield* Ref.make(Option.none<string>())
           const statuses = yield* Queue.unbounded<string>()
@@ -83,7 +83,7 @@ describe('fleet drain ends the worker it drained', () => {
           // The token its session was handed died with the drain, so even a daemon that cannot read the close code —
           // one built before this behaviour — finds its rejoin refused instead of undoing the drain.
           const token = Option.getOrThrow(yield* Ref.get(held))
-          const refusedHome = yield* workerHome('maocode-drain-refused-')
+          const refusedHome = yield* workerHome('notrecode-drain-refused-')
           const denied = yield* Effect.flip(Effect.scoped(runWorker({ url: enrollment.url, token, workerId: 'w1', homeDirectory: refusedHome })))
           assert.strictEqual(denied._tag, 'EnrollmentDenied', 'the rejoin token a completed drain revoked is refused')
           if (denied._tag !== 'EnrollmentDenied') return
@@ -104,7 +104,7 @@ describe('fleet drain ends the worker it drained', () => {
           const setupServices = yield* Layer.build(Layer.merge(Workspace.layer('/fleet-installation'), ShellJobs.layer))
           const kernel = yield* makeKernel([toolsCorePlugin(), fleetPlugin({ coordinator })]).pipe(Effect.provide(setupServices))
           const enrollment = yield* kernel.invoke(fleetEnroll, { workerId: 'w1' })
-          const home = yield* workerHome('maocode-drain-busy-')
+          const home = yield* workerHome('notrecode-drain-busy-')
           const statuses = yield* Queue.unbounded<string>()
           const joined = yield* Deferred.make<void>()
           const rejoined = yield* Deferred.make<void>()

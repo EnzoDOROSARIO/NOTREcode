@@ -32,7 +32,7 @@ interface PresetStore {
   readonly remove: (name: string) => Effect.Effect<void, LayoutStoreFailure>
 }
 
-export class LayoutStore extends Context.Service<LayoutStore, LayoutStoreShape>()('maocode/layout/LayoutStore') {}
+export class LayoutStore extends Context.Service<LayoutStore, LayoutStoreShape>()('notrecode/layout/LayoutStore') {}
 
 /**
  * A kernel call as the transport client (or the kernel itself) makes it: the operation's own error, or the transport's.

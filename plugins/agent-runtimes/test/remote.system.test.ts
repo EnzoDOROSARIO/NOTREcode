@@ -21,7 +21,7 @@ import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
 const deadline = 20_000
 
 /** The CLI profile the leased account names: a path on the worker, which the fake CLI only prints. */
-const workerProfile = '/srv/maocode/w1/claude'
+const workerProfile = '/srv/notrecode/w1/claude'
 
 /** A stand-in ai-accounts: every turn leases an account whose CLI profile lives on worker `w1`. */
 const accountOnWorker = definePlugin({

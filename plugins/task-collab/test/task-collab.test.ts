@@ -38,7 +38,7 @@ const session = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-task-collab-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-task-collab-' })
     const workspace = path.join(root, 'workspace')
     yield* fs.makeDirectory(workspace, { recursive: true })
     const tools = withSetupServices(toolsCorePlugin(), Layer.mergeAll(NodeServices.layer, Workspace.layer(workspace), ShellJobs.layer))

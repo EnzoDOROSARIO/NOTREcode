@@ -21,7 +21,7 @@ const png = Uint8Array.from([
   0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
 ])
 
-/** A static host for `maocode.catalog.json` and one screenshot; `up` false answers 503, like a host that is down. */
+/** A static host for `notrecode.catalog.json` and one screenshot; `up` false answers 503, like a host that is down. */
 const indexHost = Effect.gen(function* () {
   const up = yield* Ref.make(true)
   const body = yield* Ref.make('')
@@ -40,7 +40,7 @@ const indexHost = Effect.gen(function* () {
 const identities = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))
 
 /**
- * The public catalog (plans/work/marketplace-plan.md D7, D12): `plugins.catalog` lists what `maocode.catalog.json` names next to the
+ * The public catalog (plans/work/marketplace-plan.md D7, D12): `plugins.catalog` lists what `notrecode.catalog.json` names next to the
  * installation's plugins, with the source to install from and a signature verdict that is shown, never enforced; a
  * host that stops answering leaves the last copy standing, and a screenshot the index links is served by
  * `plugins.asset`, so the browser never loads a remote URL.
@@ -56,7 +56,7 @@ describe('plugins.catalog with the public catalog', () => {
         const host = yield* indexHost
         const keys = yield* KeyIdentities
         const publisher = yield* keys.generate
-        const signed = { id: 'linear-sync', version: '1.2.0', source: 'npm:maocode-linear-sync@1.2.0', integrity: 'sha512-abc' }
+        const signed = { id: 'linear-sync', version: '1.2.0', source: 'npm:notrecode-linear-sync@1.2.0', integrity: 'sha512-abc' }
         const forged = { id: 'forged', version: '2.0.0', source: 'npm:forged@2.0.0', integrity: 'sha512-def' }
         const forgedSig = yield* publisher.sign(PluginIndex.signedPayload({ ...forged, version: '1.0.0' }))
         yield* Ref.set(
@@ -68,7 +68,7 @@ describe('plugins.catalog with the public catalog', () => {
                 ...signed,
                 name: 'Linear sync',
                 description: 'Mirror Linear issues into the backlog.',
-                pitch: 'Your Linear board, in maocode.',
+                pitch: 'Your Linear board, in notrecode.',
                 area: 'plugins',
                 tags: ['integrations', 'not-a-tag'],
                 features: [{ id: 'mirror', title: 'Mirror issues', summary: 'Two-way sync.', surfaces: ['web'] }],
@@ -90,7 +90,7 @@ describe('plugins.catalog with the public catalog', () => {
         yield* fs.makeDirectory(dirs.home, { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { url: `${host.url}/maocode.catalog.json` } } } } } }),
+          JSON.stringify({ plugins: { builtin: { 'plugin-manager': { config: { catalog: { url: `${host.url}/notrecode.catalog.json` } } } } } }),
         )
         yield* session({
           home: dirs.home,
@@ -112,10 +112,10 @@ describe('plugins.catalog with the public catalog', () => {
             assert.deepInclude(linear, {
               kind: 'index',
               status: 'available',
-              install: 'npm:maocode-linear-sync@1.2.0',
+              install: 'npm:notrecode-linear-sync@1.2.0',
               signature: 'verified',
               signer: publisher.did,
-              pitch: 'Your Linear board, in maocode.',
+              pitch: 'Your Linear board, in notrecode.',
               area: 'plugins',
               recommended: false,
             })
@@ -152,11 +152,14 @@ describe('plugins.catalog with the public catalog', () => {
     boots,
   )
 
-  it.live('reads the maocode repository by default, and carries a copy of it that decodes as a catalog', () =>
+  it.live('reads the NOTREcode repository by default, and carries a copy of it that decodes as a catalog', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      assert.strictEqual(PluginIndex.defaultUrl, 'https://raw.githubusercontent.com/astahmer/maocode/main/plugins/plugin-manager/registry/maocode.catalog.json')
-      const local = yield* fs.readFileString(new URL('../registry/maocode.catalog.json', import.meta.url).pathname)
+      assert.strictEqual(
+        PluginIndex.defaultUrl,
+        'https://raw.githubusercontent.com/astahmer/notrecode/main/plugins/plugin-manager/registry/notrecode.catalog.json',
+      )
+      const local = yield* fs.readFileString(new URL('../registry/notrecode.catalog.json', import.meta.url).pathname)
       assert.deepStrictEqual(JSON.parse(yield* PluginIndex.bundled), JSON.parse(local))
       assert.isNotNull(yield* PluginIndex.releasesOf(local))
     }).pipe(Effect.provide(Layer.merge(NodeServices.layer, identities))),

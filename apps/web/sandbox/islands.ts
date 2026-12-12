@@ -407,13 +407,13 @@ const drawn = {
         })
       }),
   },
-  // The plugin manager's Update maocode panel: its plugins and packs islands have no scene yet.
+  // The plugin manager's Update NOTREcode panel: its plugins and packs islands have no scene yet.
   'plugin-manager': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
         const module = yield* loading(() => import('@maocode/plugin-manager/ui/update'))
         yield* mountIsland({
-          component: module.UpdateMaocode,
+          component: module.UpdateNotrecode,
           events: module.default.events,
           props: {},
           element,

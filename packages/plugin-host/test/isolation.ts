@@ -16,7 +16,7 @@ import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
 
 // The same key as @maocode/runtime's Secrets: the child provides it.
-const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('maocode/runtime/Secrets')
+const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('notrecode/runtime/Secrets')
 
 const read = defineOperation({ id: '${options.id}.read', kind: 'query', input: Schema.Struct({ path: Schema.String }), output: Schema.String })
 const call = defineOperation({ id: '${options.id}.call', kind: 'query', input: Schema.Struct({ target: Schema.Literals(['greet', 'born']) }), output: Schema.String })
@@ -122,7 +122,7 @@ export const isolatedWorkspace = (options: {
    * must be real paths, so a workspace only reachable under another spelling is the case that proves it.
    */
   readonly reachableThrough?: string | undefined
-  /** Where the workspace really lives. Default: beside this package, where maocode's packages resolve anyway. */
+  /** Where the workspace really lives. Default: beside this package, where notrecode's packages resolve anyway. */
   readonly directory?: string | undefined
   /** Writes the plugin API shims beside the plugin, as the CLI does: what an outside-the-repo workspace needs. */
   readonly prepareSource?:

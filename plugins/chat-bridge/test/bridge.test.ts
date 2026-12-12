@@ -13,19 +13,19 @@ const timeout = 20_000
 
 describe('chat bridge mirror', () => {
   it.live(
-    'opens one chat thread per maocode thread, named as asked, and binding again returns the same one',
+    'opens one chat thread per notrecode thread, named as asked, and binding again returns the same one',
     () =>
       session(({ kernel, chat }) =>
         Effect.gen(function* () {
           const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the parser' })
-          const first = yield* kernel.invoke(chatBridgeBind, { thread: thread.id, name: 'maocode test 2026-12-05' })
+          const first = yield* kernel.invoke(chatBridgeBind, { thread: thread.id, name: 'notrecode test 2026-12-05' })
           assert.isTrue(first.created)
           assert.deepInclude(first.binding, {
             thread: thread.id,
             platform: 'discord',
             place: 'place-1',
             guild: 'guild-1',
-            name: 'maocode test 2026-12-05',
+            name: 'notrecode test 2026-12-05',
             createdBy: 'owner',
           })
           const header = yield* chat.nextPost
@@ -35,7 +35,7 @@ describe('chat bridge mirror', () => {
           assert.isFalse(again.created)
           assert.deepStrictEqual(
             chat.opened.map(each => each.name),
-            ['maocode test 2026-12-05'],
+            ['notrecode test 2026-12-05'],
             'no second chat thread',
           )
           assert.strictEqual(chat.listeners(), 0, 'binding opens no connection: only `chatBridge.serve` (notre serve) listens')
@@ -58,11 +58,11 @@ describe('chat bridge mirror', () => {
           yield* kernel.invoke(chatBridgeBind, { thread: first.id })
           assert.strictEqual(
             (yield* chat.nextPost).text,
-            'Mirroring the maocode thread “Fix the parser”. Replies here are added to it; only the people this installation lets prompt start the agent.',
+            'Mirroring the NOTREcode thread “Fix the parser”. Replies here are added to it; only the people this installation lets prompt start the agent.',
           )
           const second = yield* kernel.invoke(threadsCreate, { title: 'Ship it' })
           yield* kernel.invoke(chatBridgeBind, { thread: second.id })
-          assert.strictEqual((yield* chat.nextPost).text, 'Mirroring the maocode thread “Ship it”.')
+          assert.strictEqual((yield* chat.nextPost).text, 'Mirroring the NOTREcode thread “Ship it”.')
         }),
       ),
     timeout,
@@ -90,7 +90,7 @@ describe('chat bridge mirror', () => {
   )
 
   it.live(
-    'adds a person’s chat reply to the maocode thread once, starts no turn, and never echoes it back',
+    'adds a person’s chat reply to the NOTREcode thread once, starts no turn, and never echoes it back',
     () =>
       session(({ kernel, chat }) =>
         Effect.gen(function* () {

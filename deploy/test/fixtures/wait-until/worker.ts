@@ -28,7 +28,7 @@ const tapPlugin = (options: {
           event._tag === 'Succeeded'
             ? Effect.suspend(() => {
                 const work = new Promise<void>((resolve, reject) => {
-                  // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- the delay creates the case under test (a tap outliving its response); without it the tap finishes before the response and the proof says nothing
+                  // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the delay creates the case under test (a tap outliving its response); without it the tap finishes before the response and the proof says nothing
                   setTimeout(() => {
                     const marker = { ...event.output, afterResponse: options.responseReturned() }
                     options.write(marker).then(resolve, reject)
@@ -89,5 +89,5 @@ export class WaitUntilObject {
 
 export default {
   fetch: (request: Request, env: WaitUntilEnv): Promise<Response> =>
-    env.THREADS.getByName(request.headers.get('x-maocode-installation') ?? 'default').fetch(request),
+    env.THREADS.getByName(request.headers.get('x-notrecode-installation') ?? 'default').fetch(request),
 }

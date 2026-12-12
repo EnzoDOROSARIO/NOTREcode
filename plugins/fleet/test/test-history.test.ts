@@ -26,7 +26,7 @@ const scenario = (title: string, body: (store: TestHistoryStore) => Effect.Effec
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-history-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-history-' })
         const store = yield* TestHistory.open({ directory: path.join(directory, 'fleet') })
         yield* body(store)
       }),
@@ -149,7 +149,7 @@ describe.concurrent('test duration history', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-test-history-plan-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-test-history-plan-' })
         const store = yield* TestHistory.open({ directory: path.join(root, 'fleet') })
         const kernel = yield* kernelWithHistory({ root, store })
         const input = { workspace: root, files: planFiles('tests/a.test.mjs'), localSlots: 1 }

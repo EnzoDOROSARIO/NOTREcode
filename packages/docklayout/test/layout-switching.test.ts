@@ -86,7 +86,7 @@ describe('switching named layouts', () => {
     send(LayoutMessage.ResetLayout())
     expect(current().preset).toBeNull()
     expect([...named(ApplyPreset.key), ...named(RenamePreset.key), ...named(RemovePreset.key)]).toEqual([])
-    expect(named('maocode/docklayout/SavePreset')).toEqual([])
+    expect(named('notrecode/docklayout/SavePreset')).toEqual([])
   })
 
   it('keeps the shown layout’s name with the device’s layout, so a reload still names it', () => {

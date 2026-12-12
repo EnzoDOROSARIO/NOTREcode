@@ -163,7 +163,7 @@ const apply = (layout: Layout, edit: RailEdit): Layout => {
 }
 
 /** The HTML drag data type of a host's foot launcher, so either rail section takes it (`LayoutViewInputs.railTop`). */
-const launcherDrag = 'application/x-maocode-rail-launcher'
+const launcherDrag = 'application/x-notrecode-rail-launcher'
 
 /** The rail edits and what a rail draws: pure, each returns a valid layout, the same object for a no-op. */
 export class Rails {

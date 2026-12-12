@@ -50,7 +50,7 @@ export const notesPlugin = definePlugin({
         entries: [
           { _tag: 'Tool', operation: 'notes.list' },
           { _tag: 'Tool', operation: 'notes.add' },
-          { _tag: 'Resource', uri: 'maocode://notes', name: 'notes', read: 'notes.list', watch: 'notes.watch' },
+          { _tag: 'Resource', uri: 'notrecode://notes', name: 'notes', read: 'notes.list', watch: 'notes.watch' },
         ],
       }),
     ]

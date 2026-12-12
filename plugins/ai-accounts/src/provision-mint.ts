@@ -88,7 +88,7 @@ const readToken = Effect.fn('claude setup token read')(function* (stdout: string
     return yield* failed(
       'unreadable',
       'the CLI exited cleanly without printing a token',
-      `${terminalStep} The shape this mint reads is the one Claude Code ${cliVersion} prints; if the CLI was updated, maocode needs that release's shape.`,
+      `${terminalStep} The shape this mint reads is the one Claude Code ${cliVersion} prints; if the CLI was updated, notrecode needs that release's shape.`,
     )
   if (runs.length > 1)
     return yield* failed(

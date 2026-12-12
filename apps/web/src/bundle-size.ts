@@ -355,7 +355,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * Entry 56 000 → 57 050 and initial 355 450 → 358 700 for Settings as DSH's settings page (owner rounds 7 and 12, G6):
  * 55 900 → 56 968 and 355 367 → 358 614 B gz measured with `node apps/web/src/bundle-size.ts` on this Mac (Node 24.11).
  * Settings now opens as a tab, which the layout restores and draws on the first frame: its section model, the search
- * and Modified head, the All / maocode / Plugins filter and its URL state (`shell/settings-sections-part.ts`, the shared
+ * and Modified head, the All / notrecode / Plugins filter and its URL state (`shell/settings-sections-part.ts`, the shared
  * `settings-groups` chunk). Tried first, measured: moving the section listing into the shared chunk left the entry at
  * 56 949; the list itself and every form stay lazy children.
  * With L2 below it, the two together: entry 57 256 and initial 359 162 B gz measured (budgets 57 300 / 359 200).

@@ -9,11 +9,11 @@ import { secretServiceBackend } from './secret-service.ts'
 import { wincredBackend } from './wincred.ts'
 
 /** The service name the standard home uses: a person moving homes keeps the same keychain items. */
-const standardNamespace = 'maocode'
+const standardNamespace = 'notrecode'
 
 /**
- * The keychain service (macOS) and Secret Service service/attribute (Linux) name: `maocode` for the standard home
- * (`~/.notrecode`), `maocode-<first 8 hex of sha256(home)>` otherwise, so a scratch home, a test and another installation
+ * The keychain service (macOS) and Secret Service service/attribute (Linux) name: `notrecode` for the standard home
+ * (`~/.notrecode`), `notrecode-<first 8 hex of sha256(home)>` otherwise, so a scratch home, a test and another installation
  * never read this person's items.
  */
 export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Path> =>

@@ -158,7 +158,7 @@ const answerOf = (resource: string): Effect.Effect<unknown, OperationDenied | In
       return Effect.succeed([{ runId: 'run-3', kind: 'fixture', threadId: resource, state: 'future-state' }])
     case slowShare:
       // A share on a host whose window runs out before it answers.
-      // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- TestClock-driven: the host window cuts this before it answers
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- TestClock-driven: the host window cuts this before it answers
       return Effect.andThen(Effect.sleep('10 seconds'), Effect.succeed([]))
     case fastShare:
       return Effect.succeed([])
@@ -499,7 +499,7 @@ const trackedJob = (
     yield* Ref.update(state.starts, rows => [...rows, name])
     const running = yield* Ref.modify(state.inflight, seen => [seen + 1, seen + 1] as const)
     yield* Ref.update(state.max, highest => Math.max(highest, running))
-    // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- TestClock-driven: the schedule's window is what ends it
+    // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- TestClock-driven: the schedule's window is what ends it
     yield* Effect.sleep(delay)
     return { state: 'idle' as const }
   }).pipe(Effect.ensuring(Ref.update(state.inflight, seen => seen - 1))),

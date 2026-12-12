@@ -11,7 +11,7 @@ import { TailscaleOptions } from './options.ts'
 export const tailscaleBuiltin = {
   id: 'tailscale',
   description:
-    'Tailscale: the machines on this tailnet (online first, this Mac left out), this maocode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.',
+    'Tailscale: the machines on this tailnet (online first, this Mac left out), this notrecode served over HTTPS on the tailnet when asked, and Taildrop as a drop target. It runs only `tailscale status`, `serve` and `file cp`; never funnel.',
   enabledByDefault: false,
   config: TailscaleOptions,
   manifest: {
@@ -75,7 +75,7 @@ export const tailscaleBuiltin = {
           {
             _tag: 'Tool',
             operation: tailscaleServeStop.id,
-            title: 'Stop serving maocode on the tailnet',
+            title: 'Stop serving notrecode on the tailnet',
             cli: { capabilities: [] },
             render: { _tag: 'Text', lines: ['{stopped|map:true=stopped,false=it was not serving}'] },
           },

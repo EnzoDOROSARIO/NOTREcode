@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
 import 'yumcss:css'
-import index from 'maocode:scene-index'
+import index from 'notrecode:scene-index'
 import { SceneIndex, type SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import { schemaFit } from './fixtures.ts'
 import { SandboxReadFailed } from './islands.ts'

@@ -26,7 +26,7 @@
   "devDependencies": {
     "@maocode/kernel-test": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "prompt-stash",
     "tui": [
       {

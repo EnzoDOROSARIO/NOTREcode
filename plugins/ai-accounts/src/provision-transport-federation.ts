@@ -159,7 +159,7 @@ const installationDid = (kernel: KernelShape): Effect.Effect<string, ProvisionFa
     Effect.flatMap(decoded =>
       Option.isSome(decoded)
         ? Effect.succeed(decoded.value.did)
-        : Effect.fail(failure('transport', 'this installation answered an identity this version cannot read', 'Update maocode, then retry.')),
+        : Effect.fail(failure('transport', 'this installation answered an identity this version cannot read', 'Update NOTREcode, then retry.')),
     ),
   )
 
@@ -253,7 +253,7 @@ export const federatedProvisionTransport = (options: FederatedProvisionTransport
         return yield* failure(
           'transport',
           'the target answered a shape this version cannot read, so the arrival here is unknown',
-          'Update maocode on both installations, then read the receipt on that machine with `notre accounts provision list`.',
+          'Update NOTREcode on both installations, then read the receipt on that machine with `notre accounts provision list`.',
         )
       if (decoded.receipt !== delivery.receipt || decoded.state !== 'received')
         return yield* failure(

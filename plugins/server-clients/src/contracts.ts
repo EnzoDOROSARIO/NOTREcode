@@ -199,7 +199,7 @@ export const clientsRename = defineOperation({
   id: 'clients.rename',
   kind: 'mutation',
   description:
-    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("maocode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
+    'Name the browser or device making this call as this server lists it (the clients popover, the Clients panel, notre server clients), instead of what the client reports ("NOTREcode web"). Kept for its browser login or paired device, so other tabs, a reconnect and a server restart keep it; a session on a server token keeps it until it closes (`kept: false`). `null` or an empty name goes back to what the client reports. Runs only when the user asked. @admin.',
   input: Schema.Struct({
     name: Schema.NullOr(Text(80)).annotate({ description: 'The new name, at most 80 characters; null or empty clears it.' }),
   }),
@@ -220,4 +220,4 @@ export const operations = [serverClients, serverHistory, serverActivity, clients
  * same sessions. A process that runs no server has no such service: the plugin answers `serving: false` and never
  * touches the database. It lives with the contracts, so a module that provides or reads it imports no plugin code.
  */
-export class ServerConnections extends Context.Service<ServerConnections, ConnectionRegistry>()('maocode/ServerConnections') {}
+export class ServerConnections extends Context.Service<ServerConnections, ConnectionRegistry>()('notrecode/ServerConnections') {}

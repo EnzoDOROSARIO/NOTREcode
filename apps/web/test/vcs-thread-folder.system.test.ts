@@ -20,9 +20,9 @@ const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: true }
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
 }
 
@@ -35,7 +35,7 @@ const git = (cwd: string, args: ReadonlyArray<string>) =>
 const makeRepository = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-r13-' }))
+  const parent = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-r13-' }))
   const project = path.join(parent, 'app')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* git(project, ['init', '-b', 'main'])

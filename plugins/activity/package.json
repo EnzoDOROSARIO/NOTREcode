@@ -22,7 +22,7 @@
     "@maocode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "activity",
     "tui": [
       {

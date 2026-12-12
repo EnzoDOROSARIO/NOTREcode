@@ -69,7 +69,7 @@ folder.
 
 ## 3. Asked first (ask-rephrased), two Flash seats, round 1
 
-Prompt: `.tmp/ask-neutral.md` (the neutral need, no maocode names, paths or screenshots). Seats:
+Prompt: `.tmp/ask-neutral.md` (the neutral need, no notrecode names, paths or screenshots). Seats:
 `opencode-go-mathias` and `opencode-go-alex` through `lead-tools/briefs/flash-seat.sh`. The first answers were cut by the
 seat's 8 000-token ceiling (the model spends most of it reasoning); both were asked again for ≤450 words. Verbatim:
 

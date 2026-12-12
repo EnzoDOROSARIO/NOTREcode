@@ -86,7 +86,7 @@ Score: **7/10** — right model, three state-ownership bugs.
 
 ## 4. Left, with the reason
 
-1. Commit (t3code's row): maocode has no commit command; jj snapshots on its own. Adding one is a decision of its own.
+1. Commit (t3code's row): notrecode has no commit command; jj snapshots on its own. Adding one is a decision of its own.
 2. Setup worktree (t3code's row): workspaces are made at thread start (`thread.start` bar); a card action for a thread
    with none needs a `page.*` command that does not exist yet.
 3. Subagents and Plan "needs you": neither answer carries an approval or a blocked fact; a child's approval reaches the
@@ -105,7 +105,7 @@ three-step plan): [desktop 1280](../../apps/web/artifacts/context-column/desktop
 [phone strip 390](../../apps/web/artifacts/context-column/phone-01-strip.png),
 [phone sheet](../../apps/web/artifacts/context-column/phone-02-sheet.png).
 
-| t3code (img1)                                            | maocode now                                                                                       | Verdict                                                                         |
+| t3code (img1)                                            | notrecode now                                                                                     | Verdict                                                                         |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Machine row with a folder icon, Open in editor ⌄         | Where: Machine, Folder (its name), Open in editor (the preferred editor)                          | copied; the editor choice stays in the header's Open ⌄ and the palette          |
 | Setup Worktree ⌄                                         | none                                                                                              | left (§4.2)                                                                     |

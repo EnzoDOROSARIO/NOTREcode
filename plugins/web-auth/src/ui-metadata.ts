@@ -12,7 +12,7 @@ export const pairPhonePanel = {
   title: 'Pair a phone',
   icon: 'qr',
   multiple: false,
-  description: 'A one-time QR code that signs a phone in to this maocode.',
+  description: 'A one-time QR code that signs a phone in to this notrecode.',
   source: { _tag: 'Island', module: '@maocode/web-auth/ui/pair-phone' },
 } satisfies UiContribution
 

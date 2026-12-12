@@ -10,7 +10,7 @@ if [ "${NOTRECODE_SMOKE_CLAUDE:-}" != 1 ]; then
 fi
 root=$(pwd)
 idle_ms=${NOTRECODE_SMOKE_IDLE_MS:-5000}
-work=$(mktemp -d "${TMPDIR:-/tmp}/maocode-no-orphans-XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/notrecode-no-orphans-XXXXXX")
 home=$work/home
 mkdir -p "$home" "$work/project"
 git -C "$work/project" init -q

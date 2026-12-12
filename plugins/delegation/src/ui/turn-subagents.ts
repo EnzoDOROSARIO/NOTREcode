@@ -20,7 +20,7 @@ import { delegationTurnChildren, TurnChild } from '../contracts.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
- * (`subagent-preview-dock.tsx`, owner 2026-12-11): under a turn, every subagent that turn started, a maocode delegation
+ * (`subagent-preview-dock.tsx`, owner 2026-12-11): under a turn, every subagent that turn started, a notrecode delegation
  * or the external CLI's own `Agent` call alike. A header that folds the list ("3 subagents · 1 failed · 1 running · 1
  * succeeded", failures first), then per row a glyph by state, its name, what it does now or came to, its model in a
  * fixed column, how long it ran, and its own ↗ to the delegation's thread or the CLI's call. Rows in more than one state
@@ -635,7 +635,7 @@ const closingOf = (row: TurnChild): string =>
 
 /**
  * A failed row's next step, only one that works (owner 2026-12-12: a disabled Retry with a note was a dead end): Retry
- * for a subagent maocode runs; Copy failure details for one its CLI ran, to hand back to the turn.
+ * for a subagent notrecode runs; Copy failure details for one its CLI ran, to hand back to the turn.
  */
 const retryView = Def.fragment((h, model: Model, row: TurnChild) => {
   if (row.retryBlockedBy === null)
@@ -654,7 +654,7 @@ const retryView = Def.fragment((h, model: Model, row: TurnChild) => {
       .attr('data-tip', 'Its task, last steps and error, to paste back into the turn')
       .on('click', TurnSubagentsMessage.PressedCopy({ id: row.id }))
       .children('Copy failure details')
-  // A maocode child that cannot be retried says what to do instead, with no button that does nothing.
+  // A notrecode child that cannot be retried says what to do instead, with no button that does nothing.
   return h.p.class(styles.reason).attr('data-part', 'retry-reason').children(row.retryBlockedBy)
 })
 
@@ -754,8 +754,8 @@ const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: numb
                   .attr('data-part', 'open')
                   .on('click', TurnSubagentsMessage.Pressed({ id: row.id }))
                   .children(goLabel, h.span.class(classes(stackIcons.external, styles.openIcon)).attr('aria-hidden', 'true')),
-            // A maocode child that still works can be stopped here; a CLI's own subagent belongs to its CLI.
-            row.state === 'running' && row.source === 'maocode'
+            // A notrecode child that still works can be stopped here; a CLI's own subagent belongs to its CLI.
+            row.state === 'running' && row.source === 'notrecode'
               ? h.button
                   .attr('type', 'button')
                   .class(styles.open)

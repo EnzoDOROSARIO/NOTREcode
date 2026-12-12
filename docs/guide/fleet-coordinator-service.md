@@ -40,45 +40,45 @@ Restarting on a clean exit would undo a decision a person made, so both units be
 
 ## Name the units yourself
 
-`notre serve install` writes one fixed name — `maocode-serve.service` on Linux, `com.maocode.serve` on macOS — because it
+`notre serve install` writes one fixed name — `notrecode-serve.service` on Linux, `com.notrecode.serve` on macOS — because it
 installs _the_ server of _this_ home. A fleet host names its units for the machine and the role instead, so two
 installations cannot fight over one name and a worker is never confused with a coordinator:
 
-| Role        | Unit                             | launchd label                  |
-| ----------- | -------------------------------- | ------------------------------ |
-| coordinator | `maocode-serve-cachyos.service`  | `com.maocode.serve.m1persona`  |
-| worker      | `maocode-worker-cachyos.service` | `com.maocode.worker.m1persona` |
+| Role        | Unit                               | launchd label                    |
+| ----------- | ---------------------------------- | -------------------------------- |
+| coordinator | `notrecode-serve-cachyos.service`  | `com.notrecode.serve.m1persona`  |
+| worker      | `notrecode-worker-cachyos.service` | `com.notrecode.worker.m1persona` |
 
 Get the content from the generator rather than by hand, then keep the name you chose:
 
 ```bash
-notre serve install --dir ~/fleet/units --project /srv/maocode/project
-# writes ~/fleet/units/maocode-serve.service; rename and edit it into place
-mv ~/fleet/units/maocode-serve.service ~/.config/systemd/user/maocode-serve-cachyos.service
+notre serve install --dir ~/fleet/units --project /srv/notrecode/project
+# writes ~/fleet/units/notrecode-serve.service; rename and edit it into place
+mv ~/fleet/units/notrecode-serve.service ~/.config/systemd/user/notrecode-serve-cachyos.service
 ```
 
 `--dir` writes the file and never touches `systemctl`/`launchctl`; `--now` is what enables and starts it. Never install a
-second default `maocode-serve` unit: the first one wins the name, and the second home's unit is silently not what runs.
+second default `notrecode-serve` unit: the first one wins the name, and the second home's unit is silently not what runs.
 
 ## cachyos: Nix-managed user units
 
 On an Arch-derived host whose user services come from Nix (home-manager's `systemd.user.services`), declare one unit per
 role with the settings `notre serve install` would write, and keep the generated file as the reference for their values.
 
-Coordinator, `maocode-serve-cachyos`:
+Coordinator, `notrecode-serve-cachyos`:
 
 ```ini
 [Unit]
-Description=maocode coordinator (notre serve on 127.0.0.1:7340)
+Description=notrecode coordinator (notre serve on 127.0.0.1:7340)
 After=network-online.target
 
 [Service]
 Type=simple
-WorkingDirectory=/srv/maocode/project
+WorkingDirectory=/srv/notrecode/project
 Environment=NO_COLOR=1
-Environment=NOTRECODE_HOME=/srv/maocode/home
-Environment=NOTRECODE_PROJECT=/srv/maocode/project
-ExecStart=/opt/maocode/1.4.0/bin/notre serve --host 127.0.0.1 --port 7340 --profile fleet
+Environment=NOTRECODE_HOME=/srv/notrecode/home
+Environment=NOTRECODE_PROJECT=/srv/notrecode/project
+ExecStart=/opt/notrecode/1.4.0/bin/notre serve --host 127.0.0.1 --port 7340 --profile fleet
 Restart=on-failure
 RestartSec=5
 StartLimitIntervalSec=300
@@ -91,22 +91,22 @@ KillMode=process
 WantedBy=default.target
 ```
 
-Worker, `maocode-worker-cachyos`:
+Worker, `notrecode-worker-cachyos`:
 
 ```ini
 [Unit]
-Description=maocode worker (cachyos)
+Description=notrecode worker (cachyos)
 After=network-online.target
 # The coordinator restarts more often than the worker; do not race it on boot.
-After=maocode-serve-cachyos.service
+After=notrecode-serve-cachyos.service
 
 [Service]
 Type=simple
-WorkingDirectory=/srv/maocode/project
+WorkingDirectory=/srv/notrecode/project
 Environment=NO_COLOR=1
-Environment=NOTRECODE_HOME=/srv/maocode-worker/home
-Environment=NOTRECODE_PROJECT=/srv/maocode/project
-ExecStart=/opt/maocode/1.4.0/bin/notre worker join ws://100.64.0.2:7341 --id cachyos --slots 1
+Environment=NOTRECODE_HOME=/srv/notrecode-worker/home
+Environment=NOTRECODE_PROJECT=/srv/notrecode/project
+ExecStart=/opt/notrecode/1.4.0/bin/notre worker join ws://100.64.0.2:7341 --id cachyos --slots 1
 Restart=on-failure
 RestartSec=10
 StartLimitIntervalSec=600
@@ -127,11 +127,11 @@ WantedBy=default.target
   there and leave the running service alone: the second home would collide on the socket, not start a second fleet.
 - **The worker's first join needs an enrollment token** a person mints on the coordinator:
   `notre fleet enroll --worker-id cachyos` prints the url and a token valid for one minute. Put it in an environment file
-  the unit reads (`EnvironmentFile=%h/.config/maocode/worker.env`, mode 0600, `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the
+  the unit reads (`EnvironmentFile=%h/.config/notrecode/worker.env`, mode 0600, `NOTRECODE_ENROLLMENT_TOKEN=…`), never on the
   command line (`ps` shows it) and never by copying a CLI token file around. After the first join the credential in the
   worker home is the only thing it needs, so the enrollment token can be removed from the file — a persisted join is the
   point of the persistent home.
-- **Output** goes to the journal: `journalctl --user -u maocode-serve-cachyos.service -n 50 --no-pager`. The coordinator
+- **Output** goes to the journal: `journalctl --user -u notrecode-serve-cachyos.service -n 50 --no-pager`. The coordinator
   prints the address it bound as its second line; that line is what the enrollment URL must match.
 
 ## m1-perso: a launchd user agent at login
@@ -140,8 +140,8 @@ macOS has no linger. A user agent starts when the user logs in and stops when th
 fleet has to stay logged in (a session kept by a graphical or SSH login), and the agent is bootstrapped once:
 
 ```bash
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.maocode.serve.m1persona.plist
-launchctl print gui/$(id -u)/com.maocode.serve.m1persona
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.notrecode.serve.m1persona.plist
+launchctl print gui/$(id -u)/com.notrecode.serve.m1persona
 ```
 
 ```xml
@@ -150,10 +150,10 @@ launchctl print gui/$(id -u)/com.maocode.serve.m1persona
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.maocode.serve.m1persona</string>
+  <string>com.notrecode.serve.m1persona</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/opt/maocode/1.4.0/bin/notre</string>
+    <string>/opt/notrecode/1.4.0/bin/notre</string>
     <string>serve</string>
     <string>--host</string>
     <string>127.0.0.1</string>
@@ -165,12 +165,12 @@ launchctl print gui/$(id -u)/com.maocode.serve.m1persona
     <key>NO_COLOR</key>
     <string>1</string>
     <key>NOTRECODE_HOME</key>
-    <string>/Users/fleet/maocode</string>
+    <string>/Users/fleet/notrecode</string>
     <key>NOTRECODE_PROJECT</key>
-    <string>/Users/fleet/projects/maocode</string>
+    <string>/Users/fleet/projects/notrecode</string>
   </dict>
   <key>WorkingDirectory</key>
-  <string>/Users/fleet/projects/maocode</string>
+  <string>/Users/fleet/projects/notrecode</string>
   <key>RunAtLoad</key>
   <true/>
   <!-- Unsuccessful exits restart; a clean exit is a drain, and stays stopped. -->
@@ -180,9 +180,9 @@ launchctl print gui/$(id -u)/com.maocode.serve.m1persona
     <false/>
   </dict>
   <key>StandardOutPath</key>
-  <string>/Users/fleet/maocode/logs/serve.log</string>
+  <string>/Users/fleet/notrecode/logs/serve.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/fleet/maocode/logs/serve.log</string>
+  <string>/Users/fleet/notrecode/logs/serve.log</string>
   <key>ThrottleInterval</key>
   <integer>10</integer>
 </dict>
@@ -215,12 +215,12 @@ rule, and a `launchctl kickstart -k` on a drained agent fights the person who dr
 
 ## Pinning, promotion and rollback
 
-Both units exec an **exact released binary path** — `/opt/maocode/1.4.0/bin/notre` in the units above, spelled as the
+Both units exec an **exact released binary path** — `/opt/notrecode/1.4.0/bin/notre` in the units above, spelled as the
 path your release actually lands at — never `latest`, never a checkout that
 moves underfoot. The coordinator and its workers run the **same pin**: a worker speaks the coordinator's wire version, and
 a mixed pair is the one combination nobody has tested.
 
-- Promote: install the new release beside the old one (`/opt/maocode/<version>/`), point both units' `ExecStart` at it,
+- Promote: install the new release beside the old one (`/opt/notrecode/<version>/`), point both units' `ExecStart` at it,
   `systemctl --user daemon-reload`, then restart the coordinator, then the workers. Draining a worker before you restart
   it keeps its held work `0 still running`, and a worker that was drained needs `notre fleet enroll` + `notre worker join`
   again — so prefer a plain restart (`systemctl --user restart`) and keep draining for taking a machine out.

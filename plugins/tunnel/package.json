@@ -15,7 +15,7 @@
     "@maocode/mcp": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "tunnel"
   }
 }

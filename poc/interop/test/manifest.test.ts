@@ -28,7 +28,7 @@ const validateAllInPython = (jobs: ReadonlyArray<{ readonly schema: unknown; rea
     runPython({
       args: [
         '-c',
-        'import json,sys; from maocode_client import validate; jobs=json.load(sys.stdin); print(json.dumps([[not validate(j["schema"], v) for v in j["values"]] for j in jobs]))',
+        'import json,sys; from notrecode_client import validate; jobs=json.load(sys.stdin); print(json.dumps([[not validate(j["schema"], v) for v in j["values"]] for j in jobs]))',
       ],
       stdin: JSON.stringify(jobs),
     }),

@@ -542,7 +542,7 @@ describe('raw css escapes', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const repository = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-raw-token-' })
+        const repository = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-raw-token-' })
         const root = path.join(repository, 'apps', 'web')
         const write = (file: string, text: string) =>
           Effect.gen(function* () {

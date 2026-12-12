@@ -11,7 +11,7 @@ import { deviceStore } from './device-store.ts'
 
 export const BadgeCounts = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, tone: Schema.Literals(['accent', 'danger']) }))
 
-const store = deviceStore('maocode.panel-badges', BadgeCounts, {})
+const store = deviceStore('notrecode.panel-badges', BadgeCounts, {})
 
 /** The stored counts by kind id: none when nothing is stored, the storage is unreadable or holds another shape. */
 export const readBadges = (): Readonly<Record<string, BadgeCount>> => store.read()

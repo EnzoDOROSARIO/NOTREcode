@@ -221,7 +221,7 @@ const program = Effect.gen(function* () {
   const root = flag(args, '--root') ?? '/tmp/notre-backup-bench'
   const home = `${root}/home`
   const fresh = `${root}/fresh`
-  const archive = `${root}/archive/maocode-backup.tar.gz`
+  const archive = `${root}/archive/notrecode-backup.tar.gz`
   const platform = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest)
   if (phase === 'all' || phase === 'generate') yield* generateHome({ home, mb }).pipe(Effect.provide(platform), Effect.scoped)
   if (phase === 'all' || phase === 'backup') yield* backupHome({ home, archive }).pipe(Effect.provide(platform), Effect.scoped)

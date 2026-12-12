@@ -16,7 +16,7 @@ export interface HostReadingsShape {
   readonly read: Effect.Effect<HostLoad>
 }
 
-export class HostReadings extends Context.Service<HostReadings, HostReadingsShape>()('maocode/pools/HostReadings') {}
+export class HostReadings extends Context.Service<HostReadings, HostReadingsShape>()('notrecode/pools/HostReadings') {}
 
 /** Why an `idle` pool refused a lease, and what its holder can do about it. */
 export interface IdleBlock {

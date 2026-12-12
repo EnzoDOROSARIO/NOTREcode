@@ -104,7 +104,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
         yield* needNamespaces
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-linux-stdio-' }))
+        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-linux-stdio-' }))
         const writable = path.join(scratch, 'granted')
         yield* fs.makeDirectory(writable, { recursive: true })
         const port = yield* loopbackServer
@@ -134,7 +134,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
         yield* needBubblewrap
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-linux-write-' }))
+        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-linux-write-' }))
         const writable = path.join(scratch, 'granted')
         yield* fs.makeDirectory(writable, { recursive: true })
         // The host enforces Linux writes with bubblewrap, so this plugin serves without `allowUnenforced`.
@@ -164,7 +164,7 @@ describe.skipIf(globalThis.process.platform !== 'linux')('stdio plugins in a Lin
         yield* needBubblewrap
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-linux-net-' }))
+        const scratch = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-linux-net-' }))
         const port = yield* loopbackServer
         // The fixture's hello says `probe`, and the host refuses a hello that disagrees with the manifest, so both tests
         // here serve the same id in their own kernel.

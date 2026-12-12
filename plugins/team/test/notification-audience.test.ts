@@ -85,7 +85,7 @@ describe('team notification audience', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const { kernel, did } = yield* makeTeamKernel({ extraPlugins: [undecidedAudience] })
-        const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-audience-' })
+        const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-audience-' })
         yield* run(project, 'git', ['init'])
         yield* run(project, 'git', ['remote', 'add', 'origin', 'git@github.com:acme/app.git'])
         const owner = withInvocation(human('root', { correlationId: 'team-audience' }))

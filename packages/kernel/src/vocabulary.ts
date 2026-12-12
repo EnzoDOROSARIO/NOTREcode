@@ -1,7 +1,7 @@
 import type { Channel, ParticipantKind, ScopeLevel, ScopeModel } from './invocation.ts'
 
 /**
- * maocode's core vocabulary: scope level names in authority order and the participant kinds its plugins use. This is
+ * notrecode's core vocabulary: scope level names in authority order and the participant kinds its plugins use. This is
  * data the runtime registers with `makeKernel({ scopes })`; the dispatcher only sees ranks and opaque kinds. A kernel
  * built without a scope model falls back to it, so a standalone kernel (tests, a peer node) ranks scopes the same way.
  */

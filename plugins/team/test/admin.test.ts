@@ -56,7 +56,7 @@ describe('team admins act through the owner', () => {
     'an admin of a joined installation invites, promotes and removes through the owner, and stops doing so once demoted',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-admin-')
+        const world = yield* installations('notrecode-team-admin-')
         const created = yield* world.a.kernel.invoke(teamCreate, { project: world.project }).pipe(as(world.owner))
         const team = created.roster.team
         const first = yield* world.a.kernel.invoke(teamInvite, { team }).pipe(as(world.owner))

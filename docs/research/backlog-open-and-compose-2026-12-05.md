@@ -36,7 +36,7 @@ column: properties as rows under the title.
 
 ## 2. What you write with
 
-| Need                                   | DSH / dshfiles                    | maocode before                                                           |
+| Need                                   | DSH / dshfiles                    | notrecode before                                                         |
 | -------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
 | `@` threads, files, skills, items      | the host composer's list          | none: a textarea                                                         |
 | `/` commands, `+` menu                 | the host composer's               | none                                                                     |

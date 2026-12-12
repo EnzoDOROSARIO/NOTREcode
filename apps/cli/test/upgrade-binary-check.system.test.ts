@@ -147,7 +147,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-upgrade-binary-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-upgrade-binary-' })
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'work')
           yield* fs.makeDirectory(home)
@@ -194,7 +194,7 @@ describe('notre upgrade --check from a packaged bun binary', () => {
           assert.include(
             checked.stdout,
             [
-              'update     node apps/cli/build.ts   # in a maocode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
+              'update     node apps/cli/build.ts   # in a NOTREcode checkout; then notre upgrade --from <checkout>/apps/cli/dist',
               `           cp <checkout>/apps/cli/dist/notre-bun-bytecode ${install}`,
             ].join('\n'),
             `a compiled install names its own rebuild: ${checked.stdout}`,

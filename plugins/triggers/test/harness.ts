@@ -74,7 +74,7 @@ const resolveSecret = (ref: string) =>
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-triggers-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-triggers-' })
   return { dir, db: path.join(dir, 'notrecode.sqlite'), file: (name: string) => path.join(dir, name) }
 })
 

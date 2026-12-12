@@ -1,4 +1,4 @@
-# maocode web: design language
+# NOTREcode web: design language
 
 The rules every view follows. Values live in [`packages/design/src/preset.ts`](../../packages/design/src/preset.ts)
 (`@maocode/design`); a value this file names and the preset disagree on is a bug in one of them. Skills that apply

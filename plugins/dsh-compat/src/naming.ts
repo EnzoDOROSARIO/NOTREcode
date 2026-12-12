@@ -1,12 +1,12 @@
 /**
- * How DSH names become maocode names. Shared by the runner (the child process that embeds Cordis) and the host side
+ * How DSH names become notrecode names. Shared by the runner (the child process that embeds Cordis) and the host side
  * (reports, imports), so both agree on every id without a round trip. No imports: the runner loads it before Effect.
  */
 
 /** `@dshfiles/ui-styles` → `ui-styles`; the npm scope never reaches an id. */
 const shortName = (packageName: string): string => packageName.replace(/^@[^/]+\//u, '').toLowerCase()
 
-/** The maocode plugin id an imported DSH package gets: `dsh-ui-styles`. */
+/** The notrecode plugin id an imported DSH package gets: `dsh-ui-styles`. */
 const pluginIdOf = (packageName: string): string => `dsh-${shortName(packageName).replaceAll(/[^a-z0-9._-]/gu, '-')}`
 
 /** `theme_get` → `themeGet`, `agent-sessions.list` → `agentSessionsList`: one segment, so the CLI path stays `notre dsh <plugin> <tool>`. */
@@ -25,7 +25,7 @@ const camelOf = (toolName: string): string =>
 const operationIdOf = (options: { readonly packageName: string; readonly toolName: string }): string =>
   `${pluginIdOf(options.packageName)}.${camelOf(options.toolName)}`
 
-/** The agent tool name maocode derives from an operation id (`plugins/agent-loop` `toolNameOf`), what a DSH guard sees for a foreign operation. */
+/** The agent tool name notrecode derives from an operation id (`plugins/agent-loop` `toolNameOf`), what a DSH guard sees for a foreign operation. */
 const toolNameOf = (operationId: string): string => operationId.replaceAll(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64)
 
 const readVerbs = /(?:^|_)(?:get|list|search|read|overview|status|stats|check|inspect|sources|catalog|report|board|output|query|describe|view|show)(?:_|$)/u
@@ -46,7 +46,7 @@ const isDestructive = (toolName: string): boolean => destructiveVerbs.test(toolN
 /** Tools the dshx runtime adds to every plugin, not the plugin's own: skipped with this reason. */
 const runtimeToolReason = (toolName: string): string | undefined =>
   toolName.startsWith('cordis_inspect_')
-    ? 'dshx Inspect bridge tool, added by the DSH runtime to every plugin for development; maocode inspects plugins with plugins.history and dsh.inspect'
+    ? 'dshx Inspect bridge tool, added by the DSH runtime to every plugin for development; notrecode inspects plugins with plugins.history and dsh.inspect'
     : undefined
 
 /** Setting keys whose values are never copied or shown: DSH profiles may hold plaintext credentials. */

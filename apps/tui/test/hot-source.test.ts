@@ -53,7 +53,7 @@ const versionSource = (version: number) => `export const version = ${String(vers
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-hot-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-hot-' })
   const hot = path.join(root, 'hot')
   yield* fs.makeDirectory(hot, { recursive: true })
   yield* Effect.forEach(
@@ -108,7 +108,7 @@ describe('notre tui --hot: the module source', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-hot-empty-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-hot-empty-' })
         const refused = yield* Effect.flip(hotSource({ root }))
         assert.include(refused.message, 'does not have', 'the refusal says what is missing')
         assert.include(refused.hint, '--hot', 'the hint names the flag and where it works')

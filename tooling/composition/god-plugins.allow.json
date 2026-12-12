@@ -40,7 +40,7 @@
       "plugin": "plugins/mcp",
       "verdict": "split",
       "concerns": ["exposed server surface", "upstream client", "transport"],
-      "reason": "Serving maocode's operations to an MCP client and consuming upstream MCP servers are opposite directions that share only the wire Schema. The client's two transports are already chosen by config, so the transport file is the cut line."
+      "reason": "Serving notrecode's operations to an MCP client and consuming upstream MCP servers are opposite directions that share only the wire Schema. The client's two transports are already chosen by config, so the transport file is the cut line."
     },
     {
       "plugin": "plugins/workspace-jj",
@@ -130,7 +130,7 @@
       "plugin": "plugins/web-auth",
       "verdict": "keep",
       "concerns": ["browser sign-in", "sessions", "access requests"],
-      "reason": "Login links, sessions, access requests and the sign-out timer are one lifecycle: a browser asks, the owner approves, a session lives and ends. It left web-app so maocode can run with no sign-in; splitting it again would put one session store behind two plugins."
+      "reason": "Login links, sessions, access requests and the sign-out timer are one lifecycle: a browser asks, the owner approves, a session lives and ends. It left web-app so notrecode can run with no sign-in; splitting it again would put one session store behind two plugins."
     },
     {
       "plugin": "plugins/reviews",
@@ -388,7 +388,7 @@
       "plugin": "plugins/host-monitor",
       "verdict": "keep",
       "concerns": ["host sampler and process attribution", "host panel and status items"],
-      "reason": "One sampler reads this host (or a paired host or fleet worker) and attributes each process to its maocode owner; the Host panel (ui/host.ts, about 40% of it) and the CPU, memory and disk status items only draw those samples. Past the line threshold on its views, with one sampler and no second implementation of it."
+      "reason": "One sampler reads this host (or a paired host or fleet worker) and attributes each process to its notrecode owner; the Host panel (ui/host.ts, about 40% of it) and the CPU, memory and disk status items only draw those samples. Past the line threshold on its views, with one sampler and no second implementation of it."
     },
     {
       "plugin": "plugins/evals",

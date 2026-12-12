@@ -10,7 +10,7 @@ import { Context, Layer } from 'effect'
  */
 export const pageDialogs = makeDialogHost()
 
-export class PageDialog extends Context.Service<PageDialog, typeof pageDialogs>()('maocode/web/PageDialog') {
+export class PageDialog extends Context.Service<PageDialog, typeof pageDialogs>()('notrecode/web/PageDialog') {
   /** The page's host, for a component that asks: provided with its other Commands. */
   static readonly layer = Layer.succeed(PageDialog, pageDialogs)
 }

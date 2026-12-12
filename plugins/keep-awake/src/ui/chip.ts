@@ -177,7 +177,7 @@ export const KeepAwakeChipNoDeps = KeepAwakeChipDef.make({
                                 .children(holder.label, holder.subject === null ? [] : h.span.class(styles.subject).children(` ${holder.subject}`)),
                             ),
                           ),
-                          h.p.class(styles.note).children('maocode lets go as soon as this work ends.'),
+                          h.p.class(styles.note).children('notrecode lets go as soon as this work ends.'),
                         ),
                     ),
                   ),

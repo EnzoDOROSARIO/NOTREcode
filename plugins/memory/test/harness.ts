@@ -16,4 +16,4 @@ export interface NewNote {
   readonly tags?: ReadonlyArray<string>
 }
 
-export const addNote = (kernel: KernelShape, input: NewNote, as: Invocation = alice('maocode')) => kernel.invoke(memoryNote, input).pipe(withInvocation(as))
+export const addNote = (kernel: KernelShape, input: NewNote, as: Invocation = alice('notrecode')) => kernel.invoke(memoryNote, input).pipe(withInvocation(as))

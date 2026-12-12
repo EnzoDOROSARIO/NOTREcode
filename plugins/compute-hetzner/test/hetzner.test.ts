@@ -55,7 +55,7 @@ const cloudInit = (userData: string) => {
 const setup = Effect.fn('hetzner test setup')(function* (options: Omit<HetznerPluginOptions, 'apiUrl'> & { readonly bootPolls?: number } = {}) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-hetzner-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-hetzner-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')
@@ -106,7 +106,7 @@ describe('compute-hetzner against a local Hetzner API stub', () => {
           assert.strictEqual(machine.state, 'ready')
           const [server] = [...stub.servers.values()]
           assert.deepInclude(server, { serverType: 'cx23', location: 'nbg1', image: 'ubuntu-24.04' })
-          assert.deepStrictEqual(server?.labels, { 'maocode-machine': 'h1', maocode: 'compute' })
+          assert.deepStrictEqual(server?.labels, { 'notrecode-machine': 'h1', notrecode: 'compute' })
           assert.isAtLeast(stub.requests.filter(request => request.method === 'GET' && /\/servers\/\d+$/.test(request.path)).length, 3, 'polled until running')
 
           // The run ships the workspace it names to the worker: without one there is no `hello.txt` to read.

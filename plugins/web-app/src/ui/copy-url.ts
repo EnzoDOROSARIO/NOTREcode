@@ -13,7 +13,7 @@ import { Effect, Schema } from 'effect'
  * The rail foot's link (owner round 35 #2; dshfiles' sidebar footer `launchUrlCopy`): this server's address onto the
  * clipboard on a press, and the link glyph turns into a check for 1.5 s, as dshfiles' `useCopyFeedback` does. The address
  * (`runtime.info` server.url) is read when the button mounts, so the press copies at once, inside the click a browser
- * requires for a clipboard write; the palette's Copy the maocode URL (`page.webapp.copyurl`) stays the other way in.
+ * requires for a clipboard write; the palette's Copy the NOTREcode URL (`page.webapp.copyurl`) stays the other way in.
  */
 
 export const CopyUrlMessage = UiSchema.TaggedEnum({
@@ -86,7 +86,7 @@ const Model = Schema.Struct({
 
 const Def = Html.component({ name: 'CopyUrl', model: Model, message: CopyUrlMessage, events: IslandEvents })
 
-const title = 'Copy the maocode URL'
+const title = 'Copy the NOTREcode URL'
 
 export const CopyUrlNoDeps = Def.make({
   init: $ => $.set({ compact: null, url: '', state: 'idle' }).run(Configure.make()).run(ReadUrl.make()),

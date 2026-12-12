@@ -1,10 +1,10 @@
 import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
 
 /**
- * What a plugin needs from the machine it is enabled on, declared in its manifest under `maocode.requires`:
+ * What a plugin needs from the machine it is enabled on, declared in its manifest under `notrecode.requires`:
  *
  * ```json
- * { "maocode": { "requires": { "binaries": [{ "name": "ffmpeg", "version": ">=6", "why": "it encodes the clip" }],
+ * { "notrecode": { "requires": { "binaries": [{ "name": "ffmpeg", "version": ">=6", "why": "it encodes the clip" }],
  *                              "packages": [{ "name": "sharp", "why": "it resizes the thumbnails" }] } } }
  * ```
  *
@@ -14,7 +14,7 @@ import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
  * interpreted here, so this module stays free of a version-range parser (the manager owns the one range check it needs).
  */
 
-/** One program the plugin needs on the `PATH` maocode starts with, or at an absolute path. */
+/** One program the plugin needs on the `PATH` notrecode starts with, or at an absolute path. */
 export const RequiredBinary = Schema.Struct({
   /** A command name (`ffmpeg`) or an absolute path a packaged binary lives at. */
   name: Schema.NonEmptyString,
@@ -33,7 +33,7 @@ export const RequiredPackage = Schema.Struct({
 })
 export type RequiredPackage = typeof RequiredPackage.Type
 
-/** `maocode.requires`: the machine requirements of one plugin. Omitted lists need nothing. */
+/** `notrecode.requires`: the machine requirements of one plugin. Omitted lists need nothing. */
 export const PluginRequires = Schema.Struct({
   binaries: Schema.optionalKey(Schema.Array(RequiredBinary)),
   packages: Schema.optionalKey(Schema.Array(RequiredPackage)),
@@ -55,7 +55,7 @@ export interface RequiresOptions {
   /** The plugin id the refusal names. */
   readonly plugin: string
   readonly requires: PluginRequires
-  /** The `PATH` maocode starts with, already split into directories, in lookup order. */
+  /** The `PATH` notrecode starts with, already split into directories, in lookup order. */
   readonly directories: ReadonlyArray<string>
   /** Directories whose `node_modules` may hold a required package: the plugin's own root, the installation's. */
   readonly packageRoots?: ReadonlyArray<string>
@@ -105,7 +105,7 @@ export const unmetRequires = (options: RequiresOptions): Effect.Effect<ReadonlyA
     const unmetBinaries = binaries
       .filter(binary => !binary.present)
       .map(({ binary }): UnmetRequirement => {
-        const fix = `install ${wanted(binary)} and put it on the PATH maocode starts with; needed because ${binary.why}`
+        const fix = `install ${wanted(binary)} and put it on the PATH notrecode starts with; needed because ${binary.why}`
         return binary.version === undefined
           ? { kind: 'binary', name: binary.name, why: binary.why, fix }
           : { kind: 'binary', name: binary.name, version: binary.version, why: binary.why, fix }

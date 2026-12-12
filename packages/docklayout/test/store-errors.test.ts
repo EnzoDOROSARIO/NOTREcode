@@ -32,7 +32,7 @@ const fullStorage = {
 describe('a layout store failure is data a caller can catch', () => {
   it.effect('fails a save with LayoutStorageFailure, which catchTag recovers', () =>
     Effect.gen(function* () {
-      const store = browserStore({ key: 'maocode.layout', storage: fullStorage })
+      const store = browserStore({ key: 'notrecode.layout', storage: fullStorage })
       const recovered = yield* store.save(document).pipe(
         Effect.catchTag('LayoutStorageFailure', failure => Effect.succeed(failure.message)),
         Effect.map(message => `recovered: ${message}`),
@@ -46,7 +46,7 @@ describe('a layout store failure is data a caller can catch', () => {
 
   it.effect('fails a load of unreadable storage text with LayoutStorageFailure too', () =>
     Effect.gen(function* () {
-      const store = browserStore({ key: 'maocode.layout', storage: { getItem: () => '{"version":99}', setItem: () => {} } })
+      const store = browserStore({ key: 'notrecode.layout', storage: { getItem: () => '{"version":99}', setItem: () => {} } })
       const exit = yield* Effect.exit(store.load)
       assert.strictEqual(failureTag(exit), 'LayoutStorageFailure')
     }),

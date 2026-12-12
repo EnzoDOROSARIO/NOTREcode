@@ -230,7 +230,7 @@ export const makeTweetFetch = Effect.fn('tweet context make fetch')(function* (i
     const format = yield* TweetModel.selectVideoFormat(request.video)
     const url = TweetModel.trustedMediaUrl(format.url, 'video.twimg.com')
     if (url === undefined) return yield* videoProblem('unsupported-url')
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tweet-context-' }).pipe(Effect.mapError(() => videoProblem('temp-directory')))
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tweet-context-' }).pipe(Effect.mapError(() => videoProblem('temp-directory')))
     const frameDirectory = path.join(directory, 'frames')
     const videoPath = path.join(directory, 'post.mp4')
     yield* fs.makeDirectory(frameDirectory).pipe(Effect.mapError(() => videoProblem('temp-directory')))

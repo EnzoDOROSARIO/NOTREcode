@@ -84,7 +84,7 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-turn-subagents-claude-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-turn-subagents-claude-' })
           const shims = path.join(scratch, 'bin')
           const loginHome = path.join(scratch, 'login')
           const project = path.join(scratch, 'project')
@@ -116,8 +116,8 @@ describe('web: a recorded Claude Code turn draws its nested subagents', () => {
             },
           })
           const first = yield* open(viewports[0] ?? { name: 'desktop', width: 1280, height: 800 })
-          const server = yield* meta(first, 'maocode-server')
-          const token = yield* meta(first, 'maocode-token')
+          const server = yield* meta(first, 'notrecode-server')
+          const token = yield* meta(first, 'notrecode-token')
           const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
           const thread = (yield* Schema.decodeUnknownEffect(Created)(yield* call('threads.create', { title: 'Nested subagents' }))).id
           yield* call('messages.send', { thread, parts: [{ _tag: 'Text', text: prompt }] })

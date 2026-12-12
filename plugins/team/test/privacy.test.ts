@@ -95,7 +95,7 @@ describe('what a teammate never sees', () => {
     'a feed row is the enumerated fields with a redacted title, and no seed reaches a teammate',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations({ prefix: 'maocode-team-privacy-', redaction: true })
+        const world = yield* installations({ prefix: 'notrecode-team-privacy-', redaction: true })
         const { shared, hidden, resource } = yield* threadsOf(world)
         yield* world.a.kernel
           .invoke(messagesSend, {
@@ -166,7 +166,7 @@ describe('what a teammate never sees', () => {
     'a teammate reads the redacted title even when the owner turned federation redaction off',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations({ prefix: 'maocode-team-privacy-unredacted-', redaction: false })
+        const world = yield* installations({ prefix: 'notrecode-team-privacy-unredacted-', redaction: false })
         const { resource } = yield* threadsOf(world)
 
         // Nothing redacts an answer on the way out of this owner, so the feed projection is the only thing standing.
@@ -192,7 +192,7 @@ describe('what a teammate never sees', () => {
     'the drafts, the memory and the runs of an installation are never reachable from a teammate',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations({ prefix: 'maocode-team-privacy-boundary-', redaction: true })
+        const world = yield* installations({ prefix: 'notrecode-team-privacy-boundary-', redaction: true })
         const { resource } = yield* threadsOf(world)
         yield* world.b.kernel.invoke(teamFeed, {}).pipe(as(world.bob))
 

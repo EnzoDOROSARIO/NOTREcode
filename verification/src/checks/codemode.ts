@@ -80,7 +80,7 @@ export const networkIsolation: Check = {
         'could not look for the sandbox binary',
       )
       if (sandbox === undefined) return Checks.skipped(`${binary} is not on PATH: this machine cannot prove that an OS sandbox denies the network`)
-      const directory = yield* Commands.tempDirectory('maocode-verify-network-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-network-')
       const script = path.join(directory, 'probe.mjs')
       yield* Commands.asCheck(fs.writeFileString(script, probe), 'could not write the network probe')
 

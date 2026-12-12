@@ -82,7 +82,7 @@ describe('web: an attributed done on the board', () => {
           const title = 'Verify the login form'
           const first = yield* open(viewports[0]!)
           const server = yield* Effect.promise(() =>
-            first.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name="maocode-server"]')?.content ?? ''),
+            first.evaluate(() => document.querySelector<HTMLMetaElement>('meta[name="notrecode-server"]')?.content ?? ''),
           )
           assert.notStrictEqual(server, '', 'the page carries the served installation’s address')
           const id = yield* attributedDone(server, title)

@@ -24,7 +24,7 @@
     "@effect/vitest": "catalog:",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "ui-kit"
   }
 }

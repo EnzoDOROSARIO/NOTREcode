@@ -15,7 +15,7 @@ import { type ChangeKind, forkFetch, forkPreview, ForkStatus, forkStatus, forkSy
 
 /**
  * Settings › General › Fork (owner round 26; GitHub's Sync fork box, "This branch is N commits ahead of, M commits
- * behind upstream:main" with Compare and Update branch; the Update maocode panel's facts and hand commands). What the
+ * behind upstream:main" with Compare and Update branch; the Update NOTREcode panel's facts and hand commands). What the
  * checkout is and follows, why a sync is due, upstream's changelog since the fork and upstream met, and three presses:
  * Fetch upstream, Preview sync (the files that would conflict, the commands it runs) and Sync…, which asks first and only
  * runs once a preview found nothing in its way. It reads once at mount; only a press fetches or syncs.
@@ -358,7 +358,7 @@ export const ForkCardNoDeps = ForkCardDef.make({
               .attr('role', 'status')
               .children(
                 h.p.class(styles.headline).children(`Synced ${model.done.from} → ${model.done.to}`),
-                h.p.class(settingsNote).children('Restart maocode to run the new code:'),
+                h.p.class(settingsNote).children('Restart NOTREcode to run the new code:'),
                 h.pre.class(styles.code).children(model.done.next.join('\n')),
               ),
         status.releases.length === 0

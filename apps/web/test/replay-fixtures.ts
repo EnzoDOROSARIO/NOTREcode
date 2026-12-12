@@ -24,7 +24,7 @@ const manifest = (): ReplayManifest => ({
   kind: 'manifest',
   formatVersion: replayFormatVersion,
   recordVersion: 1,
-  producer: { name: 'maocode web replay fixture', revision: 'fixture' },
+  producer: { name: 'NOTREcode web replay fixture', revision: 'fixture' },
   surface: 'web',
   idScheme: 'seeded',
   seed: 7,

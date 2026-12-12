@@ -29,7 +29,7 @@ const occurrences = (description: string, line: string) => description.split('\n
 
 describe('commit links', () => {
   it.live(
-    'a snapshot and an integrate stamp one Maocode-Thread trailer, and integrating again rewrites nothing',
+    'a snapshot and an integrate stamp one Notrecode-Thread trailer, and integrating again rewrites nothing',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -104,7 +104,7 @@ describe('commit links', () => {
       thread: 't1',
       message: 'thread work',
       trailers: [
-        { key: 'Maocode-Thread', value: 'notre://stale/thread/other' },
+        { key: 'Notrecode-Thread', value: 'notre://stale/thread/other' },
         { key: 'Co-authored-by', value: 'someone' },
       ],
     }

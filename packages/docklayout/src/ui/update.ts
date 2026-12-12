@@ -89,7 +89,7 @@ export const storeNotices = {
   presetRemove: (error: LayoutStoreFailure, name: string) => `The layout ${name} was not deleted: ${describe(error)}. Try again from the layout chip.`,
 }
 
-export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
+export class LoadLayout extends Command.Service<LoadLayout>()('notrecode/docklayout/LoadLayout', { args: {}, success: LayoutMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
@@ -102,7 +102,7 @@ export class LoadLayout extends Command.Service<LoadLayout>()('maocode/docklayou
   )
 }
 
-export class SaveLayout extends Command.Service<SaveLayout>()('maocode/docklayout/SaveLayout', {
+export class SaveLayout extends Command.Service<SaveLayout>()('notrecode/docklayout/SaveLayout', {
   args: { revision: Schema.Int, document: LayoutDocument },
   success: LayoutMessage,
 }) {
@@ -126,7 +126,7 @@ const noPresets = 'This page keeps no named layouts.'
 /** Saved layouts in name order: the menu lists them so, and Ctrl+Alt+1…9 counts them so. */
 export const byName = <P extends { readonly name: string }>(presets: ReadonlyArray<P>) => presets.toSorted((a, b) => a.name.localeCompare(b.name))
 
-export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklayout/LoadPresets', { args: {}, success: LayoutMessage }) {
+export class LoadPresets extends Command.Service<LoadPresets>()('notrecode/docklayout/LoadPresets', { args: {}, success: LayoutMessage }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const store = yield* LayoutStore
@@ -147,7 +147,7 @@ export class LoadPresets extends Command.Service<LoadPresets>()('maocode/docklay
   )
 }
 
-export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayout/SavePreset', {
+export class SavePreset extends Command.Service<SavePreset>()('notrecode/docklayout/SavePreset', {
   args: { name: Schema.String, document: LayoutDocument },
   success: LayoutMessage,
 }) {
@@ -168,7 +168,7 @@ export class SavePreset extends Command.Service<SavePreset>()('maocode/docklayou
 /** The named layout a switch leaves, with the arrangement to keep in it. */
 const Leave = Schema.Struct({ name: Schema.String, document: LayoutDocument })
 
-export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklayout/ApplyPreset', {
+export class ApplyPreset extends Command.Service<ApplyPreset>()('notrecode/docklayout/ApplyPreset', {
   args: { name: Schema.String, index: Schema.optionalKey(Schema.Int), leave: Schema.optionalKey(Leave) },
   success: LayoutMessage,
 }) {
@@ -198,7 +198,7 @@ export class ApplyPreset extends Command.Service<ApplyPreset>()('maocode/docklay
 }
 
 /** Rename…: saved under the new name first, then the old name removed, so a failure in between loses nothing. */
-export class RenamePreset extends Command.Service<RenamePreset>()('maocode/docklayout/RenamePreset', {
+export class RenamePreset extends Command.Service<RenamePreset>()('notrecode/docklayout/RenamePreset', {
   args: { from: Schema.String, to: Schema.String },
   success: LayoutMessage,
 }) {
@@ -219,7 +219,7 @@ export class RenamePreset extends Command.Service<RenamePreset>()('maocode/dockl
   )
 }
 
-export class RemovePreset extends Command.Service<RemovePreset>()('maocode/docklayout/RemovePreset', {
+export class RemovePreset extends Command.Service<RemovePreset>()('notrecode/docklayout/RemovePreset', {
   args: { name: Schema.String },
   success: LayoutMessage,
 }) {

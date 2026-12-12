@@ -1,6 +1,6 @@
 # Test selection: five selectors on ten real commits
 
-Which tests should run for a change, and should maocode build that answer itself or reuse a tool? This bench plants
+Which tests should run for a change, and should notrecode build that answer itself or reuse a tool? This bench plants
 one regression in each of ten commits from `main` (2026-11-29), finds which unit test files catch it by running the
 whole unit project, and scores five selectors against that ground truth: how many files each picks, how long it takes
 to pick them, what running them costs, whether they include a file that catches the bug, and how much of what they

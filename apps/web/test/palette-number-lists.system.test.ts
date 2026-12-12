@@ -126,7 +126,7 @@ describe('web: a generated form refuses bad numbers in a repeated field before d
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-lab-' })
+          const sources = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-lab-' })
           const plugin = yield* writeScratch(sources)
           const { paths, open, pageErrors } = yield* openSession('[]', { env: { NOTRECODE_WEB_PLUGINS: plugin } })
           if (globalThis.process.env['NOTRECODE_SCREENSHOTS'] === '1')

@@ -143,7 +143,7 @@ describe('Settings › Appearance themes', () => {
             }),
           )
           assert.isAtMost(line, 2, 'the frame rate sits on the switch’s line')
-          yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('maocode.theme')?.includes('"fps":15') === true))
+          yield* Effect.promise(() => page.waitForFunction(() => localStorage.getItem('notrecode.theme')?.includes('"fps":15') === true))
           yield* Effect.promise(() => page.locator(`${panel} #setting-web-theme--motion`).scrollIntoViewIfNeeded())
           yield* shoot('03b-motion-frame-rate')
           yield* seeAttached(page, '#notre-theme-decoration img[data-theme-scene="night-reef"][src*="%40media%20all"]')

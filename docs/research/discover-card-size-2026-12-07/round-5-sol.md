@@ -9,7 +9,7 @@ OUGABOUGA
 5. A 6.5/10, B 7.5/10 — weaker copies: A uses B’s narrower thumbnails to give item names more room — ship: B
 6. A 5.5/10, B 9/10 — weaker copies: A adopts B’s compact, divider-separated phone rows so more items fit on screen — ship: B
 
-**Maocode Discover — 6.4/10 overall**
+**Notrecode Discover — 6.4/10 overall**
 
 1. Standardize card geometry across items with and without screenshots. Cap preview height in large mode.
 2. Default to compact icon-led rows on phones. Keep names and summaries readable and preserve 44 px action targets.

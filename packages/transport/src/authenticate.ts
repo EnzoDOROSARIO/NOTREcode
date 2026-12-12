@@ -38,7 +38,7 @@ export interface Authenticated {
 
 /** Maps a bearer token to a participant and its scope. Replace the layer to plug in sessions, API keys or signed tokens. */
 export class Authenticate extends Context.Service<Authenticate, { readonly authenticate: (token: string) => Effect.Effect<Authenticated, Unauthenticated> }>()(
-  'maocode/transport/Authenticate',
+  'notrecode/transport/Authenticate',
 ) {}
 
 /** A fixed token table, for tests and single-user local installations. */

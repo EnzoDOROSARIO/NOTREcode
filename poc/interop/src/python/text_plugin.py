@@ -1,10 +1,10 @@
-"""A maocode plugin written in Python: replaces `text.slugify` and finalizes `notes.create`."""
+"""A notrecode plugin written in Python: replaces `text.slugify` and finalizes `notes.create`."""
 
 import re
 import threading
 import unicodedata
 
-from maocode_stdio import OperationError, Plugin
+from notrecode_stdio import OperationError, Plugin
 
 # Hot-replacement tests rewrite this line to prove the new process serves new calls.
 SUFFIX = ""

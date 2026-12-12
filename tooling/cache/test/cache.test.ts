@@ -77,7 +77,7 @@ const fixture = (input: { readonly lane: string; readonly notes: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-' })
     const write = (file: string, text: string) =>
       Effect.gen(function* () {
         yield* fs.makeDirectory(path.dirname(path.join(root, file)), { recursive: true })
@@ -95,7 +95,7 @@ const fixture = (input: { readonly lane: string; readonly notes: string }) =>
     yield* sh(root, ['init', '-q'])
     yield* sh(root, ['add', '.'])
     yield* sh(root, ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init'])
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-cache-store-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cache-store-' })
     const pair = yield* generateSigner()
     const context: CacheContext = {
       cwd: root,

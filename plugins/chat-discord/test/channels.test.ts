@@ -20,7 +20,7 @@ describe('discord channels the bot can post in', () => {
           {
             status: 200,
             body: [
-              { id: 'g-1', name: 'Maocode' },
+              { id: 'g-1', name: 'Notrecode' },
               { id: 'g-2', name: 'Admin server' },
             ],
           },
@@ -86,8 +86,8 @@ describe('discord channels the bot can post in', () => {
         const channels = yield* rest.channels
         assert.deepStrictEqual(channels, [
           { channel: 'c-hidden', name: 'ops', guild: 'g-2', guildName: 'Admin server' },
-          { channel: 'c-general', name: 'general', guild: 'g-1', guildName: 'Maocode' },
-          { channel: 'c-links', name: 'links', guild: 'g-1', guildName: 'Maocode' },
+          { channel: 'c-general', name: 'general', guild: 'g-1', guildName: 'Notrecode' },
+          { channel: 'c-links', name: 'links', guild: 'g-1', guildName: 'Notrecode' },
         ])
         assert.deepStrictEqual(
           calls.map(call => call.path),

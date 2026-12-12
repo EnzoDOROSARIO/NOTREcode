@@ -35,7 +35,7 @@ const NoConfig = Schema.Struct({})
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plan-round-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plan-round-' })
   return { root, home: path.join(root, 'home') }
 })
 

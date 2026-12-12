@@ -114,7 +114,7 @@ export const hetznerComputePlugin = (options: HetznerPluginOptions = {}) =>
               location: input.spec.region ?? options.location ?? 'fsn1',
               image: input.spec.image ?? options.image ?? 'ubuntu-24.04',
               userData: script,
-              labels: { [machineLabel]: input.machineId, maocode: 'compute' },
+              labels: { [machineLabel]: input.machineId, notrecode: 'compute' },
               sshKeys: options.sshKeys ?? [],
             })
             yield* awaitRunning(server)

@@ -1,5 +1,5 @@
 {
-  "format": "maocode.distribution",
+  "format": "notrecode.distribution",
   "version": 1,
   "packages": [
     "@maocode/acp",
@@ -170,307 +170,307 @@
       "plugins": {
         "builtin": {
           "threads": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "runs": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "inbox": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "notification-routing": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "mcp": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "usage": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "decisions": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "tracing": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "health": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "budgets": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "triggers": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "delegation": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "goals": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "decide": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "plans": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "handoff": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "host-open": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "project-scripts": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "host-monitor": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "advisor": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "reviews": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "relay": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "carrier-lan": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "carrier-iroh": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "backlog": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "best-of": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "evals": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "workflows": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "swarm": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agent-browser": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "integration-queue": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "cache": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agent-mail": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "thread-notify": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "thread-titles": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "vision": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "workstream": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "task-collab": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "skills": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "prompt-stash": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "whiteboard": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "ui-kit": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "launcher": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "web-tools": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "artifacts": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "share-links": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "portals": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "team": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "chat-bridge": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "backup": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "doctor": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "secrets": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "secret-stores": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "secret-vaults": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "secret-sharing": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "pr-steward": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "pools": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "discovery": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "drafts": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "spaces": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "members": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "presence": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "participants": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "server-clients": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "docklayout": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "webmcp": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "tui": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "web": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "web-app": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "web-auth": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "notification-os": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "invites": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "drop": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "tweet-context": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "compositions": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "external-hooks": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "dsh-compat": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "policies": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "references": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agent-plan": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "project-checks": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "self-improve": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agent-presets": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agents": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "agent-toolkit": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "timestamps": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "diagrams": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "fork-sync": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "inspect": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "annotations": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "comments": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "keep-awake": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "starters": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "side-chat": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "leftovers": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "activity": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "catch-up": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "themes": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "tailscale": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "tunnel": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           },
           "disk": {
-            "source": "maocode:standard"
+            "source": "notrecode:standard"
           }
         }
       }

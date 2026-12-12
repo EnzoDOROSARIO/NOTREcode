@@ -50,7 +50,7 @@ export const describeRunner = Effect.fn('dsh plugin describe')(function* (spec: 
   yield* Effect.annotateCurrentSpan({ package: spec.package.name })
   return yield* Effect.scoped(
     Effect.gen(function* () {
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-' })
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-' })
       const specFile = path.join(directory, 'dsh.json')
       yield* fs.writeFileString(specFile, JSON.stringify(spec))
       const confinement = yield* confinementFor({ platform: host.platform, grant: noGrant })

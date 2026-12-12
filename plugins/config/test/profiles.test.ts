@@ -33,7 +33,7 @@ const setup = (fixture: Fixture = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -208,7 +208,7 @@ describe('user profiles: file store', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-store-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-store-' })
         const home = path.join(root, 'home')
         const file = path.join(home, 'profiles', 'alex.json')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -689,7 +689,7 @@ describe('user profiles in a runtime', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-resolve-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-resolve-' })
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
@@ -717,7 +717,7 @@ describe('user profiles in a runtime', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-watch-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-watch-' })
         const home = path.join(root, 'home')
         const profileFile = path.join(home, 'profiles', 'alex.json')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
@@ -748,7 +748,7 @@ describe('user profiles in a runtime', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-profiles-runtime-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-profiles-runtime-' })
         const home = path.join(root, 'home')
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(

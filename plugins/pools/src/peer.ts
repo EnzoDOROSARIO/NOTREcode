@@ -43,7 +43,7 @@ const encodeFailure = (operation: string) => (cause: Schema.SchemaError) =>
 const decodeFailure = (operation: string) => (cause: Schema.SchemaError) =>
   new PoolsFailure({
     message: `${operation} answered something this version cannot read: ${cause.message}`,
-    hint: 'Update maocode on both installations to the same pools version.',
+    hint: 'Update NOTREcode on both installations to the same pools version.',
   })
 
 /** Calls to a pool's coordinator or an offer's owner on another installation, and the refusals every operation shares. */

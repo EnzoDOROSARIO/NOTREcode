@@ -20,7 +20,7 @@ describe.skipIf(!hasPython)('the plugin host loads polyglot plugin files', () =>
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const host = yield* Host
-        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-polyglot-' })
+        const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-polyglot-' })
         const installed = path.join(work, 'installed')
         yield* fs.makeDirectory(installed)
         const examples = yield* Effect.orDie(path.fromFileUrl(new URL('../examples', import.meta.url)))

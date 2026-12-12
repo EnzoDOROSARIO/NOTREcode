@@ -153,7 +153,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-checks-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-checks-' })
     yield* fs.makeDirectory(path.join(root, 'pkg'))
     const revision = yield* Ref.make('r1')
     return yield* Effect.gen(function* () {

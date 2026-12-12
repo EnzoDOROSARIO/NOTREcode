@@ -119,7 +119,7 @@ describe('the accounts screen', () => {
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
         // The profiles root, removed after the connection closes (its finalizer runs last). The login line prints it and
         // its length depends on TMPDIR, so the snapshot folds it to `<scratch>`.
-        const profilesRoot = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'maocode-tui-accounts-profiles-' })
+        const profilesRoot = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped({ prefix: 'notrecode-tui-accounts-profiles-' })
         const connection = localConnection({
           home,
           project: null,

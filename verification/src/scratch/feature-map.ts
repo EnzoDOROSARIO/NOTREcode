@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path, Runtime, Schema } from 'effect'
 
 /**
- * The feature map of the `verify-maocode` skill (`.agents/skills/verify-maocode/references/feature-map.md`): one table
+ * The feature map of the `verify-notrecode` skill (`.agents/skills/verify-notrecode/references/feature-map.md`): one table
  * row per operation namespace, with every operation id of the registry, the commands that drive it and where its
  * recorded evidence lives. `--check` fails when the map and the registry disagree, so a new operation cannot land
  * without someone deciding where it belongs and how a user reaches it.

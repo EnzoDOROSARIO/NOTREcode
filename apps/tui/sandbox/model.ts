@@ -95,7 +95,7 @@ export class Sandbox {
         })
       }
     }
-    const header = `maocode TUI scenes · ${frame.screens.length} screens · ${scenes.length} scenes`
+    const header = `notrecode TUI scenes · ${frame.screens.length} screens · ${scenes.length} scenes`
     const footer = '↑↓ move · enter open · q quit'
     if (body.length === 0) return [header, '', '  no scenes declared in this checkout: add plugins/<id>/ui/scenes.ts.', '', footer].join('\n')
     const visible = Math.max(1, frame.rows - 4)

@@ -26,8 +26,8 @@ const deadline = 25_000
  * The profiles the leased account names: paths on the worker, which the scripted CLIs only print. A lane that ran on
  * another host or in another profile emits different markers, which is what the assertions below read.
  */
-const codexProfile = '/srv/maocode/w1/codex'
-const vibeProfile = '/srv/maocode/w1/vibe'
+const codexProfile = '/srv/notrecode/w1/codex'
+const vibeProfile = '/srv/notrecode/w1/vibe'
 
 /** The alias this qualification records for the account the worker's lease names. */
 const workerAlias = 'codex-w1'
@@ -175,7 +175,7 @@ const codexLaneSource = (origin: string): string =>
     "// The receipt this turn's setup program wrote in this same snapshot, before this CLI started.",
     'const receipt = (() => {',
     '  try {',
-    '    return fs.readFileSync(".maocode-setup", "utf8").trim()',
+    '    return fs.readFileSync(".notrecode-setup", "utf8").trim()',
     '  } catch {',
     '    return "missing"',
     '  }',
@@ -315,7 +315,7 @@ const runTurn = (agent: string, text: string) =>
   })
 
 /** The setup program a remote turn runs once in the worker's snapshot, before the CLI: it leaves a receipt there. */
-const setupScript = "process.getBuiltinModule('fs').writeFileSync('.maocode-setup', 'setup:w1:' + process.cwd())"
+const setupScript = "process.getBuiltinModule('fs').writeFileSync('.notrecode-setup', 'setup:w1:' + process.cwd())"
 
 /** The codex lane's definition: the built-in `codex exec` protocol, and a binary that is the scripted fixture. */
 const codexLane = (fixture: string): ExternalAgentDefinition => ({
@@ -365,7 +365,7 @@ describe.concurrent('the official CLI lanes a fleet worker qualifies', () => {
           // A snapshot always carries files; the lane's deletion needs one this workspace really has.
           yield* fs.writeFileString(`${dirs.workspace}/README.md`, '# fixture\n')
           yield* fs.writeFileString(`${dirs.workspace}/DELETE-ME.md`, 'gone after the turn\n')
-          const setupHere = yield* fs.exists(`${dirs.workspace}/.maocode-setup`)
+          const setupHere = yield* fs.exists(`${dirs.workspace}/.notrecode-setup`)
           yield* Effect.gen(function* () {
             const turn = yield* runTurn('codex', 'edit-and-delete the readme')
             assert.strictEqual(turn.started.state, 'completed', turn.detail.reason ?? '')
@@ -380,7 +380,7 @@ describe.concurrent('the official CLI lanes a fleet worker qualifies', () => {
             assert.match(turn.text, /setup:setup:w1:\/.*\/runs\/[0-9a-f.-]+/u)
             assert.isFalse(setupHere, 'no setup program ran here before the turn')
             assert.match(
-              yield* fs.readFileString(`${dirs.workspace}/.maocode-setup`),
+              yield* fs.readFileString(`${dirs.workspace}/.notrecode-setup`),
               /^setup:w1:\/.*\/runs\/[0-9a-f.-]+$/u,
               "the receipt names the worker's snapshot, and came back as the turn's own edit",
             )

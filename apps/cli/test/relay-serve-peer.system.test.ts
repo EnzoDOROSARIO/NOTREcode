@@ -296,7 +296,7 @@ describe('two real notre serve processes federate through one relay', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-relay-serve-peer-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-relay-serve-peer-' })
         /** Every frame the loopback relay forwarded, as the relay itself can read it. */
         const frames: Array<{ readonly from: 'host' | 'client'; readonly text: string }> = []
         const relay = yield* serveRelay({ tap: frame => frames.push(frame) })
@@ -380,7 +380,7 @@ describe('two real notre serve processes federate through one relay', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-relay-serve-peer-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-relay-serve-peer-' })
         const relay = yield* serveRelay({})
         const { a, b, publishedUrl, resource, run } = yield* session({ root, relayUrl: relay.wsUrl, publish: 'direct' })
         assert.match(publishedUrl, /^http:\/\/127\.0\.0\.1:\d+$/, 'the control publishes a direct address, not the relay')

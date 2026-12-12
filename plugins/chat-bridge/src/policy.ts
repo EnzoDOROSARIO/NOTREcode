@@ -117,7 +117,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         _tag: 'Refused',
         reason,
         subject,
-        reply: 'This conversation is no longer connected to maocode.',
+        reply: 'This conversation is no longer connected to notrecode.',
         hint: 'Ask the owner to run chat.bind again for this channel.',
       }
     case 'not-linked':
@@ -125,7 +125,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         _tag: 'Refused',
         reason,
         subject,
-        reply: 'I only answer people who have connected a maocode account on this server.',
+        reply: 'I only answer people who have connected a notrecode account on this server.',
         hint: 'Ask the owner for a chat link, then send its code to me in a direct message.',
       }
     case 'not-a-team-member':
@@ -134,7 +134,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         reason,
         subject,
         reply: `This channel is open to members of ${org ?? 'its team'} only.`,
-        hint: `Ask an admin of ${org ?? 'that team'} for an invitation, accept it in maocode, then send your message again.`,
+        hint: `Ask an admin of ${org ?? 'that team'} for an invitation, accept it in NOTREcode, then send your message again.`,
       }
     case 'unsafe-guest-id':
       return {
@@ -149,7 +149,7 @@ const refusal = (reason: AdmissionRefusalReason, subject: string, org: string | 
         _tag: 'Refused',
         reason,
         subject,
-        reply: 'You are not on the maocode thread this channel writes to.',
+        reply: 'You are not on the NOTREcode thread this channel writes to.',
         hint: 'Ask the owner to share that thread with you, then send your message again.',
       }
     case 'unsafe-share':

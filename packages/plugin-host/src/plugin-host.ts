@@ -94,7 +94,7 @@ export interface ModuleLoader {
 export interface IsolationOptions {
   /** Node binary for isolated plugins. Default: the one running the host. */
   readonly nodePath?: string
-  /** What every isolated child may read to import maocode and Effect. Default: the installation root holding `effect`. */
+  /** What every isolated child may read to import notrecode and Effect. Default: the installation root holding `effect`. */
   readonly runtimeRoots?: ReadonlyArray<string>
   /** Default 30 seconds per phase call. */
   readonly callTimeout?: Duration.Input
@@ -294,7 +294,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
         return yield* new PluginLoadFailed({
           reason:
             'the isolated plugin runner is missing: no isolation/isolate-runner.ts (a checkout) or isolation/isolate-runner.mjs (a build) was found beside this program, so a plugin cannot be started in its own process',
-          hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle; or run maocode from a checkout.',
+          hint: 'Rebuild the CLI (`node apps/cli/build.ts`), which writes the runner beside the bundle; or run notrecode from a checkout.',
         })
       })
       const runtimeRoots = isolation.runtimeRoots ?? (yield* defaultRuntimeRoots(runner))
@@ -532,7 +532,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
                 }),
               ),
               Effect.catchTag('PluginApiShimFailed', error =>
-                Effect.logWarning(`${error.message}; a plugin in that directory imports maocode's packages only if they are installed beside it`),
+                Effect.logWarning(`${error.message}; a plugin in that directory imports notrecode's packages only if they are installed beside it`),
               ),
             ),
           // One directory at a time: the preparation also records what the first isolated child of this reload registers.

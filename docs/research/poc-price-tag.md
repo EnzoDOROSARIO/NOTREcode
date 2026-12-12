@@ -105,7 +105,7 @@ Desktop 1280 and phone 390, scratch home, scripted model.
 slots in Best-of and workflows, a warning-coloured caution notice instead of the error line, and a decision on the window
 threshold. Keep it off by default until a week of real use shows the ranges are not too wide to be useful.
 
-## Decisions (2026-12-05, maocode lead)
+## Decisions (2026-12-05, notrecode lead)
 
 1. DECIDED: the warning is about running out, not one turn's size. `usage.quote` projects where the paying account's
    window ends at the pace it was used so far (used percent over the share of the window gone by, floored at a tenth,

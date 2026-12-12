@@ -7,7 +7,7 @@
 
 Upstream: [vercel/geist-font](https://github.com/vercel/geist-font), packaged by [Fontsource](https://fontsource.org).
 Copied unmodified from dshfiles (`plugins/@dshfiles/ui-styles/src/fonts/`), which took them from `files/` in the npm
-tarballs on 2026-11-09, so maocode and DSH draw the same pair (council 2026-12-06,
+tarballs on 2026-11-09, so notrecode and DSH draw the same pair (council 2026-12-06,
 `docs/research/base-controls-2026-12-06.md`):
 
 ```text

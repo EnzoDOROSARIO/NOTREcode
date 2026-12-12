@@ -16,7 +16,7 @@ import { type CliResult, runCliIn, scratch, type Scratch, startCli } from './har
  * client's.
  */
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.gen(function* () {

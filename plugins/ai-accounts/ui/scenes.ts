@@ -86,7 +86,7 @@ const machine: HarnessUpdateTarget[] = [
     targetVersion: null,
     argv: [],
     lockKey: null,
-    hint: 'The executable resolves inside the Nix store, which maocode never modifies: change the flake input that installs it, run `nixapply`, then re-read.',
+    hint: 'The executable resolves inside the Nix store, which notrecode never modifies: change the flake input that installs it, run `nixapply`, then re-read.',
   }),
   absent('gemini'),
 ]

@@ -1,6 +1,6 @@
 # @maocode/external-hooks
 
-Claude Code and Codex hooks run unmodified in maocode (plan 01 §External hooks, `DECIDED` 2026-11-23). Each `hooks.json` handler becomes a typed contribution, so it gets ordering, conflict errors and `operations.explain` like any plugin; its command receives the same stdin JSON as in Claude Code and answers with the same exit codes and JSON.
+Claude Code and Codex hooks run unmodified in NOTREcode (plan 01 §External hooks, `DECIDED` 2026-11-23). Each `hooks.json` handler becomes a typed contribution, so it gets ordering, conflict errors and `operations.explain` like any plugin; its command receives the same stdin JSON as in Claude Code and answers with the same exit codes and JSON.
 
 Recorded CLI sessions: [`hooks-list-pending.txt`](../../apps/cli/artifacts/hooks-list-pending.txt), [`hooks-approve.txt`](../../apps/cli/artifacts/hooks-approve.txt), [`hooks-blocked.txt`](../../apps/cli/artifacts/hooks-blocked.txt).
 
@@ -27,21 +27,21 @@ error: shell.run was refused by external-hooks/h-08601cfa-pre: DROP statements a
 | `SessionEnd`       | `observe` on `threads.archive` (`<id>-end`)                                | `reason: "other"`, `session_id` is the archived thread; it cannot block the archive                                                                                                                                             |
 | `PostCompact`      | `observe` on `context.compact` (`<id>-compacted`)                          | only when the compaction changed something (`compacted: true`); `trigger` is `manual` with `force`, else `auto`, and `session_id` is the compacted thread                                                                       |
 
-Others (`PermissionRequest`, `Notification`, `SubagentStop`, `PreCompact`) and `prompt`/`agent` handlers are listed as `unsupported` with the reason and the maocode way to do it.
+Others (`PermissionRequest`, `Notification`, `SubagentStop`, `PreCompact`) and `prompt`/`agent` handlers are listed as `unsupported` with the reason and the NOTREcode way to do it.
 
-**Matchers** are Claude Code's: a regular expression over the tool name, `*` or empty for every tool. Tool names map to operations through `toolEquivalents` (`Bash` → `shell.run`, `Read` → `fs.read`, `Write` → `fs.write`, `Edit`/`MultiEdit` → `fs.edit`, `Glob`/`LS` → `fs.glob`, `Grep` → `fs.grep`, `WebFetch` → `web.fetch`, `WebSearch` → `web.search`, `TodoWrite` → `todos.write`, `AskUserQuestion` → `questions.ask`, `mcp__<server>__<tool>` → `mcp.<server>.<tool>`); a maocode operation id also matches itself. `*` selects tool operations only. Hooks see the Claude Code tool name and input fields (`command`, `file_path`, `content`, `old_string`/`new_string`), and `updatedInput` maps back.
+**Matchers** are Claude Code's: a regular expression over the tool name, `*` or empty for every tool. Tool names map to operations through `toolEquivalents` (`Bash` → `shell.run`, `Read` → `fs.read`, `Write` → `fs.write`, `Edit`/`MultiEdit` → `fs.edit`, `Glob`/`LS` → `fs.glob`, `Grep` → `fs.grep`, `WebFetch` → `web.fetch`, `WebSearch` → `web.search`, `TodoWrite` → `todos.write`, `AskUserQuestion` → `questions.ask`, `mcp__<server>__<tool>` → `mcp.<server>.<tool>`); a notrecode operation id also matches itself. `*` selects tool operations only. Hooks see the Claude Code tool name and input fields (`command`, `file_path`, `content`, `old_string`/`new_string`), and `updatedInput` maps back.
 
 **stdin**: `session_id` (the thread, else the correlation id), `transcript_path: ""`, `cwd` (the project), `hook_event_name`, `permission_mode: "default"`, `agent_type` (the calling agent), `tool_name`, `tool_input`, `tool_response`, `tool_use_id` (the correlation id). The command runs as `/bin/sh -c` in the project with `CLAUDE_PROJECT_DIR` and `NOTRECODE_HOOK=1`, killed after its `timeout` (default 60 s). A hook that fails to start, times out or exits with another code does not block (Claude Code's non-blocking error); `hooks.history` and a warning say so. A `PreToolUse` or `UserPromptSubmit` handler (or an `external-hooks/command` block) with `"onFailure": "block"` fails closed instead (Codex 0.173): the call is refused with a reason that names the hook, its source, the failure and the way out (fix the command, set `onFailure` to `continue`, or `notre hooks revoke <id>`); `hooks.list` shows each handler's `onFailure`.
 
 ## Sources and approval
 
-| Source                                                               | Read when                         | Runs                                 |
-| -------------------------------------------------------------------- | --------------------------------- | ------------------------------------ |
-| `<home>/hooks.json`                                                  | `sources` has `maocode` (default) | at once: the installation's own file |
-| `<home>/hooks/*.json`, `plugins.builtin.external-hooks.config.hooks` | `maocode`; the setting always     | after `notre hooks approve <id>`     |
-| `<project>/.notrecode/hooks.json`                                    | `maocode`, project trusted        | after approval                       |
-| `<project>/.claude/settings.json`, `.claude/settings.local.json`     | `claude`, project trusted         | after approval                       |
-| `<project>/.codex/hooks.json`                                        | `codex`, project trusted          | after approval                       |
+| Source                                                               | Read when                           | Runs                                 |
+| -------------------------------------------------------------------- | ----------------------------------- | ------------------------------------ |
+| `<home>/hooks.json`                                                  | `sources` has `notrecode` (default) | at once: the installation's own file |
+| `<home>/hooks/*.json`, `plugins.builtin.external-hooks.config.hooks` | `notrecode`; the setting always     | after `notre hooks approve <id>`     |
+| `<project>/.notrecode/hooks.json`                                    | `notrecode`, project trusted        | after approval                       |
+| `<project>/.claude/settings.json`, `.claude/settings.local.json`     | `claude`, project trusted           | after approval                       |
+| `<project>/.codex/hooks.json`                                        | `codex`, project trusted            | after approval                       |
 
 A project whose `.claude/settings*.json` or `.codex/hooks.json` declares hooks needs project trust (`trust.status` lists them under `loads.hooks` and pins them in the fingerprint, so an edited hook asks again), on top of each hook's approval. An id is a hash of the source, event, matcher, command and timeout, so an approval (SQLite `external_hook_approvals`) survives restarts and an edited command needs approving again. `hooks.approve` is `Deny` for anyone but a person; `hooks.revoke` stops a hook at once (one refresh).
 
@@ -53,7 +53,7 @@ By default hooks attach to **agents'** calls only (`match.participant: agent`), 
 
 ## Settings (`plugins.builtin.external-hooks.config`)
 
-`sources` (`maocode` / `claude` / `codex`, default `["maocode"]`), `participants` (`agents` / `all`), `timeoutSeconds` (default 60), `hooks` (inline handlers in Claude Code's `hooks` shape). Off by default (each handler spawns a process per matching call); setting `sources` or `hooks`, or `notre plugins enable external-hooks`, turns it on.
+`sources` (`notrecode` / `claude` / `codex`, default `["notrecode"]`), `participants` (`agents` / `all`), `timeoutSeconds` (default 60), `hooks` (inline handlers in Claude Code's `hooks` shape). Off by default (each handler spawns a process per matching call); setting `sources` or `hooks`, or `notre plugins enable external-hooks`, turns it on.
 
 ## Packs
 

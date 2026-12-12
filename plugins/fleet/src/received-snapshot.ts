@@ -66,7 +66,7 @@ export interface StageReceivedSnapshotInput {
    * The installation home a stage must never sit inside: `NOTRECODE_HOME`, else `$HOME/.notrecode`. Defaults to this
    * process's; a test passes the home it built.
    */
-  readonly maocodeHome?: string | undefined
+  readonly notrecodeHome?: string | undefined
 }
 
 /** One tar block. Every header is a block, every file's content is padded to a multiple of it. */
@@ -84,7 +84,7 @@ const prefixLength = 155
 const terminatorBlocks = 2
 
 /** A scratch stage is named for its owner, so a leftover is traceable and a test can count what a refusal left. */
-const stagePrefix = 'maocode-received-'
+const stagePrefix = 'notrecode-received-'
 
 /** `0700` for the stage and its directories, `0600` for its files: nobody else on the machine reads a received tree. */
 const stageDirectoryMode = 0o700
@@ -306,7 +306,7 @@ const homeVariable = (name: string) =>
   )
 
 /** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.notrecode`), when it is knowable. */
-const maocodeHomeOf = Effect.gen(function* () {
+const notrecodeHomeOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
@@ -325,10 +325,10 @@ const related = (path: Path.Path, base: string, target: string) => {
  * directory and nothing a caller names, so this guard only fires on a machine whose temporary directory is the
  * installation itself or its parent; it fails closed rather than write a received tree beside the installation's data.
  */
-const refuseInstallationHome = Effect.fn('fleet received snapshot home guard')(function* (root: string, maocodeHome: string | undefined) {
+const refuseInstallationHome = Effect.fn('fleet received snapshot home guard')(function* (root: string, notrecodeHome: string | undefined) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const configured = maocodeHome ?? (yield* maocodeHomeOf)
+  const configured = notrecodeHome ?? (yield* notrecodeHomeOf)
   if (configured === undefined) return
   const resolved = (target: string) => fs.realPath(target).pipe(Effect.option, Effect.map(Option.getOrElse(() => path.resolve(target))))
   const home = yield* resolved(configured)
@@ -336,7 +336,7 @@ const refuseInstallationHome = Effect.fn('fleet received snapshot home guard')(f
   if (!related(path, candidate, home) && !related(path, home, candidate)) return
   return yield* refusal(
     root,
-    `the stage ${candidate} overlaps the maocode home ${home}`,
+    `the stage ${candidate} overlaps the NOTREcode home ${home}`,
     'A received snapshot is staged outside the installation, never in or above it: point TMPDIR at a directory outside the home and run the test again.',
   )
 })
@@ -373,7 +373,7 @@ export const stageReceivedSnapshot = Effect.fn('fleet received snapshot stage')(
   const root = yield* fs
     .makeTempDirectoryScoped({ prefix: stagePrefix })
     .pipe(Effect.mapError(() => refusal('', 'a private stage directory could not be created', writeHint)))
-  yield* refuseInstallationHome(root, input.maocodeHome)
+  yield* refuseInstallationHome(root, input.notrecodeHome)
   yield* fs.chmod(root, stageDirectoryMode).pipe(Effect.mapError(() => refusal(root, 'the stage could not be made private', writeHint)))
   yield* materialize(root, input.archive, files)
   yield* Effect.annotateCurrentSpan({ files: files.length })

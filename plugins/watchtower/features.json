@@ -3,7 +3,7 @@
   "features": [
     {
       "id": "scan",
-      "title": "Scan the projects maocode competes with",
+      "title": "Scan the projects notrecode competes with",
       "summary": "watchtower.sources lists the watched projects (33 in six cohorts) and when each was last scanned; watchtower.scan clones or fetches a source read-only, or reads a local checkout as is, runs the extractors and stores a snapshot with the new commits, the newest changelog section and the features it detected or lost. `notre watchtower scan` or `notre ops run watchtower.scan '{\"offline\":true}'` skips the git fetches.",
       "surfaces": ["cli", "agent"],
       "operations": ["watchtower.scan", "watchtower.sources"],
@@ -35,7 +35,7 @@
     {
       "id": "feature-map",
       "title": "Keep the feature map current",
-      "summary": "watchtower.featuremap answers features by project with `yes`, `partial`, `no` or `unknown` and its evidence, and fills the `ours` column from the live operation registry plus maocode's plugin READMEs. A curated status wins over the baseline, and a disagreement lands in `review` instead of silently flipping a row.",
+      "summary": "watchtower.featuremap answers features by project with `yes`, `partial`, `no` or `unknown` and its evidence, and fills the `ours` column from the live operation registry plus notrecode's plugin READMEs. A curated status wins over the baseline, and a disagreement lands in `review` instead of silently flipping a row.",
       "surfaces": ["agent"],
       "operations": ["watchtower.featuremap"],
       "settings": ["watchtower.curated", "watchtower.oursRoot"],
@@ -53,7 +53,7 @@
         {
           "kind": "unit",
           "file": "plugins/watchtower/test/watchtower.test.ts",
-          "test": "reads maocode READMEs for the ours column when oursRoot is set"
+          "test": "reads notrecode READMEs for the ours column when oursRoot is set"
         }
       ]
     },
@@ -68,7 +68,7 @@
         {
           "kind": "unit",
           "file": "plugins/watchtower/test/report.test.ts",
-          "test": "ranks “they have, we don’t” by priority and lists what only maocode has"
+          "test": "ranks “they have, we don’t” by priority and lists what only notrecode has"
         },
         {
           "kind": "unit",

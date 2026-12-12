@@ -45,7 +45,7 @@ describe('sqlDecisionRing', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-decisions-' }), 'decisions.sqlite')
+      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-decisions-' }), 'decisions.sqlite')
       const sqlite = () => SqliteClient.layer({ filename })
       // The first process records five verdicts and closes: closing writes what the background writer had not yet.
       yield* Effect.gen(function* () {
@@ -143,7 +143,7 @@ describe('sqlDecisionRing batching', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-decisions-batch-' }), 'decisions.sqlite')
+      const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-decisions-batch-' }), 'decisions.sqlite')
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(yield* Layer.build(SqliteClient.layer({ filename }))))
       yield* Effect.scoped(
         Effect.gen(function* () {

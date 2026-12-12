@@ -13,7 +13,7 @@ import { AskConfirm, BackUp, BackupMessage, BackupNoDeps, PreviewRestore, Restor
  */
 
 const backedUp = (over: Partial<BackupResult> = {}): BackupResult => ({
-  archive: '/p/home/backups/maocode-20261126T201500Z.tar.gz',
+  archive: '/p/home/backups/notrecode-20261126T201500Z.tar.gz',
   bytes: 48_213,
   sha256: 'a'.repeat(64),
   createdAt: 1_700_000_000_000,
@@ -26,7 +26,7 @@ const backedUp = (over: Partial<BackupResult> = {}): BackupResult => ({
 })
 
 const plan = (over: Partial<RestorePlan> = {}): RestorePlan => ({
-  archive: '/p/home/backups/maocode-20261126T201500Z.tar.gz',
+  archive: '/p/home/backups/notrecode-20261126T201500Z.tar.gz',
   home: '/p/home',
   fresh: false,
   createdAt: 1_700_000_000_000,
@@ -78,19 +78,19 @@ describe('Backup on Effect UI', () => {
         .toExist()
         .expect(Locator.text('12 file(s) · 47.1 kB'))
         .toExist()
-        .expect(Locator.text('/p/home/backups/maocode-20261126T201500Z.tar.gz'))
+        .expect(Locator.text('/p/home/backups/notrecode-20261126T201500Z.tar.gz'))
         .toExist()
         .expect(HtmlLocator.label('Archive'))
-        .toHaveValue('/p/home/backups/maocode-20261126T201500Z.tar.gz')
+        .toHaveValue('/p/home/backups/notrecode-20261126T201500Z.tar.gz')
     }),
   )
 
   it.effect('scene: Preview restore shows what it would change, and Restore asks first', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(BackupNoDeps, {})
-      s.type(HtmlLocator.label('Archive'), '/p/home/backups/maocode-20261126T201500Z.tar.gz')
+      s.type(HtmlLocator.label('Archive'), '/p/home/backups/notrecode-20261126T201500Z.tar.gz')
         .click(button('Preview restore'))
-        .expectExact(PreviewRestore.make({ archive: '/p/home/backups/maocode-20261126T201500Z.tar.gz' }))
+        .expectExact(PreviewRestore.make({ archive: '/p/home/backups/notrecode-20261126T201500Z.tar.gz' }))
         .resolve(PreviewRestore, BackupMessage.Previewed({ plan: plan() }))
         .expect(Locator.attr('data-restore-plan', ''))
         .toExist()
@@ -105,13 +105,13 @@ describe('Backup on Effect UI', () => {
         .expectExact(
           AskConfirm.make({
             title: 'Restore this archive?',
-            body: '/p/home/backups/maocode-20261126T201500Z.tar.gz: the files it lists are overwritten and its database replaces this one. Files it does not hold stay.',
+            body: '/p/home/backups/notrecode-20261126T201500Z.tar.gz: the files it lists are overwritten and its database replaces this one. Files it does not hold stay.',
             confirmLabel: 'Restore',
             danger: true,
           }),
         )
         .resolve(AskConfirm, BackupMessage.Confirmed())
-        .expectExact(Restore.make({ archive: '/p/home/backups/maocode-20261126T201500Z.tar.gz' }))
+        .expectExact(Restore.make({ archive: '/p/home/backups/notrecode-20261126T201500Z.tar.gz' }))
         .resolve(Restore, BackupMessage.Restored({ plan: plan({ applied: true }) }))
         .expect(Locator.text('Restart the runtime; the staged database is swapped in at the next start.'))
         .toExist()
@@ -151,9 +151,9 @@ describe('Backup on Effect UI', () => {
       s.send(BackupMessage.Previewed({ plan: plan() }))
       s.send(BackupMessage.ClickedRestore({ archive: plan().archive }))
       s.resolve(AskConfirm, BackupMessage.Confirmed())
-      s.resolve(Restore, BackupMessage.Failed({ message: 'ArchiveInvalid: not a readable maocode backup — pass the .tar.gz installation.backup wrote' }))
+      s.resolve(Restore, BackupMessage.Failed({ message: 'ArchiveInvalid: not a readable notrecode backup — pass the .tar.gz installation.backup wrote' }))
       assert.strictEqual(s.model.plan?.verified, true)
-      assert.strictEqual(s.model.error, 'ArchiveInvalid: not a readable maocode backup — pass the .tar.gz installation.backup wrote')
+      assert.strictEqual(s.model.error, 'ArchiveInvalid: not a readable notrecode backup — pass the .tar.gz installation.backup wrote')
       assert.isFalse(s.model.busy)
     }),
   )

@@ -19,7 +19,7 @@ export interface Parsed {
 
 export const usage = `node verification/src/scratch/main.ts <command> [flags]
 
-One scripted scratch maocode instance: web + kernel on --port 0, its own NOTRECODE_HOME, the scripted model (no tokens).
+One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRECODE_HOME, the scripted model (no tokens).
 
   smoke [--evidence <dir>] [--turns <file>] [--url <url> --token secret:ALIAS]
                                            up → doctor → drive CLI and web → screenshots → down; the skill's own proof.

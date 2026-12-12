@@ -80,7 +80,7 @@ export class UploadCatalogObject {
       expose: [...workerExposedOperations, artifactsPut.id, artifactsGet.id, artifactsList.id],
       uploads: {
         bucket: this.#env.UPLOADS,
-        bucketName: 'maocode-upload-catalog-local',
+        bucketName: 'notrecode-upload-catalog-local',
         accessKeyId: credentials.accessKeyId,
         secretAccessKey: credentials.secretAccessKey,
         maxBytes: boundOf(this.#env.NOTRECODE_UPLOAD_MAX_BYTES, defaultUploadMaxBytes),
@@ -105,7 +105,7 @@ export class UploadCatalogObject {
     if (object.size > bound) throw new Error(`the stored object is ${object.size} bytes, over this fixture's ${bound}-byte catalog bound`)
     const bytes = new Uint8Array(await object.arrayBuffer())
     const response = await app.handler(
-      new Request(`http://maocode.local/invoke/${artifactsPut.id}`, {
+      new Request(`http://notrecode.local/invoke/${artifactsPut.id}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.#env.NOTRECODE_TOKEN ?? ''}`, 'content-type': 'application/json' },
         // Pinned: an uploaded file is an attachment, so it stays until someone removes it rather than expiring.
@@ -126,5 +126,5 @@ interface UploadCatalogBindings {
 
 export default {
   fetch: (request: Request, env: UploadCatalogBindings): Promise<Response> =>
-    env.CATALOG.getByName(request.headers.get('x-maocode-installation') ?? 'default').fetch(request),
+    env.CATALOG.getByName(request.headers.get('x-notrecode-installation') ?? 'default').fetch(request),
 }

@@ -17,5 +17,5 @@ export interface SharedServerEnvironmentShape {
 }
 
 export class SharedServerEnvironment extends Context.Service<SharedServerEnvironment, SharedServerEnvironmentShape>()(
-  'maocode/runtime-contracts/SharedServerEnvironment',
+  'notrecode/runtime-contracts/SharedServerEnvironment',
 ) {}

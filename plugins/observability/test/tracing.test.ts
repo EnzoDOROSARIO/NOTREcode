@@ -19,7 +19,7 @@ describe('tracingPlugin', () => {
         'participant.kind': 'agent',
         'correlation.id': 'turn-42',
         'scope.thread': 'th-1',
-        'scope.project': 'maocode',
+        'scope.project': 'notrecode',
       })
       assert.strictEqual(chat?.status, 'ok')
       assert.strictEqual(record?.parentSpanId, chat?.spanId)

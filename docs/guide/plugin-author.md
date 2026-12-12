@@ -9,7 +9,7 @@ this page cannot drift from working code.
 
 | Step                                                   | You write                              | NOTREcode gives you                                       |
 | ------------------------------------------------------ | -------------------------------------- | --------------------------------------------------------- |
-| [1. Manifest](#1-manifest)                             | `maocode.plugin.json`                  | install, enable, configure, revert, onboarding            |
+| [1. Manifest](#1-manifest)                             | `notrecode.plugin.json`                | install, enable, configure, revert, onboarding            |
 | [2. Contracts](#2-contracts)                           | `defineOperation` with Effect Schemas  | typed calls, JSON Schema, validation on every channel     |
 | [3. Implementation](#3-implementation)                 | `definePlugin` + `contribute(op).impl` | hot reload, explain, guards and decorators from others    |
 | [4. Exposure and rendering](#4-exposure-and-rendering) | one `exposeTools` entry per operation  | agent tool, MCP tool, `notre` command, web palette action |
@@ -23,16 +23,16 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 
 ## 1. Manifest
 
-`maocode.plugin.json` says what the plugin is. The Schema is `PluginManifest` in
+`notrecode.plugin.json` says what the plugin is. The Schema is `PluginManifest` in
 [`packages/runtime/src/manifest.ts`](../../packages/runtime/src/manifest.ts); the plugin manager reads it on install
 ([plugins/plugin-manager/README.md](../../plugins/plugin-manager/README.md#manifest)).
 
-<!-- include: hello-plugin/maocode.plugin.json -->
+<!-- include: hello-plugin/notrecode.plugin.json -->
 
 1. `id` is lower-case and becomes the first segment of every operation (`hello.*`) and the `notre hello …` command group.
    A third-party plugin generates commands only under its own group.
 2. `entry` is the module whose default export is the plugin; `config` names the export holding its config Schema.
-3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.maocode` pins the plugin API it is written against (`pluginApiVersion`). A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
+3. `capabilities.operations` lists what it serves; `requires.plugins` and `requires.operations` what it needs (the manager refuses to enable it without them, with the command that fixes each), and `requires.notrecode` pins the plugin API it is written against (`pluginApiVersion`). A dependency may pin a range (`{ "id": "hello-dependency", "version": "^1.2" }`), and `requires.resources` asks for binaries on the `PATH`, environment variables and `memoryMb`; one `PluginRequirementsMissing` reports every unmet item with its `fix` before anything is written. Ranges are an npm subset (`1.2.3`, `1.2`, `^1.2`, `~1.2`, `>=1 <2`, `^1 || ^2`), no hyphen ranges. `placement` (`local` default) is recorded and shown; a non-local one runs locally with a diagnostic until a loader exists.
 4. `onboarding` (not needed here) adds guided setup steps: see the greeter example in the manager's README.
 
 The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect and the kernel are peers the installation
@@ -417,12 +417,12 @@ notre tools                            # hello.* among the tools agents and MCP 
 ```
 
 The same operations are MCP tools (`notre mcp serve`), palette actions in the web UI and calls in the SDK. Type them in
-your own project with `pnpm run sdk:gen --home ~/.notrecode --only 'hello.*' --augment --out src/maocode-operations.ts`
+your own project with `pnpm run sdk:gen --home ~/.notrecode --only 'hello.*' --augment --out src/notrecode-operations.ts`
 ([packages/sdk](../../packages/sdk/README.md#typed-access-to-every-exposed-operation-pnpm-run-sdkgen)).
 
 ## 9. Package and share
 
-`plugins.install` (`notre plugins add`) takes a directory (`./plugin`), a git URL (`github:me/maocode-plugin-hello#v1`,
+`plugins.install` (`notre plugins add`) takes a directory (`./plugin`), a git URL (`github:me/notrecode-plugin-hello#v1`,
 any `….git`, with `path` for a subdirectory), a tarball URL (`https://…/plugin.tgz`, e.g. a release asset or an R2
 object) or an npm package (`name`, `@scope/name`, `npm:<spec>`). The quickest way to share one is GitHub:
 `notre plugins publish` checks the manifest, the GitHub remote, a clean tree and the `v<version>` tag, `--push` pushes
@@ -434,11 +434,11 @@ prompts — and `packs.remove` undoes exactly what it applied ([plugin-manager p
 
 ```json
 {
-  "format": "maocode.pack",
+  "format": "notrecode.pack",
   "schema": 2,
   "name": "hello-pack",
   "description": "Hello, preconfigured.",
-  "plugins": [{ "id": "hello", "source": "github:me/maocode-plugin-hello#v1", "config": { "greeting": "Hi" } }]
+  "plugins": [{ "id": "hello", "source": "github:me/notrecode-plugin-hello#v1", "config": { "greeting": "Hi" } }]
 }
 ```
 

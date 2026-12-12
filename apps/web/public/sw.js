@@ -1,6 +1,6 @@
-// maocode's service worker: the app shell starts offline; nothing secret is ever cached.
+// notrecode's service worker: the app shell starts offline; nothing secret is ever cached.
 //
-// 1. Navigations are network-first. The copy kept for offline start has the `maocode-token` meta tag removed (the dev
+// 1. Navigations are network-first. The copy kept for offline start has the `notrecode-token` meta tag removed (the dev
 //    server injects the transport token into the page) and an offline notice inside #app, which the app replaces as
 //    soon as it boots.
 // 2. The manifest, the icons the page declares and build assets named by their content hash (`/assets/index-3f2a9c1b.js`)
@@ -10,14 +10,14 @@
 // 4. Everything else (the kernel's WebSocket, Vite's dev modules, any request with credentials, every operation) goes
 //    straight to the network and is never stored.
 // 5. Activating a new worker drops every other generation, and every entry these rules no longer allow.
-const version = 'maocode-shell-v1'
+const version = 'notrecode-shell-v1'
 const shellUrl = '/'
 const icons = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
   '/icons/icon.svg',
-  // The page's `apple-touch-icon`: on a phone this is the only maocode the home screen draws.
+  // The page's `apple-touch-icon`: on a phone this is the only notrecode the home screen draws.
   '/icons/apple-touch-icon.png',
 ]
 const staticAssets = ['/manifest.webmanifest', ...icons]
@@ -31,19 +31,19 @@ const offlineNotice =
   // The page carries `<meta name="color-scheme" content="light dark">`, so the canvas already follows the system; the
   // text follows it too, `light-dark()` keeping one declaration readable on both.
   '<div data-offline-shell role="status" style="font:15px/1.6 system-ui,sans-serif;max-width:28rem;margin:20vh auto;padding:0 24px;color:light-dark(#646362,#a7a4a1)">' +
-  '<p style="margin:0 0 8px;font-weight:600;color:inherit">maocode is offline</p>' +
-  // The one next step: the machine's own maocode, then a reload. The page comes back by itself once the network does.
-  '<p style="margin:0">Your threads are on the machine running maocode. Start it there with <code>notre serve</code>, then reload this page. It reconnects on its own when the network is back.</p>' +
+  '<p style="margin:0 0 8px;font-weight:600;color:inherit">notrecode is offline</p>' +
+  // The one next step: the machine's own notrecode, then a reload. The page comes back by itself once the network does.
+  '<p style="margin:0">Your threads are on the machine running notrecode. Start it there with <code>notre serve</code>, then reload this page. It reconnects on its own when the network is back.</p>' +
   '</div>'
 
 /** The page without its secret: the token meta tag goes, the offline notice fills the empty app container. */
 const sanitize = html =>
-  html.replace(/<meta[^>]*name=["']maocode-token["'][^>]*>/gi, '').replace(/<div id="app"><\/div>/, `<div id="app">${offlineNotice}</div>`)
+  html.replace(/<meta[^>]*name=["']notrecode-token["'][^>]*>/gi, '').replace(/<div id="app"><\/div>/, `<div id="app">${offlineNotice}</div>`)
 
 const cacheShell = async response => {
   const html = sanitize(await response.clone().text())
   const cache = await caches.open(version)
-  await cache.put(shellUrl, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Maocode-Shell': 'sanitized' } }))
+  await cache.put(shellUrl, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Notrecode-Shell': 'sanitized' } }))
 }
 
 self.addEventListener('install', event => {
@@ -68,7 +68,7 @@ const kept = async (request, cache) => {
   const response = await cache.match(request)
   if (response === undefined) return false
   // The shell is a page by design, and the only one: it says so, in the header `cacheShell` writes it with.
-  if (url.pathname === shellUrl) return response.headers.get('X-Maocode-Shell') === 'sanitized'
+  if (url.pathname === shellUrl) return response.headers.get('X-Notrecode-Shell') === 'sanitized'
   return cacheable(url) && storable(response)
 }
 
@@ -133,14 +133,14 @@ const pushPayload = event => {
   try {
     return event.data?.json() ?? {}
   } catch {
-    return { title: 'maocode', body: event.data?.text() ?? 'A notification arrived.' }
+    return { title: 'notrecode', body: event.data?.text() ?? 'A notification arrived.' }
   }
 }
 
 self.addEventListener('push', event => {
   const payload = pushPayload(event)
   event.waitUntil(
-    self.registration.showNotification(payload.title ?? 'maocode', {
+    self.registration.showNotification(payload.title ?? 'notrecode', {
       body: payload.body ?? '',
       // One inbox row, one notification: a repeat push for the same row replaces it instead of stacking.
       tag: payload.tag,
@@ -155,7 +155,7 @@ self.addEventListener('notificationclick', event => {
   const url = event.notification.data?.url ?? '/'
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(clients => {
-      // An open maocode tab is focused and navigated instead of opening a second one.
+      // An open notrecode tab is focused and navigated instead of opening a second one.
       const open = clients.find(client => new URL(client.url).origin === self.location.origin)
       if (open === undefined) return self.clients.openWindow(url)
       return open.navigate(url).then(() => open.focus())

@@ -11,7 +11,7 @@ const scripted = (body: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-lua-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lua-' })
     yield* fs.writeFileString(path.join(root, 'probe.lua'), body)
     return { id: 'probe', version: '1.0.0', kind: 'lua' as const, root, entry: ['probe.lua'], grant: noGrant }
   })

@@ -261,7 +261,7 @@ describe('web: multiplayer presence and follow', () => {
       () =>
         Effect.gen(function* () {
           const { serve, ownerToken, pageErrors, shoot, open } = yield* bootServe({
-            prefix: 'maocode-multiplayer-',
+            prefix: 'notrecode-multiplayer-',
             turns: [{ text: ['Noted: the pairing plan is in the thread.'] }],
           })
           const title = 'Pairing'
@@ -407,7 +407,7 @@ describe('web: multiplayer presence and follow', () => {
       () =>
         Effect.gen(function* () {
           const { serve, ownerToken, mateToken, pageErrors, shoot, open, loginLink } = yield* bootServe({
-            prefix: 'maocode-replay-',
+            prefix: 'notrecode-replay-',
             turns: [
               {
                 text: ['Renaming the button.'],

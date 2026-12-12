@@ -41,7 +41,7 @@ const scratchHome = (bundle: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-running-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-serve-running-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(home, { recursive: true })

@@ -12,7 +12,7 @@ export const SshHost = Schema.Struct({
   workerCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   /** A shell line run once per machine before the worker starts (installing `notre`, warming a cache). */
   installCommand: Schema.optionalKey(Schema.String),
-  /** Where machine directories go on the host. Default `.maocode-compute` under the login directory. */
+  /** Where machine directories go on the host. Default `.notrecode-compute` under the login directory. */
   homeRoot: Schema.optionalKey(Schema.String),
   /** Micro-dollars per hour this host is billed at while a machine runs on it. Default 0. */
   costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),

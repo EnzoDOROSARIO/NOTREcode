@@ -100,7 +100,7 @@ const browseRequest = (query: string) => {
   return typed.leaf.startsWith('.') ? `${typed.directory}.` : typed.directory
 }
 
-/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/maocode`. */
+/** `~` for the home folder, so a row reads `~/dev/maocode`, never `/Users/me/dev/notrecode`. */
 const tilde = (path: string, home: string) => {
   if (home === '' || home === '/') return path
   if (path === home) return '~'
@@ -401,7 +401,7 @@ const rowsOf = (model: PickerModel, mode: typeof PickerMode.Type, forThread: boo
       section: '',
       suffix: '',
     }
-    // A typed name ranks its folders first: `~/dev/notre` then Enter opens maocode; a bare folder offers itself first.
+    // A typed name ranks its folders first: `~/dev/notre` then Enter opens notrecode; a bare folder offers itself first.
     return leaf === '' ? [use, ...folders] : [...folders, use]
   }
   const needle = query.toLowerCase()

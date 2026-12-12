@@ -11,7 +11,7 @@ import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
 import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Schema, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
-import { makeClient, type MaocodeClient } from './client.ts'
+import { makeClient, type NotrecodeClient } from './client.ts'
 import type { Connection } from './connection.ts'
 
 /**
@@ -162,5 +162,5 @@ export const localConnection = (options: LocalOptions = {}): Connection => {
   }
 }
 
-/** Boots maocode in this process, lazily, and returns the same client `connect` returns for a remote server. */
-export const connectLocal = (options: LocalOptions = {}): MaocodeClient => makeClient(localConnection(options))
+/** Boots notrecode in this process, lazily, and returns the same client `connect` returns for a remote server. */
+export const connectLocal = (options: LocalOptions = {}): NotrecodeClient => makeClient(localConnection(options))

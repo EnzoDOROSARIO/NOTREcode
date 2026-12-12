@@ -143,7 +143,7 @@ const oneRunWithRecord = definePlugin({
       name: 'fixture',
       strength: 'default',
       run: input =>
-        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'maocode', user: { id: 'alex', kind: 'human' }, threadId: 't-origin' } }),
+        Effect.succeed({ runId: input.runId, threadId: 't-origin', input: { agent: 'notrecode', user: { id: 'alex', kind: 'human' }, threadId: 't-origin' } }),
     }),
   ]),
 })
@@ -788,12 +788,12 @@ describe('an agent says which machine and whose installation it runs on (owner r
       const kernel = yield* makeKernelWithBus([makeParticipantsPlugin(), makePresencePlugin()])
       const machine = (yield* (yield* Host).hostname) ?? null
       yield* kernel.invoke(participantsSetFor, { participant: 'alex', name: 'Alex' }).pipe(withInvocation(root))
-      const coder = agentCaller('agent:maocode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'alex', kind: 'human' } })
+      const coder = agentCaller('agent:notrecode', { scope: { thread: 't-origin' }, onBehalfOf: { id: 'alex', kind: 'human' } })
       yield* kernel.invoke(presenceWatch, { thread: 't-origin', via: 'agent', session: 's', runId: 'r9' }).pipe(withInvocation(coder))
       const seen = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(bob))
       assert.deepStrictEqual(
         seen.watchers.map(watcher => [watcher.participant, watcher.origin]),
-        [['agent:maocode', { machine, owner: 'Alex' }]],
+        [['agent:notrecode', { machine, owner: 'Alex' }]],
       )
       const mine = yield* kernel.invoke(presenceList, { thread: 't-origin' }).pipe(withInvocation(alex))
       assert.deepStrictEqual(mine.watchers[0]?.origin, { machine, owner: 'you' })

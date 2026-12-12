@@ -12,7 +12,7 @@ export interface OutputShape {
   readonly diagnostic: (text: string) => Effect.Effect<void>
 }
 
-export class Output extends Context.Service<Output, OutputShape>()('maocode/cli/Output') {}
+export class Output extends Context.Service<Output, OutputShape>()('notrecode/cli/Output') {}
 
 /** Pretty JSON for unary results; operation outputs are already JSON-encodable (the kernel encoded them). */
 const prettyJson = <A>(value: A) => JSON.stringify(value, null, 2)

@@ -11,7 +11,7 @@ import { HostOpenOptions } from './settings.ts'
 export const hostOpenBuiltin = {
   id: 'host-open',
   description:
-    "The thread header's Open in editor picker: the editors installed on the machine maocode runs on, and one button to open the thread's workspace in the preferred one.",
+    "The thread header's Open in editor picker: the editors installed on the machine notrecode runs on, and one button to open the thread's workspace in the preferred one.",
   enabledByDefault: true,
   config: HostOpenOptions,
   manifest: {

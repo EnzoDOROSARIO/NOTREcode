@@ -41,7 +41,7 @@ const boundLine = `a rate above ${allowedTimeouts}/${runs}, or a run that failed
 
 /**
  * plans/17 PI4's first half: `apps/web/test/plugins.system.test.ts` — the settings page's plugin list, the install form and
- * the info sheet's Schema form, on a desktop and a phone viewport — is the slowest browser test maocode has, and before
+ * the info sheet's Schema form, on a desktop and a phone viewport — is the slowest browser test notrecode has, and before
  * isolated children were stopped in the background it timed out at the phone pass's configuration save in about 4 of 10
  * runs under load. One green run proves nothing about that; this reads the rate over repeated runs.
  *

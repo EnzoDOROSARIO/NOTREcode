@@ -15,7 +15,7 @@ import { acpMethods, SessionUpdate } from '../src/schema.ts'
  * directory that exists here, and one outside it, for the containment check to have both cases.
  */
 const project = process.cwd()
-const elsewhere = '/maocode-acp-test-outside-the-project'
+const elsewhere = '/notrecode-acp-test-outside-the-project'
 
 const Frame = Schema.Struct({
   jsonrpc: Schema.String,

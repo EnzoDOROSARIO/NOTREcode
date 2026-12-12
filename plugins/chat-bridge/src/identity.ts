@@ -1,10 +1,10 @@
 import { Schema } from 'effect'
 
 /**
- * Who a chat message is from, and the one link that turns a chat account into a maocode participant. A verified platform
+ * Who a chat message is from, and the one link that turns a chat account into a notrecode participant. A verified platform
  * event proves a platform actor — bot installation, tenant, immutable user id — and nothing else: a nickname, an email,
  * a role or a look-alike id is not identity. An actor is a participant-shaped ref (`chat:<platform>:<user>`) only as the
- * author recorded on a message; it becomes a maocode identity exactly when its own link was proved by a DM, and stays a
+ * author recorded on a message; it becomes a notrecode identity exactly when its own link was proved by a DM, and stays a
  * pseudonymous `guest:` subject otherwise.
  */
 
@@ -57,7 +57,7 @@ const LinkCode = Schema.String.check(Schema.isPattern(/^[0-9a-hjkmnp-tv-z]{4}-[0
 type LinkCode = typeof LinkCode.Type
 
 /**
- * One link: a signed participant offers a code in maocode, then sends it to the bot in a DM. The row keeps the actor it
+ * One link: a signed participant offers a code in NOTREcode, then sends it to the bot in a DM. The row keeps the actor it
  * was proved by, and stays the association afterwards — a used code links, it is not spent twice.
  */
 export const ChatLink = Schema.Struct({
@@ -100,7 +100,7 @@ const linkRefused = (reason: LinkRefusalReason): LinkRefused => {
         _tag: 'LinkRefused',
         reason,
         reply: 'I do not know that link code.',
-        hint: 'Ask for a chat link in maocode, then send the code here in a direct message.',
+        hint: 'Ask for a chat link in NOTREcode, then send the code here in a direct message.',
       }
     case 'other-actor':
       return {
@@ -110,16 +110,16 @@ const linkRefused = (reason: LinkRefusalReason): LinkRefused => {
         hint: 'Send your own link code from the same account: a code is tied to one installation, one workspace and one user.',
       }
     case 'revoked':
-      return { _tag: 'LinkRefused', reason, reply: 'That link was revoked.', hint: 'Ask for a new chat link in maocode.' }
+      return { _tag: 'LinkRefused', reason, reply: 'That link was revoked.', hint: 'Ask for a new chat link in notrecode.' }
     case 'used':
       return {
         _tag: 'LinkRefused',
         reason,
         reply: 'That code was already used.',
-        hint: 'Ask for a new chat link in maocode if you need to connect another account.',
+        hint: 'Ask for a new chat link in NOTREcode if you need to connect another account.',
       }
     case 'expired':
-      return { _tag: 'LinkRefused', reason, reply: 'That code has expired.', hint: 'Ask for a new chat link in maocode: a code lasts ten minutes.' }
+      return { _tag: 'LinkRefused', reason, reply: 'That code has expired.', hint: 'Ask for a new chat link in notrecode: a code lasts ten minutes.' }
   }
 }
 

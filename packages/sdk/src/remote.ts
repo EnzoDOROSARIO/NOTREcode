@@ -1,10 +1,10 @@
 import type { ConnectOptions as TransportConnectOptions } from '@maocode/transport/client'
 import { Effect, Exit, type Layer, Scope } from 'effect'
 import { Socket } from 'effect/socket'
-import { makeClient, type MaocodeClient, runPromise } from './client.ts'
+import { makeClient, type NotrecodeClient, runPromise } from './client.ts'
 import { remoteConnection } from './connection.ts'
 
-export { type MaocodeClient, makeClient, runPromise } from './client.ts'
+export { type NotrecodeClient, makeClient, runPromise } from './client.ts'
 export { type ChatEvent, chatEffect, type ChatOptions, type ChatResult } from './chat.ts'
 export { type Connection, remoteConnection } from './connection.ts'
 export * from './errors.ts'
@@ -20,10 +20,10 @@ export interface ConnectOptions extends TransportConnectOptions {
 const webSocketUrl = (url: string) => url.replace(/^http(s?):\/\//u, 'ws$1://')
 
 /**
- * Connects to a maocode server (`notre serve`) with a token from its `server.tokens`. Resolves once the server accepted
+ * Connects to a NOTREcode server (`notre serve`) with a token from its `server.tokens`. Resolves once the server accepted
  * the token; rejects with `Unauthenticated` (token refused) or `Disconnected` (unreachable). Browser-safe.
  */
-export const connect = (url: string, options: ConnectOptions): Promise<MaocodeClient> =>
+export const connect = (url: string, options: ConnectOptions): Promise<NotrecodeClient> =>
   runPromise(
     Effect.gen(function* () {
       const scope = yield* Scope.make()

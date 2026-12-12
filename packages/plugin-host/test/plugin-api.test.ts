@@ -39,7 +39,7 @@ describe('plugin API shims', () => {
         assert.strictEqual(yield* fs.readFileString(path.join(directory, 'node_modules', '.gitignore')), '*\n')
         const manifest = JSON.parse(yield* fs.readFileString(path.join(directory, 'node_modules', '@fake', 'kernel', 'package.json')))
         assert.deepStrictEqual(manifest.exports, { '.': './index.mjs', './contracts': './contracts.mjs' })
-        assert.isTrue(manifest.maocodePluginApi)
+        assert.isTrue(manifest.notrecodePluginApi)
       }),
     ).pipe(Effect.provide(platform)),
   )
@@ -78,7 +78,7 @@ describe('plugin API shims', () => {
         yield* writePluginApiShims({ directory, modules: [{ specifier: '@fake/kernel', load: () => Promise.resolve({ definePlugin: 1 }) }] })
 
         assert.strictEqual(yield* fs.readFileString(path.join(own, 'package.json')), '{"name":"@fake/kernel","main":"their-own.js"}\n')
-        assert.isFalse(yield* fs.exists(path.join(own, 'index.mjs')), 'maocode wrote over a dependency the user installed')
+        assert.isFalse(yield* fs.exists(path.join(own, 'index.mjs')), 'notrecode wrote over a dependency the user installed')
       }),
     ).pipe(Effect.provide(platform)),
   )

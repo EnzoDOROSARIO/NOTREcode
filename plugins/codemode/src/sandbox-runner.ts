@@ -91,7 +91,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
   'use strict'
   // This prelude is compiled into the V8 context: it closes over nothing and the child may read only this file, so it
   // cannot import a Schema. JSON.parse is the whole decoder here.
-  // oxlint-disable-next-line maocode/no-direct-json-parse -- no imports exist inside the V8 context.
+  // oxlint-disable-next-line notrecode/no-direct-json-parse -- no imports exist inside the V8 context.
   const setup: { operations: Array<string>; limits: { maxLogBytes: number; maxResultBytes: number } } = JSON.parse(setupText)
   const pending = new Map<number, { resolve: (value: Json) => void; reject: (error: OperationError) => void }>()
   let logBytes = 0
@@ -214,7 +214,7 @@ const prelude = (send: (text: string) => void, setupText: string): Bridge => {
 
   return {
     receive: text => {
-      // oxlint-disable-next-line maocode/no-direct-json-parse -- inside the V8 context, which holds no imports (see setupText above).
+      // oxlint-disable-next-line notrecode/no-direct-json-parse -- inside the V8 context, which holds no imports (see setupText above).
       const reply: ReplyMessage = JSON.parse(text)
       const entry = pending.get(reply.id)
       if (entry === undefined) return
@@ -364,7 +364,7 @@ const quickjsInterpreter = (module: QuickJSWASMModule, memoryMb: number): Interp
     }
     define('__callJson', (idHandle, inputHandle) => {
       const deferred = vm.newPromise()
-      // oxlint-disable-next-line maocode/no-direct-json-parse -- the JSON text was written by JSON.stringify inside the interpreter.
+      // oxlint-disable-next-line notrecode/no-direct-json-parse -- the JSON text was written by JSON.stringify inside the interpreter.
       const input: Json = JSON.parse(inputHandle === undefined ? 'null' : vm.getString(inputHandle))
       void host.call(idHandle === undefined ? '' : vm.getString(idHandle), input).then(reply => {
         const text = vm.newString(JSON.stringify(reply))
@@ -413,7 +413,7 @@ const quickjsInterpreter = (module: QuickJSWASMModule, memoryMb: number): Interp
     if (outcome.error !== undefined) return failure(outcome.error)
     const text = vm.getString(outcome.value)
     outcome.value.dispose()
-    // oxlint-disable-next-line maocode/no-direct-json-parse -- the JSON text was written by JSON.stringify inside the interpreter.
+    // oxlint-disable-next-line notrecode/no-direct-json-parse -- the JSON text was written by JSON.stringify inside the interpreter.
     const value: Json = JSON.parse(text)
     return { ok: true, value }
   },
@@ -506,7 +506,7 @@ const beginInterpreter = (message: StartMessage, loading: Promise<Interpreter>) 
   run().catch(error => failWith({ name: 'SandboxCrashed', message: error instanceof Error ? error.message : String(error), line: null, tag: null }))
 
   return (line: string) => {
-    // oxlint-disable-next-line maocode/no-direct-json-parse -- the child is spawned with read access to its runner and the interpreter only, so it cannot import a Schema.
+    // oxlint-disable-next-line notrecode/no-direct-json-parse -- the child is spawned with read access to its runner and the interpreter only, so it cannot import a Schema.
     const reply: ReplyMessage = JSON.parse(line)
     const resolve = pending.get(reply.id)
     if (resolve === undefined) return
@@ -533,7 +533,7 @@ stdin.on('data', (chunk: string) => {
       receive(line)
       continue
     }
-    // oxlint-disable-next-line maocode/no-direct-json-parse -- the child is spawned with --allow-fs-read of this file only, so it cannot import a Schema.
+    // oxlint-disable-next-line notrecode/no-direct-json-parse -- the child is spawned with --allow-fs-read of this file only, so it cannot import a Schema.
     const message: StartMessage = JSON.parse(line)
     if (interpreterReady === undefined) receive = begin(message)?.receive ?? (() => undefined)
     else receive = beginInterpreter(message, interpreterReady)

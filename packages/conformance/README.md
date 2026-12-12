@@ -1,6 +1,6 @@
 # @maocode/conformance
 
-The suite every plugin and adapter runs to prove it behaves like a maocode plugin: the same checks for first- and
+The suite every plugin and adapter runs to prove it behaves like a notrecode plugin: the same checks for first- and
 third-party code, reusable from any test (gap rows I13 / B10 / X4 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md)).
 It reports and never fixes: each finding names the operation, what is wrong and the fix.
 

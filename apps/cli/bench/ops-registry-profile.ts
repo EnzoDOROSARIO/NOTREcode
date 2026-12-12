@@ -350,7 +350,7 @@ const main = Effect.gen(function* () {
   // The children run in the scratch project, so the entry they spawn has to be absolute.
   const bundle = path.resolve(entry)
 
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-ops-registry-' })
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-ops-registry-' })
   const home = path.join(scratch, 'home')
   const work = path.join(scratch, 'project')
   yield* fs.makeDirectory(home)

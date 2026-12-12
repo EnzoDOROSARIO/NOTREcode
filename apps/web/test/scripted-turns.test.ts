@@ -9,7 +9,7 @@ const load = (turns: ReadonlyArray<object>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-scripted-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-scripted-' })
     const file = path.join(directory, 'turns.json')
     yield* fs.writeFileString(file, JSON.stringify(turns))
     return yield* loadScriptedTurns.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ NOTRECODE_SCRIPTED_MODEL: file }))))

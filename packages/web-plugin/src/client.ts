@@ -2,7 +2,7 @@ import type { TransportClient } from '@maocode/transport/client'
 import { Context, Predicate } from 'effect'
 
 /** The host's existing connection. All calls keep the same kernel checks as the page's other calls. */
-export class KernelClient extends Context.Service<KernelClient, TransportClient>()('maocode/web/KernelClient') {}
+export class KernelClient extends Context.Service<KernelClient, TransportClient>()('notrecode/web/KernelClient') {}
 
 /**
  * Whether a call was refused because this page's credential may not reach the operation at all (the server's exposure

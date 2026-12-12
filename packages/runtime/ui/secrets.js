@@ -14,7 +14,7 @@ export default api => effectUi(api)
 /** The page sets `--notre-touch-target` to 44 px under a finger or on a phone; inline styles have no media query. */
 const target = 'var(--notre-touch-target, 32px)'
 
-/** How long a revealed value stays on screen (dshfiles hides on blur; maocode also on a timer). */
+/** How long a revealed value stays on screen (dshfiles hides on blur; notrecode also on a timer). */
 const revealSeconds = 15
 
 const mono = { fontFamily: 'var(--notre-font-mono, ui-monospace, monospace)' }
@@ -368,7 +368,7 @@ const timeParts = (entry, now) => [
     ? []
     : [{ label: `Updated ${ago(entry.updatedAt, now)}`, title: `Updated ${exact(entry.updatedAt)}` }]),
   entry.lastUsedAt === null
-    ? { label: 'Never used', title: 'Nothing resolved it since maocode started recording' }
+    ? { label: 'Never used', title: 'Nothing resolved it since notrecode started recording' }
     : { label: `Used ${ago(entry.lastUsedAt, now)}`, title: `Last resolved ${exact(entry.lastUsedAt)}` },
 ]
 

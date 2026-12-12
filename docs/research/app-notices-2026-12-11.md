@@ -49,7 +49,7 @@ loud, phone), one idea we would not think of.
 
 ## Where they agree, and what we took
 
-| Element                    | Best reference (both seats)    | maocode before                          | Verdict                                                                               |
+| Element                    | Best reference (both seats)    | notrecode before                        | Verdict                                                                               |
 | -------------------------- | ------------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------- |
 | Placement                  | VS Code / Linear corner notice | full-width row in the page flow         | **copy**: the page's existing toast surface (`toast-classes.ts`), bottom right        |
 | No layout shift            | overlay, never in flow         | pushed the layout down and back up      | **copy**: `position: fixed`, nothing in flow                                          |

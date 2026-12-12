@@ -36,7 +36,7 @@
     "@maocode/skills": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "config",
     "cli": [
       {

@@ -48,7 +48,7 @@ describe('compute-docker on a real daemon', () => {
         const dir = yield* scratch
         // Every container this test starts carries a label unique to the run, so cleanup can never touch another one.
         const marker = `compute-docker-${(yield* Random.nextIntBetween(0, 0xffffff)).toString(16).padStart(6, '0')}`
-        const label = `maocode.verify=${marker}`
+        const label = `notrecode.verify=${marker}`
         const docker = (args: ReadonlyArray<string>) =>
           Shell.run({
             command: env.docker,
@@ -111,10 +111,10 @@ describe('compute-docker on a real daemon', () => {
         assert.strictEqual(ran.result.stdout, 'hello from the workspace:Linux\n')
         assert.strictEqual((yield* kernel.invoke(computeGet, { machineId })).workerId, machineId)
 
-        const name = `maocode-compute-${machineId}`
+        const name = `notrecode-compute-${machineId}`
         // Once the machine is known, cleanup also removes exactly this container, by the adapter's own naming formula.
         yield* Effect.addFinalizer(() => docker(['rm', '--force', name]).pipe(Effect.ignore))
-        const inspected = yield* docker(['inspect', '--format', '{{.Id}} {{index .Config.Labels "maocode.compute"}}', name])
+        const inspected = yield* docker(['inspect', '--format', '{{.Id}} {{index .Config.Labels "notrecode.compute"}}', name])
         assert.strictEqual(inspected.exitCode, 0, `docker inspect ${name} failed: ${inspected.stderr.trim()}`)
         const [containerId = '', labelled = ''] = inspected.stdout.trim().split(' ')
         assert.match(containerId, /^[0-9a-f]{64}$/)

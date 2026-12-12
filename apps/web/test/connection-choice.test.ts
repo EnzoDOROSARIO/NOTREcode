@@ -3,8 +3,8 @@ import { artifactBaseOf, connectionOf } from '../src/web/connection-choice.ts'
 
 /**
  * Which transport a page opens. The verification suite drives a remote `notre serve` by serving the repo's app locally with
- * `maocode-ws`/`maocode-token` injected (`verification/src/scratch/remote.ts`); the page used to send those to the relay
- * path instead, because a Vite page carries no `maocode-served` marker, and landed on the sign-in screen.
+ * `notrecode-ws`/`notrecode-token` injected (`verification/src/scratch/remote.ts`); the page used to send those to the relay
+ * path instead, because a Vite page carries no `notrecode-served` marker, and landed on the sign-in screen.
  */
 
 describe('the page connection a served app opens', () => {
@@ -34,7 +34,7 @@ describe('where a page fetches stored files', () => {
   it("is its own origin when served, the transport's http(s) origin when given one, and none through the relay", () => {
     assert.strictEqual(artifactBaseOf({ served: true, search: '', ws: '', token: '' }), '')
     assert.strictEqual(artifactBaseOf({ served: false, search: '', ws: 'ws://127.0.0.1:4391/', token: 't' }), 'http://127.0.0.1:4391')
-    assert.strictEqual(artifactBaseOf({ served: false, search: '', ws: 'wss://maocode.example.org', token: 't' }), 'https://maocode.example.org')
+    assert.strictEqual(artifactBaseOf({ served: false, search: '', ws: 'wss://notrecode.example.org', token: 't' }), 'https://notrecode.example.org')
     assert.strictEqual(artifactBaseOf({ served: false, search: '?relay=1', ws: 'ws://127.0.0.1:1', token: 't' }), null)
   })
 })

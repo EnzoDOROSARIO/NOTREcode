@@ -9,7 +9,7 @@ const fakeBackend = (body: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backend-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backend-' })
     const binary = path.join(directory, 'fixture-store')
     yield* fs.writeFileString(binary, `#!/bin/sh\n${body}\n`)
     yield* fs.chmod(binary, 0o755)

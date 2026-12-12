@@ -64,7 +64,7 @@ const program = Effect.gen(function* () {
       message: 'heap after GC needs the V8 GC hook',
       hint: 'Run `node --expose-gc bench/steady-state/reload-generations.ts`.',
     })
-  const root = yield* fs.makeTempDirectory({ prefix: 'maocode-reload-' })
+  const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-reload-' })
   const home = path.join(root, 'home')
   const file = path.join(home, 'plugins', 'bench.plugin.ts')
   yield* fs.makeDirectory(path.dirname(file), { recursive: true })

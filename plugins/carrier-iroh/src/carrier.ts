@@ -73,7 +73,7 @@ export interface IrohCarriers {
 }
 
 /** What a consumer reads to pick iroh as a path; absent from the context when the opt-in plugin is off. */
-export class IrohCarrier extends Context.Service<IrohCarrier, IrohCarriers>()('maocode/carrier-iroh/IrohCarrier') {}
+export class IrohCarrier extends Context.Service<IrohCarrier, IrohCarriers>()('notrecode/carrier-iroh/IrohCarrier') {}
 
 export interface IrohCarrierOptions {
   readonly settings?: IrohOptions

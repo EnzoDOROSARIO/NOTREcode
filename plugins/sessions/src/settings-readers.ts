@@ -50,7 +50,7 @@ export interface HarnessSettings {
   readonly mcpServers: ReadonlyArray<HarnessMcpServer>
   /** Deny rules in the harness's own spelling (`Bash(git push:*)`, `edit`, `bash: git push`, …). */
   readonly deny: ReadonlyArray<string>
-  /** Claude's `permissions.allow` and `permissions.ask`: maocode has no allowlist, so they are reported unsupported. */
+  /** Claude's `permissions.allow` and `permissions.ask`: notrecode has no allowlist, so they are reported unsupported. */
   readonly allowAsk: ReadonlyArray<string>
   /** The harness's approval setting, before mapping (`defaultMode`, `approval_policy`, `permission.edit`). */
   readonly mode: string | undefined

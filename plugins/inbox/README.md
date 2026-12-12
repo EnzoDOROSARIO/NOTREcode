@@ -34,7 +34,7 @@ Other plugins import `contracts` only; they never import the implementation. Del
 | `push.subscribe`           | mutation     | Store the calling participant's browser subscription `{ endpoint, keys: { p256dh, auth }, label? }`; re-subscribing updates it by endpoint |
 | `push.list`                | query        | The caller's devices: `{ id, origin, label, createdAt, lastDeliveredAt, failures }` — never the endpoint or keys                           |
 | `push.unsubscribe`         | mutation     | Remove one of the caller's subscriptions (`{ id }` → `{ removed }`)                                                                        |
-| `push.test`                | mutation     | Send a "maocode test" push to every device of the caller; reports `{ delivered, gone, failed }`                                            |
+| `push.test`                | mutation     | Send a "notrecode test" push to every device of the caller; reports `{ delivered, gone, failed }`                                          |
 
 ### Notification actions
 
@@ -212,7 +212,7 @@ With it configured the `web-push` plugin joins the plan: Settings › Notificati
    `aes128gcm` record (body first, then title, then url). `tag` is the inbox row id, so a repeat push replaces the
    notification; `url` is what `notificationclick` opens. `apps/web/public/sw.js` handles both events.
 4. **404/410 deletes the row; any other refusal counts a failure.** `push.list` shows the count, and `push.test` sends a
-   "maocode test" push so a user can see which devices still receive. The view never carries the endpoint (a capability
+   "notrecode test" push so a user can see which devices still receive. The view never carries the endpoint (a capability
    URL) or the keys.
 5. **A subscription moves with a re-subscribe.** It is keyed by endpoint: the same endpoint stored by another participant
    moves to that participant, and `push.unsubscribe` removes only the caller's own.

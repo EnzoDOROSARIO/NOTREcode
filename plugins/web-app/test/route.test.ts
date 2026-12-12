@@ -7,7 +7,7 @@ import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { loadAssetsFrom, type WebAssets, webAppRoute } from '../src/index.ts'
 
 const indexHtml =
-  '<!doctype html><html><head><meta charset="utf-8"><title>maocode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'
+  '<!doctype html><html><head><meta charset="utf-8"><title>notrecode</title></head><body><div id="root"></div><script type="module" src="/assets/index-abc123.js"></script></body></html>'
 const bundleJs = 'console.log("served from the server")\n'
 
 const tempDirectory = Effect.gen(function* () {
@@ -105,7 +105,7 @@ describe('web app route', () => {
     Effect.gen(function* () {
       const page = yield* answer(client, HttpClientRequest.get(`${url}/`))
       assert.strictEqual(page.status, 200)
-      assert.include(page.body, '<meta name="maocode-served" content="1">')
+      assert.include(page.body, '<meta name="notrecode-served" content="1">')
       assert.include(page.body, '<script type="module" src="/assets/index-abc123.js">', 'the page is the server build, unchanged')
       assert.strictEqual(page.headers['cache-control'], 'no-store')
       const csp = page.headers['content-security-policy'] ?? ''

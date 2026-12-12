@@ -35,7 +35,7 @@ const home = (items: ReadonlyArray<TestDocument>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compose-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compose-' })
     const directory = path.join(root, 'home')
     yield* fs.makeDirectory(path.join(directory, 'profiles'), { recursive: true })
     for (const item of items) yield* fs.writeFileString(path.join(directory, 'profiles', `${item.name}.json`), JSON.stringify(item, null, 2))

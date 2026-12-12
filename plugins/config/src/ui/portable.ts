@@ -320,7 +320,7 @@ const exportView = PortableDef.fragment((h, model: PortableModel) => {
               .attr('id', 'portable-download')
               .class(buttonClasses.secondarySm)
               .attr('href', `data:application/json;charset=utf-8,${encodeURIComponent(exported.json)}`)
-              .attr('download', 'maocode-setup.json')
+              .attr('download', 'notrecode-setup.json')
               .children('Download file'),
         exported === null || exported.share === null
           ? null

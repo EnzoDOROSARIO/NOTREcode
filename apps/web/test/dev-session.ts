@@ -104,7 +104,7 @@ const startDev = (options: {
   })
 
 /**
- * What points a process at the machine's own data: each official CLI's profile home, maocode's live home and every
+ * What points a process at the machine's own data: each official CLI's profile home, notrecode's live home and every
  * provider key the plugins read. The lander runs with `CODEX_HOME` set and signed-in `~/.claude` and `~/.codex`
  * (2026-12-05): a dev server that inherits them adopts real accounts (golden rule 18).
  */
@@ -188,7 +188,7 @@ export const devServer = (script: string, options: DevServerOptions = {}) =>
     const paths = yield* layout
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-' })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-' })
     const home = path.join(scratch, 'home')
     const scriptFile = path.join(scratch, 'turns.json')
     yield* fs.makeDirectory(home, { recursive: true })
@@ -239,8 +239,8 @@ export const openSession = (
         : page.addInitScript(folder => {
             // Every frame runs it: a sandboxed plugin frame has no storage to read, and keeps none.
             try {
-              if (globalThis.localStorage.getItem('maocode.newThread') === null)
-                globalThis.localStorage.setItem('maocode.newThread', JSON.stringify({ project: folder, host: '' }))
+              if (globalThis.localStorage.getItem('notrecode.newThread') === null)
+                globalThis.localStorage.setItem('notrecode.newThread', JSON.stringify({ project: folder, host: '' }))
             } catch {
               return
             }
@@ -379,7 +379,7 @@ export const pointAtServer = (page: Page, wsUrl: string) =>
       await page.route('**/*', async route => {
         if (route.request().resourceType() !== 'document') return route.continue()
         const response = await route.fetch()
-        const body = (await response.text()).replace(/(<meta name="maocode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
+        const body = (await response.text()).replace(/(<meta name="notrecode-ws" content=")[^"]*(")/u, `$1${wsUrl}$2`)
         await route.fulfill({ response, body })
       })
       await page.goto('about:blank')
@@ -387,7 +387,7 @@ export const pointAtServer = (page: Page, wsUrl: string) =>
     })
     // The wide layout shows the connection dot; a phone hides it until its drawer opens, so wait on presence.
     yield* seeAttached(page, '#connection[data-status="connected"]')
-    const served = yield* Effect.promise(() => page.locator('meta[name="maocode-ws"]').getAttribute('content'))
+    const served = yield* Effect.promise(() => page.locator('meta[name="notrecode-ws"]').getAttribute('content'))
     if (served !== wsUrl) return yield* Effect.die(new Error(`the page talks to ${String(served)}, not this notre serve at ${wsUrl}`))
   })
 

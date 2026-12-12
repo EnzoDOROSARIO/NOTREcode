@@ -1,6 +1,6 @@
 # How should a thread's header say where it sits, what it is linked to and where it runs?
 
-Owner, 2026-12-12: maocode's thread header has no breadcrumb. dshfiles shows `parent thread / sub-thread ⌄` with a list
+Owner, 2026-12-12: notrecode's thread header has no breadcrumb. dshfiles shows `parent thread / sub-thread ⌄` with a list
 of the sibling sub-threads on the last crumb, then the model and live activity; another harness shows tracker chips on
 the right (Sentry `WEB-3QK8`, GitHub `#412`). The owner wants the thread › sub-thread path with a list to jump between
 sub-threads, each sub-thread's provider mark and model in the crumb and in the list (like dshfiles), the things a thread

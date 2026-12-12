@@ -120,7 +120,7 @@ describe('web: people’s comments on a message', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-comments-system-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-comments-system-' })
           const serveHome = path.join(scratch, 'serve-home')
           const outside = path.join(scratch, 'outside')
           for (const directory of [serveHome, outside]) yield* fs.makeDirectory(directory, { recursive: true })

@@ -9,13 +9,13 @@ import { TextKit } from '@maocode/runtime-contracts/text'
 
 /**
  * Reads a Claude Code plugin folder (`.claude-plugin/plugin.json`, `commands/`, `agents/`, `skills/`,
- * `hooks/hooks.json`, `.mcp.json`) as a pack schema 2 document. Every part either maps to a maocode equivalent or is
+ * `hooks/hooks.json`, `.mcp.json`) as a pack schema 2 document. Every part either maps to a notrecode equivalent or is
  * reported in `unmapped` with the reason and what to do instead: nothing is dropped silently.
  *
  * Format reference: `~/.references/claude-code/plugins/README.md` and the plugin folders of claude-plugins-official.
  */
 
-/** The placeholder Claude Code expands to the plugin's folder; maocode expands it to where the pack keeps the copy. */
+/** The placeholder Claude Code expands to the plugin's folder; notrecode expands it to where the pack keeps the copy. */
 const pluginRootVariable = '${CLAUDE_PLUGIN_ROOT}'
 
 const Json = Schema.fromJsonString(Schema.Json)
@@ -23,7 +23,7 @@ const JsonRecord = Schema.Record(Schema.String, Schema.Json)
 const isRecord = Schema.is(JsonRecord)
 const isStringArray = Schema.is(Schema.Array(Schema.String))
 
-/** Claude Code tool names and the maocode operations that do the same. Absent: no equivalent. */
+/** Claude Code tool names and the NOTREcode operations that do the same. Absent: no equivalent. */
 const toolEquivalents: ReadonlyMap<string, string> = new Map([
   ['Read', 'fs.read'],
   ['Write', 'fs.write'],
@@ -98,7 +98,7 @@ const unmappedKeyReasons: ReadonlyMap<string, { readonly reason: string; readonl
       hint: 'Set the values the plugin reads by hand (environment variables or secret:ALIAS references).',
     },
   ],
-  ['outputStyles', { reason: 'maocode has no output styles', hint: 'Put the style instructions in AGENTS.md or an agent system prompt.' }],
+  ['outputStyles', { reason: 'notrecode has no output styles', hint: 'Put the style instructions in AGENTS.md or an agent system prompt.' }],
   [
     'lspServers',
     {
@@ -115,15 +115,15 @@ const externalHookEvents = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubm
 const hookReasons: ReadonlyMap<string, string> = new Map([
   [
     'PreToolUse',
-    'runs before a tool call and may block or rewrite it: in maocode that is an admit or prepare contribution in a plugin, not a trigger (triggers react after the fact)',
+    'runs before a tool call and may block or rewrite it: in NOTREcode that is an admit or prepare contribution in a plugin, not a trigger (triggers react after the fact)',
   ],
-  ['UserPromptSubmit', 'may block or extend a prompt before the model sees it: in maocode that is a prepare contribution on agent.run in a plugin'],
-  ['PermissionRequest', 'answers permission prompts: in maocode approvals are guards (approvals.setMode) or an admit contribution'],
-  ['SessionStart', 'no trigger source emits a session start (a maocode thread has no session lifecycle event)'],
+  ['UserPromptSubmit', 'may block or extend a prompt before the model sees it: in NOTREcode that is a prepare contribution on agent.run in a plugin'],
+  ['PermissionRequest', 'answers permission prompts: in NOTREcode approvals are guards (approvals.setMode) or an admit contribution'],
+  ['SessionStart', 'no trigger source emits a session start (a notrecode thread has no session lifecycle event)'],
   ['SessionEnd', 'no trigger source emits a session end'],
   ['PreCompact', 'no trigger source emits compaction events'],
   ['PostCompact', 'no trigger source emits compaction events'],
-  ['Notification', 'no trigger source emits Claude Code notifications; maocode notifications go to the inbox'],
+  ['Notification', 'no trigger source emits Claude Code notifications; notrecode notifications go to the inbox'],
   ['SubagentStop', 'no trigger source tells subagent turns apart from other agent turns'],
 ])
 
@@ -208,7 +208,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         const known = unmappedKeyReasons.get(key)
         unmapped.push({
           part: `.claude-plugin/plugin.json ${key}`,
-          reason: known?.reason ?? 'not a part maocode packs know',
+          reason: known?.reason ?? 'not a part notrecode packs know',
           hint: known?.hint ?? 'Check what it does in the plugin README and set up an equivalent by hand.',
         })
       }
@@ -271,7 +271,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
       if (missing.length > 0)
         unmapped.push({
           part: `${relative(file.file)} tools: ${missing.join(', ')}`,
-          reason: 'no maocode operation does what these tools do',
+          reason: 'no notrecode operation does what these tools do',
           hint: `Add operations to the agent's tools by hand (notre agents show ${id}; tools.search finds candidates).`,
         })
       const model = Frontmatter.text(parsed.fields, 'model')
@@ -364,7 +364,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
         unmapped.push({
           part: source.part,
           reason: 'not the Claude Code hooks format (no "hooks" object of events): its handlers are code loaded by the host',
-          hint: 'Port it as a maocode plugin (contribute(op).admit / around / observe), or read its README for what it guards.',
+          hint: 'Port it as a notrecode plugin (contribute(op).admit / around / observe), or read its README for what it guards.',
         })
         continue
       }
@@ -408,7 +408,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
               if (operation === undefined) {
                 unmapped.push({
                   part: `${part} ${tool}`,
-                  reason: 'no maocode operation does what this tool does',
+                  reason: 'no notrecode operation does what this tool does',
                   hint: 'Pick the operation to watch by hand.',
                 })
                 continue
@@ -429,7 +429,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
           unmapped.push({
             part,
             reason: hookReasons.get(event) ?? 'no trigger source emits this event',
-            hint: 'Port it as a maocode plugin contribution, or a trigger on the closest source (notre triggers sources lists them).',
+            hint: 'Port it as a notrecode plugin contribution, or a trigger on the closest source (notre triggers sources lists them).',
           })
         })
       }
@@ -445,7 +445,7 @@ const readClaudePlugin = (options: { readonly root: string; readonly filesRoot: 
     for (const extra of extras.flat())
       unmapped.push({
         part: extra,
-        reason: extra === '.lsp.json' ? 'language servers are configured by the code-intel plugin, not by packs' : 'maocode has no output styles',
+        reason: extra === '.lsp.json' ? 'language servers are configured by the code-intel plugin, not by packs' : 'notrecode has no output styles',
         hint:
           extra === '.lsp.json' ? 'Configure them: notre plugins configure code-intel.' : 'Put the style instructions in AGENTS.md or an agent system prompt.',
       })
@@ -499,7 +499,7 @@ const mapValues = (options: { readonly values: Schema.Json | undefined; readonly
     if (value.includes('${')) {
       options.unmapped.push({
         part: `${options.part} ${key}`,
-        reason: 'a value with an embedded ${VAR}: maocode resolves whole secret:ALIAS values only',
+        reason: 'a value with an embedded ${VAR}: notrecode resolves whole secret:ALIAS values only',
         hint: `Put the whole value in a secret (NOTRECODE_SECRET_${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}) and set ${key} to secret:${key.toUpperCase().replace(/[^A-Z0-9_]/g, '_')}.`,
       })
       continue
@@ -549,7 +549,7 @@ const mapMcpServer = (options: {
       unmapped: [
         {
           part: options.part,
-          reason: `the ${type} transport: maocode connects over stdio or streamable HTTP`,
+          reason: `the ${type} transport: notrecode connects over stdio or streamable HTTP`,
           hint: 'If the server also serves streamable HTTP, add it with notre mcp add <name> --url <url>.',
         },
       ],

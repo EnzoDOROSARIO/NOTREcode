@@ -46,7 +46,7 @@ export const remoteEvents: Check = {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* Commands.asCheck(fs.makeTempDirectoryScoped({ prefix: 'maocode-verify-events-' }), 'could not create a temp home')
+      const root = yield* Commands.asCheck(fs.makeTempDirectoryScoped({ prefix: 'notrecode-verify-events-' }), 'could not create a temp home')
       const home = path.join(root, 'home')
       yield* Commands.asCheck(fs.makeDirectory(home, { recursive: true }), 'could not create the installation home')
       yield* Commands.asCheck(fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(serverConfig, null, 2)), 'could not write the config')

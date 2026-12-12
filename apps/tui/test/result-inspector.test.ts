@@ -45,9 +45,9 @@ const patch = [
 
 const workspace = (thread: string): Workspace => ({
   thread,
-  project: '/p/maocode',
+  project: '/p/notrecode',
   name: `thread-${thread}`,
-  path: `/p/maocode-threads/thread-${thread}`,
+  path: `/p/notrecode-threads/thread-${thread}`,
   base: 'main',
   vcs: 'jj',
   createdAt: 1_700_000_000_000,
@@ -57,7 +57,7 @@ const workspace = (thread: string): Workspace => ({
 const process = (name: string): Process => ({
   name,
   command: 'pnpm dev',
-  cwd: '/p/maocode',
+  cwd: '/p/notrecode',
   thread: null,
   env: {},
   ports: {},

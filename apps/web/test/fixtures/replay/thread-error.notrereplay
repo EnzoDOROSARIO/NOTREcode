@@ -1,4 +1,4 @@
-{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"maocode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
+{"kind":"manifest","formatVersion":1,"recordVersion":1,"producer":{"name":"notrecode web replay fixture","revision":"fixture"},"surface":"web","idScheme":"seeded","seed":7,"wallOriginMillis":1700000000000,"monotonicOriginNanos":0,"capturePolicy":{"version":1,"projectors":[]}}
 {"kind":"call","seq":0,"offsetNanos":0,"source":"operation","call":"call:1","operation":"agents.list","input":{}}
 {"kind":"result","seq":1,"offsetNanos":1000000,"source":"operation","call":"call:1","output":[{"id":"default","description":"The default agent","model":"scripted/test","systemPrompt":"","tools":[],"approvalMode":"inherit","maxSteps":6,"isDefault":true}]}
 {"kind":"call","seq":2,"offsetNanos":2000000,"source":"operation","call":"stream:1","operation":"messages.watch","input":{"thread":"t1"}}

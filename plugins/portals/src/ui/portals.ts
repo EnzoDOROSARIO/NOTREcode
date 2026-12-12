@@ -162,7 +162,7 @@ export class LoadPortals extends Command.Service<LoadPortals>()('portals-island/
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
         )
     }),
   )
@@ -209,7 +209,7 @@ export class LoadAudit extends Command.Service<LoadAudit>()('portals-island/Load
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(PortalsMessage.Refused({ hint: error.hint }))),
         )
     }),
   )

@@ -7,7 +7,7 @@ import { fakeGateway } from './fake-gateway.ts'
 import { fakeBotId, type FakeChannel, fakeChannel, fakeDiscord, testInstance } from './fake-rest.ts'
 
 /**
- * Two maocode servers on one bot token: Discord sends both every message, so both answered the owner (2026-12-05, a
+ * Two NOTREcode servers on one bot token: Discord sends both every message, so both answered the owner (2026-12-05, a
  * crashed helper's scratch server). One Discord channel is shared by both servers here, as the real one is.
  */
 const lease = { ttlMs: 10_000, renewMs: 50 }
@@ -48,8 +48,8 @@ const server = (options: { readonly channel: FakeChannel; readonly home: string;
     return { adapter, reaches, listens }
   }).pipe(Effect.provideService(Scope.Scope, options.scope))
 
-const locksIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 maocode chat-bridge lock'))
-const noticesIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 The maocode chat-bridge now listens'))
+const locksIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 notrecode chat-bridge lock'))
+const noticesIn = (channel: FakeChannel) => channel.messages.filter(message => message.content.startsWith('🔒 The notrecode chat-bridge now listens'))
 
 describe('one listener per bot', () => {
   it.live('a second server on the same bot waits in standby, names the holder and how to take over', () =>
@@ -105,7 +105,7 @@ describe('one listener per bot', () => {
         assert.include(locksIn(channel)[0]?.content ?? '', 'held by test-host (/scratch/b)')
         assert.deepStrictEqual(
           noticesIn(channel).map(message => message.content),
-          ['🔒 The maocode chat-bridge now listens from test-host (/scratch/b), not test-host (/scratch/a).'],
+          ['🔒 The notrecode chat-bridge now listens from test-host (/scratch/b), not test-host (/scratch/a).'],
           'a holder change is the one thing that posts',
         )
       }),
@@ -119,7 +119,7 @@ describe('one listener per bot', () => {
         channel.messages.push({
           id: '1000000',
           author: { id: fakeBotId },
-          content: '🔒 maocode chat-bridge lock · held by other-host (/scratch/crashed) · instance 9 · until <t:1:T>',
+          content: '🔒 notrecode chat-bridge lock · held by other-host (/scratch/crashed) · instance 9 · until <t:1:T>',
         })
         const scope = yield* Scope.make()
         const survivor = yield* server({ channel, home: '/scratch/a', scope })

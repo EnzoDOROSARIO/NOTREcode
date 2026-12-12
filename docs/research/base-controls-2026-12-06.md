@@ -153,7 +153,7 @@ Risk guards: spot-check 12 px logs and phone 390 px before locking.
 
 ## Decisions
 
-| Element    | Reference taken                                   | maocode before                                | Decision                                                                                                                         |
+| Element    | Reference taken                                   | notrecode before                              | Decision                                                                                                                         |
 | ---------- | ------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | Font       | DSH (Geist pair), council 3/3                     | system face, Inter named but never served     | Geist + Geist Mono self-hosted (`apps/web/src/web/fonts`), Geist preloaded, both `font-display: optional` (council 3/3: no swap) |
 | Heights    | DSH `--dshx-control-h` 32, Linear, Sol            | buttons md 36, fields 32                      | one 32 px default control (button, field, select trigger, segmented track), 28 small, 24 xs, 44 touch                            |

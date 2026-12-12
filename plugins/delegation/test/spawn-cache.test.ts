@@ -108,7 +108,7 @@ const alice = human('alice', { correlationId: 'test' })
 
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
-  return yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-spawn-cache-' })
+  return yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-spawn-cache-' })
 })
 
 const startedThread = (title: string, text = 'Count the apples.') =>
@@ -155,7 +155,7 @@ const awaitRequest = (requests: Ref.Ref<ReadonlyArray<ModelRequest>>, accept: (r
       Ref.get(requests).pipe(
         Effect.flatMap(all => {
           const match = all.find(accept)
-          // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- polling a Ref the provider fills; the test has no other signal
+          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- polling a Ref the provider fills; the test has no other signal
           return match === undefined ? Effect.sleep('10 millis') : Effect.as(Deferred.succeed(gate, match), null)
         }),
         Effect.repeat(Schedule.recurs(10_000)),

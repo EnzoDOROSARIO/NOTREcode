@@ -73,7 +73,7 @@ describe('the MMDS document the fake host reads', () => {
       const document = built.stdout
       assert.strictEqual(
         document,
-        `{"maocode":{"machineId":"vm-1","coordinatorUrl":"http://127.0.0.1:7341","slots":"2","tools":"bash,curl","labels":"microvm","network":"","token":"${token}"}}`,
+        `{"notrecode":{"machineId":"vm-1","coordinatorUrl":"http://127.0.0.1:7341","slots":"2","tools":"bash,curl","labels":"microvm","network":"","token":"${token}"}}`,
       )
       // `read -r doc` takes one line: a document with a second line would hand the guest only its first.
       assert.notInclude(document, '\n')

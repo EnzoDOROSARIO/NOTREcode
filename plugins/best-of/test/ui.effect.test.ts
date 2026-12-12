@@ -87,7 +87,7 @@ const candidate = (index: number, over: Partial<BestOfCandidate> = {}): BestOfCa
 const batch = (over: Partial<BestOfBatch> = {}): BestOfBatch => ({
   id: 'b-0001',
   threadId: 't-coord',
-  project: '/repo/maocode',
+  project: '/repo/notrecode',
   task: 'Fix the failing test in the parser.',
   base: 'abc12345e',
   createdAt: 1_767_225_600_000,

@@ -15,7 +15,7 @@ const minute = 60_000
 const process = (name: string, over: Partial<Process>): Process => ({
   name,
   command: 'pnpm run dev',
-  cwd: '/Users/me/dev/maocode-threads/thread-410c9f',
+  cwd: '/Users/me/dev/notrecode-threads/thread-410c9f',
   thread: null,
   env: {},
   ports: {},

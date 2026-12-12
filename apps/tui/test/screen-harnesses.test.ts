@@ -102,7 +102,7 @@ describe('the harnesses screen', () => {
         assert.include(opened.text, 'Claude Code 2.1.314', 'the row names the CLI and the version it reports')
         assert.include(opened.text, 'Codex 0.159.2', 'the second CLI on this PATH is a row too')
         assert.include(opened.text, 'not installed', 'a CLI this machine does not have is a row, not an omission')
-        assert.include(opened.text, 'nothing maocode runs', 'a CLI no registry target is known for says so')
+        assert.include(opened.text, 'nothing notrecode runs', 'a CLI no registry target is known for says so')
         yield* term.press('tab')
         const machines = yield* frameMatching(frames, seen => (screenOf(seen)?.section ?? 0) > 0, 'the machine rows')
         assert.include(machines.text, 'peer-ubuntu', 'the enrolled machine is a row')

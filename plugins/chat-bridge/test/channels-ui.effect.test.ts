@@ -12,7 +12,7 @@ const channel = (input: Partial<ChatChannel> & { readonly channel: string; reado
   channel: input.channel,
   guild: input.guild ?? 'g-1',
   name: input.name,
-  guildName: input.guildName ?? 'Maocode',
+  guildName: input.guildName ?? 'Notrecode',
   profile: input.profile ?? null,
   mode: input.mode ?? 'threads',
   project: null,
@@ -68,8 +68,8 @@ describe('Settings › Chat bridge', () => {
         LoadAvailable,
         ChannelsMessage.LoadedAvailable({
           channels: [
-            { channel: 'c-1', name: 'notrebot', guild: 'g-1', guildName: 'Maocode', added: true },
-            { channel: 'c-2', name: 'links', guild: 'g-1', guildName: 'Maocode', added: false },
+            { channel: 'c-1', name: 'notrebot', guild: 'g-1', guildName: 'Notrecode', added: true },
+            { channel: 'c-2', name: 'links', guild: 'g-1', guildName: 'Notrecode', added: false },
             { channel: 'c-9', name: 'general', guild: 'g-9', guildName: 'Friends', added: false },
           ],
         }),

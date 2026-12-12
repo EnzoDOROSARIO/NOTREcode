@@ -667,7 +667,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 
 /** The line `plugins.impact` gives before anything changes: what leaves the screen, what turns off, what loses a feature. */
 const impactLine = (impact: PluginImpact): string => {
-  if (impact.core) return 'Always on: maocode needs it.'
+  if (impact.core) return 'Always on: notrecode needs it.'
   const parts = [
     impact.ui.length === 0 ? '' : `${plural(impact.ui.length, 'thing leaves', 'things leave')} the screen`,
     impact.turnsOff.length === 0 ? '' : `${impact.turnsOff.join(', ')} ${impact.turnsOff.length === 1 ? 'turns' : 'turn'} off too`,
@@ -906,7 +906,7 @@ const permissionsView = PluginPanelDef.fragment((h, model: PluginPanelModel, det
     .children(
       listSection(h, model, { id: 'permissions', title: 'May use', rows: detail.permissions }),
       listSection(h, model, { id: 'calls', title: 'Operations it may call', rows: detail.calls, mono: true }),
-      h.p.class(settingsNote).children(`Runs ${detail.placement}${detail.kind === 'builtin' ? ', in-process with maocode' : ''}.`),
+      h.p.class(settingsNote).children(`Runs ${detail.placement}${detail.kind === 'builtin' ? ', in-process with NOTREcode' : ''}.`),
     ),
 )
 

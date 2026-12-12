@@ -7,13 +7,13 @@ const webhookPresets = ['github', 'linear', 'generic'] as const
 export const WebhookConfig = Schema.Struct({
   preset: Schema.Literals(webhookPresets).annotate({
     description:
-      'github: X-Hub-Signature-256 over the body; linear: Linear-Signature over the body plus webhookTimestamp; generic: X-Maocode-Signature over `<timestamp>.<body>` plus X-Maocode-Timestamp.',
+      'github: X-Hub-Signature-256 over the body; linear: Linear-Signature over the body plus webhookTimestamp; generic: X-Notrecode-Signature over `<timestamp>.<body>` plus X-Notrecode-Timestamp.',
   }),
   secret: Schema.String.check(Schema.isPattern(/^secret:[\w.-]+$/)).annotate({
     description: 'The shared HMAC secret as a reference, `secret:ALIAS`; never the value.',
   }),
   events: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
-    description: 'Only these event names: GitHub `pull_request` or `pull_request.closed`, Linear `Issue.create`, generic X-Maocode-Event.',
+    description: 'Only these event names: GitHub `pull_request` or `pull_request.closed`, Linear `Issue.create`, generic X-Notrecode-Event.',
   }),
   toleranceSeconds: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3_600 }))).annotate({
     description: 'How old a signed timestamp may be (replay window). Default 300 (generic), 60 (linear).',
@@ -102,18 +102,18 @@ export const verifyDelivery = (input: {
         summary: `Linear ${name}`,
       } satisfies Verdict
     }
-    const timestamp = Number(headers['x-maocode-timestamp'])
-    const signature = headers['x-maocode-signature']?.replace(/^sha256=/, '')
-    if (!Number.isFinite(timestamp)) return reject(400, 'X-Maocode-Timestamp (epoch millis) is missing')
+    const timestamp = Number(headers['x-notrecode-timestamp'])
+    const signature = headers['x-notrecode-signature']?.replace(/^sha256=/, '')
+    if (!Number.isFinite(timestamp)) return reject(400, 'X-Notrecode-Timestamp (epoch millis) is missing')
     if (!(yield* compare(signature, `${timestamp}.${input.body}`)))
-      return reject(401, 'X-Maocode-Signature does not match `<timestamp>.<body>` signed with the trigger secret')
+      return reject(401, 'X-Notrecode-Signature does not match `<timestamp>.<body>` signed with the trigger secret')
     if (!fresh(timestamp, input.config.toleranceSeconds ?? 300))
-      return reject(409, 'X-Maocode-Timestamp is outside the replay window; sign the delivery again with the current time')
-    const name = headers['x-maocode-event'] ?? 'webhook'
+      return reject(409, 'X-Notrecode-Timestamp is outside the replay window; sign the delivery again with the current time')
+    const name = headers['x-notrecode-event'] ?? 'webhook'
     const summary = Template.fieldOf(parsed, 'summary')
     return {
       _tag: 'Accepted',
-      delivery: headers['x-maocode-delivery'] ?? null,
+      delivery: headers['x-notrecode-delivery'] ?? null,
       names: [name],
       data: { event: name, payload: parsed },
       summary: typeof summary === 'string' ? summary : `webhook ${name}`,

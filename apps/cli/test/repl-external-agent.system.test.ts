@@ -43,7 +43,7 @@ const scratchWithFakeCli = (dirs: { readonly root: string; readonly home: string
     const shim = path.join(bin, 'claude')
     yield* fs.writeFileString(shim, `#!/bin/sh\nexec '${host.execPath}' '${fake}' "$@"\n`)
     yield* fs.chmod(shim, 0o755)
-    // A stub CLI needs no maocode MCP server beside it, and this test reads only its answer.
+    // A stub CLI needs no notrecode MCP server beside it, and this test reads only its answer.
     yield* fs.writeFileString(
       path.join(dirs.home, 'config.json'),
       JSON.stringify({

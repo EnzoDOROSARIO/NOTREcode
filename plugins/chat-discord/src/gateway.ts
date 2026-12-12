@@ -31,7 +31,7 @@ const fatalCloses = new Map([
     4013,
     {
       message: 'Discord refused the Gateway intents',
-      hint: 'Update maocode: it asked Discord for intents Discord does not know.',
+      hint: 'Update notrecode: it asked Discord for intents Discord does not know.',
     },
   ],
   [
@@ -165,7 +165,7 @@ export const runGatewaySession = (options: GatewayOptions) =>
             yield* writer.write(
               JSON.stringify({
                 op: opIdentify,
-                d: { token: Redacted.value(options.token), intents: mirrorIntents, properties: { os: 'linux', browser: 'maocode', device: 'maocode' } },
+                d: { token: Redacted.value(options.token), intents: mirrorIntents, properties: { os: 'linux', browser: 'notrecode', device: 'notrecode' } },
               }),
             )
             return

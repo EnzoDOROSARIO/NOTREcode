@@ -61,7 +61,7 @@ cat >"$T/bin/git" <<EOF
 #!/usr/bin/env bash
 case "\$*" in
   *init*) d=""; for a in "\$@"; do case \$a in -*) ;; *) d=\$a ;; esac; done; [ -n "\$d" ] && { mkdir -p "\$d"; : >"\$d/HEAD"; }; exit 0 ;;
-  *"get-url origin"*) echo fake@example/maocode.git; exit 0 ;;
+  *"get-url origin"*) echo fake@example/notrecode.git; exit 0 ;;
   *"remote add origin"*) exit 0 ;;
   *"fetch"*) exit 0 ;;
   *"merge-base --is-ancestor"*) [ -f "$T/main-moved" ] && exit 1; exit 0 ;;

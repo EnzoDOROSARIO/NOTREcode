@@ -25,7 +25,7 @@ describe('exposed tools and MCP servers on the CLI', () => {
         assert.notInclude(operations, 'runs.recover')
         assert.includeMembers(
           catalog.resources.map(resource => resource.uri),
-          ['maocode://threads', 'maocode://events'],
+          ['notrecode://threads', 'notrecode://events'],
         )
 
         const created = yield* run(['tool', 'threads.create', 'title=from the tool command', '--json'])
@@ -314,7 +314,7 @@ describe('page tools on the CLI', () => {
   it('wraps each tool inside the terminal width instead of one unbounded tab row', () => {
     const tool = (name: string, readOnly: boolean, description: string) => ({ name, readOnly, consequential: !readOnly, description })
     const result = {
-      page: { id: 'p1', title: 'maocode', url: 'http://127.0.0.1:7340/' },
+      page: { id: 'p1', title: 'NOTREcode', url: 'http://127.0.0.1:7340/' },
       tools: [
         tool(
           'page.state',

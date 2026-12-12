@@ -170,7 +170,7 @@
     {
       "id": "create-and-conform",
       "title": "Scaffold a plugin, test it, then activate it",
-      "summary": "plugins.create scaffolds a plugin outside the loaded directory with its contract, implementation, wiring and a real-kernel test, links the packages that maocode itself resolves, runs the test, and activates it through plugins.install only once the test passed and only when asked. plugins.conformance answers whether anything installed is a maocode plugin: a built-in loads in a scratch runtime on a temporary home, and an installed one is checked from what it serves and loaded again isolated with exactly what its manifest requests.",
+      "summary": "plugins.create scaffolds a plugin outside the loaded directory with its contract, implementation, wiring and a real-kernel test, links the packages that notrecode itself resolves, runs the test, and activates it through plugins.install only once the test passed and only when asked. plugins.conformance answers whether anything installed is a notrecode plugin: a built-in loads in a scratch runtime on a temporary home, and an installed one is checked from what it serves and loaded again isolated with exactly what its manifest requests.",
       "surfaces": ["cli", "agent", "mcp"],
       "operations": ["plugins.create", "plugins.conformance"],
       "proof": [
@@ -347,8 +347,8 @@
       ]
     },
     {
-      "id": "maocode-version",
-      "title": "Which maocode runs, in Settings \u203a General",
+      "id": "notrecode-version",
+      "title": "Which notrecode runs, in Settings \u203a General",
       "summary": "installation.version names the version, the commit the build was made from (linked to its GitHub page) and that commit's time: a release binary from its build stamp, a source checkout from git, unknown when neither answers. Settings \u203a General's About draws the same answer (apps/web/artifacts/config-desktop-04-about.png, config-phone-04-about.png; a web scene is still to write).",
       "surfaces": ["cli", "agent", "mcp"],
       "evidence": {
@@ -373,9 +373,9 @@
       ]
     },
     {
-      "id": "update-maocode",
-      "title": "Update maocode from the status bar",
-      "summary": "The status bar's Update \u00b7 N counts the revisions the maocode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update maocode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
+      "id": "update-notrecode",
+      "title": "Update NOTREcode from the status bar",
+      "summary": "The status bar's Update \u00b7 N counts the revisions the NOTREcode checkout is behind its fetched remote branch and opens a popover with what is new, Check for updates, Update\u2026 and Open details for Update notrecode: the incoming revisions (id, subject, author), the files and installs they change, Check for updates (a fetch on the person's press) and Update\u2026 (after the page dialog: a git fast-forward or, in a jj checkout, a new working-copy revision on the fetched trunk, then the install when the lockfile changed and the bundle build, leaving Restart server; refused for local changes or a diverged history, naming them, with the commands to update by hand).",
       "surfaces": ["web", "agent", "mcp"],
       "operations": ["installation.updates", "installation.fetchUpdates", "installation.update"],
       "proof": [
@@ -422,7 +422,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update \u00b7 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update \u00b7 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
@@ -557,7 +557,7 @@
     {
       "id": "public-index",
       "title": "Plugins from the public catalog",
-      "summary": "Discover also lists the plugins the public catalog (a static maocode.catalog.json in the maocode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
+      "summary": "Discover also lists the plugins the public catalog (a static notrecode.catalog.json in the NOTREcode repository) names, with their features, screenshots and the source to install them from. A signed release shows Verified, an unsigned one Unsigned, a signature that does not hold Signature mismatch; none of them blocks an install. The index is cached for six hours, a host that stops answering leaves the last copy standing, and `index.enabled: false` turns it off.",
       "surfaces": ["cli", "agent"],
       "operations": ["plugins.catalog", "plugins.asset"],
       "settings": ["plugins.builtin.plugin-manager.config.catalog"],

@@ -1,7 +1,7 @@
 # @maocode/compute-local
 
 Compute provider `local` for [@maocode/compute](../compute/README.md): each machine is a directory under `homeRoot`
-(default `$TMPDIR/maocode-compute/<id>`) and a fleet worker on this machine.
+(default `$TMPDIR/notrecode-compute/<id>`) and a fleet worker on this machine.
 
 1. `localComputePlugin(options)` — a `worker-main.ts` OS process per machine (`nodePath`, default this Node), detached
    in its own process group, the one-time token in `NOTRECODE_ENROLLMENT_TOKEN`, stderr to `<machine>/worker.log`.

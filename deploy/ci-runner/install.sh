@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo=astahmer/maocode
+repo=astahmer/notrecode
 version=2.338.2
 sha256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
-runner_user=maocode-ci
-runner_root=/opt/maocode-ci-runner
+runner_user=notrecode-ci
+runner_root=/opt/notrecode-ci-runner
 archive=actions-runner-linux-x64-$version.tar.gz
 
 case "${1:---help}" in
@@ -70,8 +70,8 @@ printf '\n' >&2
 
 # The official runner accepts the token through its input environment and removes it after reading it.
 ACTIONS_RUNNER_INPUT_TOKEN="$token" runuser -u "$runner_user" -- ./config.sh \
-  --unattended --url "https://github.com/$repo" --name "maocode-ci-$(hostname)" \
-  --work _work --ephemeral --labels maocode-ci
+  --unattended --url "https://github.com/$repo" --name "notrecode-ci-$(hostname)" \
+  --work _work --ephemeral --labels notrecode-ci
 unset token
 ./svc.sh install "$runner_user"
 ./svc.sh start

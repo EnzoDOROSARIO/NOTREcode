@@ -33,7 +33,7 @@ const availableOn =
     placeOf(model) === 'local' || operations.every(operation => (model.tools ?? []).some(tool => tool.operation === operation))
 
 /**
- * The screens the TUI offers: the ones core still hand-writes, and every plugin's `maocode.tui` row. A plugin's
+ * The screens the TUI offers: the ones core still hand-writes, and every plugin's `notrecode.tui` row. A plugin's
  * declaration lists its screen in the palette and under its `/slash` name, and its module loads the first time the screen
  * opens, so a plugin nobody opens costs no screen code. Each core file is listed with its reason in
  * `apps/tui/test/core-screens.test.ts`.

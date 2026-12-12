@@ -1,7 +1,7 @@
 # How should the five settings screens the owner called HORRIBLE work instead? (r85, 2026-12-07)
 
 The owner flagged five settings screens (brief r85-forms). Phase 1, no code: each need was written as a neutral product
-description (no maocode names, labels or screenshots) and asked of a fresh DeepSeek 4.1 Flash seat, then each screen was
+description (no notrecode names, labels or screenshots) and asked of a fresh DeepSeek 4.1 Flash seat, then each screen was
 replicated against the products that already solve it. Sources marked _(recall)_ were not reopened for this note (golden
 rule 19). Nothing here is decided; the owner picks, a chosen design becomes the plan row and VISION lines below.
 
@@ -219,7 +219,7 @@ its own answer it now drops (ask-rephrased §4). Not run in this round: the owne
 
 ## Element → best product → today → verdict
 
-| Element                         | Best at it                                | maocode today                                         | Verdict                                                                                                                                                                           |
+| Element                         | Best at it                                | notrecode today                                       | Verdict                                                                                                                                                                           |
 | ------------------------------- | ----------------------------------------- | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Budget add/edit                 | OpenAI (two fields), Vercel (scope first) | four visible fields, 15 in the schema                 | copy: three questions (what, scope, how much + how often), every other field derived or hidden                                                                                    |
 | Money and tokens as typed       | Vercel, OpenAI                            | "$5.20 of $5.00", tokens formatted, cost never micros | copy: units chosen by the metric, never a raw unit, a `$` prefix, tabular                                                                                                         |
@@ -356,7 +356,7 @@ most and never an embedded live view:
 35. ◐ A settings section that declares panels ends with one "Open …" link (none when a panel cannot open here), opening or focusing the panel beside the settings on desktop and full screen on a phone, with Back returning to the same section. missing: the declaration, the availability rule and the phone route.
 ```
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. Nothing in the references can tell which client actually connected with what surface; ours can (`tools.surface` with
    `client`), which is why the flat-clients list gets a live sentence.

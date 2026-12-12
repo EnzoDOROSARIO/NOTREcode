@@ -13,7 +13,7 @@ import { configureFake, fakeArgv, fakeVaults, type FakeVaults, hangFake } from '
 const sentinel = 'sk-chain-vault-sentinel-never-print-5b7a'
 
 /** The op reference the plugin maps one alias to; the fake answers exactly this item. */
-const reference = 'op://maocode/anthropic/api-key'
+const reference = 'op://notrecode/anthropic/api-key'
 
 interface Session {
   readonly fake: FakeVaults
@@ -30,7 +30,7 @@ interface Session {
 const session = (options: { readonly vaults?: SecretVaultsOptions; readonly probeTtl?: Duration.Input; readonly timeout?: Duration.Input } = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-chain-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-vaults-chain-' })
     const fake = yield* fakeVaults()
     const kernel = yield* makeKernel([
       secretStoresPlugin({ home, platform: 'darwin', backends: [yield* fileBackend({ home })], writeTo: 'file' }),
@@ -157,7 +157,7 @@ describe('the secret-vaults plugin', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-secret-vaults-absent-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-secret-vaults-absent-' })
       const empty = path.join(home, 'bin')
       yield* fs.makeDirectory(empty)
       const kernel = yield* makeKernel([

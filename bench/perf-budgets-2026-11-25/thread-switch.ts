@@ -73,17 +73,17 @@ const program = Effect.gen(function* () {
 
   // Seed over the SDK: two threads, one long enough that a full repaint matters (`plans/17` W4 asks for that).
   yield* Effect.promise(async () => {
-    const maocode = connectLocal({ home, project: null })
+    const notrecode = connectLocal({ home, project: null })
     try {
-      const long = await maocode.threads.create({ title: 'Switch bench: long thread' })
+      const long = await notrecode.threads.create({ title: 'Switch bench: long thread' })
       for (let index = 1; index <= longThreadMessages; index++)
-        await maocode.messages.send({ thread: long.id, parts: [{ _tag: 'Text', text: `long-${index} switch bench message` }] })
-      const short = await maocode.threads.create({ title: 'Switch bench: short thread' })
+        await notrecode.messages.send({ thread: long.id, parts: [{ _tag: 'Text', text: `long-${index} switch bench message` }] })
+      const short = await notrecode.threads.create({ title: 'Switch bench: short thread' })
       for (let index = 1; index <= 5; index++)
-        await maocode.messages.send({ thread: short.id, parts: [{ _tag: 'Text', text: `short-${index} switch bench message` }] })
+        await notrecode.messages.send({ thread: short.id, parts: [{ _tag: 'Text', text: `short-${index} switch bench message` }] })
       return { long: long.id, short: short.id }
     } finally {
-      await maocode.close()
+      await notrecode.close()
     }
   }).pipe(
     Effect.flatMap(ids =>

@@ -52,7 +52,7 @@ interface GetHelpOptions {
   readonly join?: string | undefined
   /**
    * With `join`: keep this session's installation in a temporary directory deleted when it ends, never the machine's own
-   * home. The no-install one-liner passes it; a host with maocode installed that runs `get-help --join` keeps its home.
+   * home. The no-install one-liner passes it; a host with NOTREcode installed that runs `get-help --join` keeps its home.
    */
   readonly temporaryHome?: boolean | undefined
 }
@@ -660,7 +660,7 @@ export const getHelpCommand = defineCliCommand({
       }),
     ),
     temporaryHome: toggle(
-      'With --join: run the session in a temporary installation deleted when it ends, not this machine’s maocode home. The line `notre assist` prints passes it.',
+      'With --join: run the session in a temporary installation deleted when it ends, not this machine’s notrecode home. The line `notre assist` prints passes it.',
     ),
   }),
   prepare: ({ flags }) =>

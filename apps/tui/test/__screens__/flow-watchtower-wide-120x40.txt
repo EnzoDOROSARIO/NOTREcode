@@ -9,14 +9,14 @@
 │              ┌─ Watchtower · watched projects · 11 ───────────────────────────────────────────────────┐              │
 │              │ › t3code                              scanned <date> · stale · 2 new commits, no repo… │              │
 │              │   OpenCode                            scanned 1h ago · 1 new commit, no report yet     │              │
-│              │   1. Pull requests and code review    deploy · 2 projects have it · maocode: partial   │              │
-│              │   2. Browser preview / verification   tools · 2 projects have it · maocode: no         │              │
-│              │   3. Scripted multi-agent workflows … codemode · 1 project has it · maocode: no        │              │
-│              │   4. Background agents with attach /… durability · 2 projects have it · maocode: part… │              │
-│              │   5. Portable handoff to another age… sessions/threads · 1 project has it · maocode: … │              │
-│              │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · maocode: partial     │              │
-│              │   7. Per-session model and reasoning… agent loop · 2 projects have it · maocode: part… │              │
-│              │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · maocode: partial   │              │
+│              │   1. Pull requests and code review    deploy · 2 projects have it · notrecode: partial   │              │
+│              │   2. Browser preview / verification   tools · 2 projects have it · notrecode: no         │              │
+│              │   3. Scripted multi-agent workflows … codemode · 1 project has it · notrecode: no        │              │
+│              │   4. Background agents with attach /… durability · 2 projects have it · notrecode: part… │              │
+│              │   5. Portable handoff to another age… sessions/threads · 1 project has it · notrecode: … │              │
+│              │   6. Rich artifacts: HTML/mermaid/im… UI/CLI · 1 project has it · notrecode: partial     │              │
+│              │   7. Per-session model and reasoning… agent loop · 2 projects have it · notrecode: part… │              │
+│              │   8. Desktop and mobile apps          UI/CLI · 2 projects have it · notrecode: partial   │              │
 │              │   +1 more gap(s)                      the report lists every one: notre watchtower repo… │              │
 │              │                                                                                        │              │
 │              │ [⏎] Changes since the report  [s] Scan now (fetches every project) twice  [esc] close  │              │

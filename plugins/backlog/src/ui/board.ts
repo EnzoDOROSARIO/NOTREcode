@@ -151,7 +151,7 @@ export const BacklogMessage = UiSchema.TaggedEnum({
 export type BacklogMessage = typeof BacklogMessage.Type
 
 /** The type a dragged card carries, so a group accepts the board's own drags only. */
-const dragType = 'application/x-maocode-backlog'
+const dragType = 'application/x-notrecode-backlog'
 
 type BacklogReply = typeof BacklogMessage.Type
 

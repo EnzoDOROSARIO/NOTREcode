@@ -35,7 +35,7 @@ version = re.compile(r'^notre \S+')
 # completion, and only the two interactive rows stay on a PTY, stopping at the prompt they draw.
 rows = [('notre --version', ['--version'], False), ('notre --help', ['--help'], False), ('notre status', ['status'], False), ('notre threads list', ['threads', 'list'], False), ('notre', [], True), ('notre repl', ['repl'], True)]
 failures = []
-with tempfile.TemporaryDirectory(prefix='maocode-tti-') as scratch:
+with tempfile.TemporaryDirectory(prefix='notrecode-tti-') as scratch:
     for surface, args, terminal in rows:
         load_before = os.getloadavg()[0]
         samples = []

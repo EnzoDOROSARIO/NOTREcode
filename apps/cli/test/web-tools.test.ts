@@ -10,7 +10,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const page = `<!doctype html><html><head><title>Release notes</title></head><body>
 <nav>Home · Docs</nav>
-<main><h1>maocode 0.1</h1><p>Adds <strong>web.fetch</strong> and <a href="/search">web.search</a>.</p><ul><li>SSRF guard</li><li>ETag cache</li></ul></main>
+<main><h1>notrecode 0.1</h1><p>Adds <strong>web.fetch</strong> and <a href="/search">web.search</a>.</p><ul><li>SSRF guard</li><li>ETag cache</li></ul></main>
 <footer>footer</footer></body></html>`
 
 /** A local site and a SearXNG-shaped search endpoint: the CLI reaches both over real HTTP. */
@@ -63,7 +63,7 @@ describe.concurrent('notre web', () => {
 
         const fetched = yield* run(['web', 'fetch', `${base}/notes`])
         assert.isTrue(fetched.success, fetched.output)
-        assert.strictEqual(fetched.stdout.trim(), `# maocode 0.1\n\nAdds **web.fetch** and [web.search](${base}/search).\n\n- SSRF guard\n- ETag cache`)
+        assert.strictEqual(fetched.stdout.trim(), `# notrecode 0.1\n\nAdds **web.fetch** and [web.search](${base}/search).\n\n- SSRF guard\n- ETag cache`)
         assert.include(fetched.stderr, 'untrusted web content')
         assert.include(fetched.stderr, 'title: Release notes')
         yield* recordOutput({

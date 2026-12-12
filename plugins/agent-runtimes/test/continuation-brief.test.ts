@@ -48,7 +48,7 @@ describe('the continuation brief of a fresh CLI session', () => {
 
   it('recalls the plan, the requests with their quotes, the answers and the calls that never got a result', () => {
     const text = brief(thread, 5) ?? ''
-    assert.isTrue(text.startsWith('<conversation-context source="maocode">'))
+    assert.isTrue(text.startsWith('<conversation-context source="notrecode">'))
     assert.include(text, 'new claude-code session: a test')
     assert.include(text, '- [x] read the old page\n- [~] write the new one')
     assert.include(text, '[seq 1] port the settings page')
@@ -58,7 +58,7 @@ describe('the continuation brief of a fresh CLI session', () => {
     assert.include(text, '"cursor": 1, "limit": 100, "view": "text"', 'the cursor is exclusive: the oldest seq shown pages what is older')
   })
 
-  it('names the CLI command when the session has no maocode tools, and who wrote a message that is not a person', () => {
+  it('names the CLI command when the session has no notrecode tools, and who wrote a message that is not a person', () => {
     const peer = message(7, { kind: 'agent', id: 'agent:reviewer', installation: null }, [{ _tag: 'Text', text: 'looks fine' }])
     const text =
       ExternalThreadHistory.continuationOf([...thread, peer], { after: 7, agent: 'claude-code', threadId: 't1', cause: 'a test', reach: 'cli' }) ?? ''

@@ -36,7 +36,7 @@ const expected = [...checkpoints.flatMap(checkpoint => [`desktop-${checkpoint}.p
 const complete = expected.map(name => kept(name))
 
 const run = (lines: ReadonlyArray<string>) =>
-  ['stdout | apps/web/test/web.system.test.ts > maocode web app > picks a model, steers a running turn', ...lines, 'Test Files  1 passed (1)'].join('\n')
+  ['stdout | apps/web/test/web.system.test.ts > NOTREcode web app > picks a model, steers a running turn', ...lines, 'Test Files  1 passed (1)'].join('\n')
 
 /** One run's decision, as the check makes it: the exit code the suite left, then what its output reported. */
 const gateOf = (stdout: string, exitCode = 0) => WebScreenshots.gate({ exitCode, stdout, stderr: '' })

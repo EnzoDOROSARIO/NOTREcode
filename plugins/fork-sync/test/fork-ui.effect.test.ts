@@ -25,12 +25,12 @@ const change = (short: string, subject: string, kind: UpstreamRevision['kind']):
 
 const status = (over: Partial<ForkStatus> = {}): ForkStatus => ({
   kind: 'fork',
-  checkout: { directory: '/srv/maocode', vcs: 'git', head: 'a1b2c3d4' },
+  checkout: { directory: '/srv/notrecode', vcs: 'git', head: 'a1b2c3d4' },
   remotes: [
-    { name: 'origin', url: 'git@github.com:ada/maocode.git' },
-    { name: 'upstream', url: 'https://github.com/astahmer/maocode.git' },
+    { name: 'origin', url: 'git@github.com:ada/notrecode.git' },
+    { name: 'upstream', url: 'https://github.com/astahmer/notrecode.git' },
   ],
-  upstream: { remote: 'upstream', url: 'https://github.com/astahmer/maocode.git', branch: 'main', present: true },
+  upstream: { remote: 'upstream', url: 'https://github.com/astahmer/notrecode.git', branch: 'main', present: true },
   fetched: true,
   ahead: 1,
   behind: 3,
@@ -48,7 +48,7 @@ const status = (over: Partial<ForkStatus> = {}): ForkStatus => ({
     { kind: 'release', text: 'Upstream released v0.2.0' },
   ],
   next: null,
-  commands: ['cd /srv/maocode', 'git fetch upstream', 'git merge upstream/main'],
+  commands: ['cd /srv/notrecode', 'git fetch upstream', 'git merge upstream/main'],
   ...over,
 })
 
@@ -132,7 +132,7 @@ describe('fork-sync: the Settings card', () => {
           }),
         )
         .expect(part('done'))
-        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart maocode to run the new code:notre serve')
+        .toHaveText('Synced a1b2c3d4 → e5f6a7b8Restart notrecode to run the new code:notre serve')
     }),
   )
 

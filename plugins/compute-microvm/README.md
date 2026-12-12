@@ -55,7 +55,7 @@ isolation and whether it can fork.
    `notre compute microvm probe`, palette action.
 4. `compute.microvm.image.build { host?, recipe?, rebuild? }` — an ext4 rootfs for Firecracker, built on a host
    (default: the first) under `<homeRoot>/images/<hash>.ext4`: busybox and Node from the host (with the shared
-   libraries `ldd` lists), the fleet worker bundled with rolldown (or `workerBundle`) as `/opt/maocode/worker.mjs`
+   libraries `ldd` lists), the fleet worker bundled with rolldown (or `workerBundle`) as `/opt/notrecode/worker.mjs`
    behind a `notre` wrapper, the guest init as `/sbin/init`, and the recipe's `files`. The hash covers every input
    (recipe, worker bundle, guest init, the host's busybox, Node and libraries, the mke2fs version); an image with that
    hash is reused (`cached: true`) unless `rebuild`. Reproducible byte for byte: fixed umask, `SOURCE_DATE_EPOCH` and
@@ -79,8 +79,8 @@ isolation and whether it can fork.
           {
             "name": "pi",
             "target": "pi@worker-c.example",
-            "kernelImage": "/var/lib/maocode/vmlinux",
-            "rootfsImage": "/var/lib/maocode/rootfs.ext4",
+            "kernelImage": "/var/lib/notrecode/vmlinux",
+            "rootfsImage": "/var/lib/notrecode/rootfs.ext4",
             "image": "ghcr.io/me/notre-worker:1",
             "costMicrosPerHour": 2000
           },
@@ -140,9 +140,9 @@ hint; no child runs, so a bad setting cannot spend anything):
    own view (often loopback) and would make the guest dial itself.
 
 Every call carries `--remote`, so nothing can quietly boot locally. `create` records the sandbox name
-(`maocode-<machineId>`, lower-cased and stripped to what a name may hold) and the isolation
+(`notrecode-<machineId>`, lower-cased and stripped to what a name may hold) and the isolation
 (`microvm` / `microsandbox-cloud (libkrun)`) **before** any provider call. `start` reuses a sandbox of that name only
-when `msb inspect --remote` shows the handle label `maocode.compute` equal to this machine id — never a stranger's, and
+when `msb inspect --remote` shows the handle label `notrecode.compute` equal to this machine id — never a stranger's, and
 never by replacing one (`--replace` is not used). It then runs `create` from the pinned digest and launches the worker
 with `exec --remote --stream --no-tty` on that name, through a fixed wrapper: one shell reads **one token from its
 stdin**, exports it, and execs the quoted argv `/usr/local/bin/notre worker join <coordinatorUrl> --id … --home … --slots
@@ -177,7 +177,7 @@ Until then it is a provider an installation must switch on with all of the above
    on PATH or in `binaries.firecracker`; the ssh user can open `/dev/kvm` (the `kvm` group or an ACL).
 2. A guest kernel (`vmlinux`; Firecracker's CI kernels work, `CONFIG_IP_PNP` configures eth0 from the boot arguments)
    and an ext4 rootfs with `notre` (or a `notre` wrapper around Node + the bundled worker) and
-   [`guest/maocode-guest-init.sh`](guest/maocode-guest-init.sh) as `/sbin/init`: as PID 1 it mounts what it needs,
+   [`guest/notrecode-guest-init.sh`](guest/notrecode-guest-init.sh) as `/sbin/init`: as PID 1 it mounts what it needs,
    reads the enrollment from MMDS V2 (with curl, or one long-running Node `fetch` loop on a busybox-only rootfs),
    starts `notre worker join` and keeps watching MMDS (every second) for a new document, as a restored copy gets.
    `notre compute microvm image build` makes such a rootfs (no root needed: `mke2fs -d`); the CP6 check boots one it
@@ -271,7 +271,7 @@ Until then it is a provider an installation must switch on with all of the above
    machine's console tail before destroying it) via `pnpm run verify:periodic --only
    compute/microvm-lifecycle` (ledger CP6): **a real Firecracker microVM**. Passed 2026-11-25 on the Raspberry Pi 4
    (no passwordless sudo, so rootless): resource gate (5197 MB available memory, 3428 MB free disk, load 0.86 on 4
-   cores), Firecracker v1.18.0 + CI kernel 6.1.155 + a 308 MB busybox/Node rootfs under `~/.cache/maocode-fc-check`,
+   cores), Firecracker v1.18.0 + CI kernel 6.1.155 + a 308 MB busybox/Node rootfs under `~/.cache/notrecode-fc-check`,
    provision → the worker inside the VM enrolled through MMDS → `fleet.run` ran in the guest → release, 5.4 s; then
    the directory was removed and 0 processes, 0 tap devices were left
    (results written to `verification/results/`, machine-local). A bare Firecracker boot on the Pi takes 0.46 s.

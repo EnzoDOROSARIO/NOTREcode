@@ -159,7 +159,7 @@ export const makeServe = (deps: ServeDeps) => {
           new ServeNotOurs({
             httpsPort,
             target: existing.target === '' ? null : existing.target,
-            message: `:${httpsPort} serves ${existing.target || 'another handler'}, not this maocode, so it was left alone`,
+            message: `:${httpsPort} serves ${existing.target || 'another handler'}, not this notrecode, so it was left alone`,
             hint: `Remove it yourself if it is yours: \`tailscale serve --https=${httpsPort} off\`.`,
           }),
         )

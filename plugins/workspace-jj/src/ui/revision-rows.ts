@@ -7,7 +7,7 @@ import type { VcsGraphLink, VcsRevision } from '../vcs-contracts.ts'
  * (`revision-chip.ts`): its lane graph, its workspace and bookmark badges and its first description line. Each takes the
  * caller's `h`, so both components draw the same lanes from the same `vcs.log` answer. Rendering adapted from the
  * owner's dshfiles `@dshfiles/jj-integration` 0.1.0, `revision-graph-cell.tsx` at aa84c7ed3293 (MIT provenance in
- * `vcs-graph.ts`); the renderer uses maocode's contracts and does not carry over React or Dshx.
+ * `vcs-graph.ts`); the renderer uses notrecode's contracts and does not carry over React or Dshx.
  */
 
 const strokes = [
@@ -219,9 +219,9 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
 
 /** The drag types the VCS graph's rows carry and take: a local bookmark, a tag, a revision. */
 export const dragTypes = {
-  bookmark: 'application/x-maocode-vcs-bookmark',
-  tag: 'application/x-maocode-vcs-tag',
-  revision: 'application/x-maocode-vcs-revision',
+  bookmark: 'application/x-notrecode-vcs-bookmark',
+  tag: 'application/x-notrecode-vcs-tag',
+  revision: 'application/x-notrecode-vcs-revision',
 } as const
 
 /** A bookmark name once, with the remotes that hold it on this same revision (`main`, `main@git`, `main@origin`). */

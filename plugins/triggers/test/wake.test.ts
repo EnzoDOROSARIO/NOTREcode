@@ -55,7 +55,7 @@ describe('wake', () => {
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wake-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
         const created = yield* session(
           home,
           Effect.gen(function* () {
@@ -98,7 +98,7 @@ describe('wake', () => {
   it.effect('a wake whose turn cannot start posts nothing to the thread and records why in the fire', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
-      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wake-' })
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wake-' })
       yield* session(
         home,
         Effect.gen(function* () {
@@ -122,8 +122,8 @@ describe('wake', () => {
     }
     assert.deepStrictEqual(spec({ on: 'timer', target: '30m' }), { source: { type: 'timer', config: { after: '30m' } }, once: true })
     assert.deepStrictEqual(spec({ on: 'timer', every: '1h' }), { source: { type: 'timer', config: { every: '1h' } }, once: undefined })
-    assert.deepStrictEqual(spec({ on: 'pr', target: 'astahmer/maocode#12', event: 'merged' }), {
-      source: { type: 'github.pr', config: { repo: 'astahmer/maocode', number: 12, every: '1m', events: ['merged'] } },
+    assert.deepStrictEqual(spec({ on: 'pr', target: 'astahmer/notrecode#12', event: 'merged' }), {
+      source: { type: 'github.pr', config: { repo: 'astahmer/notrecode', number: 12, every: '1m', events: ['merged'] } },
       once: true,
     })
     assert.deepStrictEqual(spec({ on: 'script', target: './check.sh' }), { source: { type: 'script', config: { command: './check.sh' } }, once: undefined })
@@ -143,7 +143,7 @@ describe('wake', () => {
       source: { type: 'event', config: { sources: ['mcp:github'], types: ['notifications/resources/updated'] } },
       once: undefined,
     })
-    assert.deepStrictEqual(spec({ on: 'pr', target: 'maocode#12' }), { invalid: 'cannot read "maocode#12" as owner/repo#number' })
+    assert.deepStrictEqual(spec({ on: 'pr', target: 'notrecode#12' }), { invalid: 'cannot read "notrecode#12" as owner/repo#number' })
     assert.deepStrictEqual(spec({ on: 'webhook', target: 'github' }), { invalid: 'wake on webhook needs a secret reference' })
     assert.deepStrictEqual(spec({ on: 'timer', target: 'soon' }), { invalid: 'cannot read "soon" as a delay or an instant' })
   })

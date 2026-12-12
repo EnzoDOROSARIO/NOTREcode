@@ -1,9 +1,9 @@
 {
-  "name": "maocode-greeter",
+  "name": "notrecode-greeter",
   "version": "1.0.0",
   "description": "Greets people, published to an npm registry.",
   "files": [
-    "maocode.plugin.json",
+    "notrecode.plugin.json",
     "src"
   ],
   "type": "module"

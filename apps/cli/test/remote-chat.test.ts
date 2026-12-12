@@ -7,7 +7,7 @@ import { runCliIn, scratch, type Scratch, type CliStream, startCli } from './har
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>

@@ -7,9 +7,9 @@ const Millis = Count.annotate({ description: 'Epoch milliseconds.' })
 
 /**
  * Where sessions come from: other tools' local session files (`claude` = Claude Code, `codex`, `opencode`, `pi`, `dsh`) and
- * maocode's own threads (`maocode`). Other tools' directories are read only after the user enables their source.
+ * notrecode's own threads (`notrecode`). Other tools' directories are read only after the user enables their source.
  */
-export const sessionSources = ['claude', 'codex', 'opencode', 'pi', 'dsh', 'maocode'] as const
+export const sessionSources = ['claude', 'codex', 'opencode', 'pi', 'dsh', 'notrecode'] as const
 export const SessionSource = Schema.Literals(sessionSources)
 export type SessionSource = typeof SessionSource.Type
 
@@ -21,7 +21,7 @@ const SourceSettings = Schema.Struct({
 })
 
 export const SessionsSettings = Schema.Struct({
-  /** Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read. */
+  /** Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read. */
   sources: Schema.optionalKey(
     Schema.Struct({
       claude: Schema.optionalKey(SourceSettings),
@@ -29,8 +29,10 @@ export const SessionsSettings = Schema.Struct({
       opencode: Schema.optionalKey(SourceSettings),
       pi: Schema.optionalKey(SourceSettings),
       dsh: Schema.optionalKey(SourceSettings),
-      maocode: Schema.optionalKey(SourceSettings),
-    }).annotate({ description: 'Per source (Claude Code, Codex, opencode, pi, DSH, maocode threads): whether it is indexed, and extra directories to read.' }),
+      notrecode: Schema.optionalKey(SourceSettings),
+    }).annotate({
+      description: 'Per source (Claude Code, Codex, opencode, pi, DSH, notrecode threads): whether it is indexed, and extra directories to read.',
+    }),
   ),
   /** The user home the default directories are under. Default `HOME`. */
   home: Schema.optionalKey(Schema.String).annotate({ description: 'The user home the default directories are under. Default `HOME`.' }),
@@ -55,7 +57,7 @@ export type SessionsSettings = typeof SessionsSettings.Type
 export const SourceStatus = Schema.Struct({
   source: SessionSource,
   enabled: Schema.Boolean,
-  /** Directories read for this source, the user's own and every AI-account profile's; empty for `maocode`. */
+  /** Directories read for this source, the user's own and every AI-account profile's; empty for `notrecode`. */
   roots: Schema.Array(Schema.String),
   /** Sessions in the index. */
   sessions: Count,
@@ -75,7 +77,7 @@ export const SessionSummary = Schema.Struct({
   startedAt: Schema.NullOr(Millis),
   updatedAt: Millis,
   messages: Count,
-  /** The raw file (the source of truth the index is rebuilt from); null for maocode threads. */
+  /** The raw file (the source of truth the index is rebuilt from); null for NOTREcode threads. */
   path: Schema.NullOr(Schema.String),
 })
 export type SessionSummary = typeof SessionSummary.Type
@@ -122,7 +124,7 @@ export const sessionsSources = defineOperation({
   id: 'sessions.sources',
   kind: 'query',
   description:
-    'The session archive sources (Claude Code, Codex, opencode, pi, DSH and maocode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
+    'The session archive sources (Claude Code, Codex, opencode, pi, DSH and notrecode threads): whether each is enabled, the directories it reads, and how many sessions are indexed. Reads nothing outside the index.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     sources: Schema.Array(SourceStatus),
@@ -170,7 +172,7 @@ export const sessionsSearch = defineOperation({
   id: 'sessions.search',
   kind: 'query',
   description:
-    'Full-text search over archived sessions of Claude Code, Codex, opencode, pi, DSH and maocode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running. A miss on an archive behind on maocode threads reads what changed in those threads (never another tool’s files) and answers the same query again, so a thread made a minute ago is found; `sessions.index` is still the command for a full pass over every enabled source. Read-only.',
+    'Full-text search over archived sessions of Claude Code, Codex, opencode, pi, DSH and notrecode threads: sessions matching more query words first, then by relevance (BM25), then newest. Snippets are redacted. `indexing` says a bulk index is still running. A miss on an archive behind on NOTREcode threads reads what changed in those threads (never another tool’s files) and answers the same query again, so a thread made a minute ago is found; `sessions.index` is still the command for a full pass over every enabled source. Read-only.',
   input: Schema.Struct({
     query: Schema.NonEmptyString,
     source: Schema.optionalKey(SessionSource),
@@ -197,7 +199,7 @@ export const sessionsImport = defineOperation({
   id: 'sessions.import',
   kind: 'mutation',
   description:
-    'Imports an external session (Claude Code, Codex, opencode, pi) as a maocode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
+    'Imports an external session (Claude Code, Codex, opencode, pi) as a notrecode thread through threads.import: user and assistant text, tool calls and results as typed parts, redacted, tool output clipped at 32 000 characters, the original timestamps. Importing the same session again returns the thread it made, unless `again: true`. The raw file is not changed. Runs only when the user asked.',
   input: Schema.Struct({
     id: Schema.String,
     again: Schema.optionalKey(Schema.Boolean).annotate({ description: 'Import a second copy even when this session was already imported.' }),

@@ -27,7 +27,7 @@
     "@types/three": "0.170.0",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "themes"
   }
 }

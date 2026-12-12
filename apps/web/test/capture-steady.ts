@@ -3,9 +3,9 @@ import type { Page } from '@playwright/test'
 declare global {
   interface Window {
     /** The page text a capture last saw, and since when it has not changed (`settledForCapture`). */
-    maocodeCaptureQuiet?: { readonly text: string; readonly since: number }
+    notrecodeCaptureQuiet?: { readonly text: string; readonly since: number }
     /** The text nodes `steadyCapture` read, between reading them and writing them back. */
-    maocodeCaptureNodes?: ReadonlyArray<Text>
+    notrecodeCaptureNodes?: ReadonlyArray<Text>
   }
 }
 
@@ -35,10 +35,10 @@ export const settledForCapture = async (page: Page, timeout = 15_000): Promise<s
         const busy = [...document.querySelectorAll('[aria-busy="true"], [data-wb-body-loading]')].some(element => element.checkVisibility())
         const text = document.body.innerText
         const loading = /^(?:Reading|Loading|Checking|Fetching|Connecting)\b[^\n]*…$/mu.test(text)
-        const last = window.maocodeCaptureQuiet
+        const last = window.notrecodeCaptureQuiet
         const now = performance.now()
         if (busy || loading || last === undefined || last.text !== text) {
-          window.maocodeCaptureQuiet = { text, since: now }
+          window.notrecodeCaptureQuiet = { text, since: now }
           return false
         }
         return now - last.since >= 500
@@ -133,17 +133,17 @@ export const steadyCapture = async (page: Page, literals: ReadonlyArray<readonly
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
     for (let node = walker.nextNode(); node !== null; node = walker.nextNode())
       if (node instanceof Text && node.parentElement?.closest('script, style') === null) nodes.push(node)
-    window.maocodeCaptureNodes = nodes
+    window.notrecodeCaptureNodes = nodes
     return nodes.map(node => node.data)
   })
   await page.evaluate(
     next => {
-      const nodes = window.maocodeCaptureNodes ?? []
+      const nodes = window.notrecodeCaptureNodes ?? []
       next.forEach((text, index) => {
         const node = nodes[index]
         if (node !== undefined && node.data !== text) node.data = text
       })
-      delete window.maocodeCaptureNodes
+      delete window.notrecodeCaptureNodes
     },
     texts.map(text => steadyText(text, literals)),
   )

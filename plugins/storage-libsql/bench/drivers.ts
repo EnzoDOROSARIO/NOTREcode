@@ -75,7 +75,7 @@ const statementTimes = (driver: StorageDriver, filename: string) =>
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-libsql-bench-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-libsql-bench-' })
   const rows: Array<string> = []
   // One untimed boot first, so neither driver pays the module loading of the first runtime in its numbers.
   yield* bootTimes(sqliteDriver, path.join(root, 'warmup'))

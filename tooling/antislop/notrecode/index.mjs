@@ -1,12 +1,12 @@
 /*
- * maocode repo rules: an Oxlint JS plugin adopted from the user's dshfiles repository (same author, no LICENSE file):
+ * notrecode repo rules: an Oxlint JS plugin adopted from the user's dshfiles repository (same author, no LICENSE file):
  *   - Effect rules from `tooling/antislop/effect/repo-rules/index.mjs` (the `effect-migration` plugin), with the
  *     DSH-only rules (Host files, Cordis, dshx plugin factories) left out and the path scope rewritten for
  *     packages/plugins/apps;
- *   - ast-grep rules from emilint (`tooling/antislop/ast-grep/rules/*.yml`) ported to Oxlint so maocode keeps one
+ *   - ast-grep rules from emilint (`tooling/antislop/ast-grep/rules/*.yml`) ported to Oxlint so notrecode keeps one
  *     checker (the antislop skill: one implementation per rule).
  * Adopt/adapt/reject log: .agents/skills/adopt-from-reference/references/dshfiles-lint.md.
- * Fixtures: tooling/antislop/maocode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
+ * Fixtures: tooling/antislop/notrecode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
  */
 
 const normalizePath = value => String(value).replaceAll('\\', '/')
@@ -67,7 +67,7 @@ const visit = (node, predicate, { crossFunctions = true } = {}) => {
 
 const testFilePattern = /(?:\.test|\.spec|\.bench)\.[cm]?[jt]sx?$/u
 const testDirectoryPattern = /\/(?:test|tests|bench|fixtures)\//u
-const fixturesPath = '/tooling/antislop/maocode/fixtures/'
+const fixturesPath = '/tooling/antislop/notrecode/fixtures/'
 const importsEffect = context => /from\s*['"]effect(?:\/[^'"]*)?['"]/u.test(context.sourceCode.text)
 
 /** Product source that imports Effect: packages, plugins and apps `src/`, never tests, benches or fixtures. */
@@ -377,7 +377,7 @@ const leadingComments = (node, sourceCode) => {
 const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start, entry.end).replaceAll(/\s+/gu, ' ').trim()
 
 const plugin = {
-  meta: { name: 'maocode' },
+  meta: { name: 'notrecode' },
   rules: {
     'no-wall-clock-in-tests': {
       create(context) {

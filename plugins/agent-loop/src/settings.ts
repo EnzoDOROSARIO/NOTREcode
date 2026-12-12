@@ -188,7 +188,7 @@ export const resolveSettings = (settings: AgentLoopSettings) => {
   const definitions = configured.some(agent => agent.id === defaultAgentId) ? configured : [{ id: defaultAgentId }, ...configured]
   const agents: ReadonlyArray<ResolvedAgent> = definitions.map(definition => ({
     id: definition.id,
-    name: definition.name ?? (definition.id === defaultAgentId ? 'maocode' : definition.id),
+    name: definition.name ?? (definition.id === defaultAgentId ? 'NOTREcode' : definition.id),
     glyph: definition.glyph ?? '',
     tone: definition.tone,
     enabled: definition.enabled ?? true,

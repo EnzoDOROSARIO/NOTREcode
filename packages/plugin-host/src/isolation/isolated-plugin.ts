@@ -48,7 +48,7 @@ export interface IsolationSettings {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly node: string
   readonly runner: string
-  /** maocode's own code and dependencies: what the child must read to import the kernel and Effect. */
+  /** notrecode's own code and dependencies: what the child must read to import the kernel and Effect. */
   readonly runtimeRoots: ReadonlyArray<string>
   readonly callTimeout: Duration.Input
   readonly readyTimeout: Duration.Input
@@ -244,7 +244,7 @@ export const makeIsolatedPlugin = (options: {
               return yield* denied({
                 operationId: request.operationId,
                 reason: `${plugin} runs isolated and its grant does not list ${request.operationId}`,
-                hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s maocode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
+                hint: `Add "${request.operationId}" to capabilities.access.operations in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant operation:${request.operationId}`,
               })
             const kernel = context?.kernel ?? Option.getOrUndefined(yield* Effect.option(handleRef.current))
             if (kernel === undefined)
@@ -274,7 +274,7 @@ export const makeIsolatedPlugin = (options: {
               return yield* denied({
                 operationId: 'secrets.resolve',
                 reason: `${plugin} runs isolated and its grant does not list the secret ${alias}`,
-                hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s maocode.plugin.json, then grant it: notre plugins enable ${plugin} --grant secret:${alias}`,
+                hint: `Add "${alias}" to capabilities.access.secrets in ${plugin}'s notrecode.plugin.json, then grant it: notre plugins enable ${plugin} --grant secret:${alias}`,
               })
             const value = yield* Effect.exit(settings.resolveSecret(`secret:${alias}`))
             return yield* remoteOf(value, text => Effect.succeed(text), undefined)

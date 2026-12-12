@@ -34,7 +34,7 @@ describe('plugins.create', () => {
         assert.strictEqual(created.result.operation, 'notes-demo.hello')
         assert.deepStrictEqual(created.result.files.map(file => path.relative(directory, file)).sort(), [
           'README.md',
-          'maocode.plugin.json',
+          'notrecode.plugin.json',
           'package.json',
           'src/contract.ts',
           'src/impl.ts',

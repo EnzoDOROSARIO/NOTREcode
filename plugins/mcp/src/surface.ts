@@ -29,10 +29,10 @@ const defaultCore: ReadonlyArray<string> = [
 ]
 
 /**
- * Clients that defer tools on their own: Claude Code (tool search on by default) and maocode's own MCP client (its
+ * Clients that defer tools on their own: Claude Code (tool search on by default) and notrecode's own MCP client (its
  * agents search `mcp.*` through agent-loop's catalog).
  */
-const defaults = { mode: 'auto', maxTools: 40, maxTokens: 10_000, flatClients: ['claude-code', 'maocode'] } as const
+const defaults = { mode: 'auto', maxTools: 40, maxTokens: 10_000, flatClients: ['claude-code', 'notrecode'] } as const
 
 const matches = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
 

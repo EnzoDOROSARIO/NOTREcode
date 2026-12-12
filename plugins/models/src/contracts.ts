@@ -257,7 +257,7 @@ export interface RouteAttemptSink {
  * The sink a caller opts into by providing it around a `models.invoke` call. A `Context.Reference` because the wrappers
  * read it on the stream's fast path: without one they skip every hook instead of running it against an empty sink.
  */
-export const ModelRouteAudit = Context.Reference<RouteAttemptSink | undefined>('maocode/models/ModelRouteAudit', {
+export const ModelRouteAudit = Context.Reference<RouteAttemptSink | undefined>('notrecode/models/ModelRouteAudit', {
   defaultValue: () => undefined,
 })
 

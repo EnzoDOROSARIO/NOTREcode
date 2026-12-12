@@ -8,12 +8,12 @@ import { IslandEvents } from '@maocode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
-import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateMaocodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
+import { ApplyUpdate, AskUpdate, FetchUpdates, LoadStatus, LoadVersion, RestartServer, UpdateNotrecodeNoDeps, UpdateMessage } from '../src/ui/update.ts'
 import { scratch, session } from './harness.ts'
 import scenes from '../ui/scenes.ts'
 
 /**
- * Update maocode (owner round 9, dshfiles' Update DSH): the status bar's `Update · N` while the checkout is behind, and
+ * Update NOTREcode (owner round 9, dshfiles' Update DSH): the status bar's `Update · N` while the checkout is behind, and
  * the panel it opens — the revisions, Check for updates and Update… behind the page dialog.
  */
 
@@ -32,16 +32,16 @@ const now = 1_764_800_000_000
 
 /** The checkout the panel reads: a git clone that follows GitHub's `origin`, as a person's does. */
 const checkout: UpdateCheckout = {
-  directory: '/srv/maocode',
+  directory: '/srv/notrecode',
   vcs: 'git',
   remote: 'origin',
   branch: 'main',
   head: 'a1b2c3d4',
-  repositoryUrl: 'https://github.com/astahmer/maocode',
+  repositoryUrl: 'https://github.com/astahmer/notrecode',
 }
 
 /** The page a revision's id links to (`checkout.repositoryUrl` plus the commit). */
-const commitPage = (short: string) => `https://github.com/astahmer/maocode/commit/${short}${'0'.repeat(32)}`
+const commitPage = (short: string) => `https://github.com/astahmer/notrecode/commit/${short}${'0'.repeat(32)}`
 
 const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
   checkout,
@@ -53,7 +53,7 @@ const status = (over: Partial<UpdateStatus> = {}): UpdateStatus => ({
   fetchedAt: now - 3 * 60 * 60_000,
   canApply: false,
   blocked: null,
-  commands: ['cd /srv/maocode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
+  commands: ['cd /srv/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
   ...over,
 })
@@ -66,22 +66,22 @@ const behind = status({
   canApply: true,
 })
 
-const chip = Locator.attr('data-maocode-update', 'chip')
+const chip = Locator.attr('data-notrecode-update', 'chip')
 
 const installed: InstallationVersion = {
   version: '0.3.0',
   commit: `a1b2c3d4${'0'.repeat(32)}`,
-  commitUrl: `https://github.com/astahmer/maocode/commit/a1b2c3d4${'0'.repeat(32)}`,
+  commitUrl: `https://github.com/astahmer/notrecode/commit/a1b2c3d4${'0'.repeat(32)}`,
   releasedAt: '2025-12-01T10:00:00Z',
   source: 'checkout',
 }
 
 /** The panel as it opens: the version read answered, so a scene starts from what the installation runs. */
-const panel = () => Effect.map(HtmlScene.make(UpdateMaocodeNoDeps, {}), s => s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })))
+const panel = () => Effect.map(HtmlScene.make(UpdateNotrecodeNoDeps, {}), s => s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version: installed })))
 
-describe('Update maocode', () => {
+describe('Update NOTREcode', () => {
   it.effect(
-    'ui.contributions lists the Update maocode panel, its rail count and its status chip for plugin-manager',
+    'ui.contributions lists the Update NOTREcode panel, its rail count and its status chip for plugin-manager',
     () =>
       Effect.gen(function* () {
         const { home } = yield* scratch
@@ -92,15 +92,15 @@ describe('Update maocode', () => {
             return yield* kernel.invoke(uiContributions, {})
           }),
         })
-        const panel = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'maocode-update')
+        const panel = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'notrecode-update')
         assert.deepInclude(panel, {
           plugin: 'plugin-manager',
-          title: 'Update maocode',
+          title: 'Update NOTREcode',
           source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
         })
         // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
         assert.deepInclude(panel, { badge: { operation: 'installation.updates', field: 'behind' } })
-        const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'maocode-update.chip')
+        const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'notrecode-update.chip')
         assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' } })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
@@ -123,7 +123,7 @@ describe('Update maocode', () => {
 
   /**
    * Owner round 18 (img1): the chip opens a popover against the status bar, as DSH's status items do: what is new, Check
-   * for updates and Update… in place, and Open details for the Update maocode panel, which stays.
+   * for updates and Update… in place, and Open details for the Update NOTREcode panel, which stays.
    */
   it.effect('chip: a press opens the summary popover with Check, Update and Open details', () =>
     Effect.gen(function* () {
@@ -144,7 +144,7 @@ describe('Update maocode', () => {
         .expectExact(AskApply.make({ behind: 2, branch: 'origin/main' }))
         .resolve(AskApply, UpdateChipMessage.CancelledApply())
         .click(popover('details'))
-        .emitted(IslandEvents.OpenPanel({ kind: 'maocode-update', params: {} }))
+        .emitted(IslandEvents.OpenPanel({ kind: 'notrecode-update', params: {} }))
     }),
   )
 
@@ -153,9 +153,9 @@ describe('Update maocode', () => {
       const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: behind, now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
         .expect(Locator.attr('id', 'update-facts'))
-        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· fetched 3h ago')
+        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4· fetched 3h ago')
         .expect(Locator.attr('data-revision', 'yxvllqnt'))
         .toHaveText('yxvllqntfix(ui): align the backdrop fadeneolectron')
         // The id is the way to the revision itself, on the remote this checkout follows.
@@ -192,7 +192,7 @@ describe('Update maocode', () => {
         .expect(Locator.attr('id', 'update-next'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('maocode is up to date with origin/main')
+        .toHaveText('notrecode is up to date with origin/main')
         // The restart the update needs is one press: serve.restart hands the port to the new build.
         .click(HtmlLocator.role('button', { name: 'Restart server' }))
         .expectExact(RestartServer.make())
@@ -228,7 +228,7 @@ describe('Update maocode', () => {
               count: 2,
               ran: [],
               problem: 'node apps/cli/build.ts --no-binaries exited with 1: out of memory',
-              next: ['cd /srv/maocode && node apps/cli/build.ts --no-binaries', 'notre serve'],
+              next: ['cd /srv/notrecode && node apps/cli/build.ts --no-binaries', 'notre serve'],
               status: status(),
             },
             now,
@@ -248,18 +248,18 @@ describe('Update maocode', () => {
       const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status(), now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('maocode is up to date with origin/main')
+        .toHaveText('notrecode is up to date with origin/main')
         .subscription('status', UpdateMessage.Refreshed({ status: behind, now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
         .click(HtmlLocator.role('button', { name: 'Check for updates' }))
         .expectExact(FetchUpdates.make())
         .subscription('status', UpdateMessage.Refreshed({ status: status(), now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
         .resolve(FetchUpdates, UpdateMessage.Loaded({ status: status(), now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('maocode is up to date with origin/main')
+        .toHaveText('notrecode is up to date with origin/main')
     }),
   )
 
@@ -286,7 +286,7 @@ describe('Update maocode', () => {
       const s = yield* panel()
       s.resolve(LoadStatus, UpdateMessage.Loaded({ status: status({ fetchedAt: null }), now }))
         .expect(Locator.attr('id', 'update-facts'))
-        .toHaveText('/srv/maocode· origin/main · at a1b2c3d4· never fetched here')
+        .toHaveText('/srv/notrecode· origin/main · at a1b2c3d4· never fetched here')
         .click(HtmlLocator.role('button', { name: 'Check for updates' }))
         .expectExact(FetchUpdates.make())
         .resolve(FetchUpdates, UpdateMessage.Loaded({ status: behind, now }))
@@ -329,7 +329,7 @@ describe('Update maocode', () => {
         .toBeDisabled(false)
         .resolve(FetchUpdates, UpdateMessage.Loaded({ status: { ...behind, canApply: false, blocked: null }, now }))
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('2 new revisions for maocode: review them, then Update')
+        .toHaveText('2 new revisions for notrecode: review them, then Update')
         .expect(HtmlLocator.role('button', { name: 'Update…' }))
         .toBeDisabled()
         .expect(Locator.attr('id', 'update-blocked'))
@@ -348,7 +348,7 @@ describe('Update maocode', () => {
             checkout: null,
             commands: [],
             fetchedAt: null,
-            unavailable: 'This maocode does not run from a checkout: `notre upgrade` updates it.',
+            unavailable: 'This notrecode does not run from a checkout: `notre upgrade` updates it.',
           },
           now,
         }),
@@ -370,14 +370,14 @@ describe('Update maocode', () => {
         UpdateMessage.Failed({ message: 'PluginOperationFailed: git rev-parse --short=8 HEAD exited with 128: fatal: not a git repository' }),
       )
         .expect(Locator.attr('id', 'update-version'))
-        .toHaveText(/^Running maocode 0\.3\.0/)
+        .toHaveText(/^Running NOTREcode 0\.3\.0/)
         .expect(Locator.inside(Locator.attr('id', 'update-version'), HtmlLocator.role('link', { name: 'a1b2c3d4' })))
         .toHaveAttribute('href', installed.commitUrl ?? '')
         .expect(Locator.attr('id', 'update-unreadable'))
         .toExist()
         .expect(HtmlLocator.role('alert'))
         .toBeAbsent()
-        .expect(Locator.text('Reading the maocode checkout'))
+        .expect(Locator.text('Reading the NOTREcode checkout'))
         .toBeAbsent()
         // The raw failure stays one disclosure away: what a bug report needs, never what the panel leads with.
         .expect(Locator.inside(Locator.attr('id', 'update-unreadable-detail'), Locator.text('not a git repository', { exact: false })))
@@ -388,7 +388,7 @@ describe('Update maocode', () => {
         .expect(Locator.attr('id', 'update-unreadable'))
         .toBeAbsent()
         .expect(Locator.attr('id', 'update-headline'))
-        .toHaveText('maocode is up to date with origin/main')
+        .toHaveText('notrecode is up to date with origin/main')
     }),
   )
 
@@ -420,11 +420,11 @@ describe('Update maocode', () => {
       }
       const version = Schema.decodeUnknownSync(InstallationVersion)(output('installation.version'))
       const waiting = Schema.decodeUnknownSync(UpdateStatus)(output('installation.updates'))
-      const s = yield* HtmlScene.make(UpdateMaocodeNoDeps, {})
+      const s = yield* HtmlScene.make(UpdateNotrecodeNoDeps, {})
       s.resolve(LoadVersion, UpdateMessage.LoadedVersion({ version }))
         .resolve(LoadStatus, UpdateMessage.Loaded({ status: waiting, now }))
         .expect(Locator.attr('id', 'update-version'))
-        .toHaveText(/^Running maocode 0\.3\.0/)
+        .toHaveText(/^Running NOTREcode 0\.3\.0/)
         .expect(Locator.inside(Locator.attr('id', 'update-incoming'), Locator.tag('li')))
         .toHaveCount(4)
     }),

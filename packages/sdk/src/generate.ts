@@ -1,4 +1,4 @@
-import type { MaocodeClient } from './client.ts'
+import type { NotrecodeClient } from './client.ts'
 import { generateOperations } from './codegen.ts'
 import { exposedOperationIds } from './generated/operations.ts'
 import type { LocalOptions } from './local.ts'
@@ -19,7 +19,7 @@ const matches = (patterns: ReadonlyArray<string>, operation: string) =>
   patterns.some(pattern => (pattern.endsWith('.*') ? operation.startsWith(pattern.slice(0, -1)) : operation === pattern))
 
 /** Reads `tools.list` over any channel (local runtime or remote server) and renders the typed registry module. */
-export const generateFromClient = async (client: MaocodeClient, options: GenerateFromClientOptions = {}): Promise<GeneratedRegistry> => {
+export const generateFromClient = async (client: NotrecodeClient, options: GenerateFromClientOptions = {}): Promise<GeneratedRegistry> => {
   const listed = await client.tools.list()
   const only = options.only ?? []
   const selected = only.length === 0 ? listed.tools : listed.tools.filter(tool => matches(only, tool.operation))

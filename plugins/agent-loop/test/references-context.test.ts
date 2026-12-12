@@ -37,7 +37,7 @@ describe('instructions in the thread’s scope', () => {
 
           const context = yield* kernel.invoke(agentContext, { threadId: withDocs.id })
           assert.include(context.system, `- docs: ${docs} — upstream docs`)
-          assert.include(context.instructions, `maocode:references/${withDocs.id}`)
+          assert.include(context.instructions, `notrecode:references/${withDocs.id}`)
           const other = yield* kernel.invoke(agentContext, { threadId: without.id })
           assert.notInclude(other.system, 'Attached references')
         }),

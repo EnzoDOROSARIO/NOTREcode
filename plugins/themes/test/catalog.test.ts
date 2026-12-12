@@ -9,7 +9,7 @@ import { themeCatalog } from '../src/index.ts'
 const schemes = ['light', 'dark'] as const
 
 describe('the themes catalog', () => {
-  it('ports every dshfiles theme maocode has no built-in for (four presets, Dracula, the seventeen gallery themes) and adds Glyph Reef', () => {
+  it('ports every dshfiles theme notrecode has no built-in for (four presets, Dracula, the seventeen gallery themes) and adds Glyph Reef', () => {
     expect(themeCatalog.map(theme => theme.id)).toEqual([
       'neutral',
       'warm-contrast',

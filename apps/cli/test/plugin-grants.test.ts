@@ -5,7 +5,7 @@ import { type CliResult, recordOutput, runCliIn } from './harness.ts'
 
 /** A plugin that asks to read a secret and write its data directory: installing it needs a grant. */
 const vaultFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'vault',
     name: 'Vault',
     description: 'Reads one secret.',

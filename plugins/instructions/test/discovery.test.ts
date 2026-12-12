@@ -10,7 +10,7 @@ describe.concurrent('nesting order', () => {
   it.effect('loads global roots, then workspace root down to cwd, then nested directories of touched paths, outermost first', () =>
     Effect.gen(function* () {
       const root = yield* tree({
-        'home/.config/maocode/AGENTS.md': 'global maocode',
+        'home/.config/notrecode/AGENTS.md': 'global notrecode',
         'home/.dsh/AGENTS.md': 'global dsh',
         'repo/.jj/repo': '',
         'repo/AGENTS.md': 'root',
@@ -23,14 +23,14 @@ describe.concurrent('nesting order', () => {
         'repo/c/y.ts': '',
         'repo/unrelated/AGENTS.md': 'never',
       })
-      const service = yield* instructions({ home: `${root}/home`, globalRoots: ['~/.config/maocode', '~/.dsh'] })
+      const service = yield* instructions({ home: `${root}/home`, globalRoots: ['~/.config/notrecode', '~/.dsh'] })
       const resolved = yield* service.resolve({ cwd: `${root}/repo/a/b`, paths: ['deep/er/x.ts', `${root}/repo/c/y.ts`] })
 
       assert.strictEqual(resolved.workspaceRoot, `${root}/repo`)
       assert.deepStrictEqual(
         resolved.documents.map(document => [document.path.slice(root.length + 1), document.scope, document.content]),
         [
-          ['home/.config/maocode/AGENTS.md', 'global', 'global maocode'],
+          ['home/.config/notrecode/AGENTS.md', 'global', 'global notrecode'],
           ['home/.dsh/AGENTS.md', 'global', 'global dsh'],
           ['repo/AGENTS.md', 'project', 'root'],
           ['repo/a/AGENTS.md', 'project', 'a'],
@@ -164,7 +164,7 @@ describe.concurrent('imports', () => {
     Effect.gen(function* () {
       const root = yield* tree({
         'outside.md': 'outside',
-        'home/.config/maocode/AGENTS.md': 'global @~/notes.md',
+        'home/.config/notrecode/AGENTS.md': 'global @~/notes.md',
         'home/notes.md': 'notes',
         'repo/.git/HEAD': '',
         'repo/AGENTS.md': 'project @../outside.md @~/notes.md',
@@ -175,7 +175,7 @@ describe.concurrent('imports', () => {
       assert.deepStrictEqual(
         listed.entries.map(entry => [entry.path.slice(root.length + 1), entry.status._tag]),
         [
-          ['home/.config/maocode/AGENTS.md', 'Loaded'],
+          ['home/.config/notrecode/AGENTS.md', 'Loaded'],
           ['home/notes.md', 'Loaded'],
           ['repo/AGENTS.md', 'Loaded'],
           ['outside.md', 'Skipped'],

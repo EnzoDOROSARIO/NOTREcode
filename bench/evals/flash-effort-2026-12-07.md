@@ -1,6 +1,6 @@
 # DeepSeek 4.1 Flash: reasoning effort `high` vs `auto` (2026-12-07)
 
-**Verdict: `auto` wins on cost at equal quality.** On 10 deterministic maocode eval tasks, 3 repeats each, `high` passed
+**Verdict: `auto` wins on cost at equal quality.** On 10 deterministic notrecode eval tasks, 3 repeats each, `high` passed
 exactly as often as `auto` (30/30 runs each), spent 24% more reasoning tokens, 8% more output tokens, 6% more prompt
 tokens and 8% more money — $0.119 against $0.111 for the whole arm — and was slower at the median (55.1 s against 49.2 s
 per run). The two arms were the same model on the same gateway: `auto` sent **no `reasoning_effort` field at all** (the
@@ -79,14 +79,14 @@ so the table's numbers are not an estimate.
    deterministic checks gains nothing measurable from `high` and costs 8% more per arm; at helper volumes that is the
    whole difference. Keep `high` as a per-call choice (`agent.run { reasoningEffort: 'high' }`) for hard, ambiguous or
    plan-shaped work, where this eval has no data.
-2. **maocode's default profile: keep no effort default.** Do not set `agent-loop.reasoningEffort` in the installation
+2. **notrecode's default profile: keep no effort default.** Do not set `agent-loop.reasoningEffort` in the installation
    profile, and do not add one to `models.reasoningEfforts`: a default of `high` would make every Flash turn ~8% dearer
    on evidence that shows no gain. If a role wants deliberation, set it on that agent (`agents`) or template, not
    globally.
 3. **Measure quality where it can differ.** The two judge-scored tasks (`plan-lockout`, `ui-copy`) were left out on
    purpose (a second model, a second bill, rubric variance). If the question becomes "does `high` plan better?", run
    those two, not these ten.
-4. **Close the measurement gap.** maocode parses `reasoning_tokens` from the provider into `Finish.usage.reasoningTokens`
+4. **Close the measurement gap.** notrecode parses `reasoning_tokens` from the provider into `Finish.usage.reasoningTokens`
    but `usage.record` drops it, so neither `notre usage` nor `evals.results` can show reasoning tokens and this eval needed
    a local patch to see them. Adding `reasoningTokens` to the usage record and store (and `cachedTokens`/`reasoningTokens`
    to `EvalResult`) would make an effort eval a table on main instead of an instrumented run.
@@ -96,7 +96,7 @@ so the table's numbers are not an estimate.
 | What                                   | How                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Harness                                | `notre evals run` (`plugins/evals`), 10 project tasks from `.notrecode/evals/*.eval.json`, `repeats: 3`, one configuration per arm, two `evals.run` invocations (one per arm) started together at 22:12 Europe/Paris, both finished by 22:40                                                                                                                                                                                                                                                                                            |
-| Checkout                               | maocode `ee55a85f` (main@origin at run time) plus the uncommitted observation patch in Appendix B                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Checkout                               | notrecode `ee55a85f` (main@origin at run time) plus the uncommitted observation patch in Appendix B                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Model                                  | `opencode-go/deepseek-v4.1-flash` through the OpenCode Go gateway, exactly as `notre -p` calls it (`reasoning: 'reasoning_effort'` in `plugins/models/src/opencode-go.ts`)                                                                                                                                                                                                                                                                                                                                                              |
 | Arm `high`                             | `notre config set agent-loop.reasoningEffort high` in the run's scratch home → the turn names `reasoningEffort` → the body carries `"reasoning_effort": "high"`                                                                                                                                                                                                                                                                                                                                                                         |
 | Arm `auto`                             | the setting is absent and `models.reasoningEfforts` is empty, so no `reasoning_effort` field is sent                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -119,7 +119,7 @@ The 60 runs cost **$0.230** in total against the 900,000 µ$ ($0.90) each arm ac
 notre -p --output-format stream-json --yes --model opencode-go/deepseek-v4.1-flash '<task prompt>'
 ```
 
-in a fresh home, with `agent-loop.questions` off, a 300,000 µ$ budget and a 420 s stop. The agent had maocode's own
+in a fresh home, with `agent-loop.questions` off, a 300,000 µ$ budget and a 420 s stop. The agent had notrecode's own
 tools (`fs.*`, `shell.run`, `glob`, `grep`) inside its scratch workspace and nothing else.
 
 ## Limits

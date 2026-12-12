@@ -29,7 +29,7 @@ const encodeSignerFile = Schema.encodeSync(Schema.fromJsonString(SignerFile))
 
 /** Where a machine's key lives unless `NOTRECODE_CACHE_SIGNER_FILE` says otherwise: beside the local result store. */
 export const signerFileOf = (input: { readonly home: string; readonly dir: string; readonly path: Path.Path }) =>
-  input.path.join(input.dir === '' ? input.path.join(input.home, '.cache/maocode') : input.dir, 'signer.json')
+  input.path.join(input.dir === '' ? input.path.join(input.home, '.cache/notrecode') : input.dir, 'signer.json')
 
 /** The name a machine uses when it does not pass one: its platform and architecture, which is what a fleet lists. */
 export const defaultSignerName = (input: { readonly platform: string; readonly arch: string }) =>

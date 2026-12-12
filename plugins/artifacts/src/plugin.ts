@@ -402,7 +402,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
               : Effect.fail(
                   new ArtifactStorageFailure({
                     message: `the bytes of ${artifact.id} are missing from the ${store.kind} store`,
-                    hint: 'The file was deleted outside maocode: remove the entry with artifacts.remove and attach the file again.',
+                    hint: 'The file was deleted outside notrecode: remove the entry with artifacts.remove and attach the file again.',
                   }),
                 ),
           ),
@@ -481,7 +481,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
         const existing = yield* entries.get(id)
         if (existing !== undefined) {
           yield* entries.refresh({ id, pinned, expiresAt })
-          // The bytes may have been lost outside maocode; writing again is idempotent.
+          // The bytes may have been lost outside notrecode; writing again is idempotent.
           yield* store.write(id, loaded.bytes).pipe(Effect.mapError(blobFailure))
           return (yield* entries.get(id)) ?? existing
         }
@@ -735,7 +735,7 @@ export const artifactsPlugin = (options: ArtifactsPluginOptions = {}) =>
                 return yield* new ArtifactRevealRefused({
                   reason: 'remote-caller',
                   message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no file manager opens for it`,
-                  hint: 'Download the image instead; Show in Finder works from the web page or the CLI of the machine maocode runs on.',
+                  hint: 'Download the image instead; Show in Finder works from the web page or the CLI of the machine notrecode runs on.',
                 })
               const artifact = yield* lookup(yield* resolveId(input.id))
               const file = yield* store.locate(artifact.id).pipe(Effect.mapError(blobFailure))

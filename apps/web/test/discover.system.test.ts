@@ -27,8 +27,8 @@ const asked = Schema.Struct({ server: Schema.String, token: Schema.String })
 const door = (page: Page) =>
   Effect.gen(function* () {
     const askedFor = yield* Effect.promise(async () => ({
-      server: await page.locator('meta[name="maocode-server"]').getAttribute('content'),
-      token: await page.locator('meta[name="maocode-token"]').getAttribute('content'),
+      server: await page.locator('meta[name="notrecode-server"]').getAttribute('content'),
+      token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
     }))
     const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

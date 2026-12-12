@@ -34,7 +34,7 @@ const note = (id: string, over: Partial<Note> = {}): Note => ({
   kind: 'project',
   text: 'Use pnpm, not npm, in this repository.',
   tags: [],
-  project: '/work/maocode',
+  project: '/work/notrecode',
   thread: null,
   redactions: 0,
   createdAt: 1_766_000_000_000,

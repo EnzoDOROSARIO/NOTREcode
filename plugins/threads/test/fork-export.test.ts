@@ -86,7 +86,7 @@ describe('threads.export and threads.import', () => {
       const thread = yield* createThread(kernel, { title: 'Export me', project: 'web' })
       yield* Effect.forEach(['first', 'second'], value => send(kernel, thread.id, value))
       const document = yield* kernel.invoke(threadsExport, { threadId: thread.id })
-      assert.strictEqual(document.format, 'maocode.threads.export')
+      assert.strictEqual(document.format, 'notrecode.threads.export')
       assert.strictEqual(document.version, 1)
       assert.isNumber(document.exportedAt)
       assert.deepStrictEqual(document.thread.id, thread.id)

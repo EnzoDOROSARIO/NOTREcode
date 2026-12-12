@@ -3,7 +3,7 @@
   "features": [
     {
       "id": "claude-hooks",
-      "title": "Your Claude Code and Codex hooks run in maocode as they are",
+      "title": "Your Claude Code and Codex hooks run in NOTREcode as they are",
       "summary": "A `.claude/settings.json` (or Codex `hooks.json`) handler runs unmodified as a typed contribution: PreToolUse, PostToolUse and Stop handlers keep their format, their exit codes and their JSON decisions. Project hooks need trust and a person's approval before they run; a composition wires a command hook to one operation with the `external-hooks/command` block.",
       "surfaces": ["cli", "agent"],
       "operations": ["hooks.list"],

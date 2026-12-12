@@ -76,7 +76,7 @@ describe('the Node bundle built inside apps/cli, as notre-update installs it', (
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           // Outside the checkout, nothing on the resolution path holds @lydell/node-pty.
-          const node = yield* buildBundle(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bundle-pty-' }))
+          const node = yield* buildBundle(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-pty-' }))
           yield* Effect.ensuring(
             Effect.gen(function* () {
               const started = yield* node(openTerminal)

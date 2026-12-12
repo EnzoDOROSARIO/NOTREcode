@@ -165,5 +165,5 @@ const handoffScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/handoff` module `maocode.tui` declares: the TUI loads it the first time `/handoff` opens. */
+/** The `./tui/handoff` module `notrecode.tui` declares: the TUI loads it the first time `/handoff` opens. */
 export default handoffScreen

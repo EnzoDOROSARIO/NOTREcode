@@ -34,7 +34,7 @@ export default defineAnimatedTheme({
   },
   scene: () =>
     Promise.resolve({
-      worker: () => new Worker(new URL('../vendor/dshfiles-stage/pond-worker.ts', import.meta.url), { type: 'module', name: 'maocode-koi-pond' }),
+      worker: () => new Worker(new URL('../vendor/dshfiles-stage/pond-worker.ts', import.meta.url), { type: 'module', name: 'notrecode-koi-pond' }),
       resolution: pondResolution,
     }),
 })

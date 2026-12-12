@@ -2,7 +2,7 @@
 
 For each case (a thread cut where it went idle past the cache lifetime and the user came back):
   full     the whole transcript + the user's next message -> the agent's next move
-  compact  the same transcript + maocode's summarizer instructions appended (same prefix, so it reads the cache)
+  compact  the same transcript + notrecode's summarizer instructions appended (same prefix, so it reads the cache)
   summary  the summary + the last KEEP user turns verbatim + the user's next message -> the agent's next move
   judge    both answers against what the agent really did next (its next assistant messages) -> 1-5 each
 
@@ -93,7 +93,7 @@ ap.add_argument('--cases', required=True, help='file with one session id per lin
 ap.add_argument('--zstd', default='zstd')
 ap.add_argument('--scratch', required=True)
 ap.add_argument('--out', required=True)
-ap.add_argument('--keep', type=int, default=2, help='user turns kept verbatim after the summary (maocode keepRecentTurns)')
+ap.add_argument('--keep', type=int, default=2, help='user turns kept verbatim after the summary (notrecode keepRecentTurns)')
 ap.add_argument('--min-gap', type=float, default=1500)
 ap.add_argument('--cap-tokens', type=int, default=4_000_000)
 args = ap.parse_args()

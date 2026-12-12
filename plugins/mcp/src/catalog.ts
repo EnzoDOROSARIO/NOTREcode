@@ -70,16 +70,16 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'messages.send' },
   {
     _tag: 'Resource',
-    uri: 'maocode://threads',
+    uri: 'notrecode://threads',
     name: 'threads',
     description: 'Threads, most recently updated first.',
     read: 'threads.list',
     watch: 'threads.watch',
   },
-  { _tag: 'Resource', uri: 'maocode://runs', name: 'runs', description: 'Durable runs and their states.', read: 'runs.list', watch: 'runs.watch' },
+  { _tag: 'Resource', uri: 'notrecode://runs', name: 'runs', description: 'Durable runs and their states.', read: 'runs.list', watch: 'runs.watch' },
   {
     _tag: 'Resource',
-    uri: 'maocode://inbox',
+    uri: 'notrecode://inbox',
     name: 'inbox',
     description: "The caller's attention inbox: approvals, failures, finished runs and mentions.",
     read: 'inbox.list',
@@ -87,7 +87,7 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   },
   {
     _tag: 'Resource',
-    uri: 'maocode://events',
+    uri: 'notrecode://events',
     name: 'events',
     description: 'Recent harness events (MCP notifications, plugin events).',
     read: 'events.recent',
@@ -119,7 +119,7 @@ export const jsonSchemaOf = (codec: Schema.Top): Schema.Json => {
  * Where the catalog reports each tool it describes, so a boot that serves no MCP can prove it described none: a
  * `Context` service a test provides its own layer for, never a module-level counter.
  */
-export class ToolDescribes extends Context.Service<ToolDescribes, { readonly describe: (operation: string) => void }>()('maocode/mcp/ToolDescribes') {}
+export class ToolDescribes extends Context.Service<ToolDescribes, { readonly describe: (operation: string) => void }>()('notrecode/mcp/ToolDescribes') {}
 
 const describeTool = (operation: AnyOperation, exposure: ToolExposure | undefined, describes: ToolDescribes['Service'] | undefined): ToolDescriptor => {
   const kind = operation.kind === 'query' ? 'query' : 'mutation'

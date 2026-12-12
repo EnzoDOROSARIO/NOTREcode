@@ -161,7 +161,7 @@ describe('the fleet wire version handshake', () => {
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wire-version-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
           // The `Welcome` an already shipped coordinator sends: no `wireVersion`, so the session speaks version 1.
           const coordinator = yield* greetingCoordinator({ _tag: 'Welcome', heartbeatMs: 1_000 })
           const joined = yield* Deferred.make<void>()
@@ -196,7 +196,7 @@ describe('the fleet wire version handshake', () => {
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wire-version-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
           const coordinator = yield* greetingCoordinator({ _tag: 'Welcome', heartbeatMs: 1_000, wireVersion: 99 })
           const joined = yield* Ref.make(false)
           const exiting = yield* Effect.forkScoped(
@@ -251,12 +251,12 @@ describe('the fleet wire version handshake', () => {
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wire-version-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
           // The sentence `coordinator.ts` `noCommonWireVersion` sends today, verbatim: a version refusal never spends the
           // enrollment, so the same token works again once one side is upgraded.
           const coordinator = yield* greetingCoordinator({
             _tag: 'Denied',
-            reason: `${noCommonVersion}; upgrade maocode on the worker or coordinator, then run notre worker join again.`,
+            reason: `${noCommonVersion}; upgrade notrecode on the worker or coordinator, then run notre worker join again.`,
           })
           const outcome = yield* Effect.scoped(
             Effect.result(runWorker({ url: coordinator.url, token: 'enrollment-token', workerId: wiredWorkerId, homeDirectory: home, slots: 1 })),
@@ -284,7 +284,7 @@ describe('the fleet wire version handshake', () => {
       live(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wire-version-worker-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wire-version-worker-' })
           const coordinator = yield* greetingCoordinator({ _tag: 'Denied', reason: 'enrollment token expired' })
           const outcome = yield* Effect.scoped(
             Effect.result(runWorker({ url: coordinator.url, token: 'enrollment-token', workerId: wiredWorkerId, homeDirectory: home, slots: 1 })),

@@ -92,8 +92,8 @@ describe('runs.recover scoped to one project', () => {
         const { db, file } = yield* scratch
         // A thread records an absolute project path that must exist on the machine recording it: use real directories.
         const fs = yield* FileSystem.FileSystem
-        const pa = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-recover-pa-' })
-        const pb = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-recover-pb-' })
+        const pa = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-recover-pa-' })
+        const pb = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-recover-pb-' })
         const held = yield* holdAt('B')
         const first = yield* runtime({ db, plugins: [held.plugin] })
         const thread = yield* first.invoke(threadsCreate, { title: 'legacy', project: pa })

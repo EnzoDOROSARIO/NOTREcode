@@ -110,7 +110,7 @@ export interface PackDeps<V extends PackView> {
   }) => Effect.Effect<void, Failure, Services>
 }
 
-const recordFormat = 'maocode.pack-record'
+const recordFormat = 'notrecode.pack-record'
 
 const Selector = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -377,7 +377,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const file = path.join(root, 'maocode.pack.json')
+      const file = path.join(root, 'notrecode.pack.json')
       const decoded = upgrade(
         yield* Schema.decodeUnknownEffect(AnyPackJson)(yield* fs.readFileString(file)).pipe(
           Effect.mapError(error => failed(`${file} is not a valid pack: ${error.message}`, 'Fix it: `notre packs export <name>` prints a valid document.')),
@@ -436,15 +436,15 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
             Effect.mapError(error => failed(`${local} is not a pack: ${error.message}`, 'Export one with `notre packs export <name>` to see the format.')),
           ),
         )
-        return { document: pack, origin: 'maocode', unmapped: [], warnings: [], source: local, selector, folder: null } satisfies Resolved
+        return { document: pack, origin: 'notrecode', unmapped: [], warnings: [], source: local, selector, folder: null } satisfies Resolved
       }
       const fetched = isFile ? { root: path.dirname(path.dirname(local)), describe: local } : yield* fetchRoot(options.source, options.path)
       const root = fetched.root
       const marketplaceFile = isFile ? local : path.join(root, '.claude-plugin', 'marketplace.json')
-      if (yield* fs.exists(path.join(root, 'maocode.pack.json')))
+      if (yield* fs.exists(path.join(root, 'notrecode.pack.json')))
         return {
           document: yield* directoryPack(root),
-          origin: 'maocode',
+          origin: 'notrecode',
           unmapped: [],
           warnings: [],
           source: fetched.describe,
@@ -487,7 +487,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
       if (yield* ClaudeCode.isPlugin(root)) return yield* readPlugin(root, fetched.describe)
       return yield* failed(
         `${options.source} holds no pack`,
-        'Point at a directory with maocode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), or a pack .json file.',
+        'Point at a directory with notrecode.pack.json, a Claude Code plugin (.claude-plugin/plugin.json) or marketplace (.claude-plugin/marketplace.json), or a pack .json file.',
       )
     })
 
@@ -503,7 +503,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
   ) =>
     Effect.gen(function* () {
       if (input.pack !== undefined)
-        return { document: upgrade(input.pack), origin: 'maocode', unmapped: [], warnings: [], source: null, selector: null, folder: null } satisfies Resolved
+        return { document: upgrade(input.pack), origin: 'notrecode', unmapped: [], warnings: [], source: null, selector: null, folder: null } satisfies Resolved
       if (input.source !== undefined) return yield* fromSource({ source: input.source, plugin: input.plugin, path: input.path, stage })
       const found = (yield* knownPacks).find(each => each.document.name === input.name)
       // An installed pack known only from its record is read again from where it came from (or its recorded document).
@@ -528,7 +528,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         )
       return {
         document: found.document,
-        origin: 'maocode',
+        origin: 'notrecode',
         unmapped: [],
         warnings: [],
         source: null,
@@ -1673,6 +1673,6 @@ const packSource = (entry: LockEntry): PackSource => {
     case 'Npm':
       return { source: `npm:${source.spec}` }
     case 'Standard':
-      return { source: 'maocode:standard' }
+      return { source: 'notrecode:standard' }
   }
 }

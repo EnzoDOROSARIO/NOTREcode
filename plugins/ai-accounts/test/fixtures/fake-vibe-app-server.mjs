@@ -6,7 +6,7 @@ if (profile === undefined || process.env.MISTRAL_API_KEY !== undefined) process.
 const send = (id, fields) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, ...fields })}\n`)
 let stage = 0
 const handle = ({ id, method, params }) => {
-  if (stage === 0 && id === 1 && method === 'initialize' && params.clientInfo?.name === 'maocode') {
+  if (stage === 0 && id === 1 && method === 'initialize' && params.clientInfo?.name === 'notrecode') {
     stage += 1
     return send(id, { result: { serverInfo: { name: 'vibe-app-server', version: '3.1.5' } } })
   }

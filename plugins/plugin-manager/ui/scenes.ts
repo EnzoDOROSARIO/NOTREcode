@@ -2,7 +2,7 @@ import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { InstallationVersion, UpdateStatus } from '../src/contracts.ts'
 
 /**
- * The Update maocode panel's scenes (`plugins/plugin-manager/src/ui/update.ts`): a checkout that is up to date, the first
+ * The Update NOTREcode panel's scenes (`plugins/plugin-manager/src/ui/update.ts`): a checkout that is up to date, the first
  * read in flight, a checkout the panel cannot read, and one behind its remote with the revisions it would take, on a
  * desktop and on a phone. A scene answers `installation.version` and `installation.updates`, so the viewer and the
  * capture runner draw the real panel. The plugin's other islands (plugins, packs) have no scene yet.
@@ -11,19 +11,19 @@ import type { InstallationVersion, UpdateStatus } from '../src/contracts.ts'
 const version: InstallationVersion = {
   version: '0.3.0',
   commit: `a1b2c3d4${'e'.repeat(32)}`,
-  commitUrl: `https://github.com/astahmer/maocode/commit/a1b2c3d4${'e'.repeat(32)}`,
+  commitUrl: `https://github.com/astahmer/notrecode/commit/a1b2c3d4${'e'.repeat(32)}`,
   releasedAt: '2025-12-01T10:00:00Z',
   source: 'checkout',
 }
 
 const upToDate: UpdateStatus = {
   checkout: {
-    directory: '/home/pat/maocode',
+    directory: '/home/pat/notrecode',
     vcs: 'git',
     remote: 'origin',
     branch: 'main',
     head: 'a1b2c3d4',
-    repositoryUrl: 'https://github.com/astahmer/maocode',
+    repositoryUrl: 'https://github.com/astahmer/notrecode',
   },
   behind: 0,
   ahead: 0,
@@ -33,7 +33,7 @@ const upToDate: UpdateStatus = {
   fetchedAt: null,
   canApply: false,
   blocked: null,
-  commands: ['cd /home/pat/maocode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
+  commands: ['cd /home/pat/notrecode', 'git fetch origin main', 'git merge --ff-only origin/main', 'pnpm install', 'notre serve'],
   unavailable: null,
 }
 

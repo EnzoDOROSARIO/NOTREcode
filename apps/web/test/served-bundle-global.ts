@@ -10,8 +10,8 @@ declare module 'vitest' {
   }
 }
 
-const prefix = 'maocode-served-bundle-'
-const ownedName = /^maocode-served-bundle-(\d+)-/u
+const prefix = 'notrecode-served-bundle-'
+const ownedName = /^notrecode-served-bundle-(\d+)-/u
 /** A run directory that names no owner predates owner names; one older than this belongs to no run still going. */
 const ownerlessMs = 24 * 60 * 60 * 1000
 

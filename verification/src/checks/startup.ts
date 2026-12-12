@@ -8,7 +8,7 @@ import { Commands } from '../command.ts'
  * The startup budgets of `plans/03-harness.md` "Performance budgets", measured the way `bench/perf-budgets-2026-11-25`
  * measures them, on every run: the same artifact, the same commands, the same metrics, recorded as one JSONL row in
  * `results/startup.jsonl`. This is the repeatable warm-start and memory proof VISION 16.7 and 16.20 ask for across the
- * two runtimes maocode ships (the Node bundle and, when Bun is on PATH, the compiled binary — the default install
+ * two runtimes notrecode ships (the Node bundle and, when Bun is on PATH, the compiled binary — the default install
  * artifact), so a plan cell can be re-read from a check instead of a hand-run `hyperfine`.
  *
  * Three scenarios per artifact, 20 runs each: `notre --version`, `notre threads list` (a full boot of the plugin host) and
@@ -28,7 +28,7 @@ import { Commands } from '../command.ts'
  * time to prompt have no budget row: they are recorded every run so a regression shows in the history.
  */
 
-/** The two runtimes a maocode install runs on: the Node bundle, and the compiled binary Bun produces from it. */
+/** The two runtimes a notrecode install runs on: the Node bundle, and the compiled binary Bun produces from it. */
 export type Runtime = 'node' | 'bun'
 
 type Unit = 'ms' | 'MB'
@@ -231,7 +231,7 @@ export const startupBudgetCheck: Check = {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const host = yield* Host
       const node = host.execPath
-      const directory = yield* Commands.tempDirectory('maocode-verify-startup-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-startup-')
       const dist = path.join(directory, 'dist')
       const home = path.join(directory, 'home')
       const project = path.join(directory, 'project')
@@ -331,7 +331,7 @@ export const startupBudgetCheck: Check = {
             yield* Effect.addFinalizer(() => Effect.ignore(handle.kill({ killSignal: 'SIGKILL' })))
             const ready = yield* handle.stderr.pipe(
               Stream.decodeText(),
-              Stream.takeUntil(text => text.includes('notre ›') || text.includes('maocode REPL')),
+              Stream.takeUntil(text => text.includes('notre ›') || text.includes('notrecode REPL')),
               Stream.runDrain,
               Effect.timeoutOption('60 seconds'),
               Effect.mapError(

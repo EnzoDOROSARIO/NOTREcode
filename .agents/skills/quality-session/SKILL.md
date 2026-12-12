@@ -1,6 +1,6 @@
 ---
 name: quality-session
-description: Run a real-user quality session on maocode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the Linux box over ssh or a DSH remote thread, or this Mac against a Linux server), set up a scratch home that never touches ~/.notrecode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
+description: Run a real-user quality session on NOTREcode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the Linux box over ssh or a DSH remote thread, or this Mac against a Linux server), set up a scratch home that never touches ~/.notrecode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
 ---
 
 # Quality session
@@ -72,7 +72,7 @@ A finding that says "this looks wrong" is only actionable when the next person c
 2. **Four cells, not one:** desktop 1280×800 and phone 390×844, each in light and dark. A phone pass alone cannot show
    that a desktop regression is not hiding, and a dark-only pass hides a light-on-light text bug. The matrix, how the
    scratch runner reaches each cell (`shot` is light-only; `web.theme` is installation state) and the desktop
-   narrow-pane pass are in [verify-maocode §2](../verify-maocode/SKILL.md).
+   narrow-pane pass are in [verify-notrecode §2](../verify-notrecode/SKILL.md).
 3. **Record a metadata row per screenshot** — file name, viewport and pixels, scheme and theme, seed, the action path,
    what you waited on, commit sha — next to the shots or in the report's evidence list, so the same cell can be
    re-shot. Never a new sidecar format.

@@ -34,7 +34,7 @@ describe('code.run under a spent budget', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codemode-budget-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codemode-budget-' })
         const marker = path.join(root, 'child-started.txt')
         const wrapper = path.join(root, 'wrapper.sh')
         // Records that the sandbox child started, then runs it: the only way a refused program could leave a mark.

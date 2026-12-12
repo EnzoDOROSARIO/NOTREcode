@@ -31,7 +31,7 @@ const placeIn = (layout: Layout, panel: string): PanelPlacement | undefined => {
 
 /** This browser's places, under this key; a value it cannot decode is no place at all. */
 export class PanelPlacesStore {
-  static readonly key = 'maocode.panel.places'
+  static readonly key = 'notrecode.panel.places'
 
   private static readonly store = deviceStore(PanelPlacesStore.key, PanelPlaces, {})
 

@@ -26,7 +26,7 @@ describe('a capture’s steady text', () => {
 
   it('replaces a literal the run chose, such as its scratch directory, with its stand-in', () => {
     assert.strictEqual(
-      steadyText('/tmp/maocode-verify-DXnQHd/user/.claude/projects', [['/tmp/maocode-verify-DXnQHd', '<scratch>']]),
+      steadyText('/tmp/notrecode-verify-DXnQHd/user/.claude/projects', [['/tmp/notrecode-verify-DXnQHd', '<scratch>']]),
       '<scratch>/user/.claude/projects',
     )
   })

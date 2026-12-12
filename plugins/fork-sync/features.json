@@ -3,8 +3,8 @@
   "features": [
     {
       "id": "fork-sync",
-      "title": "Run maocode from a fork and sync it with upstream",
-      "summary": "fork.status says whether the checkout maocode runs from is a fork, a clone of upstream or a local checkout, how far it is ahead of and behind upstream as last fetched, the releases and the changelog upstream landed since they met, and whether a sync is due (a release, a security fix or enough user-visible changes). Settings › General › Fork shows it; the status bar's Upstream · N draws only while a sync is due. fork.preview merges in memory and lists the files that would conflict; fork.sync merges (git) or rebases the working copy (jj), refuses local edits and conflicts with the commands to sync by hand, and only a person may run it.",
+      "title": "Run notrecode from a fork and sync it with upstream",
+      "summary": "fork.status says whether the checkout notrecode runs from is a fork, a clone of upstream or a local checkout, how far it is ahead of and behind upstream as last fetched, the releases and the changelog upstream landed since they met, and whether a sync is due (a release, a security fix or enough user-visible changes). Settings › General › Fork shows it; the status bar's Upstream · N draws only while a sync is due. fork.preview merges in memory and lists the files that would conflict; fork.sync merges (git) or rebases the working copy (jj), refuses local edits and conflicts with the commands to sync by hand, and only a person may run it.",
       "surfaces": ["web", "cli", "agent", "mcp"],
       "evidence": {
         "cli": {

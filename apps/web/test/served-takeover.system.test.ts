@@ -40,7 +40,7 @@ describe('web: a page survives a server takeover', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-takeover-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-takeover-' })
           const home = path.join(scratch, 'home')
           const project = path.join(scratch, 'project')
           for (const directory of [home, project]) yield* fs.makeDirectory(directory, { recursive: true })

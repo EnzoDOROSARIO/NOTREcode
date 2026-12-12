@@ -37,5 +37,5 @@ export const catalog = (): CatalogData => ({
     }),
     plugin('backlog', { enabledByDefault: false, version: null }),
   ],
-  presets: [{ name: 'minimal', description: 'the smallest useful maocode', enables: [], disables: ['goals'] }],
+  presets: [{ name: 'minimal', description: 'the smallest useful notrecode', enables: [], disables: ['goals'] }],
 })

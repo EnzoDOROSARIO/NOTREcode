@@ -5,8 +5,8 @@ import { fill, notreCli, openSession, platform, pressKey, seeAttached, seeText, 
 
 /**
  * The Host panel on the real app (owner round 28 item 6): opened from the palette, it reads this machine through
- * `host.metrics` and `host.processes`, draws the five tiles over their history, what maocode runs (the dev server and a
- * supervised process started through the CLI), and the process table with End on what maocode owns. Screenshots under
+ * `host.metrics` and `host.processes`, draws the five tiles over their history, what notrecode runs (the dev server and a
+ * supervised process started through the CLI), and the process table with End on what notrecode owns. Screenshots under
  * `apps/web/artifacts/` (desktop 1280, phone 390) with `NOTRECODE_SCREENSHOTS=1`.
  */
 
@@ -61,7 +61,7 @@ const openFromPalette = (page: Page, query: string) =>
 describe('web: Host panel', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
-      'opens from the palette, draws the machine and what maocode runs on it, and asks before ending a process',
+      'opens from the palette, draws the machine and what notrecode runs on it, and asks before ending a process',
       () =>
         Effect.gen(function* () {
           const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['On it.'] }]))
@@ -86,7 +86,7 @@ describe('web: Host panel', () => {
             // The network rate needs two readings: its tile says so until the second one, two seconds later.
             yield* seeText(page, '#host-panel [data-host-tile="network"]', '/s')
             yield* seeAttached(page, '#host-panel [data-owner-row="web-dev"]')
-            yield* seeAttached(page, '#host-panel [data-owner-row="maocode server"]')
+            yield* seeAttached(page, '#host-panel [data-owner-row="NOTREcode server"]')
             yield* seeText(page, '#host-panel [data-owner-row="Terminal p247"]', 'Terminal p247 · Fix the flaky land queue')
             // The server's own `ps` sampling is the server's, never a row of its own.
             assert.strictEqual(yield* Effect.promise(() => page.locator('#host-panel [data-owner-row="ps"]').count()), 0)
@@ -94,7 +94,7 @@ describe('web: Host panel', () => {
             yield* seeText(page, '#host-panel [data-host-total="threads"]', 'Total')
             // Chrome's task manager per tab: the thread's row, by its title, sums what it started.
             yield* seeText(page, `#host-panel [data-thread-row="${thread}"]`, 'Fix the flaky land queue')
-            yield* seeAttached(page, '#host-panel [data-host-scope="maocode"][aria-pressed="true"]')
+            yield* seeAttached(page, '#host-panel [data-host-scope="notrecode"][aria-pressed="true"]')
             yield* shoot('01-panel')
             if (viewport.name === 'desktop') {
               yield* Effect.promise(() => page.locator('#host-panel [data-owner-row="web-dev"]').click())

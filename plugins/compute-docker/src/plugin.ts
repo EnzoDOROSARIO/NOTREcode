@@ -18,7 +18,7 @@ const describeInfo = (options: DockerComputeOptions, configured: boolean, hint: 
   supports: ['cpu', 'memoryMb', 'image', 'labels', 'idleTtlMs'],
 })
 
-const containerName = (machineId: string) => `maocode-compute-${machineId}`
+const containerName = (machineId: string) => `notrecode-compute-${machineId}`
 
 /** What `Shell.run` answers: the exit code and the two streams. A non-zero exit is a result, not an error. */
 type CliOutcome = Effect.Success<ReturnType<typeof Shell.run>>
@@ -57,7 +57,7 @@ const runArguments = (input: {
     command: Shell.withUrl(input.options.command ?? ['notre', 'worker', 'join', '{url}'], url),
     flags: Shell.workerFlags({
       machineId: input.machineId,
-      home: input.options.workerHome ?? '/tmp/maocode-worker',
+      home: input.options.workerHome ?? '/tmp/notrecode-worker',
       slots: input.spec.cpu ?? 1,
       tools: input.options.tools ?? ['node'],
       labels: input.spec.labels,

@@ -11,7 +11,7 @@ import { asThread, initGitRepo, initRepo, services } from './harness.ts'
 /**
  * A commit an agent makes in its own shell gets the trailer jj writes itself: a thread workspace's commands run with a
  * `JJ_CONFIG` that adds `templates.commit_trailers`, so `jj commit` inside a `shell.run` carries
- * `Maocode-Thread: notre://…` without going through `workspaces.snapshot`. The user's own jj config still applies — their
+ * `Notrecode-Thread: notre://…` without going through `workspaces.snapshot`. The user's own jj config still applies — their
  * user-level settings stay loaded beside ours — which is what a replaced `JJ_CONFIG` would break.
  */
 
@@ -97,7 +97,7 @@ type TrailerKernel = Effect.Success<ReturnType<typeof trailerKernel>>
 const userJjConfig = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-jj-config-' })
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-jj-config-' })
   const config = path.join(directory, 'config.toml')
   yield* fs.writeFileString(config, userConfig)
   return config
@@ -112,7 +112,7 @@ const shell = (options: { readonly kernel: TrailerKernel; readonly command: stri
     return result
   })
 
-const trailer = `Maocode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
+const trailer = `Notrecode-Thread: notre://${did.slice('did:key:'.length)}/thread/tr1`
 
 describe('commit trailers in an agent shell', () => {
   it.live(
@@ -147,7 +147,7 @@ describe('commit trailers in an agent shell', () => {
           shell({ kernel, command: 'echo work > note.txt && jj commit -m "feat: a shell commit"' }),
         )
         const description = yield* repo.jj.text(['log', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
-        assert.notInclude(description, 'Maocode-Thread')
+        assert.notInclude(description, 'Notrecode-Thread')
       }).pipe(Effect.provide(services)),
     60_000,
   )
@@ -164,7 +164,7 @@ describe('commit trailers in an agent shell', () => {
           shell({ kernel, command: 'echo work > note.txt && jj commit -m "feat: a shell commit"' }),
         )
         const description = yield* repo.jj.text(['log', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
-        assert.notInclude(description, 'Maocode-Thread')
+        assert.notInclude(description, 'Notrecode-Thread')
       }).pipe(Effect.provide(services)),
     60_000,
   )
@@ -175,7 +175,7 @@ describe('commit trailers in an agent shell', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-' })
         const repo = yield* initGitRepo(path.join(root, 'app'))
         const config = yield* userJjConfig
         const kernel = yield* trailerKernel()

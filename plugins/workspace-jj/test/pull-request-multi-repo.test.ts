@@ -15,7 +15,7 @@ describe('multi-repository pull requests', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-multi-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-multi-' })
         const project = path.join(root, 'project')
         yield* fs.makeDirectory(project, { recursive: true })
         const a = yield* initRepoAt(path.join(project, 'repo-a'))

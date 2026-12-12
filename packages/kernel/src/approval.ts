@@ -15,7 +15,7 @@ export interface ApprovalGrant {
   readonly by: string
 }
 
-export const CurrentApproval = Context.Reference<ApprovalGrant | undefined>('maocode/CurrentApproval', { defaultValue: () => undefined })
+export const CurrentApproval = Context.Reference<ApprovalGrant | undefined>('notrecode/CurrentApproval', { defaultValue: () => undefined })
 
 export const withApproval =
   (grant: ApprovalGrant) =>

@@ -1,7 +1,7 @@
 import { Duration, Effect, FileSystem, Option, Path, Queue, Ref, Schema } from 'effect'
 
 /**
- * The host's file descriptors are finite, and maocode spends several per child: three pipes per spawn, the agent loop's
+ * The host's file descriptors are finite, and notrecode spends several per child: three pipes per spawn, the agent loop's
  * provider CLI, a delegation's children, codemode's sandbox, the reference library's `git`. On 2026-11-28 a Linux serve
  * ran out of them mid-turn and the process died with `EMFILE`; nothing in the tree retried, because every caller treated
  * a spawn failure as final.

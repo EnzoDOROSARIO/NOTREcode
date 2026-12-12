@@ -6,7 +6,7 @@ import { Option, Schema } from 'effect'
  * credentials it keeps in `localStorage`, and the way into the app afterwards. The link's fields live in the URL
  * fragment, so the server that hosts this page never sees them.
  */
-const credentialsKey = 'maocode.relay.device'
+const credentialsKey = 'notrecode.relay.device'
 
 const decodeCredentials = Schema.decodeUnknownOption(Schema.fromJsonString(DeviceCredentials))
 const encodeCredentials = Schema.encodeSync(Schema.fromJsonString(DeviceCredentials))

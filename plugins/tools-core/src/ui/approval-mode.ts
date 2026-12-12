@@ -76,7 +76,7 @@ export class LoadMode extends Command.Service<LoadMode>()('approval-mode-island/
               }),
             ),
           ),
-          Effect.catchTag('maocode/web/IslandParamsInvalid', error => Effect.succeed(ApprovalModeMessage.Refused({ hint: error.hint }))),
+          Effect.catchTag('notrecode/web/IslandParamsInvalid', error => Effect.succeed(ApprovalModeMessage.Refused({ hint: error.hint }))),
         )
     }),
   )

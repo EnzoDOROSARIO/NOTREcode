@@ -14,8 +14,8 @@ const history = [0, 1, 2, 3, 4, 5].map(index => ({
   load1: 2.5 + index * 0.1,
   receivedPerSecond: index === 0 ? null : (1 + index) * 1024 ** 2,
   sentPerSecond: index === 0 ? null : (100 + index * 40) * 1024,
-  maocodeCpuPercent: 6 + index,
-  maocodeMemoryBytes: 1.6 * gib,
+  notrecodeCpuPercent: 6 + index,
+  notrecodeMemoryBytes: 1.6 * gib,
 }))
 
 const metrics = {
@@ -29,9 +29,9 @@ const metrics = {
     disk: { path: '/Users/me/.notrecode', totalBytes: 994 * gib, availableBytes: 296 * gib },
     network: { receivedPerSecond: 6 * 1024 ** 2, sentPerSecond: 300 * 1024 },
     history,
-    maocode: [
+    notrecode: [
       { owner: { kind: 'harness', label: 'claude', thread: null }, processes: 3, cpuPercent: 61.2, memoryBytes: 0.9 * gib },
-      { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
+      { owner: { kind: 'server', label: 'NOTREcode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
       { owner: { kind: 'test', label: 'vitest', thread: null }, processes: 4, cpuPercent: 8.2, memoryBytes: 0.6 * gib },
       { owner: { kind: 'supervised', label: 'web-dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
       { owner: { kind: 'supervised', label: 'Terminal p247', thread: 'th_land' }, processes: 1, cpuPercent: 0, memoryBytes: 7.2 * 1024 ** 2 },
@@ -64,11 +64,11 @@ const processes = {
   ok: true as const,
   output: {
     at: 1765999910000,
-    scope: 'maocode' as const,
+    scope: 'notrecode' as const,
     matched: 5,
     processes: [
       row(900, 'claude', 58.3, 0.5 * gib, { kind: 'harness', label: 'claude', thread: null }),
-      row(812, 'notre serve :7340', 12.4, 0.4 * gib, { kind: 'server', label: 'maocode server', thread: null }),
+      row(812, 'notre serve :7340', 12.4, 0.4 * gib, { kind: 'server', label: 'NOTREcode server', thread: null }),
       row(950, 'node', 8.2, 0.3 * gib, { kind: 'test', label: 'vitest', thread: null }),
       row(501, 'zed', 4.2, 0.8 * gib, null),
       row(702, 'node', 3.1, 0.2 * gib, { kind: 'supervised', label: 'web-dev', thread: 'th_web' }),
@@ -81,13 +81,13 @@ export default defineScenes({
   scenes: [
     {
       id: 'host-monitor-empty',
-      label: 'maocode runs nothing else here and no process is listed',
+      label: 'NOTREcode runs nothing else here and no process is listed',
       state: 'empty',
       viewport: 'desktop',
       fixtures: [
         targets,
-        { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, maocode: [], threads: [] } } },
-        { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'maocode', matched: 0, processes: [] } } },
+        { operation: 'host.metrics', reply: { ok: true, output: { ...metrics.output, notrecode: [], threads: [] } } },
+        { operation: 'host.processes', reply: { ok: true, output: { at: 1765999910000, scope: 'notrecode', matched: 0, processes: [] } } },
       ],
     },
     { id: 'host-monitor-loading', label: 'Reading this machine', state: 'loading', viewport: 'desktop', fixtures: [] },

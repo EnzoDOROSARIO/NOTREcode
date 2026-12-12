@@ -117,7 +117,7 @@ const leaseOf = (
     if (Option.isNone(decoded))
       return yield* refuse(
         'accounts.list answered a shape this runtime cannot read',
-        "Update maocode and the ai-accounts plugin together: the lease reads accounts.list's own contract.",
+        "Update NOTREcode and the ai-accounts plugin together: the lease reads accounts.list's own contract.",
       )
     const keyed = decoded.value.filter(view => view.account.kind === 'api' && view.account.provider === commandcodeProvider)
     const ids = keyed.map(view => view.account.id)
@@ -202,7 +202,7 @@ const compose = <R>(id: string, version: string, parts: ReadonlyArray<Plugin<R>>
 
 /**
  * Command Code through its official CLI in headless mode (`cmd -p <prompt> --output-format json`), on an
- * `api/commandcode` account's key, resuming its own session per maocode thread. Off by default: a turn spends the
+ * `api/commandcode` account's key, resuming its own session per notrecode thread. Off by default: a turn spends the
  * account's credits, and no CLI auth file is read.
  */
 export const commandcodeRuntime = (

@@ -40,7 +40,7 @@ interface ArrangementSlot {
 }
 
 /** Set by the kernel in the setup of each plugin its composition root names in `arrangers`. Not exported from the package. */
-export const ArrangementSlotRef = Context.Reference<ArrangementSlot>('maocode/ArrangementSlot', { defaultValue: () => ({ offer: () => false }) })
+export const ArrangementSlotRef = Context.Reference<ArrangementSlot>('notrecode/ArrangementSlot', { defaultValue: () => ({ offer: () => false }) })
 
 /**
  * Rearranges the generation being built: disable, reorder (band, before, after), re-scope or change the strength of other

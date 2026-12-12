@@ -50,7 +50,7 @@ export const chatPlugin = definePlugin({
   ]),
 })
 
-export const asBuilder = withInvocation(agent('agent:builder', { scope: { project: 'maocode', thread: 'th-1' }, correlationId: 'turn-42' }))
+export const asBuilder = withInvocation(agent('agent:builder', { scope: { project: 'notrecode', thread: 'th-1' }, correlationId: 'turn-42' }))
 
 export const recordingTracer = () => {
   const spans: Array<FinishedSpan> = []

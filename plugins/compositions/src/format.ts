@@ -2,13 +2,13 @@ import { bands, participantKinds, scopeLevels, strengths } from '@maocode/kernel
 import { Effect, Schema } from 'effect'
 
 /**
- * The declarative composition format (`maocode.composition`, version 1): how a person or an agent wires contributions
+ * The declarative composition format (`notrecode.composition`, version 1): how a person or an agent wires contributions
  * without writing a plugin. A document lists rules on existing contributions (enable/disable, band, before/after,
  * strength, overrides, scope), per-operation options, and `use` entries that instantiate building blocks plugins provide.
  * JSON or YAML; the same Schema decodes both, so a file, an `operations.configure` call and an agent proposal are one shape.
  */
 
-const compositionFormat = 'maocode.composition'
+const compositionFormat = 'notrecode.composition'
 
 const Band = Schema.Literals(bands)
 const Strength = Schema.Literals(strengths)
@@ -100,7 +100,7 @@ export const parseComposition = (options: { readonly text: string; readonly file
           catch: cause =>
             new CompositionFormatError({
               message: `${options.file} needs the YAML parser, which this installation cannot evaluate: ${cause instanceof Error ? cause.message : String(cause)}`,
-              hint: 'Rewrite the composition as JSON (`.json`), or reinstall the maocode packages (`pnpm install`) so `yaml` is there.',
+              hint: 'Rewrite the composition as JSON (`.json`), or reinstall the NOTREcode packages (`pnpm install`) so `yaml` is there.',
             }),
         })).parse
       : undefined

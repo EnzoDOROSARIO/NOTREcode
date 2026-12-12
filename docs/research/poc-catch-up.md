@@ -112,7 +112,7 @@ first unread message, not the end) and Slack Catch Up (one line of what happened
 core behavior of the divider, resolve the duplicate to-the-end control, add the panel-scoped page command seam for J,
 and add the two-panel test.
 
-## Decisions (2026-12-05, maocode lead)
+## Decisions (2026-12-05, notrecode lead)
 
 1. DECIDED: landing on the "Since you left" line is the thread view's own behaviour, for every reader, plugin or not
    (Discord, Zulip): the thread scroller lands once per thread after the reader's place is read and keeps the line in

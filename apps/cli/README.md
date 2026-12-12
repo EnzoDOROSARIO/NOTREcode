@@ -731,7 +731,7 @@ notre lkg config --auto-fallback on  # a boot crash re-runs the same command on 
 ```
 
 **Store.** Plain files under `$NOTRECODE_HOME/lkg` (`NOTRECODE_LKG_ROOT` overrides), so the shell launcher reads them without
-running any maocode code:
+running any notrecode code:
 
 ```
 settings.json        autoFallback (default off), keep (default 3), gateTests (default none)
@@ -806,16 +806,16 @@ fallback must not depend on the configuration code it falls back from.
 **Adopted from dshfiles' `dsh-lkg`** (`~/dev/dshfiles/scripts/dsh-lkg`, the user's repository; ideas reimplemented, no
 code copied):
 
-| Item                                                                  | Verdict | Why                                                                                                                                              |
-| --------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Store with a `current` pointer that moves only after a health check   | adopt   | the core guarantee                                                                                                                               |
-| Candidate booted on its own home; refused one logged, store untouched | adopt   | a gate that touches live data is not a gate                                                                                                      |
-| Stable launcher outside the versions, runs only the store             | adopt   | `notre-lkg` (shell, no Node resolution)                                                                                                          |
-| Recorded runtime path with PATH fallback                              | adopt   | `node-path`                                                                                                                                      |
-| Clone live data at every recovery start                               | adapt   | maocode shares the home instead (no Host profile to rewrite); data drift is detected via `_migrations` and the gate snapshots with `VACUUM INTO` |
-| Keep only `current`                                                   | adapt   | `keep` (default 3) so `rollback` has somewhere to go                                                                                             |
-| Browser `client-boot`, preset migration, `turn` check                 | reject  | DSH-specific (web Host, Cordis presets); the CLI has no client to boot. A `turn` check spends tokens: not by default                             |
-| `chflags uchg` immutability and the agent tool gate                   | defer   | worth it once agents run `notre lkg` themselves; today the store is written only by `notre lkg`                                                  |
+| Item                                                                  | Verdict | Why                                                                                                                                                |
+| --------------------------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Store with a `current` pointer that moves only after a health check   | adopt   | the core guarantee                                                                                                                                 |
+| Candidate booted on its own home; refused one logged, store untouched | adopt   | a gate that touches live data is not a gate                                                                                                        |
+| Stable launcher outside the versions, runs only the store             | adopt   | `notre-lkg` (shell, no Node resolution)                                                                                                            |
+| Recorded runtime path with PATH fallback                              | adopt   | `node-path`                                                                                                                                        |
+| Clone live data at every recovery start                               | adapt   | notrecode shares the home instead (no Host profile to rewrite); data drift is detected via `_migrations` and the gate snapshots with `VACUUM INTO` |
+| Keep only `current`                                                   | adapt   | `keep` (default 3) so `rollback` has somewhere to go                                                                                               |
+| Browser `client-boot`, preset migration, `turn` check                 | reject  | DSH-specific (web Host, Cordis presets); the CLI has no client to boot. A `turn` check spends tokens: not by default                               |
+| `chflags uchg` immutability and the agent tool gate                   | defer   | worth it once agents run `notre lkg` themselves; today the store is written only by `notre lkg`                                                    |
 
 **Limits.** The store is not write-protected (see the deferred row). The launcher is POSIX `sh` (no Windows `.cmd`
 yet). A rollback is checked against the data only, not re-gated: the build passed the gate when it was promoted. The
@@ -830,7 +830,7 @@ acts on the running binary, not on installation state, so it is not an operation
 1. **Install kind** from where the code runs (`src/lkg/install-kind.ts`, pure): a path under `/nix/store/` is `nix`,
    a module under `/$bunfs/` (or no script and no checkout) is `bun-binary`, a script under `node_modules` outside a
    checkout is `npm` (pnpm when the path says so), a checkout above the module (sources or its `apps/cli/dist`) is
-   `source`. Each kind prints its update command (`nix flake update maocode` / `nix profile upgrade`, `npm|pnpm add
+   `source`. Each kind prints its update command (`nix flake update notrecode` / `nix profile upgrade`, `npm|pnpm add
    --global @maocode/cli@latest`, rebuild and copy the binary, `jj git fetch && jj rebase` + `pnpm install`).
 2. **Candidate.** In a checkout it builds `apps/cli/build.ts` into the LKG staging directory (a check builds the bundle
    only); `--from` takes a dist you already have, for any kind.
@@ -842,7 +842,7 @@ acts on the running binary, not on installation state, so it is not an operation
 5. **Promote** through `notre lkg promote --from <candidate>`: the same health gate (boots, ops, storage on a snapshot,
    migrations), so `notre-lkg` keeps a working build whatever the upgrade does. `--check` stops after the preview.
 6. **Run the install's update** with `--run` (`src/lkg/run-update.ts`): it prints the kind's one runnable command
-   (`npm install --global …`, `pnpm add --global …`, `nix profile upgrade --regex '.*maocode.*'`, or for a Bun binary
+   (`npm install --global …`, `pnpm add --global …`, `nix profile upgrade --regex '.*notrecode.*'`, or for a Bun binary
    with `--source <checkout>` a rebuild that copies `notre-bun-bytecode` over it) and executes it only with `--yes`. A
    checkout has none: fetching rewrites your history, so that stays with you.
 
@@ -1036,7 +1036,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 
 17. `test/lkg.test.ts`: `lkg status`/`rollback` on an empty store (exit 4 with the `notre lkg list` hint), `lkg config` writes and reads back `autoFallback`/`keep`/`gateTests` and refuses `--keep 0` (exit 2), `prune` keeps the newest and always the current version, a build is older than the data only for plugins it knows.
 18. `test/lkg.system.test.ts` (one rolldown build, real processes, every command run outside the checkout; `artifacts/lkg.txt`): a working bundle passes `boots`/`ops`/`storage`/`migrations` on a home holding a thread; a deliberately broken bundle is refused (exit 5) even with `autoFallback` on, `current` does not move and the log stays; a second build moves `current`, `rollback` goes back and forward by id prefix; `install-shim`, then the promoted build directories are deleted and `notre-lkg` runs from a PATH of only Node and `/bin`, seeing the same thread; a bundle with a broken `start` chunk re-runs `ops --json` on the LKG with `autoFallback` on and only prints the `notre-lkg ops --json` hint with it off; a migration newer than the LKG makes the launcher warn, `rollback` refuse without `--force` and the gate refuse a build that does not know it. Mutation check: dropping the data comparison in the gate fails it.
-19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but maocode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
+19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but notrecode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
 20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
 21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation, integer/number arguments converted and a non-number refused), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
 22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `notre context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `notre mode <thread> plan` (`artifacts/mode.txt`) and `notre usage --by thread` with the cache hit %.

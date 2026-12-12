@@ -10,7 +10,7 @@ export type BundledLocalOptions = Omit<LocalOptions, 'platform' | 'plugins' | 'b
 /** `connectLocal` from `@maocode/sdk`, without the options that carry Effect values. */
 export const connectLocal = (options: BundledLocalOptions = {}) => connectLocalFromSources(options)
 
-export { connect, type ConnectOptions, errorHint, type MaocodeClient } from './remote.ts'
+export { connect, type ConnectOptions, errorHint, type NotrecodeClient } from './remote.ts'
 export {
   ApprovalRequired,
   Disconnected,

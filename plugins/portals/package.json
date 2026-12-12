@@ -45,7 +45,7 @@
     "@maocode/threads": "workspace:*",
     "happy-dom": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "portals",
     "cli": [
       {

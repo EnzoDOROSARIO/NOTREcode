@@ -14,7 +14,7 @@ describe('a test run’s own temporary root', () => {
       const path = yield* Path.Path
       const root = yield* Config.option(Config.String('NOTRECODE_TEST_RUN_TMPDIR'))
       assert.isTrue(Option.isSome(root), 'the leak globalSetup names this run’s temporary root')
-      const probe = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-run-root-probe-' })
+      const probe = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-run-root-probe-' })
       assert.strictEqual(path.dirname(probe), Option.getOrThrow(root))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

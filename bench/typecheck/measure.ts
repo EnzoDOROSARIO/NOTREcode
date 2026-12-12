@@ -171,7 +171,7 @@ const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const wanted = (yield* (yield* Stdio.Stdio).args).filter(argument => argument !== '')
   const selected = wanted.length === 0 ? scenarios : scenarios.filter(scenario => wanted.includes(scenario.name))
-  yield* fs.makeDirectory(`${root}/node_modules/.cache/maocode-typecheck`, { recursive: true }).pipe(Effect.ignore)
+  yield* fs.makeDirectory(`${root}/node_modules/.cache/notrecode-typecheck`, { recursive: true }).pipe(Effect.ignore)
   yield* Effect.forEach(selected, measure, { discard: true })
 })
 

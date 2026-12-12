@@ -5,7 +5,7 @@ textarea "Comment · people only" and a greyed Comment button. Asked after Slack
 comments: anchored, compact, a one-line quote, a field that grows, Enter sends, a clear empty state, who can see it said
 once.
 
-## Round 1 (neutral need, no maocode screen)
+## Round 1 (neutral need, no notrecode screen)
 
 Verbatim answers: [r49-seat-answers-2026-12-06.md](r49-seat-answers-2026-12-06.md#2-an-anchored-comment-card-on-a-chat-message).
 All three seats (GPT 6.2 Sol, Claude Opus 5.5, DeepSeek 4.1 Flash) agreed on: the quote first and short, no title bar, a
@@ -23,7 +23,7 @@ comments, the empty card being the quote and the field. Flash alone kept a "No c
 
 ## Element → best → before → verdict
 
-| Element             | Best                | maocode before                                 | After                                                                               |
+| Element             | Best                | notrecode before                               | After                                                                               |
 | ------------------- | ------------------- | ---------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Quote               | Slack header        | two lines under a ruled header                 | one line, 12 px, 2 px bar, ellipsis; no rule under it when the card is empty        |
 | Empty state         | Notion              | "No comments yet" body                         | the field's "Add a comment…" is the empty state                                     |
@@ -36,7 +36,7 @@ comments, the empty card being the quote and the field. Flash alone kept a "No c
 | Resolved discussion | GitHub              | full height, same ink                          | one line (who resolved, its first words, Reopen), dimmed; a press opens it          |
 | Phone               | Figma, Notion       | sheet, 13 px                                   | the same sheet at 14 px, safe-area bottom padding, 44 px targets                    |
 
-Skipped: avatars (maocode has no shared avatar part yet; one home per fact), emoji reactions, the overflow menu for
+Skipped: avatars (notrecode has no shared avatar part yet; one home per fact), emoji reactions, the overflow menu for
 Resolve (a hidden action for the one thing people do here), a grab handle (the sheet is not draggable).
 
 ## Visual council

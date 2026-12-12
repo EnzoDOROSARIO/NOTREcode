@@ -54,8 +54,8 @@ const recordAt = (kernel: KernelShape, at: number, input: Partial<UsageRecordInp
 const seed = (kernel: KernelShape) =>
   Effect.gen(function* () {
     yield* recordAt(kernel, now - 9 * day, { costMicros: 1_000_000 })
-    yield* recordAt(kernel, now - 2 * day, { thread: 't1', account: 'claude-work', project: '/src/maocode', ttftMs: 400, durationMs: 4_000 })
-    yield* recordAt(kernel, now - day, { thread: 't1', account: 'claude-work', project: '/src/maocode', ttftMs: 600, durationMs: 6_000 })
+    yield* recordAt(kernel, now - 2 * day, { thread: 't1', account: 'claude-work', project: '/src/notrecode', ttftMs: 400, durationMs: 4_000 })
+    yield* recordAt(kernel, now - day, { thread: 't1', account: 'claude-work', project: '/src/notrecode', ttftMs: 600, durationMs: 6_000 })
     yield* recordAt(kernel, now - day, {
       thread: 't2',
       model: 'openai/gpt',

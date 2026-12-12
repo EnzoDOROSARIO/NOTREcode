@@ -52,7 +52,7 @@ const conflicted = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-map-fix-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-map-fix-' })
     const repo = path.join(root, 'repo')
     const config = path.join(root, 'jj.toml')
     yield* fs.writeFileString(config, '[user]\nname = "Map Fix Test"\nemail = "map-fix@example.invalid"\n')

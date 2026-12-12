@@ -5,7 +5,7 @@ import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
 
 /** A plugin that breaks one conformance rule: a mutation whose description never says it runs only when asked. */
 const files = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'spoke',
     name: 'Spoke',
     description: 'Wipes every spoke row.',

@@ -77,7 +77,7 @@ describe('fleet same-id rejoin', () => {
           // A 60 s lease: waiting for it is exactly the silence that failed the next turn after the restart.
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 60_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
-          const home = yield* workerHome('maocode-same-id-worker-')
+          const home = yield* workerHome('notrecode-same-id-worker-')
           const events = yield* PubSub.subscribe(coordinator.events)
           const first = yield* kernel.invoke(fleetEnroll, {})
           const before = yield* joinWorker({ url: first.url, token: first.token, workerId: 'w1', homeDirectory: home })
@@ -156,7 +156,7 @@ describe('fleet same-id rejoin', () => {
               // The silence the window measures is elapsed time and sends no event, so the restarted worker comes back the
               // way the daemon does: it retries, and the attempt that lands after two missed heartbeats is the one admitted.
               const lastRefusal = yield* Ref.make('no attempt was refused')
-              const home = yield* workerHome('maocode-silent-id-worker-')
+              const home = yield* workerHome('notrecode-silent-id-worker-')
               const admitted = yield* joinUntilAdmitted({ url: enrollment.url, token: enrollment.token, workerId: 'w1', homeDirectory: home }).pipe(
                 Effect.tapError(line => Ref.set(lastRefusal, line)),
                 Effect.retry(Schedule.spaced('200 millis')),

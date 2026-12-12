@@ -34,7 +34,7 @@ const agent = (id: string, fields: Partial<AgentInfo>): AgentInfo => ({
 })
 
 const agents = [
-  agent('default', { name: 'maocode', description: 'The default coding agent.', isDefault: true }),
+  agent('default', { name: 'notrecode', description: 'The default coding agent.', isDefault: true }),
   agent('reviewer', {
     name: 'Code reviewer',
     glyph: 'search',
@@ -356,7 +356,7 @@ describe('the Agents panel', () => {
     }),
   )
 
-  it.effect('a profile picks the harness that runs it: maocode, or an installed CLI', () =>
+  it.effect('a profile picks the harness that runs it: notrecode, or an installed CLI', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(AgentsNoDeps, {})
       s.expectExact(LoadDirectory.make({})).resolve(LoadDirectory, loaded)

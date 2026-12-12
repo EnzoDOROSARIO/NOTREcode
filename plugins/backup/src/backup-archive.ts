@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path, PlatformError, Stream } from 'effect'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 
 /**
- * A gzipped POSIX tar (ustar, GNU long names), so `tar -tzf backup.tar.gz` lists what a backup holds without maocode.
+ * A gzipped POSIX tar (ustar, GNU long names), so `tar -tzf backup.tar.gz` lists what a backup holds without notrecode.
  *
  * Both directions stream through the Web `CompressionStream`, which Node, Bun and workerd all provide: a home of
  * hundreds of MB never sits in memory, neither when it is written nor when it is read back. Writing reads each file
@@ -231,7 +231,7 @@ const open = (archive: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-restore-' })
+    const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-restore-' })
     const tar = path.join(scratch, 'archive.tar')
     const gunzipped = pipeBytes(yield* Stream.toReadableStreamEffect(fs.stream(archive)), new DecompressionStream('gzip'))
     yield* Stream.fromReadableStream({ evaluate: () => gunzipped.pipeThrough(coalesce()), onError: gzipFailure }).pipe(Stream.run(fs.sink(tar)))

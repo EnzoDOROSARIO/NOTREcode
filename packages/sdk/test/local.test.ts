@@ -2,13 +2,13 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { threadsGet, ThreadNotFound } from '@maocode/threads/contracts'
 import { Effect } from 'effect'
-import { type ChatEvent, connectLocal, errorHint, type MaocodeClient, OperationFailed, ResolutionError } from '../src/index.ts'
+import { type ChatEvent, connectLocal, errorHint, type NotrecodeClient, OperationFailed, ResolutionError } from '../src/index.ts'
 import { attempt, greeting, scoped, scratch } from './harness.ts'
 
 describe('connectLocal', () => {
   it('types calls by contract, by namespace and by registered id', () => {
     // Never runs: the assertions are the compiler's (pnpm run typecheck).
-    const typed = (client: MaocodeClient) => [
+    const typed = (client: NotrecodeClient) => [
       // @ts-expect-error title is required by threads.create's generated input type
       client.call('threads.create', {}),
       // @ts-expect-error a title is a string

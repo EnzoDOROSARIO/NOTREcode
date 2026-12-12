@@ -163,7 +163,7 @@ describe.concurrent('external turns run as an account', () => {
           yield* post(thread.id, 'third')
           yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           const text = textOf(yield* messagesOf(thread.id))
-          assert.include(text, 'prompt:<conversation-context source="maocode">')
+          assert.include(text, 'prompt:<conversation-context source="notrecode">')
           assert.include(text, 'the earlier session ran as ok and could not be carried to spare')
           assert.match(text, /## Latest messages to you\n\n\[seq \d+\] first\n\n\[seq \d+\] second\n\n## Your latest answers/u)
           assert.match(text, /## Your latest answers\n\n\[seq \d+\] prompt:first resume:none[^]*\[seq \d+\] prompt:second resume:sess-1/u)
@@ -236,7 +236,7 @@ describe.concurrent('external turns run as an account', () => {
           const second = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true })
           assert.strictEqual(second.state, 'completed')
           const text = textOf(yield* messagesOf(thread.id))
-          assert.include(text, 'prompt:<conversation-context source="maocode">')
+          assert.include(text, 'prompt:<conversation-context source="notrecode">')
           assert.include(text, 'could not find the earlier session')
           assert.include(text, '</conversation-context>\n\nsecond resume:none')
         }),

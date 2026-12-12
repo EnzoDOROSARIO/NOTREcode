@@ -17,7 +17,7 @@ it.live(
       yield* fs.writeFileString(
         document,
         JSON.stringify({
-          format: 'maocode.config',
+          format: 'notrecode.config',
           version: 1,
           exportedAt: '2026-12-01',
           selection: { plugins: null, keys: null },

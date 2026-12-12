@@ -14,7 +14,7 @@ import { writeGreeter } from './harness.ts'
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({
     command: 'git',
-    args: ['-c', 'user.name=maocode', '-c', 'user.email=maocode@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args],
+    args: ['-c', 'user.name=notrecode', '-c', 'user.email=notrecode@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false', ...args],
     cwd,
     hint: 'git is required for this test',
   })
@@ -23,15 +23,15 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
 const repository = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-publish-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-publish-' })
   const working = path.join(root, 'greeter')
   const bare = path.join(root, 'bare.git')
   yield* writeGreeter({ directory: working, version: '1.2.0' })
   yield* git(root, 'init', '--quiet', '--bare', bare)
   yield* git(working, 'init', '--quiet', '--initial-branch=main')
   // The tag is annotated, which needs an identity: the repository's own, never the machine's.
-  yield* git(working, 'config', 'user.name', 'maocode')
-  yield* git(working, 'config', 'user.email', 'maocode@example.invalid')
+  yield* git(working, 'config', 'user.name', 'notrecode')
+  yield* git(working, 'config', 'user.email', 'notrecode@example.invalid')
   yield* git(working, 'remote', 'add', 'origin', 'git@github.com:ada/greeter.git')
   yield* git(working, 'remote', 'set-url', '--push', 'origin', bare)
   yield* git(working, 'add', '.')

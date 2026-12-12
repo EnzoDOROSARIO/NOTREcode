@@ -33,19 +33,19 @@ describe('notre pair, notre devices, notre relay', () => {
         assert.include(off.failure?.hint, 'notre plugins enable relay')
         assert.isTrue((yield* notre(['config', 'set', 'relay.enabled', 'true'])).success)
         assert.isTrue((yield* notre(['config', 'set', 'relay.url', relay.wsUrl])).success)
-        assert.isTrue((yield* notre(['config', 'set', 'relay.appUrl', 'https://app.maocode.test/'])).success)
+        assert.isTrue((yield* notre(['config', 'set', 'relay.appUrl', 'https://app.notrecode.test/'])).success)
 
         const paired = yield* notre(['pair', '--confirm'])
         assert.isTrue(paired.success, paired.output)
         assert.include(paired.stdout, '█')
         assert.include(paired.output, 'compare the 8-character code both screens show')
-        const linkLine = paired.stdout.split('\n').find(line => line.startsWith('https://app.maocode.test/#relay='))
+        const linkLine = paired.stdout.split('\n').find(line => line.startsWith('https://app.notrecode.test/#relay='))
         const link = PairingLinks.parse(linkLine ?? '')
         assert.isTrue(Option.isSome(link), paired.stdout)
 
         // What `notre serve` does: the installation (same home, same SQLite file) holds the relay connection; the phone pairs.
         const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: `${dirs.home}/data/notrecode.sqlite` }))
-        const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
+        const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/' })]).pipe(Effect.provide(sqlite))
         const connected = yield* Deferred.make<void>()
         yield* kernel.stream(relayServe, {}).pipe(
           Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, undefined) : Effect.void)),

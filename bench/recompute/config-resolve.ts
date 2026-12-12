@@ -15,7 +15,7 @@ const calls = Number(process.argv[2] ?? 200)
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-resolve-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-config-resolve-' })
   const client = connectLocal({ home: path.join(root, 'home'), project: null, scripted: [] })
   const samples: Array<number> = []
   yield* Effect.ensuring(

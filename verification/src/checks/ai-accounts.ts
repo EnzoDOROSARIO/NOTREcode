@@ -6,7 +6,7 @@ import { Commands } from '../command.ts'
 /**
  * `plugins/ai-accounts/README.md` Open 6: "**Codex quota against a real login is unverified here.** The app-server
  * framing is verified against codex 0.159.2 on a fresh profile (it answers `authentication required`); on the signed-in
- * `~/.codex` of the development machine the app-server failed to open its state database, independent of maocode."
+ * `~/.codex` of the development machine the app-server failed to open its state database, independent of notrecode."
  * The smoke script already reads both CLIs; these checks run it against the profiles a machine names, so the day a real
  * reading works (or stops working) the report says so.
  *
@@ -105,7 +105,7 @@ export class AiAccountChecks {
     return { status: 'passed', detail: `a real ${kind} quota reading came from the CLI`, evidence: quotaEvidence(row, reading) }
   }
 
-  /** plans/17 A1: a profile maocode created itself answers "signed out", however many CLIs this machine has. */
+  /** plans/17 A1: a profile notrecode created itself answers "signed out", however many CLIs this machine has. */
   static isolationVerdict(stdout: string): Verdict {
     const rows = AiAccountChecks.report(stdout)
     if (rows._tag === 'None') return notTheReport(stdout, 'run it by hand: NOTRECODE_SMOKE_ACCOUNTS=1 node plugins/ai-accounts/smoke.ts')
@@ -128,7 +128,7 @@ export class AiAccountChecks {
       return {
         status: 'failed',
         detail: `a fresh profile did not answer signed out: ${leaked.map(each => `${each.row.account} answered ${each.row.status}`).join('; ')}`,
-        hint: `the CLI read a profile maocode did not give it: check the kind's variable in plugins/ai-accounts/src/drivers.ts (profileEnvironment).${
+        hint: `the CLI read a profile notrecode did not give it: check the kind's variable in plugins/ai-accounts/src/drivers.ts (profileEnvironment).${
           leaked.some(each => each.row.hint !== undefined)
             ? ` The smoke said: ${leaked
                 .map(each => each.row.hint ?? '')

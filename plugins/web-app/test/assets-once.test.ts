@@ -52,7 +52,7 @@ describe('web app assets', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-dist-' })
+      const outDir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-dist-' })
       yield* fs.makeDirectory(path.join(outDir, 'assets'))
       yield* fs.writeFileString(path.join(outDir, 'index.html'), '<!doctype html><title>private build</title>')
       yield* fs.writeFileString(path.join(outDir, 'assets', 'app.js'), 'export {}')

@@ -178,7 +178,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
           }
     const volume = HostParse.df(dfText ?? '')
 
-    const maocode = HostOwners.usage({ rows, owners })
+    const notrecode = HostOwners.usage({ rows, owners })
 
     const sample: HostSample = {
       at,
@@ -188,8 +188,8 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
       receivedPerSecond: network?.receivedPerSecond ?? null,
       sentPerSecond: network?.sentPerSecond ?? null,
       // Per core, like the CPU tile: the same scale draws both lines.
-      maocodeCpuPercent: Math.min(100, maocode.reduce((sum, entry) => sum + entry.cpuPercent, 0) / coreCount),
-      maocodeMemoryBytes: maocode.reduce((sum, entry) => sum + entry.memoryBytes, 0),
+      notrecodeCpuPercent: Math.min(100, notrecode.reduce((sum, entry) => sum + entry.cpuPercent, 0) / coreCount),
+      notrecodeMemoryBytes: notrecode.reduce((sum, entry) => sum + entry.memoryBytes, 0),
     }
     const points = yield* Ref.updateAndGet(history, points => [...points, sample].slice(-options.historySize))
     yield* Ref.set(previous, { at, cpuTimes: new Map(parsed.map(row => [row.pid, row.cpuTimeMs])), procStat, traffic })
@@ -207,7 +207,7 @@ export const makeSampler = Effect.fn('host sampler make')(function* (options: Sa
         disk: volume === undefined ? null : { path: options.diskPath, ...volume },
         network,
         history: points,
-        maocode,
+        notrecode,
         threads: HostOwners.threads({ rows, owners }).map(usage => ({ ...usage, title: null })),
         unavailable: failures,
       },

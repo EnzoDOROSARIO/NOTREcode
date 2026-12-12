@@ -49,7 +49,7 @@ type BellMessage = typeof BellMessage.Type
 const Counts = Schema.Struct({ unread: Schema.Number, forYou: Schema.Number, needsAction: Schema.Number, agents: Schema.Number })
 type Counts = typeof Counts.Type
 
-const countsKey = 'maocode.inbox.bell-counts'
+const countsKey = 'notrecode.inbox.bell-counts'
 const noCounts: Counts = { unread: 0, forYou: 0, needsAction: 0, agents: 0 }
 const decodeCounts = Schema.decodeUnknownOption(Schema.fromJsonString(Counts))
 

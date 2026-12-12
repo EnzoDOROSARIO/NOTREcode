@@ -30,7 +30,7 @@ const kernelWith = (budgets: ReadonlyArray<Budget>, turns: ReadonlyArray<{ reado
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-override-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-override-' })
     const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'budgets.db') })))
     return yield* makeKernel([
       aiAccountsPlugin({ profilesRoot: path.join(root, 'profiles'), cli: missingCli }),

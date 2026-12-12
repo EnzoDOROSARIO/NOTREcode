@@ -116,7 +116,7 @@ const withChecks = <A, E>(
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-timeout-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-' })
     return yield* Effect.gen(function* () {
       const kernel = yield* makeKernel([layoutPlugin(), workspace(root), projectChecksPlugin(options)])
       return yield* body({ kernel, root })
@@ -136,7 +136,7 @@ const vitestProject = (files: { readonly [name: string]: string }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vitest-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vitest-' })
     const written = {
       'vitest.config.mjs': "export default { test: { include: ['*.test.ts'], testTimeout: 150, hookTimeout: 150 } }\n",
       ...files,
@@ -285,7 +285,7 @@ describe('timeout-only evidence', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-timeout-sh-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-sh-' })
         const fixture = path.join(dir, 'report.txt')
         yield* fs.writeFileString(fixture, timeoutOnlyReport)
         const result = yield* runCheck({
@@ -305,7 +305,7 @@ describe('timeout-only evidence', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-timeout-kill-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-kill-' })
         const fixture = path.join(dir, 'report.txt')
         yield* fs.writeFileString(fixture, timeoutOnlyReport)
         const result = yield* runCheck({

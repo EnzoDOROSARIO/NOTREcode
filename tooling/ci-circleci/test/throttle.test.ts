@@ -244,7 +244,7 @@ describe('the CircleCI pipeline trigger', () => {
   it('asks the GitHub App route with the project slug and the pipeline definition id', () => {
     const request = pipelineRunRequest({ projectSlug: DEFAULT_PROJECT_SLUG, definitionId: DEFAULT_DEFINITION_ID, branch: 'main' })
     assert.strictEqual(request.url, `https://circleci.com/api/v2/project/${DEFAULT_PROJECT_SLUG}/pipeline/run`)
-    assert.notInclude(request.url, 'gh/astahmer/maocode', 'a GitHub App project answers 404 on the gh/org/repo slug')
+    assert.notInclude(request.url, 'gh/astahmer/notrecode', 'a GitHub App project answers 404 on the gh/org/repo slug')
     assert.deepStrictEqual(request.body, {
       definition_id: DEFAULT_DEFINITION_ID,
       config: { branch: 'main' },
@@ -402,9 +402,9 @@ const checkout = () =>
     const env = {
       PATH: process.env['PATH'] ?? '',
       HOME: home,
-      GIT_AUTHOR_NAME: 'maocode CI',
+      GIT_AUTHOR_NAME: 'notrecode CI',
       GIT_AUTHOR_EMAIL: 'ci@maocode.invalid',
-      GIT_COMMITTER_NAME: 'maocode CI',
+      GIT_COMMITTER_NAME: 'notrecode CI',
       GIT_COMMITTER_EMAIL: 'ci@maocode.invalid',
       GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
       GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',

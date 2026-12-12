@@ -67,7 +67,7 @@ const repository = (files: Readonly<Record<string, string>> = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bundle-repo-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bundle-repo-' })
     const write = (file: string, text: string) =>
       Effect.gen(function* () {
         const full = path.join(root, file)
@@ -124,8 +124,8 @@ interface Home {
 
 /** One machine's cache: its own local directory, then the shared remote. Two homes share nothing but the wire. */
 const home = (options: { readonly url: string; readonly token: string; readonly directory: string }): Home => ({
-  manifests: [Stores.localStore(options.directory), Stores.httpStore({ url: options.url, token: options.token, team: 'maocode', canWrite: true })],
-  blobs: [localBlobs(options.directory), httpBlobs({ url: options.url, token: options.token, team: 'maocode' })],
+  manifests: [Stores.localStore(options.directory), Stores.httpStore({ url: options.url, token: options.token, team: 'notrecode', canWrite: true })],
+  blobs: [localBlobs(options.directory), httpBlobs({ url: options.url, token: options.token, team: 'notrecode' })],
 })
 
 /** A builder that writes a known tree into the directory it is given, and records that it ran. */
@@ -194,11 +194,11 @@ describe('bundle artifacts', () => {
           const repo = yield* repository()
           const remote = yield* wire('writer-token')
           const writerPair = yield* Stores.generateSigner()
-          const writer = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-writer-') })
-          const reader = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-reader-') })
+          const writer = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-writer-') })
+          const reader = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-reader-') })
           const writerSigner: Signer = Stores.signerFromSeed({ name: 'vibe-linux', seed: writerPair.seed })
           const trusted: TrustedKeys = { keys: [{ name: 'vibe-linux', publicKey: writerPair.publicKey }] }
-          const outRoot = yield* scratch('maocode-bundle-out-')
+          const outRoot = yield* scratch('notrecode-bundle-out-')
           const writerOut = path.join(outRoot, 'writer')
           const readerOut = path.join(outRoot, 'reader')
           const writerRan = yield* Ref.make(0)
@@ -276,8 +276,8 @@ describe('bundle artifacts', () => {
           const pair = yield* Stores.generateSigner()
           const signer = Stores.signerFromSeed({ name: 'm', seed: pair.seed })
           const trusted: TrustedKeys = { keys: [{ name: 'm', publicKey: pair.publicKey }] }
-          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-home-') })
-          const outRoot = yield* scratch('maocode-bundle-out-')
+          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-home-') })
+          const outRoot = yield* scratch('notrecode-bundle-out-')
           const ran = yield* Ref.make(0)
           const base = yield* keyOf({ cwd: repo.root, lane: 'web' })
 
@@ -342,8 +342,8 @@ describe('bundle artifacts', () => {
           const writer = Stores.signerFromSeed({ name: 'writer', seed: writerPair.seed })
           const stranger = Stores.signerFromSeed({ name: 'writer', seed: strangerPair.seed })
           const trusted: TrustedKeys = { keys: [{ name: 'writer', publicKey: writerPair.publicKey }] }
-          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-home-') })
-          const outRoot = yield* scratch('maocode-bundle-out-')
+          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-home-') })
+          const outRoot = yield* scratch('notrecode-bundle-out-')
           const localManifests = machine.manifests[0]
           const localBlobs = machine.blobs[0]
           assert.isDefined(localManifests)
@@ -540,8 +540,8 @@ describe('bundle artifacts', () => {
           const pair = yield* Stores.generateSigner()
           const signer = Stores.signerFromSeed({ name: 'm', seed: pair.seed })
           const trusted: TrustedKeys = { keys: [{ name: 'm', publicKey: pair.publicKey }] }
-          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-home-') })
-          const outRoot = yield* scratch('maocode-bundle-out-')
+          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-home-') })
+          const outRoot = yield* scratch('notrecode-bundle-out-')
           const ran = yield* Ref.make(0)
 
           const withEnv = yield* repository()
@@ -603,7 +603,7 @@ describe('bundle artifacts', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const directory = yield* scratch('maocode-bundle-collect-')
+          const directory = yield* scratch('notrecode-bundle-collect-')
           yield* fs.makeDirectory(path.join(directory, 'assets'), { recursive: true })
           yield* fs.writeFileString(path.join(directory, 'index.html'), '<h1>x</h1>')
           yield* fs.writeFileString(path.join(directory, 'assets/app.js'), 'let a=1')
@@ -638,8 +638,8 @@ describe('bundle artifacts', () => {
           const pair = yield* Stores.generateSigner()
           const signer = Stores.signerFromSeed({ name: 'm', seed: pair.seed })
           const trusted: TrustedKeys = { keys: [{ name: 'm', publicKey: pair.publicKey }] }
-          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('maocode-bundle-home-') })
-          const directory = yield* scratch('maocode-bundle-publish-')
+          const machine = home({ url: remote.url, token: remote.token, directory: yield* scratch('notrecode-bundle-home-') })
+          const directory = yield* scratch('notrecode-bundle-publish-')
           yield* fs.writeFileString(path.join(directory, 'index.html'), '<h1>x</h1>')
           const files = yield* collectBundleFiles(directory)
           const inputs = yield* keyOf({ cwd: repo.root, lane: 'web' })

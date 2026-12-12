@@ -19,7 +19,7 @@ const viewports: ReadonlyArray<Viewport> = [
   { name: 'phone', width: 390, height: 844 },
 ]
 
-describe('maocode web app: terminal notifications', () => {
+describe('NOTREcode web app: terminal notifications', () => {
   it.layer(platform, { excludeTestServices: true })(it => {
     it.effect(
       'a notification on a thread shows an unread badge in the sidebar, and opening the thread marks it read',

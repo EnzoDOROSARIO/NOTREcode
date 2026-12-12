@@ -17,7 +17,7 @@ const viewports: ReadonlyArray<Viewport> = [
 /**
  * Executable `codex`/`claude` on `PATH`, each answering from the fake CLI fixture: `profile` keys are the profile
  * directory's basename. The adopted Codex login keeps the CLI's own profile (`CODEX_HOME`), so its key is `.codex`; an
- * added CLI account gets maocode's own directory under the profiles root, so its key is the account id.
+ * added CLI account gets notrecode's own directory under the profiles root, so its key is the account id.
  */
 const fakeClis = (directory: string) =>
   Effect.gen(function* () {
@@ -39,17 +39,17 @@ const fakeClis = (directory: string) =>
 
 /**
  * One scratch machine for both tests: a `.codex` login, the fake `codex`/`claude` on `PATH`, and what DSH signed in (owner
- * round 37: two Claude homes it points at, and a Copilot row maocode cannot attach), every profile variable pinned under it.
+ * round 37: two Claude homes it points at, and a Copilot row notrecode cannot attach), every profile variable pinned under it.
  */
 const scratchLogins = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-accounts-' })
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-accounts-' })
   const home = path.join(scratch, 'home')
   const shims = path.join(scratch, 'bin')
   yield* fs.makeDirectory(path.join(home, '.codex'), { recursive: true })
   yield* fakeClis(shims)
-  // What DSH signed in (owner round 37): two Claude homes it points at, and a Copilot row maocode cannot attach.
+  // What DSH signed in (owner round 37): two Claude homes it points at, and a Copilot row notrecode cannot attach.
   const dshStore = path.join(home, '.dsh', 'plugins', 'ai-accounts')
   for (const name of ['claude-v', 'claude-r']) yield* fs.makeDirectory(path.join(dshStore, 'homes', name), { recursive: true })
   yield* fs.writeFileString(

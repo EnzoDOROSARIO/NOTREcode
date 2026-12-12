@@ -11,8 +11,8 @@
 │              ┌─ Memory · personal · 4 ────────────────────────────────────────────────────────────────┐              │
 │              │ / filter                                                                               │              │
 │              │ › ◇ Explain the fix before applying it, then a… user · personal · #style               │              │
-│              │   ◇ Never reach for `as unknown as`.            project · project · maocode · #antisl… │              │
-│              │   ◇ The Effect 4.1 reference checkout is ~/.re… reference · project · maocode · #effe… │              │
+│              │   ◇ Never reach for `as unknown as`.            project · project · notrecode · #antisl… │              │
+│              │   ◇ The Effect 4.1 reference checkout is ~/.re… reference · project · notrecode · #effe… │              │
 │              │   ◇ A review names the file and the line, neve… feedback · team · #review · #team      │              │
 │              │ [n] Add a note  [x] Archive twice  [/] filter  [esc] close                             │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────┘              │

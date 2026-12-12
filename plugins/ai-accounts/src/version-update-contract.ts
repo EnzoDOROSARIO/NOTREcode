@@ -11,7 +11,7 @@ export const harnessUpdatePlan = defineOperation({
   id: 'harness.updatePlan',
   kind: 'query',
   description:
-    'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv maocode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `notre harness plan fleet` (harness.fleetPlan).',
+    'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv notrecode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `notre harness plan fleet` (harness.fleetPlan).',
   input: Schema.Struct({
     providers: Schema.optionalKey(Providers).annotate({ description: 'Only these CLIs. Default: every CLI the inventory reports, missing ones included.' }),
     targetVersion: Schema.optionalKey(RegistryVersion).annotate({

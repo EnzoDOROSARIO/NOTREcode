@@ -1,5 +1,5 @@
 $ notre status
-maocode local · boot <n> ms
+notrecode local · boot <n> ms
 home    <scratch>/home
 who     web-dev (human)
 project <scratch>/project
@@ -10,9 +10,9 @@ trust   trusted (nothing-to-load)
 inbox   0 unread · 0 need you
 [exit 0]
 
-$ notre threads new 'verify-maocode smoke'
+$ notre threads new 'verify-notrecode smoke'
 <id>
-verify-maocode smoke
+verify-notrecode smoke
 [exit 0]
 
 $ notre -p 'Say hello from the scratch instance'
@@ -33,6 +33,6 @@ run <id>: completed
 
 $ notre threads list
 <id>	<time>	Say hello from the scratch instance
-<id>	<time>	verify-maocode smoke
+<id>	<time>	verify-notrecode smoke
 [exit 0]
 

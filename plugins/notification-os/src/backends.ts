@@ -51,7 +51,7 @@ export const invocationOf = (backend: Backend, notice: OsNotice): Invocation => 
       // `--` ends the options: a title starting with `-` is a title, not a flag.
       return {
         command: backend.command,
-        args: ['--app-name=maocode', '--urgency=critical', ...expire, ...actions, '--', title, markupText(message)],
+        args: ['--app-name=notrecode', '--urgency=critical', ...expire, ...actions, '--', title, markupText(message)],
       }
     }
     case 'TerminalNotifier': {

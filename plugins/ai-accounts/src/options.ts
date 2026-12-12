@@ -177,7 +177,7 @@ export const AiAccountsOptions = Schema.Struct({
   /**
    * Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches
    * SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default
-   * `astahmer/maocode` and `.github/workflows/release-cli.yml`, the repository `release-cli.yml` publishes from.
+   * `astahmer/notrecode` and `.github/workflows/release-cli.yml`, the repository `release-cli.yml` publishes from.
    */
   releaseTrust: Schema.optionalKey(
     Schema.Struct({
@@ -187,7 +187,7 @@ export const AiAccountsOptions = Schema.Struct({
     }),
   ).annotate({
     description:
-      'Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/maocode` and `.github/workflows/release-cli.yml`.',
+      'Where a downloaded release binary may have been built: `releases.verify` accepts one only when its SHA-256 matches SHA256SUMS AND a Sigstore provenance attestation verifies for this repository, workflow and `cli-v*` tag. Default `astahmer/notrecode` and `.github/workflows/release-cli.yml`.',
   }),
   /** How long `releases.verify` lets `gh attestation verify` answer. Default: 30 seconds. */
   releaseTrustTimeoutMs: Schema.optionalKey(Millis).annotate({

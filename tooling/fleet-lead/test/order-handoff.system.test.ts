@@ -16,7 +16,7 @@ import { BacklogStartInput, HandoffPacket } from '../order-handoff.ts'
 
 const repository = new URL('../../../', import.meta.url)
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 interface Ran {
   readonly stdout: string
@@ -93,7 +93,7 @@ const packetFile = (packet: PreviewPacket) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-packet-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-packet-' })
     const file = path.join(directory, 'packet.json')
     yield* fs.writeFileString(file, JSON.stringify(packet))
     return file
@@ -113,7 +113,7 @@ const scratchWorkspace = (input: { readonly files?: Readonly<Record<string, stri
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-handoff-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-handoff-' })
     const landing = 'gr9-22-reviewed-order-handoff'
     yield* jj(['git', 'init'], root)
     for (const [file, content] of Object.entries(input.files ?? { 'README.md': 'base\n' })) {
@@ -592,7 +592,7 @@ const scratchFleet = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pilot-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pilot-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     const origin = path.join(root, 'origin.git')

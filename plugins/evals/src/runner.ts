@@ -66,7 +66,7 @@ export const failureLine = (stderr: string) => {
   return Option.match(Schema.decodeUnknownOption(Envelope)(last), { onNone: () => last, onSome: envelope => envelope.error.message })
 }
 
-/** Where each CLI reads its login inside a maocode profile (the ai-accounts drivers' environment for that kind). */
+/** Where each CLI reads its login inside a notrecode profile (the ai-accounts drivers' environment for that kind). */
 const credentialPaths = {
   codex: 'auth.json',
   opencode: 'data/opencode/auth.json',
@@ -355,7 +355,7 @@ export const makeRunner = (services: RunnerServices) => {
   const startFailure = (error: { readonly message: string }) =>
     new EvalFailure({
       message: `could not start ${cli.command}: ${error.message}`,
-      hint: 'Install maocode so `notre` is on PATH, or point the plugin at it: `notre config set evals.cli \'{"command":"/path/to/notre","args":[]}\'`.',
+      hint: 'Install NOTREcode so `notre` is on PATH, or point the plugin at it: `notre config set evals.cli \'{"command":"/path/to/notre","args":[]}\'`.',
     })
 
   /** `notre <args>` on one scratch home, its two streams and exit code collected. */

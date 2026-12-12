@@ -44,7 +44,7 @@ const startObservedWorker = Effect.fn('exec test worker')(function* (input: { re
   const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-exec-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-exec-worker-' })
   const joined = yield* Deferred.make<void>()
   const cancelled = yield* Deferred.make<void>()
   const seen: Array<CoordinatorMessage['_tag']> = []
@@ -288,7 +288,7 @@ describe('fleet.exec', () => {
           const coordinator = yield* makeTestCoordinator({ leaseTtlMs: 10_000, heartbeatMs: 1_000 })
           const kernel = yield* makeKernel([fleetPlugin({ coordinator })])
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
-          // An older worker: the same Hello a pre-streaming maocode sends, without the `streams` capability.
+          // An older worker: the same Hello a pre-streaming notrecode sends, without the `streams` capability.
           const old: WorkerMessage = {
             _tag: 'Hello',
             token: enrollment.token,
@@ -354,7 +354,7 @@ describe('fleet.exec', () => {
         Effect.gen(function* () {
           const cluster = yield* startCluster({ workers: 1 })
           const fs = yield* FileSystem.FileSystem
-          const empty = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-empty-workspace-' })
+          const empty = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-empty-workspace-' })
           const collected = Array.from(
             yield* Stream.runCollect(
               cluster.kernel.stream(fleetExec, {
@@ -384,7 +384,7 @@ describe('fleet.exec', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           // Empty on purpose: a snapshot carries no `node_modules`, which is what a setup program installs.
-          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-setup-workspace-' })
+          const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-setup-workspace-' })
           const install = "const fs = require('fs'); fs.mkdirSync('node_modules', { recursive: true }); fs.writeFileSync('node_modules/.ready', 'ok')"
           const collected = Array.from(
             yield* Stream.runCollect(
@@ -447,9 +447,9 @@ describe('fleet.exec', () => {
                 binary: process.execPath,
                 args: [
                   '-e',
-                  "const fs = require('fs'); fs.mkdirSync('.maocode-report'); fs.writeFileSync('.maocode-report/r.json', '{\"a\":1}'); fs.writeFileSync('b.txt', 'x')",
+                  "const fs = require('fs'); fs.mkdirSync('.notrecode-report'); fs.writeFileSync('.notrecode-report/r.json', '{\"a\":1}'); fs.writeFileSync('b.txt', 'x')",
                 ],
-                collect: ['.maocode-report/r.json', 'missing.json'],
+                collect: ['.notrecode-report/r.json', 'missing.json'],
                 timeoutMs: 10_000,
               }),
             ),
@@ -458,7 +458,7 @@ describe('fleet.exec', () => {
             collected.flatMap(event => (event._tag === 'Collected' ? [event.files] : [])),
             [
               [
-                { path: '.maocode-report/r.json', content: '{"a":1}' },
+                { path: '.notrecode-report/r.json', content: '{"a":1}' },
                 { path: 'missing.json', content: null },
               ],
             ],
@@ -472,7 +472,7 @@ describe('fleet.exec', () => {
             collected.find(event => event._tag === 'Applied'),
             { _tag: 'Applied', changed: 1, conflicts: [], truncated: false },
           )
-          assert.isFalse(yield* fs.exists(path.join(workspace.root, '.maocode-report')), 'a collected path never reaches the workspace')
+          assert.isFalse(yield* fs.exists(path.join(workspace.root, '.notrecode-report')), 'a collected path never reaches the workspace')
           assert.strictEqual(yield* fs.readFileString(path.join(workspace.root, 'b.txt')), 'x')
         }),
       ),

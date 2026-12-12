@@ -94,14 +94,14 @@ describe('the harness update notice', () => {
   )
 
   it.live(
-    'offers nothing for a CLI maocode cannot install, so no card leads to a dead button',
+    'offers nothing for a CLI notrecode cannot install, so no card leads to a dead button',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const work = yield* workspace()
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          // A Nix-owned copy: the executable resolves inside the store, which maocode never writes.
+          // A Nix-owned copy: the executable resolves inside the store, which notrecode never writes.
           const store = path.join(work.root, 'nix', 'store', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-claude', 'bin')
           yield* fs.makeDirectory(store, { recursive: true })
           yield* fs.writeFileString(path.join(store, 'claude'), `#!/bin/sh\nprintf '2.1.314 (Claude Code)\\n'\n`)

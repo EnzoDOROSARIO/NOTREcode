@@ -131,7 +131,7 @@ describe('the screenshot writer', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-shot-' })
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shot-' })
       const file = path.join(directory, 'view.png')
       yield* fs.writeFile(file, picture({ width: 40, height: 40 }))
       const kept = yield* writeScreenshot({ file, bytes: picture({ width: 40, height: 40, changed: [17] }) })

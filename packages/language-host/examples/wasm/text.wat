@@ -1,4 +1,4 @@
-;; wasm-text: a maocode plugin written directly in WebAssembly text, for the Extism runtime (no WASI).
+;; wasm-text: a notrecode plugin written directly in WebAssembly text, for the Extism runtime (no WASI).
 ;; Build: node packages/language-host/examples/wasm/build.ts (writes text.wasm, checked in).
 ;; Exports: hello (the hello document), one function per contribution (payload JSON in, result JSON out).
 (module
@@ -10,7 +10,7 @@
   (import "extism:host/env" "length" (func $length (param i64) (result i64)))
   (import "extism:host/env" "output_set" (func $output_set (param i64 i64)))
   (import "extism:host/env" "error_set" (func $error_set (param i64)))
-  (import "extism:host/user" "maocode_invoke" (func $maocode_invoke (param i64) (result i64)))
+  (import "extism:host/user" "notrecode_invoke" (func $notrecode_invoke (param i64) (result i64)))
   (memory 1)
   (data (i32.const 1024) "{\"operation\":\"demo.name\",\"input\":{}}\00")
   (data (i32.const 4096) "{\"protocol\":1,\"plugin\":{\"id\":\"wasm-text\",\"version\":\"1.0.0\"},\"operations\":[{\"id\":\"text.shout\",\"kind\":\"query\",\"description\":\"Upper-cases the ASCII letters of a text. Implemented in WebAssembly.\",\"input\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false},\"output\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false},\"expose\":{\"title\":\"Shout\",\"readOnly\":true}},{\"id\":\"wasm.whoami\",\"kind\":\"query\",\"description\":\"Answers whoever demo.name names, through a kernel callback the grant must allow.\",\"input\":{\"type\":\"object\",\"properties\":{}},\"output\":{\"type\":\"string\"},\"expose\":{\"title\":\"Who am I\",\"readOnly\":true}}],\"contributions\":[{\"name\":\"shout\",\"operation\":\"text.shout\",\"phase\":\"impl\"},{\"name\":\"whoami\",\"operation\":\"wasm.whoami\",\"phase\":\"impl\"}]}\00")
@@ -76,7 +76,7 @@
   ;; Any other reply is {"error":...}, set as the call's error so the host fails the call with it.
   (func (export "whoami") (result i32)
     (local $reply i64) (local $len i64) (local $out i64) (local $i i64)
-    (local.set $reply (call $maocode_invoke (call $block_of (i32.const 1024))))
+    (local.set $reply (call $notrecode_invoke (call $block_of (i32.const 1024))))
     (local.set $len (i64.sub (call $length (local.get $reply)) (i64.const 7)))
     (if (i32.ne (call $load_u8 (i64.add (local.get $reply) (i64.const 2))) (i32.const 111))
       (then

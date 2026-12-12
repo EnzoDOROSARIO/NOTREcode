@@ -1,6 +1,6 @@
 # Blind council 2026-12-06: six questions, one seat set each
 
-The owner's six questions about maocode were asked to a per-question blind council: each seat read a snapshot of the
+The owner's six questions about notrecode were asked to a per-question blind council: each seat read a snapshot of the
 repository renamed "Harness X" (no `AGENTS.md`, `.agents/`, `plans/`, artefacts or images), framed as a third-party
 adoption review, read-only, at most 700 words, a score out of 10 and the five most valuable changes. The method is now
 the [blind-council skill](../../.agents/skills/blind-council/SKILL.md). Answers are kept verbatim outside the repository
@@ -23,7 +23,7 @@ the skill now retries a failed seat once and records the failure instead of read
 
 ## What the verification found
 
-1. Most claims held. Wrong or stale ones were snapshot artefacts, not maocode faults: "`plans/` missing" (Q1 Opus) and
+1. Most claims held. Wrong or stale ones were snapshot artefacts, not notrecode faults: "`plans/` missing" (Q1 Opus) and
    "theme screenshots absent" (Q4, all three seats): the snapshot strips `plans/` and `artifacts/` on purpose. A
    council report must name what the snapshot removed so the verifier discards these quickly.
 2. Counts drift a little between seats and main (60 vs 64 default-on built-ins, 657 vs 788 px literals, 90 vs 110 focus

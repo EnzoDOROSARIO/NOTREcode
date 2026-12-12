@@ -133,7 +133,7 @@ describe('web: the served UI from an insecure origin', () => {
           if (address === undefined)
             return yield* Effect.die(new Error('this machine has no non-loopback IPv4: a loopback origin is a secure context, so this proof needs one'))
 
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-insecure-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-insecure-' })
           const serveHome = path.join(scratch, 'serve-home')
           const remoteHome = path.join(scratch, 'remote-home')
           // The served process runs from an empty directory: `GET /` can only answer from the assets the bundle carries.

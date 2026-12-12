@@ -31,7 +31,7 @@ const countingStat = (counter: { calls: number }) =>
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-attention-bench-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-attention-bench-' })
   const log = path.join(home, 'process.log')
   yield* fs.writeFileString(log, '')
   const counter = { calls: 0 }

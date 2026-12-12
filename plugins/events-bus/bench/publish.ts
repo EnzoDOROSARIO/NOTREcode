@@ -38,7 +38,7 @@ const measure = (label: string, publisher: EventBusShape, subscriber: EventBusSh
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-events-bus-bench-' }), 'bus.db')
+  const filename = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-events-bus-bench-' }), 'bus.db')
   const sqliteBus = Effect.gen(function* () {
     const transport = yield* sqliteTransport({ pollIntervalMs: 5 }).pipe(Effect.provide(yield* Layer.build(SqlitePlatform.node({ filename }))))
     return yield* EventBuses.overTransport({ transport })

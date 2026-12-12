@@ -249,7 +249,7 @@ export const ToolSurface = Schema.Struct({
   maxTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 1_000_000 }))),
   /**
    * MCP clients (`clientInfo.name`) that always get the flat list because they defer tools themselves. Default
-   * `['claude-code', 'maocode']` (Claude Code's tool search is on by default; maocode agents search `mcp.*`); `[]` gives
+   * `['claude-code', 'notrecode']` (Claude Code's tool search is on by default; notrecode agents search `mcp.*`); `[]` gives
    * every client the same surface.
    */
   flatClients: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ [settingSourceKey]: { operation: 'tools.surface', path: 'flatClients' } }),
@@ -431,12 +431,12 @@ export const mcpServersLogin = defineOperation({
   id: 'mcp.servers.login',
   kind: 'mutation',
   description:
-    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers maocode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
+    'Start the OAuth sign-in of a remote (HTTP) MCP server: discovers its authorization server, registers notrecode as a client when it allows that, and answers the URL a person opens in a browser; the browser comes back to `redirectUri` with a code for mcp.servers.loginComplete. `notre mcp login <name>` runs both steps with a loopback redirect. Person-only; runs only when the user asked.',
   input: Schema.Struct({
     name: Schema.String.annotate({ description: 'The remote MCP server to sign in to, as `notre mcp list` names it.' }),
     redirectUri: Schema.String.annotate({ description: 'Where the browser returns with the code: a loopback URL the caller listens on.' }),
     clientId: Schema.optionalKey(
-      Schema.String.annotate({ description: "A client id registered with the server's provider; omitted, maocode registers itself." }),
+      Schema.String.annotate({ description: "A client id registered with the server's provider; omitted, notrecode registers itself." }),
     ),
   }),
   output: Schema.Struct({ name: Schema.String, authorizationUrl: Schema.String, state: Schema.String }),

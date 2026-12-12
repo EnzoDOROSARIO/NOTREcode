@@ -534,7 +534,7 @@ const registerContributions = <R>(options: {
   }) => Promise<IslandModule<unknown, R | IslandParams>>
   /**
    * Lends the page's own modules to a prebuilt island (`@maocode/web-plugin/shared-modules`): resolves once
-   * `globalThis.__maocodeWebApi` answers them. Absent, a prebuilt island is refused, naming the update.
+   * `globalThis.__notrecodeWebApi` answers them. Absent, a prebuilt island is refused, naming the update.
    */
   readonly lend?: () => Promise<void>
   /** Effect UI's namespaces; absent on a page without them. */

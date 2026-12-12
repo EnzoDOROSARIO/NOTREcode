@@ -40,7 +40,7 @@ export const memoryLedger: Check = {
     Effect.gen(function* () {
       const path = yield* Path.Path
       const node = (yield* Host).execPath
-      const directory = yield* Commands.tempDirectory('maocode-verify-memory-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-memory-')
       const dist = path.join(directory, 'dist')
       const built = yield* Commands.run({
         command: node,

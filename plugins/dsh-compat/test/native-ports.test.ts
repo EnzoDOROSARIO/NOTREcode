@@ -67,7 +67,7 @@ describe('native DSH ports beside their dsh-compat imports', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-ports-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-ports-' })
       yield* Effect.gen(function* () {
         const standIns = ported.map(compatStandIn)
         const kernel = yield* makeKernel([

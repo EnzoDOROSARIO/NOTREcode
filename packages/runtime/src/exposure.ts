@@ -426,7 +426,7 @@ export const adminOperations: ReadonlyArray<string> = [
   'accounts.importFrom',
   // Local executable paths and opt-in public registry requests belong to the installation owner.
   'harness.versions',
-  // Fetching the maocode checkout's remote and fast-forwarding the checkout the server runs from (Update maocode): the
+  // Fetching the NOTREcode checkout's remote and fast-forwarding the checkout the server runs from (Update NOTREcode): the
   // owner's decision, like replacing a CLI; the update itself still needs `confirm: true`.
   'installation.fetchUpdates',
   'installation.update',
@@ -879,9 +879,9 @@ export const uiOperations: ReadonlyArray<string> = [
   'models.routes',
   // What this installation is: a full client names it, a `@default`-only token does not.
   'installation.info',
-  // The status bar's `Update · N` and the Update maocode panel: how far the checkout is behind, as last fetched (a read).
+  // The status bar's `Update · N` and the Update NOTREcode panel: how far the checkout is behind, as last fetched (a read).
   'installation.updates',
-  // Which maocode this is (Settings › General's About): the version and the commit a bug report names.
+  // Which notrecode this is (Settings › General's About): the version and the commit a bug report names.
   'installation.version',
   'tools.list',
   'tools.search',

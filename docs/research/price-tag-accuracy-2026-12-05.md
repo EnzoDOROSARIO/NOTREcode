@@ -6,7 +6,7 @@ auto-compaction the next turn would trigger. Bar: **p90 error ≤ ~25 % across p
 
 **Verdict: dropped.** `plugins/price-tag` was deleted the same day, along with its composer chip and Send hold. On API-key providers the quote meets the bar once a thread has one turn
 recorded (DeepSeek Flash: median 2 %, p90 15 % on the turn cost). It cannot on subscriptions (Claude Code, Codex),
-whose prompt and cache state maocode never sees, nor on a thread's first turn, whose length nobody knows. See
+whose prompt and cache state notrecode never sees, nor on a thread's first turn, whose length nobody knows. See
 [Verdict](#verdict).
 
 ## 1. What each provider documents
@@ -112,11 +112,11 @@ Findings:
 $0.0048 notional): 2 uncached + **11,852 cache read + 22,908 cache write (1 h)** + 224 output (221 thinking), for a
 15-token prompt.
 
-1. What maocode sees of that turn is the 15-token message: the Claude Code system prompt and tools (34,760 tokens
+1. What notrecode sees of that turn is the 15-token message: the Claude Code system prompt and tools (34,760 tokens
    here) are the CLI's. The quote is off by ~100 %.
 2. Even told the prompt size and the 1 h lifetime, the first call of a fresh session read a third of its prompt from a
    cache **another session of the same account** wrote. Pricing it all as a write overshoots by 47 %, all as a read
-   undershoots by 93 %. Which part is warm depends on every other session on the account, which maocode cannot see.
+   undershoots by 93 %. Which part is warm depends on every other session on the account, which notrecode cannot see.
 3. The real price is a quota share, which `usage.quote` calibrates on the window's own percent per recorded token:
    it inherits both errors.
 

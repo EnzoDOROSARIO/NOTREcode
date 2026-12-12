@@ -79,7 +79,7 @@ export const checkIsolatedGrants = (options: {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-conformance-' })
+      const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-conformance-' })
       const shims = path.join(work, 'installed')
       yield* fs.makeDirectory(shims, { recursive: true })
       const root = path.relative(shims, yield* fs.realPath(options.target.directory))
@@ -95,7 +95,8 @@ export const checkIsolatedGrants = (options: {
       })
       const outcome = yield* Effect.exit(host.reload)
       const findings: Array<Finding> = []
-      const fix = 'Request every capability the plugin uses in capabilities.access of maocode.plugin.json, and make its imports resolve from its own directory.'
+      const fix =
+        'Request every capability the plugin uses in capabilities.access of notrecode.plugin.json, and make its imports resolve from its own directory.'
       if (Exit.isFailure(outcome)) {
         findings.push({ severity: 'error', message: 'the plugin host failed to load it', fix })
         return Results.of('isolated-grants', findings)

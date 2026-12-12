@@ -81,7 +81,7 @@ Gap left: the owner editing a token's or a device's profile (`participants.setFo
 ## Outside opinions (ask-rephrased)
 
 1. This helper runs at subagent depth 1 of 1 and cannot start agents, so the two-provider round could not run. Round 1
-   (neutral need, no default) went to the maocode lead (`session-bec16f09…`, correlation `r38-14-surfaces-round1`) at
+   (neutral need, no default) went to the NOTREcode lead (`session-bec16f09…`, correlation `r38-14-surfaces-round1`) at
    12:20; round 2 with both defaults at 12:55. No answer had arrived when this round closed (13:15): the decisions above
    rest on the references alone, and an answer that arrives later is for the lead to fold in.
 

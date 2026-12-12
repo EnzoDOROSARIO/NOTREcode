@@ -9,7 +9,7 @@ import { isAlive, platform, pythonSpawnTimeout } from './python.ts'
 const scriptWithSuffix = Effect.fn('script copy')(function* (suffix: string) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const target = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-interop-' }), 'text_plugin.py')
+  const target = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-interop-' }), 'text_plugin.py')
   const source = yield* fs.readFileString((yield* pythonPaths).textPluginScript)
   yield* fs.writeFileString(target, source.replace('SUFFIX = ""', `SUFFIX = "${suffix}"`))
   return target

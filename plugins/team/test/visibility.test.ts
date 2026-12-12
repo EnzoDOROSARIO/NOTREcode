@@ -108,7 +108,7 @@ describe('team visibility issues members shares', () => {
     'a steerable thread shares read, queue and steer with the teammate, a team thread only read, and private revokes both',
     () =>
       Effect.gen(function* () {
-        const world = yield* installations('maocode-team-shares-')
+        const world = yield* installations('notrecode-team-shares-')
         const shared = yield* world.a.kernel.invoke(threadsCreate, { title: 'Team plan', project: world.project }).pipe(as(world.owner))
         const steered = yield* world.a.kernel.invoke(threadsCreate, { title: 'Steerable plan', project: world.project }).pipe(as(world.owner))
 

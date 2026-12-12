@@ -24,7 +24,7 @@ pnpm run eval -- --model myproxy/qwen3-coder --base-url https://llm.example.com/
 | `--modes a,b`             | `tools,codemode`          | Which tool modes to compare (`both` is not benchmarked yet).                                                                            |
 | `--tasks a,b`             | all                       | Task ids (below).                                                                                                                       |
 | `--key-env NAME`          | `<PREFIX>_API_KEY`        | Environment variable with the API key, used as `secret:NAME` by the models plugin. Missing key: the run stops before calling the model. |
-| `--base-url URL`          | —                         | OpenAI-compatible base URL for a provider maocode does not know.                                                                        |
+| `--base-url URL`          | —                         | OpenAI-compatible base URL for a provider notrecode does not know.                                                                      |
 | `--price in,out[,cached]` | provider catalog          | Dollars per million tokens, for the cost column when `@maocode/models` has no price for the model (it prices both DeepSeek direct ids). |
 | `--repeat N`              | 1                         | Attempts per task and mode; the summary shows mean (min–max).                                                                           |
 | `--max-steps N`           | 30                        | Agent `maxSteps` per task.                                                                                                              |

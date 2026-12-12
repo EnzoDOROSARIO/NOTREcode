@@ -465,13 +465,13 @@ const codemodeEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 /**
- * The searchable archive of Claude Code, Codex, opencode, pi and DSH sessions plus maocode threads. Imported only when
+ * The searchable archive of Claude Code, Codex, opencode, pi and DSH sessions plus notrecode threads. Imported only when
  * enabled; other tools' directories are read only once the user enables their source (the onboarding step).
  */
 const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'sessions',
-    description: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and maocode threads (sessions.*), local only.',
+    description: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads (sessions.*), local only.',
     enabledByDefault: options.enabled.has('sessions'),
     config: SessionsSettings,
     manifest: {
@@ -497,7 +497,7 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
         {
           id: 'import-recent',
           title: 'Import your most recent sessions',
-          hint: 'Index the enabled sources and import the three most recent sessions as maocode threads, to pick up where you left off.',
+          hint: 'Index the enabled sources and import the three most recent sessions as notrecode threads, to pick up where you left off.',
           check: { operation: 'sessions.sources', path: 'importedExternal' },
           action: { operation: 'sessions.importRecent', input: { limit: 3 }, label: 'Import 3 sessions' },
           command: 'notre sessions index && notre sessions import <id>',
@@ -535,7 +535,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           // accounts a DSH user already signed in come over on the same CLI homes, with no second sign-in.
           id: 'import-dsh',
           title: 'Bring your accounts over from DSH',
-          hint: 'Each DSH account becomes a maocode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.',
+          hint: 'Each DSH account becomes a notrecode account on the same official CLI home or secret: nothing is copied and nothing signs in again. No DSH on this machine? Skip this step.',
           // Done when the preview has no account left to attach: an imported row reads as held, not as one to import.
           check: { operation: 'accounts.importFrom', input: { source: 'dsh' }, path: 'counts.home', anyOf: [0] },
           action: { operation: 'accounts.importFrom', input: { source: 'dsh', apply: true }, label: 'Import from DSH' },
@@ -549,7 +549,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
           title: 'Use the CLI logins already on this machine',
           // One hint for both states: it may not claim a profile exists before the check looked, and on a machine with
           // none it says what to do instead.
-          hint: 'Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: maocode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.',
+          hint: 'Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account: notrecode runs the official CLI on its own profile and never reads its tokens. If none is listed, sign in to one of those CLIs, then check again.',
           // Done once any detected login has an account: `adopted` counts them, so the second login adopted counts too.
           check: { operation: 'accounts.detect', path: 'adopted' },
           action: { operation: 'accounts.adopt', input: {}, label: 'Adopt logins' },
@@ -624,7 +624,7 @@ const AgentRuntimesConfig = Schema.Struct({
   }),
   mcpGateway: Schema.Boolean.annotate({
     description:
-      "Hand each Claude Code, Codex and OpenCode turn on this machine maocode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
+      "Hand each Claude Code, Codex and OpenCode turn on this machine notrecode's own MCP server (`notre mcp serve`): the exposed operations and the configured MCP servers' tools. Default true.",
     default: true,
   }).pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   globalInstructions: Schema.Boolean.annotate({

@@ -5,7 +5,7 @@ import { type CliResult, recordOutput, runCliIn, scratch } from './harness.ts'
 
 /** A plugin source the CLI installs: `greet.say`, a config Schema and one onboarding step. */
 const greeterFiles = {
-  'maocode.plugin.json': JSON.stringify({
+  'notrecode.plugin.json': JSON.stringify({
     id: 'greeter',
     name: 'Greeter',
     description: 'Greets people.',

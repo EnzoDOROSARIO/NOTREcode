@@ -128,7 +128,7 @@ describe('host-monitor', () => {
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 
-  it.live('reads this machine and names the process running the kernel as the maocode server', () =>
+  it.live('reads this machine and names the process running the kernel as the NOTREcode server', () =>
     Effect.gen(function* () {
       const kernel = yield* boot()
       const first = yield* kernel.invoke(hostMetrics, {})
@@ -137,10 +137,10 @@ describe('host-monitor', () => {
       assert.isNotNull(first.memory)
       assert.isNotNull(first.load)
       assert.strictEqual(second.history.length, 2)
-      assert.isTrue(second.maocode.some(usage => usage.owner.kind === 'server'))
-      const listed = yield* kernel.invoke(hostProcesses, { scope: 'maocode' })
+      assert.isTrue(second.notrecode.some(usage => usage.owner.kind === 'server'))
+      const listed = yield* kernel.invoke(hostProcesses, { scope: 'notrecode' })
       const self = listed.processes.find(row => row.pid === selfPid)
-      assert.deepStrictEqual(self?.owner, { kind: 'server', label: 'maocode server', thread: null })
+      assert.deepStrictEqual(self?.owner, { kind: 'server', label: 'NOTREcode server', thread: null })
       assert.isFalse(self?.killable)
       assert.isTrue(listed.processes.every(row => row.owner !== null))
       const all = yield* kernel.invoke(hostProcesses, { sort: 'memory', limit: 3 })
@@ -179,7 +179,7 @@ describe('host-monitor', () => {
       const kernel = yield* boot([federationStandIn(calls)])
       const host = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/emi'
       const metrics = yield* kernel.invoke(hostMetrics, { host })
-      const processes = yield* kernel.invoke(hostProcesses, { host, scope: 'maocode' })
+      const processes = yield* kernel.invoke(hostProcesses, { host, scope: 'notrecode' })
       assert.isAbove(metrics.host.cores, 0)
       assert.isTrue(processes.processes.length > 0)
       assert.deepStrictEqual(yield* Ref.get(calls), [`peers.host.metrics ${host}`, `peers.host.processes ${host}`])

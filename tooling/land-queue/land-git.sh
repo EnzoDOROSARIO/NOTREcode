@@ -75,7 +75,7 @@ BASE=${LAND_BASE:-origin/main}  # what test-select reads the stack against; a re
 SYSTEM_ALWAYS="apps/cli/test/bundle-pty.system.test.ts apps/cli/test/bundle-smoke.system.test.ts"
 # Known reds: failing unit test ids at main's tip, so a refusal says "already red on main" or "new". Line 1 is
 # `main <sha> <time>`, then `checked <file>` (run on that main; `checked *`: the whole unit project ran on it) and
-# `red <file> > <test>`. land-remote.sh copies it to the Mac as maocode-threads/known-reds.txt.
+# `red <file> > <test>`. land-remote.sh copies it to the Mac as notrecode-threads/known-reds.txt.
 KR=$LANDER_KNOWN_REDS; MW=$LANDER_MAIN_WT
 # Only `<file>.test.ts[ > <test>]` counts as an id (2026-12-06, previous version: land-git.sh.bak-oom): a verdict's
 # "first new" named a stray log line (`[22:11:06.350] ERROR (#1): …`) when vitest died without a FAIL line.
@@ -147,7 +147,7 @@ kr_reds() { sed -n 's/^red //p' "$KR" 2>/dev/null | while IFS= read -r id; do if
 
 # Flakes: a test that failed in a gate and passed when rerun alone. It does not refuse the landing, but it is written down
 # (`<date> <time> line=<branches> <file> > <test>`) so it is fixed or quarantined the same day, never passed silently.
-# land-remote.sh copies it to the Mac as maocode-threads/flakes.txt.
+# land-remote.sh copies it to the Mac as notrecode-threads/flakes.txt.
 FLAKES=$LANDER_FLAKES
 # The 3-minute gate (owner, 2026-12-06: "CI or local project checks before landing shouldn't take more than 3 minutes").
 # Unit tests = test-select over the stack's diff against origin/main (Vitest's dependency map) plus the tree guards it

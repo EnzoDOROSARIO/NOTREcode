@@ -1,6 +1,6 @@
 # @maocode/compute-docker
 
-Compute provider `docker` for [@maocode/compute](../compute/README.md): a container `maocode-compute-<id>` per machine
+Compute provider `docker` for [@maocode/compute](../compute/README.md): a container `notrecode-compute-<id>` per machine
 on the local daemon (Docker, OrbStack), running the fleet worker.
 
 1. docker runs by **absolute path** (`dockerPath`); without it or an image the provider is listed as not configured.

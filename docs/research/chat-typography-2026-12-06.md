@@ -1,6 +1,6 @@
 # Chat reply typography against DSH (r49, 2026-12-06)
 
-Owner: chat text in maocode "looks a bit weird" next to the DSH GUI. The DSH GUI needs a login, so the reference values
+Owner: chat text in NOTREcode "looks a bit weird" next to the DSH GUI. The DSH GUI needs a login, so the reference values
 come from DSH's own CSS: the installed client packages under the harness checkout (`dsh-client-ui-chat`
 `AssistantMarkdown.module.css`, the built `dsh-web-frontend` stylesheet's `._markdown_*` rules, `dsh-client-ui-theme`
 `--dsw-font-markdown-*` tokens) and the owner's overrides in `~/dev/dshfiles` (`plugins/@dshfiles/chat/src/native/chat/
@@ -10,10 +10,10 @@ Round-1 seat answers (neutral prompt): [r49-seat-answers-2026-12-06.md](r49-seat
 
 ## Measured (same reply, 1280 × 800, computed styles in Chromium)
 
-maocode before and after are `getComputedStyle` on the running app (scratch instance, scripted reply); DSH is the value its
+notrecode before and after are `getComputedStyle` on the running app (scratch instance, scripted reply); DSH is the value its
 CSS resolves to at the default 14 px content size.
 
-| Element                       | maocode main                        | DSH + dshfiles                                       | maocode after                            |
+| Element                       | notrecode main                      | DSH + dshfiles                                       | notrecode after                          |
 | ----------------------------- | ----------------------------------- | ---------------------------------------------------- | ---------------------------------------- |
 | Body font                     | Geist 14 px / 22.4 px (1.6)         | Geist 14 px / 1.62 (22.7 px)                         | unchanged (0.3 px apart)                 |
 | Body on a phone               | 14 px                               | 15 px (`--dshx-density-text-prose`)                  | 15 px (`max(web.fontSize, 15px)`)        |

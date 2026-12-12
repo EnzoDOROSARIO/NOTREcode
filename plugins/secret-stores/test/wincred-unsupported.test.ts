@@ -10,7 +10,7 @@ import { wincredBackend } from '../src/wincred.ts'
 /** A value no error or output may contain: the test's stand-in for a pasted API key. */
 const sentinel = 'sk-wincred-never-stored-41d9'
 
-/** Every platform maocode runs on: the wincred row's answer must not depend on which one asks. */
+/** Every platform notrecode runs on: the wincred row's answer must not depend on which one asks. */
 const platforms = ['darwin', 'linux', 'win32'] as const
 
 interface Session {
@@ -25,7 +25,7 @@ interface Session {
 const inSession = <A, E>(options: { readonly platform: string; readonly writeTo?: string }, use: (session: Session) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-wincred-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-wincred-' })
     const file = yield* fileBackend({ home })
     const kernel = yield* makeKernel([secretStoresPlugin({ home, platform: options.platform, backends: [wincredBackend, file], writeTo: options.writeTo })])
     return yield* use({ home, kernel })

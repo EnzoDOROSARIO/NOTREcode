@@ -22,14 +22,14 @@
     "@maocode/events-bus": "workspace:*",
     "@maocode/storage-sqlite": "workspace:*"
   },
-  "maocode": {
+  "notrecode": {
     "id": "acp",
     "cli": [
       {
         "path": [
           "acp"
         ],
-        "summary": "Serve maocode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command \"notre\", args [\"acp\"]).",
+        "summary": "Serve notrecode as an Agent Client Protocol agent on stdin/stdout (Zed, Cursor, Goose: command \"notre\", args [\"acp\"]).",
         "module": "./cli/acp",
         "export": "serve",
         "operations": [

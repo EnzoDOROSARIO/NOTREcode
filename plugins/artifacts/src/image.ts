@@ -9,7 +9,7 @@ class ImageLibraryUnavailable extends Schema.TaggedError<ImageLibraryUnavailable
 const unavailable = (cause: unknown) =>
   new ImageLibraryUnavailable({
     detail: String(cause),
-    hint: 'run maocode where the sharp image library installs (macOS, Linux), or send a PNG, JPEG, GIF or WebP it can decode',
+    hint: 'run notrecode where the sharp image library installs (macOS, Linux), or send a PNG, JPEG, GIF or WebP it can decode',
   })
 
 /**

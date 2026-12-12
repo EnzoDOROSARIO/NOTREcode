@@ -1,15 +1,15 @@
-# Landing queue operations: moving `landq.sh` into maocode, step 1
+# Landing queue operations: moving `landq.sh` into NOTREcode, step 1
 
 Question: the lead's landing queue lives only in shell scripts (`lead-tools/land-queue.txt`, `landq/ledger.tsv`,
 `landq.sh`, `qadd.sh`). The owner approved moving the lead's landing scripts into plugins, step 1: make it visible and
-drivable inside maocode. What does maocode already have, what is missing, and which system should grow?
+drivable inside notrecode. What does notrecode already have, what is missing, and which system should grow?
 
 ## What exists
 
-1. **`plugins/integration-queue`** is maocode's landing queue: `integrations.enqueue | list | cancel | retry | move |
+1. **`plugins/integration-queue`** is notrecode's landing queue: `integrations.enqueue | list | cancel | retry | move |
    watch`, a SQLite-backed store, a per-target claim, batches stacked on a scratch bookmark, the project checks as a
    gate, and a **Landing queue** web panel / TUI screen. It lands _thread workspaces_ into a project's base; its entries
-   are threads, its files are maocode's own. Off by default (`plugins.builtin.integration-queue.enabled`).
+   are threads, its files are notrecode's own. Off by default (`plugins.builtin.integration-queue.enabled`).
 2. **`workstream.board`** already carries a per-row `queue` field (`{ position, status }`), filled today from
    `integrations.list` for a built row's threads (`plugins/workstream/src/plugin.ts`, `plugins/workstream/src/board.ts`).
    It is the contract a person reads on the Work panel, not a second queue.
@@ -23,7 +23,7 @@ drivable inside maocode. What does maocode already have, what is missing, and wh
 
 ## The gap
 
-The queue a person actually waits on is the fleet's, and maocode cannot see it: `landq.sh status --json` has to be run
+The queue a person actually waits on is the fleet's, and notrecode cannot see it: `landq.sh status --json` has to be run
 by hand on the queue host, its result has no schema, the ledger's verdicts (gate time, first red, lane, lander) are only
 readable by `landq.sh stats`, and `workstream.board`'s `queue` field shows nothing for a row whose thread was landed
 through the fleet. The two systems do not disagree yet, but nothing keeps them consistent either: the queue's file format
@@ -32,7 +32,7 @@ and its lock are unverified knowledge outside the repository.
 ## The pick
 
 Extend **`plugins/integration-queue`**; do not add a second queue plugin. The two queues remain different objects — one
-lands thread workspaces in maocode's own storage and the other is a plain file the shell consumer drains — so the
+lands thread workspaces in NOTREcode's own storage and the other is a plain file the shell consumer drains — so the
 extension is a _source_ inside the one landing-queue plugin, not a second install, panel family or rendering.
 
 1. **Slice 1 (this change, read side, off by default).** A `fleet: { queue, ledger, qadd?, repo? }` option (absolute
@@ -58,7 +58,7 @@ extension is a _source_ inside the one landing-queue plugin, not a second instal
    panel, `docs/research/panels-b14-2026-12-06.md`)_: what runs now at the top with its worker, then the line in pop
    order; a failed entry keeps its reason.
 2. **Mergify / Graphite** _(recall)_: a verdict chip per row and the first red as the reason, not the full log.
-3. **maocode's own Landing queue panel**: one shared list/row/section vocabulary (`panelClasses`, `PanelParts`), so the
+3. **notrecode's own Landing queue panel**: one shared list/row/section vocabulary (`panelClasses`, `PanelParts`), so the
    fleet view reads as the same product. Two panels of it keep their own folds (plugin rule 7).
 
 ## Verification

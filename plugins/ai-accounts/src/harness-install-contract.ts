@@ -5,7 +5,7 @@ import { VersionProvider } from './version-contract.ts'
 export type InstallRuntime = typeof VersionProvider.Type
 
 /**
- * The step maocode runs, and the vendor page that documents it: an install command a person can check before approving
+ * The step notrecode runs, and the vendor page that documents it: an install command a person can check before approving
  * it. `npm`, `uv` and `pipx` are package managers whose argv is exact; `script` is the vendor's own one-liner, which a
  * shell runs — that is the only case `pipesScript` is true for.
  */
@@ -25,7 +25,7 @@ export type HarnessInstallCommand = typeof HarnessInstallCommand.Type
 /**
  * What installing one harness CLI on this machine would do. `missing` is the only state `harness.install` acts on;
  * `installed` already answers, and `manual` names the command a person runs instead because this OS has no step
- * maocode drives. Signing in is always the CLI's own: maocode never reads the token that writes.
+ * notrecode drives. Signing in is always the CLI's own: notrecode never reads the token that writes.
  */
 export const HarnessInstallTarget = Schema.Struct({
   runtime: VersionProvider,
@@ -33,20 +33,20 @@ export const HarnessInstallTarget = Schema.Struct({
   state: Schema.Literals(['missing', 'installed', 'manual']),
   /** Where the executable already is, when it is installed. */
   resolvedPath: Schema.NullOr(Schema.String),
-  /** The official step for this OS, or `null` when this OS has none maocode runs. */
+  /** The official step for this OS, or `null` when this OS has none notrecode runs. */
   command: Schema.NullOr(HarnessInstallCommand),
   /** What running it changes on this machine, and what it does not. */
   effects: Schema.String,
-  /** How to undo it, or that maocode will not. */
+  /** How to undo it, or that notrecode will not. */
   rollback: Schema.String,
-  /** The CLI's own sign-in, run by the person afterwards: never a token maocode reads or stores. */
+  /** The CLI's own sign-in, run by the person afterwards: never a token notrecode reads or stores. */
   signIn: Schema.Struct({
     argv: Schema.Array(Schema.String),
     note: Schema.String,
   }),
   /** The immutable decision: recomputed before the side effect, and any change means a new approval. */
   fingerprint: Schema.String,
-  /** One actionable sentence: the exact step, or why maocode refuses. */
+  /** One actionable sentence: the exact step, or why notrecode refuses. */
   hint: Schema.String,
 })
 export type HarnessInstallTarget = typeof HarnessInstallTarget.Type
@@ -109,7 +109,7 @@ export const harnessInstall = defineOperation({
   id: 'harness.install',
   kind: 'mutation',
   description:
-    'Install one missing harness CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and maocode never reads the token it writes. Runs only when the user asked.',
+    'Install one missing harness CLI through its official installer, after the person approved the exact command: it needs the planId `harness.installPlan` printed and confirm:true, recomputes that plan and refuses when the machine changed since. The installer runs with no credential of this installation in its environment, and once it exits 0 the CLI is started to prove it answers; the CLI’s own sign-in is the next step, and notrecode never reads the token it writes. Runs only when the user asked.',
   input: Schema.Struct({
     runtime: VersionProvider.annotate({ description: 'The CLI to install, as the plan named it.' }),
     planId: Schema.String.annotate({ description: 'The planId `harness.installPlan` printed for the command the person approved.' }),

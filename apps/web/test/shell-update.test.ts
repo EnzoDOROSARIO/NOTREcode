@@ -28,7 +28,7 @@ import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadLis
  * the real ones; only the thread panels' first read of the kernel (`LoadContext`) is left out.
  */
 
-const layoutKey = 'maocode.layout.shell-update-test'
+const layoutKey = 'notrecode.layout.shell-update-test'
 const store = Layer.succeed(LayoutStore, browserStore({ key: layoutKey, storage: globalThis.localStorage }))
 
 const registry = createRegistry<ShellBodyRequirements>()

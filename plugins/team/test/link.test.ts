@@ -65,7 +65,7 @@ describe('joining a team by link', () => {
     'an open team takes a link holder in with no code, and the joiner verifies the roster itself',
     () =>
       Effect.gen(function* () {
-        const { a, b, open, owner, bob } = yield* installations('maocode-team-link-open-')
+        const { a, b, open, owner, bob } = yield* installations('notrecode-team-link-open-')
 
         const created = yield* a.kernel.invoke(teamCreate, { project: open, name: 'Acme open', joinPolicy: 'open' }).pipe(as(owner))
         const linked = yield* a.kernel.invoke(teamLink, { team: created.roster.team }).pipe(as(owner))
@@ -93,7 +93,7 @@ describe('joining a team by link', () => {
     'an invite-only team refuses a link holder and names the command that mints a code',
     () =>
       Effect.gen(function* () {
-        const { a, b, invited, owner, bob } = yield* installations('maocode-team-link-invite-')
+        const { a, b, invited, owner, bob } = yield* installations('notrecode-team-link-invite-')
 
         const created = yield* a.kernel.invoke(teamCreate, { project: invited }).pipe(as(owner))
         const linked = yield* a.kernel.invoke(teamLink, { team: created.roster.team }).pipe(as(owner))
@@ -113,7 +113,7 @@ describe('joining a team by link', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-link-invalid-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-link-invalid-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
         const alice = yield* a.participant('alice')
 

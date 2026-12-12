@@ -24,12 +24,12 @@ const metrics: HostMetrics = {
     load1: 3,
     receivedPerSecond: index === 0 ? null : 1024 ** 2,
     sentPerSecond: index === 0 ? null : 200 * 1024,
-    maocodeCpuPercent: 9,
-    maocodeMemoryBytes: 1.6 * gib,
+    notrecodeCpuPercent: 9,
+    notrecodeMemoryBytes: 1.6 * gib,
   })),
-  maocode: [
+  notrecode: [
     { owner: { kind: 'harness', label: 'claude', thread: null }, processes: 3, cpuPercent: 61.2, memoryBytes: 0.9 * gib },
-    { owner: { kind: 'server', label: 'maocode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
+    { owner: { kind: 'server', label: 'NOTREcode server', thread: null }, processes: 1, cpuPercent: 12.4, memoryBytes: 0.4 * gib },
     { owner: { kind: 'supervised', label: 'dev', thread: 'th_web' }, processes: 2, cpuPercent: 3.1, memoryBytes: 0.3 * gib },
     { owner: { kind: 'supervised', label: 'Terminal p247', thread: 'th_api' }, processes: 1, cpuPercent: 0.5, memoryBytes: 0.1 * gib },
   ],
@@ -52,10 +52,15 @@ const process = (over: Partial<HostProcess> & Pick<HostProcess, 'pid' | 'name'>)
 })
 
 const claude = process({ pid: 900, name: 'claude', cpuPercent: 58.3, owner: { kind: 'harness', label: 'claude', thread: null }, killable: true })
-const server = process({ pid: 812, name: 'notre serve :7340', command: 'notre serve :7340', owner: { kind: 'server', label: 'maocode server', thread: null } })
+const server = process({
+  pid: 812,
+  name: 'notre serve :7340',
+  command: 'notre serve :7340',
+  owner: { kind: 'server', label: 'NOTREcode server', thread: null },
+})
 const zed = process({ pid: 501, name: 'zed', cpuPercent: 4.2 })
 
-const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'maocode' })
+const loaded = HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'notrecode' })
 
 const studio = 'notre://z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK/host/studio'
 const targets: ReadonlyArray<HostTarget> = [
@@ -68,7 +73,7 @@ const targets: ReadonlyArray<HostTarget> = [
     connected: true,
     freeDiskBytes: 200 * gib,
     freeMemoryBytes: 24 * gib,
-    reason: 'a fleet worker runs work but boots no maocode, so nothing there answers CPU, load or process readings',
+    reason: 'a fleet worker runs work but boots no notrecode, so nothing there answers CPU, load or process readings',
     hint: 'Pair it to read it here: run `notre pair` on this machine and `notre join <link>` on cachyos.',
   },
 ]
@@ -101,13 +106,13 @@ describe('Host panel', () => {
     assert.strictEqual(HostIsland.component, Host)
   })
 
-  it.effect('scene: five tiles over their history, what maocode causes, and the processes with their owners', () =>
+  it.effect('scene: five tiles over their history, what notrecode causes, and the processes with their owners', () =>
     Effect.gen(function* () {
       const s = yield* opened
       s.expect(Locator.attr('data-host-tile', 'cpu'))
-        .toHaveText('CPU35%maocode 9.0% · 10 cores')
+        .toHaveText('CPU35%notrecode 9.0% · 10 cores')
         .expect(Locator.attr('data-host-tile', 'memory'))
-        .toHaveText('Memory21 GBof 32 GB · maocode 1.6 GB')
+        .toHaveText('Memory21 GBof 32 GB · notrecode 1.6 GB')
         .expect(Locator.attr('data-host-tile', 'load'))
         .toHaveText('Load3.202.80 · 2.10 over 10 cores')
         .expect(Locator.attr('data-host-tile', 'network'))
@@ -116,7 +121,7 @@ describe('Host panel', () => {
         .toExist()
         .expect(inProcess(900, Locator.attr('data-owner-kind', 'harness')))
         .toExist()
-        // Only what maocode owns, and never the server itself, can be ended.
+        // Only what notrecode owns, and never the server itself, can be ended.
         .expect(inProcess(900, Locator.attr('data-process-end', '900')))
         .toExist()
         .expect(inProcess(812, Locator.attr('data-process-end', '812')))
@@ -130,14 +135,14 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* opened
       s.click(Locator.attr('data-host-sort', 'memory'))
-        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'memory', query: '' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'memory', query: '' }))
         .resolve(LoadHost, loaded)
         .click(Locator.attr('data-host-scope', 'all'))
         .expectExact(LoadHost.make({ host: null, scope: 'all', sort: 'memory', query: '' }))
         .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude, server, zed], matched: 3, scope: 'all' }))
         .click(Locator.attr('data-owner-row', 'dev'))
-        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'memory', query: 'dev' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'maocode' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'memory', query: 'dev' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [], matched: 0, scope: 'notrecode' }))
         .expect(Locator.attr('data-host-empty', ''))
         .toHaveText('No process matches “dev”')
     }),
@@ -146,7 +151,7 @@ describe('Host panel', () => {
   it.effect('scene: opens on the setting’s scope and leads with what each thread costs; a thread row filters the table to it', () =>
     Effect.gen(function* () {
       const s = yield* opened
-      s.expect(Locator.attr('data-host-scope', 'maocode'))
+      s.expect(Locator.attr('data-host-scope', 'notrecode'))
         .toHaveAttribute('aria-pressed', 'true')
         .expect(Locator.attr('data-thread-row', 'th_api'))
         .toHaveText(/Fix the flaky land queue4\.9%1\.1 GB4/)
@@ -154,8 +159,8 @@ describe('Host panel', () => {
         .expect(Locator.attr('data-thread-row', 'th_web'))
         .toHaveText(/th_web/)
         .click(Locator.attr('data-thread-row', 'th_api'))
-        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'cpu', query: 'th_api' }))
-        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'maocode' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: 'th_api' }))
+        .resolve(LoadHost, HostMessage.Loaded({ metrics, processes: [claude], matched: 1, scope: 'notrecode' }))
     }),
   )
 
@@ -201,13 +206,13 @@ describe('Host panel', () => {
     Effect.gen(function* () {
       const s = yield* withTargets
       s.childEmit(SelectField, 'host', SelectFieldEvents.Changed({ value: studio }))
-        .expectExact(hostUrl.save({ host: studio }, 'push'), LoadHost.make({ host: studio, scope: 'maocode', sort: 'cpu', query: '' }))
+        .expectExact(hostUrl.save({ host: studio }, 'push'), LoadHost.make({ host: studio, scope: 'notrecode', sort: 'cpu', query: '' }))
         .resolve(hostUrl.writing, undefined)
         .resolve(LoadHost, HostMessage.Failed({ message: 'did not answer: PeerUnreachable' }))
         .expect(Locator.attr('id', 'host-error'))
         .toHaveText(/studio is not reachable: did not answer: PeerUnreachable.*notre peers list.*Retry/u)
         .click(HtmlLocator.role('button', { name: 'Retry' }))
-        .expectExact(LoadHost.make({ host: studio, scope: 'maocode', sort: 'cpu', query: '' }))
+        .expectExact(LoadHost.make({ host: studio, scope: 'notrecode', sort: 'cpu', query: '' }))
         .resolve(LoadHost, loaded)
         .expect(Locator.attr('data-host-tile', 'cpu'))
         .toExist()
@@ -242,7 +247,7 @@ describe('Host panel', () => {
         .click(Locator.attr('data-end-confirm-button', ''))
         .expectExact(EndProcess.make({ pid: 900 }))
         .resolve(EndProcess, HostMessage.Ended({ pid: 900, name: 'claude' }))
-        .expectExact(LoadHost.make({ host: null, scope: 'maocode', sort: 'cpu', query: '' }))
+        .expectExact(LoadHost.make({ host: null, scope: 'notrecode', sort: 'cpu', query: '' }))
         .expect(Locator.attr('id', 'host-notice'))
         .toHaveText('Ended claude (900).')
         .resolve(LoadHost, loaded)

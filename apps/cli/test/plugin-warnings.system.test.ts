@@ -35,7 +35,7 @@ describe('a plugin file that throws on import', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugin-warning-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plugin-warning-' })
           const home = path.join(scratch, 'home')
           const work = path.join(scratch, 'project')
           yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })

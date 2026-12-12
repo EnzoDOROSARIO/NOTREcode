@@ -1,6 +1,6 @@
 # Which Mistral bucket a live Vibe turn bills
 
-Mistral bills one organization out of two monthly buckets, and maocode can burn either one depending on which
+Mistral bills one organization out of two monthly buckets, and notrecode can burn either one depending on which
 credential a `vibe` turn resolves. The 2026-11-27 Mistral quota research left the answer **inferred from a documented credential precedence, not measured on a turn**: one consented
 Vibe turn plus a second `/v1/billing/budget` read settles it. This directory holds that measurement — what is now
 measured, what is not, and the procedure (§5) that finishes it, whose receipt
@@ -8,7 +8,7 @@ measured, what is not, and the procedure (§5) that finishes it, whose receipt
 
 **Answer so far: a live Vibe turn bills `vibe_budget` (Vibe & Studio), and `api_budget` did not move at all.** Read
 below for what that does and does not cover: the turns measured ran under this harness' own session credential, not
-under the headless `vibe -p` that maocode spawns, so the maocode-spawned half is still the one open item.
+under the headless `vibe -p` that notrecode spawns, so the notrecode-spawned half is still the one open item.
 
 ## 1. The endpoint and the fields
 
@@ -66,13 +66,13 @@ So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 
 
 ## 3. What this does not settle
 
-1. **The maocode-spawned turn.** maocode does not run Vibe as this session does: the `vibe` runtime spawns
+1. **The notrecode-spawned turn.** notrecode does not run Vibe as this session does: the `vibe` runtime spawns
    `vibe -p <prompt> --output streaming` with `VIBE_CLI_OIDC_ENABLED=1` and `MISTRAL_API_KEY` removed
    (`plugins/agent-runtimes/src/protocol-vibe.ts`, `plugins/ai-accounts/src/drivers.ts`). The turns measured here ran
    with an app-server session credential in the environment and the API key still exported, so they prove the
-   _bucket_ answer for a Vibe turn, not the precedence inside maocode's own spawn. The plan's open question — whether a
+   _bucket_ answer for a Vibe turn, not the precedence inside notrecode's own spawn. The plan's open question — whether a
    stored browser sign-in outranks `~/.vibe/.env`'s `MISTRAL_API_KEY`, which is the only credential a headless child
-   would otherwise find — is still open. Wanted: **one consented maocode Vibe turn**:
+   would otherwise find — is still open. Wanted: **one consented notrecode Vibe turn**:
 
    ```sh
    NOTRECODE_HOME=$(mktemp -d) notre setup --yes            # scratch home, never ~/.notrecode
@@ -108,7 +108,7 @@ can show both numbers without any new credential. Two consequences worth keeping
 
 ## 5. The one consented turn: procedure and receipt
 
-The measurement §3.1 asks for is one turn maocode spawns, bracketed by two billing reads. It is **the owner's step**: it
+The measurement §3.1 asks for is one turn notrecode spawns, bracketed by two billing reads. It is **the owner's step**: it
 spends money and needs an already signed-in Vibe profile, so nothing here runs at build time (no sign-in, no model call,
 no poll), and a run without the owner's spend approval is refused by the checker rather than measured.
 
@@ -191,7 +191,7 @@ The live gate is **not** satisfied on this branch, and no synthetic receipt coun
    (§2), so it cannot move in either direction before the 2026-12-01 reset — a turn that did bill it would be refused
    rather than billed. That makes the leading indicator unreadable for the duration: the measurement needs a window where
    API credit is below its limit and a `api`-kind account's key can read both buckets.
-3. **The maocode-spawned half.** The deltas in §2 came from the owner's own session turns, not from
+3. **The notrecode-spawned half.** The deltas in §2 came from the owner's own session turns, not from
    `notre -p … --agent vibe` under `VIBE_CLI_OIDC_ENABLED=1`.
 
 So §3.1 stays open, and the checker is what a future receipt is judged by

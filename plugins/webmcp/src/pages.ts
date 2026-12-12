@@ -314,7 +314,7 @@ export const makePageChannel = () => {
         )
       })
       yield* checked({ tab, caller: caller.session, channel: pageToolsOp.id })
-      return { page: { id: tab.id, title: 'Paired maocode tab', url: tab.origin }, tools }
+      return { page: { id: tab.id, title: 'Paired notrecode tab', url: tab.origin }, tools }
     })
 
   const call = (input: typeof pageCallOp.input.Type) =>
@@ -325,7 +325,7 @@ export const makePageChannel = () => {
       const policy = yield* configOf(tab)
       const declared = yield* approvals
       const target = yield* targetOf({ tool: input.tool, input: input.input ?? {} })
-      const page = { id: tab.id, title: 'Paired maocode tab', url: tab.origin }
+      const page = { id: tab.id, title: 'Paired notrecode tab', url: tab.origin }
       if (input.tool === target.operation && input.tool.startsWith('page.') && !['page.tools', 'page.call'].includes(input.tool)) {
         if (pageReadTools.has(input.tool) && !policy.reads)
           return yield* unavailable('Page reads are off for this tab: set webmcp.reads (plugins.builtin.webmcp.config.reads) and pair again.')

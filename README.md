@@ -82,7 +82,7 @@ remote marketplaces are not tested end to end.
 1. **Dock layout.** Split, tab, float and maximize any panel; layouts and presets are saved per device. Every thread
    tab is a live thread with its own run, timeline and composer.
 2. **Panels from plugins.** Workstreams (plans and asks as a list, a board and a phone feed), the Host panel (CPU,
-   memory and every process with the maocode owner that started it, for this machine and paired ones), Usage,
+   memory and every process with the NOTREcode owner that started it, for this machine and paired ones), Usage,
    Traces, Files, Review, Terminal and more.
 3. **Themes.** Light, dark, high contrast and animated themes, which move only while your system allows motion.
 4. **WebMCP.** An agent drives an open page through the same typed commands a click sends (`notre page call`, the agent
@@ -94,7 +94,7 @@ remote marketplaces are not tested end to end.
 <table>
   <tr>
     <td><img src="docs/assets/readme-workstreams.png" alt="The Workstreams board: items and asks in Queued, In progress and Built columns"></td>
-    <td><img src="docs/assets/readme-hosts.png" alt="The Host panel: CPU, memory, load, disk and network, usage by thread, and processes with their maocode owner"></td>
+    <td><img src="docs/assets/readme-hosts.png" alt="The Host panel: CPU, memory, load, disk and network, usage by thread, and processes with their notrecode owner"></td>
   </tr>
 </table>
 

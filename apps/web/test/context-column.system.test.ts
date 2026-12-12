@@ -25,7 +25,7 @@ const title = 'Add expiring share links'
 const makeProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-context-column-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-context-column-' })
   const project = path.join(root, 'postplan')
   yield* fs.makeDirectory(project, { recursive: true })
   yield* jj({ args: ['git', 'init'], cwd: project })
@@ -41,8 +41,8 @@ const CreatedWorkspace = Schema.Struct({ path: Schema.String })
 
 const door = (page: Page) =>
   Effect.gen(function* () {
-    const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-    const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+    const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+    const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
     assert.isNotNull(server)
     assert.isNotNull(token)
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })

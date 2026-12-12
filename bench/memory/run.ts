@@ -80,7 +80,7 @@ const program = Effect.gen(function* () {
 
   const installed = withHarnesses ? yield* Scenarios.installedHarnesses() : new Map<string, string>()
   const harnessPrefixes = [...installed.keys()].map(name => `${name}.`)
-  const allScenarios: ReadonlyArray<Scenario> = [...Scenarios.maocode, ...(withHarnesses ? Scenarios.harnesses(new Set(installed.keys())) : [])]
+  const allScenarios: ReadonlyArray<Scenario> = [...Scenarios.notrecode, ...(withHarnesses ? Scenarios.harnesses(new Set(installed.keys())) : [])]
   // `--only` takes prefixes, comma-separated so the periodic check can re-measure just the scenarios that regressed.
   const prefixes =
     only === undefined

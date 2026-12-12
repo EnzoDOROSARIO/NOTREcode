@@ -9,7 +9,7 @@ import { DshSession, sessionsDshGet } from '../contracts.ts'
 
 /**
  * A DSH session's meter line under the read-only line (`thread.composer.meter` on a `dsh:` thread): DSH's own turn and
- * step counts, in the shell meter's place and type. maocode's meter counts maocode's runs, and a DSH thread has none; the
+ * step counts, in the shell meter's place and type. notrecode's meter counts notrecode's runs, and a DSH thread has none; the
  * folder is the context card's (`dshContextCard`).
  */
 

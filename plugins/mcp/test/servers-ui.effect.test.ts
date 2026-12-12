@@ -233,7 +233,7 @@ describe('MCP servers on Effect UI', () => {
         .toHaveText('GITHUB_TOKEN needs a secret reference (secret:ALIAS), never the value itself.')
         .type(rowReference(0), 'secret:GITHUB')
         .expect(Locator.attr('data-mcp-runs', ''))
-        .toHaveText('Runs npx -y @modelcontextprotocol/server-filesystem /work on the maocode server')
+        .toHaveText('Runs npx -y @modelcontextprotocol/server-filesystem /work on the NOTREcode server')
         .click(button('Save and connect'))
         .expectExact(
           SaveServer.make({

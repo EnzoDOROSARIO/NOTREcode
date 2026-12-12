@@ -16,7 +16,7 @@ export * from './maintenance-contract.ts'
 /**
  * How a machine holds one harness CLI, from the evidence the inventory already earned. `brew-cellar` and `brew-cask`
  * are two different upgrades, and a Nix store path is a user profile only when a profile directory resolves to it:
- * anything else in the store belongs to a configuration maocode does not rebuild.
+ * anything else in the store belongs to a configuration notrecode does not rebuild.
  */
 type HarnessInstallKind = 'npm' | 'brew-cellar' | 'brew-cask' | 'nix-profile' | 'nix-system' | 'binary' | 'manual'
 
@@ -34,12 +34,12 @@ interface DrivenInstall {
   readonly lockKey: string | null
 }
 
-/** What an update does for one install kind: the step maocode runs, or the step a person runs instead. */
+/** What an update does for one install kind: the step notrecode runs, or the step a person runs instead. */
 interface InstallStep {
   readonly kind: HarnessInstallKind
   /** Present when this installation's own driver runs the step; absent when a person must. */
   readonly driven?: DrivenInstall | undefined
-  /** One actionable sentence: the exact command, or why maocode does not run it and what to do instead. */
+  /** One actionable sentence: the exact command, or why notrecode does not run it and what to do instead. */
   readonly hint: string
 }
 
@@ -182,7 +182,7 @@ export const installStepOf = (
     case 'binary':
       return {
         kind,
-        hint: `This install lives in the CLI's standalone layout, which maocode does not download: run that CLI's own installer again${options.releasePage === undefined ? ' (its step is in the `notre harness versions --json` owner evidence)' : `, whose release page is ${options.releasePage}`}, then re-read.`,
+        hint: `This install lives in the CLI's standalone layout, which notrecode does not download: run that CLI's own installer again${options.releasePage === undefined ? ' (its step is in the `notre harness versions --json` owner evidence)' : `, whose release page is ${options.releasePage}`}, then re-read.`,
       }
     default:
       // npm and an install nobody proved: the plan owns the npm step, and an unproven install keeps its owner evidence.

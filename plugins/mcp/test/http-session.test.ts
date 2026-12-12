@@ -41,7 +41,7 @@ const serving = (kernel: KernelShape) =>
       post: (message: typeof Schema.Json.Type, session: string | undefined) =>
         Effect.promise(() =>
           handler(
-            new Request('http://maocode.local/mcp', {
+            new Request('http://notrecode.local/mcp', {
               method: 'POST',
               headers: session === undefined ? headers : { ...headers, 'mcp-session-id': session },
               body: JSON.stringify(message),
@@ -61,7 +61,7 @@ const initialize = {
   jsonrpc: '2.0' as const,
   id: 1,
   method: 'initialize',
-  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'maocode', version: '0' } },
+  params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'notrecode', version: '0' } },
 }
 
 const initialized = { jsonrpc: '2.0' as const, method: 'notifications/initialized' }

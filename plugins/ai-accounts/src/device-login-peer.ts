@@ -132,7 +132,7 @@ const installationDid = (kernel: KernelShape): Effect.Effect<string, DeviceLogin
     Effect.flatMap(decoded =>
       Option.isSome(decoded)
         ? Effect.succeed(decoded.value.did)
-        : Effect.fail(refused('not-enrolled', 'this installation answered an identity this version cannot read', 'Update maocode, then retry.')),
+        : Effect.fail(refused('not-enrolled', 'this installation answered an identity this version cannot read', 'Update NOTREcode, then retry.')),
     ),
     Effect.mapError(() =>
       refused(
@@ -420,7 +420,7 @@ export const deviceLoginPeerIngress = Effect.fn('accounts device login ingress')
       if (input.provider !== 'codex' && input.provider !== 'copilot')
         return yield* refused(
           'unsupported',
-          `${input.provider} has no device-code sign-in in its official CLI, so maocode does not synthesize one`,
+          `${input.provider} has no device-code sign-in in its official CLI, so notrecode does not synthesize one`,
           `Run \`notre accounts login ${input.account}\` on that machine by hand: the device flow exists only for codex and copilot.`,
         )
       const now = yield* Clock.currentTimeMillis
@@ -619,7 +619,7 @@ const call = Effect.fn('accounts device login peer call')(function* (options: {
         new DeviceLoginRelayFailed({
           resource: options.resource,
           message: 'the target answered a login shape this version cannot read.',
-          hint: 'Update maocode on this installation and on that machine, then read the login again.',
+          hint: 'Update NOTREcode on this installation and on that machine, then read the login again.',
         }),
     ),
   )

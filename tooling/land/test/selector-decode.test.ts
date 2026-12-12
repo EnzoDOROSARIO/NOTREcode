@@ -14,7 +14,7 @@ const tree = (files: Record<string, string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-land-selector-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-land-selector-' })
     for (const [relative, text] of Object.entries(files)) {
       yield* fs.writeFileString(path.join(root, relative), text)
     }

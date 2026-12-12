@@ -51,7 +51,7 @@ const frameSecurityHeaders = {
 const buildCommand = 'node apps/web/src/build.ts'
 
 const buildPage = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>maocode web UI</title></head>
+<html lang="en"><head><meta charset="utf-8"><title>NOTREcode web UI</title></head>
 <body style="font-family: ui-monospace, monospace; max-width: 40rem; margin: 4rem auto; line-height: 1.5">
 <h1>The web UI is not built</h1>
 <p>This checkout serves the UI from <code>apps/web/dist</code>, and that directory is missing.</p>
@@ -182,7 +182,7 @@ const serveFrame = (
 
 /** The served page carries the marker the app reads instead of the Vite dev meta tags. */
 const markServed = (html: string): string => {
-  const meta = '<meta name="maocode-served" content="1">'
+  const meta = '<meta name="notrecode-served" content="1">'
   return html.includes('<head>') ? html.replace('<head>', `<head>${meta}`) : `${meta}${html}`
 }
 

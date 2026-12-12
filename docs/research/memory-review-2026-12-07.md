@@ -17,7 +17,7 @@ plan rows are in [plans/work/memory-hygiene.md](../../plans/work/memory-hygiene.
 
 ## Element by element
 
-| Element                        | Best at it          | maocode before                        | Verdict                                                                                                                         |
+| Element                        | Best at it          | notrecode before                      | Verdict                                                                                                                         |
 | ------------------------------ | ------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Change shown before it happens | GitHub              | Forget deleted after a dialog         | copy: one card per proposal, one row per item, removed and added lines with `−`/`+` on red and green, reason next to the action |
 | Apply one or all               | GitHub batch        | none                                  | adapt: Apply per item, Apply all N and Skip all on the card head (no separate batch step: the card is the batch)                |

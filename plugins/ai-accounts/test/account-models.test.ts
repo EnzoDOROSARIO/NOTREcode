@@ -58,7 +58,7 @@ describe('accounts.models', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-opencode-models-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-opencode-models-' })
       const work = path.join(root, 'work')
       const personal = path.join(root, 'personal')
       yield* Effect.forEach([work, personal], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })
@@ -109,7 +109,7 @@ describe('accounts.models', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-opencode-models-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-opencode-models-' })
       const profile = path.join(root, 'opencode-off')
       yield* fs.makeDirectory(profile, { recursive: true })
       // The configured binary does not exist: a read that starts a process fails with AccountCliFailure instead, which is
@@ -138,7 +138,7 @@ describe('accounts.models', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-opencode-models-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-opencode-models-' })
       const profile = path.join(root, 'work')
       yield* fs.makeDirectory(profile, { recursive: true })
       const cli = yield* opencodeFixture(root, { [profile]: { models: ['opencode-go/zeta-1'] } })
@@ -167,7 +167,7 @@ describe('accounts.models', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-opencode-models-' })
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-opencode-models-' })
       const signedOut = path.join(root, 'signed-out')
       const silent = path.join(root, 'silent')
       yield* Effect.forEach([signedOut, silent], directory => fs.makeDirectory(directory, { recursive: true }), { discard: true })

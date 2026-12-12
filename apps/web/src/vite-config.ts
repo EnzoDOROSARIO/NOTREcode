@@ -64,7 +64,7 @@ const hashedName = /^(?<stem>.+)-[\w-]{8}\.css$/u
  * Runs after YumCSS (`order: 'post'`, later in the plugin list) and rewrites the one page that links the file.
  */
 const stylesheetContentHash = (): Plugin => ({
-  name: 'maocode:stylesheet-content-hash',
+  name: 'notrecode:stylesheet-content-hash',
   apply: 'build',
   generateBundle: {
     order: 'post',
@@ -123,12 +123,12 @@ const chunkFileName = (chunk: { readonly facadeModuleId: string | null }) =>
   viewTables.find(table => chunk.facadeModuleId?.endsWith(table.module) === true)?.fileName ?? 'assets/[name]-[hash].js'
 
 /**
- * Writes `views/manifest.json` (`view-manifest.ts`) and names its build in the page (`<meta name="maocode-build">`): a
+ * Writes `views/manifest.json` (`view-manifest.ts`) and names its build in the page (`<meta name="notrecode-build">`): a
  * page compares the two to learn a new build is served and which of its views it can swap in place. Runs after the
  * stylesheet got its final name, which the page links and the manifest carries.
  */
 const viewManifest = (): Plugin => ({
-  name: 'maocode:view-manifest',
+  name: 'notrecode:view-manifest',
   apply: 'build',
   generateBundle: {
     order: 'post',
@@ -151,13 +151,14 @@ const viewManifest = (): Plugin => ({
       )
       const manifest = await ViewManifests.of({ chunks: [...chunks, ...workers], tables, stylesheet, hash: ViewManifests.contentHash })
       this.emitFile({ type: 'asset', fileName: ViewManifests.path, source: `${JSON.stringify(manifest)}\n` })
-      for (const page of pages) page.source = String(page.source).replace('  </head>', `    <meta name="maocode-build" content="${manifest.build}">\n  </head>`)
+      for (const page of pages)
+        page.source = String(page.source).replace('  </head>', `    <meta name="notrecode-build" content="${manifest.build}">\n  </head>`)
     },
   },
 })
 
 const preloadBootChunks = (): Plugin => ({
-  name: 'maocode:preload-boot-chunks',
+  name: 'notrecode:preload-boot-chunks',
   apply: 'build',
   generateBundle: {
     order: 'post',
@@ -193,7 +194,7 @@ const preloadBootChunks = (): Plugin => ({
  * renderer, hydration, `Canvas` and the server renderer in the page, and `@effect/ui` its `Router`, `Query` and
  * `MessageLog`. Measured with `node apps/web/src/bundle-size.ts` on an M-series Mac, 2026-12-04: initial 361 655 →
  * 312 885 B gz; the same module naming every barrel export measured 362 450, so the list is the fix. A name missing
- * here fails the build with `MISSING_EXPORT` on `maocode:narrow/…`: add it, or import that module by its own path
+ * here fails the build with `MISSING_EXPORT` on `notrecode:narrow/…`: add it, or import that module by its own path
  * (`@effect/ui/html/Markdown`) when only a lazy view needs it.
  */
 const narrowedBarrels = new Map([
@@ -201,14 +202,14 @@ const narrowedBarrels = new Map([
   ['@effect/ui/html', ['BrowserHost', 'Html', 'HtmlCommand', 'HtmlFiles', 'HtmlSubscription']],
 ])
 
-const narrowedPrefix = '\0maocode:narrow/'
+const narrowedPrefix = '\0notrecode:narrow/'
 
 /**
  * Build only: the dev server prebundles the barrels (`optimizeDeps`), and a deep import beside a prebundled copy would
  * load Effect UI twice. Imports from `node_modules` (ui-kit's own) keep the real barrel.
  */
 const narrowEffectUiBarrels = (): Plugin => ({
-  name: 'maocode:narrow-effect-ui-barrels',
+  name: 'notrecode:narrow-effect-ui-barrels',
   apply: 'build',
   enforce: 'pre',
   resolveId(source, importer) {

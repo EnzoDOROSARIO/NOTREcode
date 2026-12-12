@@ -10,7 +10,7 @@ import { minTtlSeconds, maxTtlSeconds } from './settings.ts'
  */
 
 /** The HKDF `info` prefix in `seal.ts`: changing it makes every pending secret unreadable, so it is versioned. */
-export const dropProtocolId = 'maocode-drop-v1'
+export const dropProtocolId = 'notrecode-drop-v1'
 
 /** Text drops are capped at 64 KiB of UTF-8: a note, a password, a snippet, never a file. */
 export const textLimitBytes = 64 * 1024
@@ -172,7 +172,7 @@ export const TargetCandidate = Schema.Struct({
   target: Target,
   label: Schema.String,
   online: Schema.Boolean,
-  /** False when the recipient never registered a key: a secret fails `no-recipient-key` with the hint to open maocode there. */
+  /** False when the recipient never registered a key: a secret fails `no-recipient-key` with the hint to open notrecode there. */
   secretCapable: Schema.Boolean,
 })
 export type TargetCandidate = typeof TargetCandidate.Type
@@ -345,7 +345,7 @@ export const dropKeysGet = defineOperation({
   id: 'drop.keys.get',
   kind: 'query',
   description:
-    'The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). `null` when the recipient never opened maocode with this feature; the hint is to open it once on that device. Read-only.',
+    'The public key to seal a secret for one target the caller may send to (checked with the same rules as `drop.send`). `null` when the recipient never opened notrecode with this feature; the hint is to open it once on that device. Read-only.',
   input: Schema.Struct({ target: Target }),
   output: Schema.Struct({ participant: Schema.String, key: Schema.NullOr(Schema.String) }),
   error: DropFailure,

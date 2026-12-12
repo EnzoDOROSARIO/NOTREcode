@@ -12,7 +12,7 @@ export class AccountsImportFailed extends Schema.TaggedError<AccountsImportFaile
 /**
  * One source row and where it went: a home attached, a secret bound, or the reason it stayed behind with the next step.
  * Identity and layout only: never a key, a token or a file's content. A keyed row keeps the *name* of the environment
- * variable the source reads, which is what a person needs to bind a maocode secret instead.
+ * variable the source reads, which is what a person needs to bind a notrecode secret instead.
  */
 export const ImportRow = Schema.Struct({
   /** The row's id in the source (a DSH route slug, `claude_work_<32 hex>`). */
@@ -29,7 +29,7 @@ export const ImportRow = Schema.Struct({
   keyVariable: Schema.NullOr(Schema.String),
   /** The source's pay-as-you-go toggle, which becomes `allowExtraUsage`. */
   extraUsage: Schema.Boolean,
-  /** `home`: attach an official CLI home; `secret`: bind a maocode secret alias; `skipped`: not importable as it stands; `conflict`: an id or home another account holds. */
+  /** `home`: attach an official CLI home; `secret`: bind a notrecode secret alias; `skipped`: not importable as it stands; `conflict`: an id or home another account holds. */
   action: Schema.Literals(['home', 'secret', 'skipped', 'conflict']),
   /** The account kind it becomes, or null when it stays behind. */
   kind: Schema.NullOr(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'api'])),
@@ -80,7 +80,7 @@ export const accountsImportFrom = defineOperation({
   id: 'accounts.importFrom',
   kind: 'mutation',
   description:
-    "Imports the AI accounts another harness already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; a keyed OpenCode Go, Mistral or Command Code row becomes an API-key account on `secret:<the variable DSH names>` when maocode's secrets or the keys DSH saved hold that name (the key is resolved server-side at call time, never read here or copied); an OpenCode or Copilot CLI home only when `homes` names one. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.",
+    "Imports the AI accounts another harness already signed in, with no second sign-in: `source: dsh` reads DSH's account metadata (<DSH_HOME>/plugins/ai-accounts/accounts.json, bounded; keys, tokens and file contents are never read or shown) and previews, or with `apply` creates, one account per row through accounts.add, keeping the DSH id and pointing at the official CLI home DSH already uses (adopted, never owned or copied). Codex maps to its effective home (the shared one, a private shadow, or a DSH-managed one), Claude to its CLAUDE_CONFIG_DIR, Vibe to its VIBE_HOME; a keyed OpenCode Go, Mistral or Command Code row becomes an API-key account on `secret:<the variable DSH names>` when notrecode's secrets or the keys DSH saved hold that name (the key is resolved server-side at call time, never read here or copied); an OpenCode or Copilot CLI home only when `homes` names one. A person at this installation runs it: agents and remote callers are refused. Runs only when the user asked.",
   input: Schema.Struct({
     source: ImportSource.annotate({ description: 'The harness to import from: `dsh`.' }),
     from: Schema.optionalKey(Schema.NonEmptyString).annotate({
@@ -98,7 +98,7 @@ export const accountsImportFrom = defineOperation({
     }),
     secrets: Schema.optionalKey(Schema.Record(Schema.String, SecretRef)).annotate({
       description:
-        "A JSON object mapping a source row id to an existing `secret:ALIAS` in maocode's own store: another alias for a keyed OpenCode Go, Mistral or Command Code row than the variable DSH names.",
+        "A JSON object mapping a source row id to an existing `secret:ALIAS` in NOTREcode's own store: another alias for a keyed OpenCode Go, Mistral or Command Code row than the variable DSH names.",
     }),
   }),
   output: ImportResult,

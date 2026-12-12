@@ -10,7 +10,7 @@ import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-comments-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-comments-' })
   return { home: path.join(root, 'home') }
 })
 

@@ -1,4 +1,4 @@
-// Code mode backends side by side: maocode's `code.run` sandbox (a fresh `node --permission` child per program,
+// Code mode backends side by side: notrecode's `code.run` sandbox (a fresh `node --permission` child per program,
 // `plugins/codemode/src/sandbox.ts`) against psychoscript (https://github.com/anomalyco/psychoscript, MIT), a bytecode
 // interpreter that runs in the host process and reaches the outside only through host functions.
 //
@@ -9,7 +9,7 @@
 //   node bench/psychoscript-codemode/main.ts [--runs 10] [--psychoscript .tmp/psychoscript-npm/node_modules/psychoscript/dist/index.js]
 //
 // Rows (milliseconds, median and min over --runs):
-//   1. sandbox, `return 1`                  one maocode child per program (spawn → done)
+//   1. sandbox, `return 1`                  one notrecode child per program (spawn → done)
 //   2. sandbox, 10 sequential api calls     the same, each call answered by the parent over stdio
 //   3. psychoscript import + first run      in-process cold start: module load, Runtime.make, first 10-call program
 //   4. psychoscript, `return 1`             warm runtime, per program

@@ -84,8 +84,8 @@ describe('web: Settings › Triggers', () => {
         Effect.gen(function* () {
           const { paths, open, pageErrors } = yield* openSession('[]')
           const first = yield* open(desktop)
-          const server = yield* meta(first, 'maocode-server')
-          const token = yield* meta(first, 'maocode-token')
+          const server = yield* meta(first, 'notrecode-server')
+          const token = yield* meta(first, 'notrecode-token')
           assert.match(server, /^http:\/\/127\.0\.0\.1:\d+$/u)
           assert.notStrictEqual(token, '')
 

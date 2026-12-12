@@ -3,7 +3,7 @@ import * as Digest from 'effect/crypto/Digest'
 
 /**
  * The last-known-good store: pinned, self-contained CLI builds that passed the health gate, outside the working tree.
- * Plain files on purpose, so the `notre-lkg` shell shim can read the `current` pointer without running any maocode code.
+ * Plain files on purpose, so the `notre-lkg` shell shim can read the `current` pointer without running any notrecode code.
  *
  * ```
  * $NOTRECODE_HOME/lkg/

@@ -106,8 +106,8 @@ describe('webmcp: a paired Chrome tab driven without Playwright', () => {
                 page.evaluate(
                   () => ({
                     pairing: document.querySelector('#webmcp-pairing-id')?.textContent?.trim() ?? '',
-                    ws: document.querySelector('meta[name="maocode-ws"]')?.getAttribute('content') ?? '',
-                    token: document.querySelector('meta[name="maocode-token"]')?.getAttribute('content') ?? '',
+                    ws: document.querySelector('meta[name="notrecode-ws"]')?.getAttribute('content') ?? '',
+                    token: document.querySelector('meta[name="notrecode-token"]')?.getAttribute('content') ?? '',
                   }),
                   {},
                 ),

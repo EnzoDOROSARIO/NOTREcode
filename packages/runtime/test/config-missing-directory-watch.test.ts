@@ -44,8 +44,8 @@ describe('a config store whose watched directory is not there yet', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.notrecode')
-          const configFile = path.join(maocode, 'config.json')
+          const notrecode = path.join(dirs.project, '.notrecode')
+          const configFile = path.join(notrecode, 'config.json')
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
           const events = yield* Queue.unbounded<ConfigTarget>()
           yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
@@ -59,7 +59,7 @@ describe('a config store whose watched directory is not there yet', () => {
           assert.isTrue(yield* nothingArrived(events), 'a sibling file and directory published no config change')
 
           // The first configuration of this project, written from outside in one go: the directory and its document.
-          yield* fs.makeDirectory(maocode, { recursive: true })
+          yield* fs.makeDirectory(notrecode, { recursive: true })
           yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
           assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the first .notrecode/config.json'), {
             scope: 'project',
@@ -107,7 +107,7 @@ describe('a config store whose watched directory is not there yet', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.notrecode')
+          const notrecode = path.join(dirs.project, '.notrecode')
           // This project already has its `.notrecode`, so the store watches it directly: no parent phase at all.
           yield* dirs.writeJson(dirs.projectFile, { approvals: { mode: 'auto-edit' } })
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
@@ -118,7 +118,7 @@ describe('a config store whose watched directory is not there yet', () => {
           // every time): drain it, so the README write below is the only thing that can publish.
           yield* settle(events)
 
-          yield* fs.writeFileString(path.join(maocode, 'README.md'), 'not a configuration\n')
+          yield* fs.writeFileString(path.join(notrecode, 'README.md'), 'not a configuration\n')
           assert.isTrue(yield* nothingArrived(events), 'a file next to config.json published no config change')
 
           yield* fs.writeFileString(dirs.projectFile, JSON.stringify({ approvals: { mode: 'plan' } }))
@@ -139,8 +139,8 @@ describe('a config store whose watched directory is not there yet', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.notrecode')
-          const configFile = path.join(maocode, 'config.json')
+          const notrecode = path.join(dirs.project, '.notrecode')
+          const configFile = path.join(notrecode, 'config.json')
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
           const events = yield* Queue.unbounded<ConfigTarget>()
           // A consumer whose own scope ends: the parent watcher and the one it re-arms into are acquired in it, so both
@@ -149,7 +149,7 @@ describe('a config store whose watched directory is not there yet', () => {
             Effect.gen(function* () {
               yield* Effect.forkScoped(store.changes.pipe(Stream.runForEach(target => Queue.offer(events, target))))
               yield* store.armed
-              yield* fs.makeDirectory(maocode, { recursive: true })
+              yield* fs.makeDirectory(notrecode, { recursive: true })
               yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
               assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the file that created .notrecode'), {
                 scope: 'project',

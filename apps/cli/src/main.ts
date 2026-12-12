@@ -28,7 +28,7 @@ const isSupervisor = (module: unknown): module is { readonly runSupervisor: () =
   typeof module === 'object' && module !== null && 'runSupervisor' in module && typeof module.runSupervisor === 'function'
 
 /**
- * `notre __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`maocode.entries`) from the
+ * `notre __supervisor`: the processes plugin's daemon, loaded by the name its manifest declares (`notrecode.entries`) from the
  * generated table instead of by its package, so this entry names no plugin and a build that ships a different set answers
  * with a hint rather than an import it cannot resolve. A compiled binary has no source supervisor to spawn, so it runs
  * the daemon from inside the bundle instead: `notre __supervisor --home <NOTRECODE_HOME>`.
@@ -49,7 +49,7 @@ const isKeeper = (module: unknown): module is { readonly runKeeper: () => void }
   typeof module === 'object' && module !== null && 'runKeeper' in module && typeof module.runKeeper === 'function'
 
 /**
- * `notre __keeper`: the agent runtimes' per-turn keeper (`maocode.entries` "keeper"), re-entered from a bundle or a compiled
+ * `notre __keeper`: the agent runtimes' per-turn keeper (`notrecode.entries` "keeper"), re-entered from a bundle or a compiled
  * binary that has no `keeper-main.ts` to spawn. It reads its spec on stdin, like the source entry.
  */
 const startKeeper = () =>

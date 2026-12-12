@@ -20,7 +20,7 @@ const withScratch = <A, E, R>(body: (state: { home: string; user: string; projec
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectory({ prefix: 'maocode-scratch-config-test-' })
+    const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-scratch-config-test-' })
     const state = {
       home: path.join(root, 'home'),
       user: path.join(root, 'user'),

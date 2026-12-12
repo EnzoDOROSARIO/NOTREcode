@@ -67,7 +67,7 @@ describe('hello', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const text = yield* fs.readFileString(path.join(yield* path.fromFileUrl(directory), 'maocode.plugin.json'))
+      const text = yield* fs.readFileString(path.join(yield* path.fromFileUrl(directory), 'notrecode.plugin.json'))
       const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(PluginManifest))(text)
       assert.strictEqual(manifest.id, hello.id)
       assert.strictEqual(manifest.version, hello.version)

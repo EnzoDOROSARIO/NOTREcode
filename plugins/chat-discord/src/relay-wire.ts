@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
 
 /**
- * The relay between the Cloudflare Durable Object and the owner's maocode server. The server dials out (a hibernatable
+ * The relay between the Cloudflare Durable Object and the owner's NOTREcode server. The server dials out (a hibernatable
  * WebSocket, or HTTP pulls when sockets are unavailable), so a home server behind a tailnet needs no public address.
  * Events carry the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so the server feeds them to the
  * same handlers the Gateway listener feeds.

@@ -54,7 +54,7 @@ export class ChatPauses {
 
   /** The line each paused mirror gets. */
   static pausedLine(pause: ChatPause): string {
-    return `⏸ Answers paused by ${pause.pausedBy} ${pause.until === null ? 'until resumed' : `until ${utc(pause.until)}`}. Messages here are still added to the maocode thread; they start nothing until then.`
+    return `⏸ Answers paused by ${pause.pausedBy} ${pause.until === null ? 'until resumed' : `until ${utc(pause.until)}`}. Messages here are still added to the NOTREcode thread; they start nothing until then.`
   }
 
   /** The line each mirror it covered gets when a pause ends: who resumed it, or that its time ran out. */

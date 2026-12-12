@@ -7,17 +7,17 @@ import { type MarketIndexStatus, type MarketSignature, MarketFeature } from './c
 import { Store } from './store.ts'
 
 /**
- * The public plugin catalog (marketplace-plan D7): one static `maocode.catalog.json` in the maocode repository, fetched over HTTPS, cached
+ * The public plugin catalog (marketplace-plan D7): one static `notrecode.catalog.json` in the NOTREcode repository, fetched over HTTPS, cached
  * under the installation home and joined into `plugins.catalog`. A failed fetch answers with the last copy, or with no
  * index at all: Discover never stops on the network. Each release may carry a did:key signature over its id, version,
  * source and integrity (D12); the verdict is shown, never enforced.
  */
 
-const defaultUrl = 'https://raw.githubusercontent.com/astahmer/maocode/main/plugins/plugin-manager/registry/maocode.catalog.json'
+const defaultUrl = 'https://raw.githubusercontent.com/astahmer/notrecode/main/plugins/plugin-manager/registry/notrecode.catalog.json'
 
 const IndexScreenshot = Schema.Struct({ desktop: Schema.String, phone: Schema.optionalKey(Schema.String) })
 
-/** One release as `maocode.catalog.json` lists it. */
+/** One release as `notrecode.catalog.json` lists it. */
 const IndexRelease = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
@@ -35,7 +35,7 @@ const IndexRelease = Schema.Struct({
   features: Schema.optionalKey(Schema.Array(MarketFeature)),
   screenshots: Schema.optionalKey(Schema.Array(IndexScreenshot)),
   signature: Schema.optionalKey(Schema.Struct({ did: Schema.String, sig: Schema.String })),
-  /** Where the plugin's own `maocode.plugin.json` lives (its repository's raw URL), so a reader can check the index against it. */
+  /** Where the plugin's own `notrecode.plugin.json` lives (its repository's raw URL), so a reader can check the index against it. */
   manifest: Schema.optionalKey(Schema.String),
 })
 type IndexRelease = typeof IndexRelease.Type
@@ -104,7 +104,7 @@ const parse = Effect.fn('plugin index parse')(function* (identities: KeyIdentiti
  * The copy of the default catalog this build carries (the repository file the default URL reads on main): what
  * Discover lists when the fetch fails and no copy was cached yet, so a first run offline still has the catalog.
  */
-const bundled = Effect.promise(() => import('../registry/maocode.catalog.json', { with: { type: 'json' } })).pipe(
+const bundled = Effect.promise(() => import('../registry/notrecode.catalog.json', { with: { type: 'json' } })).pipe(
   Effect.map(module => JSON.stringify(module.default)),
 )
 

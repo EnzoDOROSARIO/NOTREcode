@@ -114,7 +114,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
               documents: [
                 ...output.documents,
                 {
-                  path: `maocode:references/${thread}`,
+                  path: `notrecode:references/${thread}`,
                   scope: 'project' as const,
                   content: text,
                   reason: { _tag: 'GlobalRoot' as const, root: 'references' },

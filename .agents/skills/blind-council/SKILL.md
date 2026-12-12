@@ -1,6 +1,6 @@
 ---
 name: blind-council
-description: Ask several models from different providers to review maocode as if it were an unknown third-party project — a snapshot renamed "Harness X" with every agent file and plan removed, one seat set per question, each seat run through its provider's official CLI, read-only, answers saved verbatim — then verify every claim against main before acting. Use when the owner asks how maocode looks from outside, wants an unbiased score on a broad question (composability, theming, portability, UI quality…), or a plan needs outside claims rather than our own story.
+description: Ask several models from different providers to review notrecode as if it were an unknown third-party project — a snapshot renamed "Harness X" with every agent file and plan removed, one seat set per question, each seat run through its provider's official CLI, read-only, answers saved verbatim — then verify every claim against main before acting. Use when the owner asks how notrecode looks from outside, wants an unbiased score on a broad question (composability, theming, portability, UI quality…), or a plan needs outside claims rather than our own story.
 ---
 
 # Blind council
@@ -28,7 +28,7 @@ Focus ONLY on: <one question, in the owner's words, without our answer>.
 ```
 
 1. One question per prompt. A seat given six questions answers the first two well.
-2. Never name maocode's plans, decisions or the answer you expect (round 1 of `ask-rephrased`).
+2. Never name notrecode's plans, decisions or the answer you expect (round 1 of `ask-rephrased`).
 3. Say what the snapshot removed (no `plans/`, no artefacts or images) if a seat could mistake it for a gap.
 
 ## 2. Snapshot and run
@@ -94,7 +94,7 @@ done
 
 ## Red flags
 
-1. A prompt that mentions maocode, a plan or the answer you hope for.
+1. A prompt that mentions notrecode, a plan or the answer you hope for.
 2. Acting on a claim nobody checked on main.
 3. An empty or preamble-only answer counted as a score.
 4. Running seats in the live workspace instead of the snapshot: `codex exec` inside a checkout reads the repository and

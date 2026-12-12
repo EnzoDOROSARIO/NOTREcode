@@ -58,7 +58,7 @@ describe('web: the first send of a new thread', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-first-send-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-first-send-' })
           const shims = path.join(scratch, 'bin')
           const loginHome = path.join(scratch, 'login')
           yield* fs.makeDirectory(path.join(loginHome, '.claude'), { recursive: true })
@@ -80,8 +80,8 @@ describe('web: the first send of a new thread', () => {
             },
           })
           const setup = yield* open(desktop)
-          const server = yield* meta(setup, 'maocode-server')
-          const token = yield* meta(setup, 'maocode-token')
+          const server = yield* meta(setup, 'notrecode-server')
+          const token = yield* meta(setup, 'notrecode-token')
           const call = (operation: string, input: Schema.Json) => invoke({ server, token, operation, input })
           yield* call('config.set', {
             key: 'agent-loop.modelRoute',

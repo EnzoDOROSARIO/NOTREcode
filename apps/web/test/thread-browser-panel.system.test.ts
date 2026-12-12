@@ -116,7 +116,7 @@ const sidecarsOf = (home: string) =>
     const devPids = rows.flatMap(row => (row.args.includes(home) ? [row.pid] : []))
     return rows.flatMap((row): ReadonlyArray<Sidecar> => {
       if (!devPids.includes(row.ppid) || !row.args.includes('sidecar.ts')) return []
-      const profileDir = row.args.split(/\s+/u).find(token => token.includes('maocode-browser-'))
+      const profileDir = row.args.split(/\s+/u).find(token => token.includes('notrecode-browser-'))
       return profileDir === undefined ? [] : [{ pid: row.pid, profileDir }]
     })
   })
@@ -204,8 +204,8 @@ describe('the thread browser panel on the running app', () => {
 
           for (const viewport of variants) {
             const page = yield* open(viewport)
-            const server = yield* Effect.promise(() => page.locator('meta[name="maocode-server"]').getAttribute('content'))
-            const token = yield* Effect.promise(() => page.locator('meta[name="maocode-token"]').getAttribute('content'))
+            const server = yield* Effect.promise(() => page.locator('meta[name="notrecode-server"]').getAttribute('content'))
+            const token = yield* Effect.promise(() => page.locator('meta[name="notrecode-token"]').getAttribute('content'))
             assert.isNotNull(server, 'the page carries its transport URL')
             assert.isNotNull(token, 'the page carries its token')
             // The app's own door, as the page's connection calls it: fixtures are operations, never simulated input.

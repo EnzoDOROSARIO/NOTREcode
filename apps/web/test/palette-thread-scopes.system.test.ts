@@ -19,7 +19,7 @@ describe('web: the palette’s tabs with a thread focused', () => {
       () =>
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
-          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-palette-project-' })
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-palette-project-' })
           yield* fs.writeFileString(`${project}/notes.md`, '# notes\n')
           // The file tools load with a project: a server started in a folder, as `notre` in a repository is.
           const { open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }]), { devArgs: ['--project', project] })

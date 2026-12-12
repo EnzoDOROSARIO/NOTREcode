@@ -54,7 +54,7 @@ export interface SessionOptions {
 export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, Kernel | Scope.Scope>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-budgets-' })
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-budgets-' })
     const extra = [
       builtin({
         id: 'models',

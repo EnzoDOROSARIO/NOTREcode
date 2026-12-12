@@ -1,12 +1,12 @@
 # @maocode/tailscale
 
-Use this machine's tailnet from maocode: the other machines on it, `notre serve` reachable over HTTPS on a tailnet address
+Use this machine's tailnet from notrecode: the other machines on it, `notre serve` reachable over HTTPS on a tailnet address
 when asked, and Taildrop as a drop target. Off by default, because it spawns the `tailscale` CLI and reads the owner's
 tailnet.
 
 It never runs `tailscale funnel`, `up`, `down`, `set` or an ACL call. The only subcommands it runs are `status`, `serve`
 and `file cp`, and a test asserts that every recorded call stays inside that list. `serve` runs only on an explicit
-request; Funnel would need its own owner opt-in (maocode lead, 2026-12-05).
+request; Funnel would need its own owner opt-in (notrecode lead, 2026-12-05).
 
 Not built yet: `notre fleet add --tailnet`, adding a tailnet machine to the fleet from this plugin's machine list (the
 decided second slice).
@@ -37,7 +37,7 @@ A Tailscale that is missing, logged out or not running answers one typed error w
 While the plugin is enabled, `notre doctor` adds a `tailscale` finding: ok with how many machines answered, or the same
 hint as a warning. A one-shot command never fails because Tailscale is missing unless it asked for a Tailscale feature.
 
-## Serve this maocode on the tailnet (`tailscale.serve.status`, `.start`, `.stop`)
+## Serve this notrecode on the tailnet (`tailscale.serve.status`, `.start`, `.stop`)
 
 `notre tailscale serve status` shows every HTTPS port the tailnet serves, what its `/` handler proxies, and whether that
 is this installation's `notre serve` (`mine`). It also says whether a Funnel is on: read-only information, because this
@@ -75,4 +75,4 @@ bounds and records the send; see its README. Proof: `test/taildrop.test.ts`.
 1. `tailscale.binary`: the program to run instead of `tailscale` from `PATH`.
 2. `tailscale.timeoutSeconds`: how long one call may take before it is killed. Default 10.
 3. `tailscale.serveHttpsPort`: the HTTPS port `notre tailscale serve start` asks for. Default 8444.
-4. `tailscale.notrePort`: the port a maocode on another tailnet machine serves on, used when suggesting machines. Default 7340.
+4. `tailscale.notrePort`: the port a notrecode on another tailnet machine serves on, used when suggesting machines. Default 7340.

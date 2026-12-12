@@ -34,7 +34,7 @@ describe('criterion 8: a thread runs on an external agent CLI through agent.run'
         const path = yield* Path.Path
         const fakeCli = path.join(yield* repoRoot, 'plugins/agent-runtimes/test/fixtures/fake-cli.mjs')
         const cli = yield* buildCli
-        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acceptance-external-' })
+        const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acceptance-external-' })
         const project = path.join(scratch, 'project')
         yield* jjRepository(project, { 'README.md': '# demo\n' })
         const where = yield* installation({ project })

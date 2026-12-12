@@ -44,12 +44,12 @@ export const WatchSourceRow = Schema.Struct({
 })
 export type WatchSourceRow = typeof WatchSourceRow.Type
 
-/** One feature at least one watched project has and maocode does not, with the projects that have it. */
+/** One feature at least one watched project has and notrecode does not, with the projects that have it. */
 export const GapRow = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   group: Schema.String,
-  /** maocode’s own status: `no` or `partial`, never `yes` (that is what makes it a gap). */
+  /** notrecode’s own status: `no` or `partial`, never `yes` (that is what makes it a gap). */
   ours: FeatureStatus,
   projects: Schema.Array(Schema.String),
 })
@@ -443,10 +443,10 @@ const feedView = WatchtowerDef.fragment((h, model: WatchtowerModel) => {
     )
 })
 
-/** The gaps: what a watched project has, which projects lead, and what maocode has instead. */
+/** The gaps: what a watched project has, which projects lead, and what notrecode has instead. */
 const gapsView = WatchtowerDef.fragment((h, model: WatchtowerModel) =>
   model.gaps.length === 0
-    ? h.p.attr('id', 'watchtower-gaps-empty').class(panelClasses.note).children('Nothing: every feature a watched project has, maocode has too.')
+    ? h.p.attr('id', 'watchtower-gaps-empty').class(panelClasses.note).children('Nothing: every feature a watched project has, notrecode has too.')
     : h.ul
         .attr('id', 'watchtower-gaps')
         .class(panelClasses.list)

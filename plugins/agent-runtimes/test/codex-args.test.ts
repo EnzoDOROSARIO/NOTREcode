@@ -244,11 +244,11 @@ describe.concurrent('a codex turn on the CLI', () => {
             return { threadId, runId: run.runId, text: textOf(yield* messagesOf(threadId)) }
           }),
         ).pipe(Effect.provideService(McpGateway, McpGatewayServers.for({ home: dirs.home, host: { execPath: 'notre', script: undefined } })))
-        assert.include(seen.text, '--sandbox read-only -c mcp_servers.maocode.command="notre" -c mcp_servers.maocode.args=')
-        // The calls the agent makes through maocode's server run in its own thread, as its shell commands' `notre` calls do.
+        assert.include(seen.text, '--sandbox read-only -c mcp_servers.notrecode.command="notre" -c mcp_servers.notrecode.args=')
+        // The calls the agent makes through notrecode's server run in its own thread, as its shell commands' `notre` calls do.
         assert.include(
           seen.text,
-          `mcp_servers.maocode.env={ NOTRECODE_HOME = "${dirs.home}", NOTRE_THREAD_ID = "${seen.threadId}", NOTRE_RUN_ID = "${seen.runId}" } ping]`,
+          `mcp_servers.notrecode.env={ NOTRECODE_HOME = "${dirs.home}", NOTRE_THREAD_ID = "${seen.threadId}", NOTRE_RUN_ID = "${seen.runId}" } ping]`,
         )
       }),
     spawns(1),

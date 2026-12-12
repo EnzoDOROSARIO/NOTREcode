@@ -220,7 +220,7 @@ describe('the Our Free Model free roster', () => {
     }),
   )
 
-  // The whole point of the stanza: maocode boots on it, `models.list` shows the exact route the gateway serves, and a
+  // The whole point of the stanza: notrecode boots on it, `models.list` shows the exact route the gateway serves, and a
   // turn leaves the provider prefix behind — the gateway receives the upstream id and the gateway-only key.
   it.live('boots on the emitted stanza: models.list shows the route and a turn sends the exact upstream id', () =>
     Effect.gen(function* () {

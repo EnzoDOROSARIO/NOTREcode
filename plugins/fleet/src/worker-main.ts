@@ -24,7 +24,7 @@ export interface JoinWorkerInput {
   readonly token?: string | undefined
   /** Unique per coordinator: a second live connection with the same id is denied. */
   readonly workerId: string
-  /** Blob cache and materialized snapshots. Default: `<maocode home>/workers/<workerId>` (`homeFor`). */
+  /** Blob cache and materialized snapshots. Default: `<notrecode home>/workers/<workerId>` (`homeFor`). */
   readonly home?: string | undefined
   /** Test processes and concurrent shards this worker runs. Default 1. */
   readonly slots?: number | undefined
@@ -46,11 +46,11 @@ export interface JoinWorkerInput {
 
 /**
  * The directory a worker keeps its blob cache, its materialized snapshots and its pid file in:
- * `<maocode home>/workers/<workerId>`, where the maocode home is `NOTRECODE_HOME`, else `$HOME/.notrecode` — the same
- * resolution a snapshot refuses to carry (`snapshot.ts` `maocodeHomeOf`). A cache under the installation home sits
+ * `<notrecode home>/workers/<workerId>`, where the NOTREcode home is `NOTRECODE_HOME`, else `$HOME/.notrecode` — the same
+ * resolution a snapshot refuses to carry (`snapshot.ts` `notrecodeHomeOf`). A cache under the installation home sits
  * beside the runs that filled it, so an operator finds it where they look for what this machine costs and
  * `notre worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
- * worker that made it drained (G26). `$TMPDIR/maocode-worker-<workerId>` is the fallback for a machine with neither
+ * worker that made it drained (G26). `$TMPDIR/notrecode-worker-<workerId>` is the fallback for a machine with neither
  * variable set, which has no installation to belong to.
  *
  * This home is also how a worker opts into holding Claude accounts: `workers/<id>/claude-profiles.json` (mode 0600) maps
@@ -67,7 +67,7 @@ export const homeFor = (workerId: string) =>
     const userHome = yield* Config.option(Config.String('HOME'))
     if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.notrecode'))
     const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
-    return path.join(temporaryRoot, `maocode-worker-${workerId}`)
+    return path.join(temporaryRoot, `notrecode-worker-${workerId}`)
   })
 
 /** The pid a joined daemon records in the home it serves, which is what `notre worker cache clear` reads. */
@@ -329,7 +329,7 @@ const join = Command.make(
     url: Flag.String('url').pipe(Flag.withDescription('Coordinator WebSocket URL, as fleet.enroll returned it.')),
     id: Flag.String('id').pipe(Flag.withDescription('Worker id, unique per coordinator.')),
     home: Flag.optional(Flag.String('home')).pipe(
-      Flag.withDescription('Directory for the blob cache and materialized snapshots (default: <maocode home>/workers/<id>).'),
+      Flag.withDescription('Directory for the blob cache and materialized snapshots (default: <notrecode home>/workers/<id>).'),
     ),
     slots: Flag.Int('slots').pipe(Flag.withDefault(1), Flag.withDescription('Concurrent test processes this worker runs (default 1).')),
     tools: Flag.optional(Flag.String('tools')).pipe(Flag.withDescription('Comma-separated advertised tools (default node).')),

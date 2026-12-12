@@ -42,7 +42,7 @@ export interface McpServeOptions {
 }
 
 /** The HTTP request headers of the current MCP request (empty on stdio), placed by a global MCP middleware. */
-const CallerHeaders = Context.Reference<Headers.Headers | undefined>('maocode/mcp/CallerHeaders', { defaultValue: () => undefined })
+const CallerHeaders = Context.Reference<Headers.Headers | undefined>('notrecode/mcp/CallerHeaders', { defaultValue: () => undefined })
 
 const callerOf = (options: McpServeOptions, client: McpSchema.Implementation | undefined): Participant => ({
   id: `mcp:${client?.name ?? 'client'}`,
@@ -474,7 +474,7 @@ export const registrations = (options: McpServeOptions) =>
     }),
   ).pipe(Layer.merge(McpServer.middleware((effect, request) => Effect.provideService(effect, CallerHeaders, request.headers), { global: true })))
 
-const serverInfo = { name: 'maocode', version: '0.1.0', instructions: 'maocode harness operations: threads, runs, inbox and the tools plugins expose.' }
+const serverInfo = { name: 'notrecode', version: '0.1.0', instructions: 'NOTREcode harness operations: threads, runs, inbox and the tools plugins expose.' }
 
 /** `notre mcp serve`: the harness as an MCP server on stdin/stdout, for a client that spawns it. */
 export const layerStdio = (options: McpServeOptions) =>

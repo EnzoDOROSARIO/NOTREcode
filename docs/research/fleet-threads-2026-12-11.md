@@ -14,7 +14,7 @@ Behavior: [plugins/web-app/README.md](../../plugins/web-app/README.md). Captures
 Rejected: a separate "Remote" page (the owner wants one list), federation's per-thread share step, copying threads into
 this server's store.
 
-## What maocode shows
+## What notrecode shows
 
 | State                           | Desktop                                                                                                  | Phone                                                                                                      |
 | ------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -39,4 +39,4 @@ Seats see the pictures (flash-seat `--visual`, "pixels 6" each); sides shuffled 
 | 3     | 7.75            | 8.25         | 7.5  | offline state once on the header with the real last answer time ("offline · last answered 1m ago"), grouped rows only muted; second line starts at the title; 4 px count badge on the machine header |
 
 Left on purpose: the 300 px dock truncates titles (the dock's width, not this change); Linear's tinted full-width
-group band (no other maocode list header uses one).
+group band (no other notrecode list header uses one).

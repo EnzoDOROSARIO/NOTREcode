@@ -128,7 +128,7 @@ const main = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-boot-bench-' })
+  const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-boot-bench-' })
   const home = options.home ?? path.join(scratch, 'home')
   const project = options.project ?? path.join(scratch, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

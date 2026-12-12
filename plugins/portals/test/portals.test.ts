@@ -141,7 +141,7 @@ describe('portals', () => {
   )
 
   scenario(
-    'open refuses a reserved port: never maocode’s own server',
+    'open refuses a reserved port: never notrecode’s own server',
     kernel =>
       Effect.gen(function* () {
         const thread = yield* createThread(kernel)

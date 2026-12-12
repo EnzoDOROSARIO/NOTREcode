@@ -29,7 +29,7 @@ import { frameMatching } from './screen-frames.ts'
  * (`plugins/workspace-jj/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
  */
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const jj = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.scoped(
@@ -45,7 +45,7 @@ const jj = (cwd: string, args: ReadonlyArray<string>) =>
 const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-review-empty-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-empty-repo-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(root, ['git', 'init'])
@@ -196,7 +196,7 @@ describe('the Review screen on a real workspace', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = yield* initRepo
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-review-root-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
         const connection = connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)
@@ -229,7 +229,7 @@ describe('the Review screen on a real workspace', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const repo = yield* initRepo
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-review-root-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-review-root-' })
         const home = yield* scratchHome({ plugins: { builtin: { inbox: { enabled: false } } } })
         const connection = connect({ home, root })
         yield* Effect.addFinalizer(() => connection.close)

@@ -29,7 +29,7 @@ export const SettingsSectionsFacts = Schema.Struct({
   /** The left rail's folders, and every view on it: what a ⋯ menu keeps, moves to a folder or takes out of one. */
   folders: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   rail: Schema.Array(Schema.Struct({ kind: Schema.String, section: Schema.String, panel: Schema.String, folder: Schema.String })),
-  /** How many sections each origin lists under the search: the All / maocode / Plugins counts. */
+  /** How many sections each origin lists under the search: the All / notrecode / Plugins counts. */
   counts: Schema.Struct({ all: Schema.Number, harness: Schema.Number, plugins: Schema.Number }),
   origin: SettingsOrigin,
   query: Schema.String,

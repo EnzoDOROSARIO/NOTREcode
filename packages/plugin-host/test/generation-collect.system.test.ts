@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
  * VISION 2.16: retired plugin versions are unloaded from memory. Isolated and other-language plugins lose their whole
- * process; a trusted in-process one cannot, because the language never unloads an ES module record. What maocode
+ * process; a trusted in-process one cannot, because the language never unloads an ES module record. What notrecode
  * controls is everything it allocates per generation: the plugin's setup state, its contributions and its scopes.
  *
  * The child (`./fixtures/generation-collect/child.ts`) is the only process with `--expose-gc`: it hot-swaps one

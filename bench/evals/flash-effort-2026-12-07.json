@@ -4,7 +4,7 @@
     "generatedAt": "2026-12-07T21:41:04+00:00",
     "when": "2026-12-07 22:12–22:40 Europe/Paris",
     "host": "macOS, Apple M4 (this Mac), both arms concurrent",
-    "checkout": "maocode ee55a85f (main@origin at run time) + uncommitted observation patch (report appendix)",
+    "checkout": "notrecode ee55a85f (main@origin at run time) + uncommitted observation patch (report appendix)",
     "model": "opencode-go/deepseek-v4.1-flash",
     "pricing": {
       "unit": "micro-dollars per million tokens",

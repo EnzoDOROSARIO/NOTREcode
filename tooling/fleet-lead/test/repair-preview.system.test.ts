@@ -163,14 +163,16 @@ const inputFile = (request: RepairRequest) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-input-' })
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-input-' })
     const file = path.join(directory, 'reviewed-input.json')
     yield* fs.writeFileString(file, requestText(request))
     return file
   })
 
 /** A scratch installation the tool never touches: where a message, a run or a landing would land. */
-const scratchHome = Effect.map(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-home-' })).pipe(Effect.flatten)
+const scratchHome = Effect.map(Effect.service(FileSystem.FileSystem), fs => fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-home-' })).pipe(
+  Effect.flatten,
+)
 
 type Proposal = typeof RepairProposal.Type
 
@@ -494,8 +496,8 @@ describe('repair preview: the emitted plan runs only after a person approves it'
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-kernel-' })
-        const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-workspace-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-kernel-' })
+        const workspace = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-workspace-' })
         const calls = { count: 0 }
         const runtime = boot({ workspace, calls })
         yield* Effect.gen(function* () {

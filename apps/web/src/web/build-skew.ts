@@ -12,7 +12,7 @@ import { Effect, Queue, Stream } from 'effect'
  */
 
 /** The build this page was served with; a page from a dev server has none and never swaps. */
-const ownBuild = document.querySelector('meta[name="maocode-build"]')?.getAttribute('content') ?? undefined
+const ownBuild = document.querySelector('meta[name="notrecode-build"]')?.getAttribute('content') ?? undefined
 
 /** The manifest the server answers now, as text; `undefined` when it answers none (a dev server, a dropped connection). */
 const servedManifest = (): Promise<string | undefined> =>

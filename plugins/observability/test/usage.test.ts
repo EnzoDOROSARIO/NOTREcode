@@ -42,8 +42,8 @@ describe.each(stores)('usage on the %s store', (_, store) => {
   it.effect('record takes the account and project it is given, and the caller’s project scope when it names none', () =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([usagePlugin])
-      const named = yield* kernel.invoke(usageRecord, call({ account: 'claude-work', project: '/src/maocode' }))
-      assert.deepInclude(named, { account: 'claude-work', project: '/src/maocode' })
+      const named = yield* kernel.invoke(usageRecord, call({ account: 'claude-work', project: '/src/notrecode' }))
+      assert.deepInclude(named, { account: 'claude-work', project: '/src/notrecode' })
       const scoped = yield* kernel
         .invoke(usageRecord, call({}))
         .pipe(withInvocation(agent('agent:a', { scope: { project: '/src/other', thread: 'th-1' }, correlationId: 'c' })))

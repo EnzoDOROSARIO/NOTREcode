@@ -60,14 +60,14 @@ const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint:
   supports: ['cpu', 'memoryMb', 'image', 'region', 'labels', 'idleTtlMs'],
 })
 
-const vmName = (machineId: string) => `maocode-${machineId}`
+const vmName = (machineId: string) => `notrecode-${machineId}`
 const valueOf = (stdout: string, key: string) =>
   stdout
     .split('\n')
     .find(line => line.startsWith(`${key}=`))
     ?.slice(key.length + 1)
 
-/** The snapshot a Firecracker batch takes for its copies, named after the copies' shared prefix (`maocode-<id>-f<x>`). */
+/** The snapshot a Firecracker batch takes for its copies, named after the copies' shared prefix (`notrecode-<id>-f<x>`). */
 const batchTag = (machineId: string) => `batch-${vmName(machineId).replace(/-\d+$/, '')}`
 
 const firecrackerIsolation = (handle: { readonly jailed: boolean; readonly network?: 'sudo' | 'rootless' | null | undefined }): Isolation =>
@@ -155,7 +155,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       const kvmDevice = options.kvmDevice ?? '/dev/kvm'
       const networkPrefix = options.networkPrefix ?? '172.30'
       const workerCommand = options.workerCommand ?? ['notre', 'worker', 'join', '{url}']
-      const workerHome = options.workerHome ?? '/tmp/maocode-worker'
+      const workerHome = options.workerHome ?? '/tmp/notrecode-worker'
       const warmPool = options.warmPool ?? 0
       /** Warm-pool refills run after the fork returned, in the plugin's scope, at most `warmPoolRefills` at a time. */
       const pluginScope = yield* Effect.scope
@@ -167,7 +167,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
 
       /** One script on a host: through ssh, or `/bin/sh -c` here for a local host. Secrets only ever travel on stdin. */
       const exec = (input: { readonly host: MicrovmHost; readonly script: string; readonly what: string; readonly stdin?: Redacted.Redacted<string> }) => {
-        const failureHint = `Look at the logs in the machine directory under ${input.host.homeRoot ?? '.maocode-microvm'} on ${input.host.name} (firecracker.log, create.log), or \`docker logs\`.`
+        const failureHint = `Look at the logs in the machine directory under ${input.host.homeRoot ?? '.notrecode-microvm'} on ${input.host.name} (firecracker.log, create.log), or \`docker logs\`.`
         const target = input.host.target
         const run =
           (input.host.transport ?? 'ssh') === 'local' || target === undefined || sshPath === undefined
@@ -212,7 +212,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           return judged
         }).pipe(Effect.withSpan('microvm host probe', { attributes: { host: host.name } }))
 
-      const homeRootOf = (name: string) => hosts.find(host => host.name === name)?.homeRoot ?? '.maocode-microvm'
+      const homeRootOf = (name: string) => hosts.find(host => host.name === name)?.homeRoot ?? '.notrecode-microvm'
       const hostNamed = (name: string) =>
         Option.match(Option.fromUndefinedOr(hosts.find(host => host.name === name)), {
           onNone: () =>
@@ -255,7 +255,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           yield* exec({
             host: input.host,
             script: MicrovmScripts.refillSmolvmPool({
-              homeRoot: input.host.homeRoot ?? '.maocode-microvm',
+              homeRoot: input.host.homeRoot ?? '.notrecode-microvm',
               smolvm: input.parent.binary,
               parent: input.parent.name,
               poolSize: warmPool,
@@ -296,7 +296,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               message: `no microVM host in region ${input.spec.region ?? ''}`,
               hint: `Configured regions: ${[...new Set(hosts.map(candidate => candidate.region ?? '(none)'))].join(', ')}. Pick one, or add a host with that region.`,
             })
-          const homeRoot = host.homeRoot ?? '.maocode-microvm'
+          const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const image = input.spec.image ?? host.image
           const judged = yield* probeHost(host, image)
           const decision = judged.decision
@@ -365,7 +365,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         Effect.gen(function* () {
           const parent = yield* handleOf(input.from.handle)
           const host = yield* hostNamed(parent.host)
-          const homeRoot = host.homeRoot ?? '.maocode-microvm'
+          const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const name = vmName(input.machineId)
           if (parent.engine === 'firecracker') {
             const outcome = yield* exec({
@@ -630,7 +630,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
         const entry = yield* path
           .fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main')))
           .pipe(
-            Effect.mapError(() => imageFailure('cannot locate @maocode/fleet/worker-main', 'Reinstall maocode, or set fleet.compute.microvm.workerBundle.')),
+            Effect.mapError(() => imageFailure('cannot locate @maocode/fleet/worker-main', 'Reinstall notrecode, or set fleet.compute.microvm.workerBundle.')),
           )
         return yield* Effect.tryPromise({
           try: async () => {
@@ -655,7 +655,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           if (host === undefined)
             return yield* imageFailure(`no microVM host named ${input.host ?? ''}`, `Configured hosts: ${hosts.map(candidate => candidate.name).join(', ')}.`)
           const recipe = input.recipe ?? {}
-          const homeRoot = host.homeRoot ?? '.maocode-microvm'
+          const homeRoot = host.homeRoot ?? '.notrecode-microvm'
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const inspected = ImageScripts.parseInspect(
@@ -667,10 +667,10 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               `${host.name} cannot build a microVM image: missing ${lacking.join(', ')}`,
               `Install them on ${host.name} (busybox-static, e2fsprogs, Node 22+) or point the recipe at them, then retry.`,
             )
-          const init = yield* path.fromFileUrl(new URL('../guest/maocode-guest-init.sh', import.meta.url)).pipe(
+          const init = yield* path.fromFileUrl(new URL('../guest/notrecode-guest-init.sh', import.meta.url)).pipe(
             Effect.flatMap(file => fs.readFileString(file)),
             Effect.mapError(() =>
-              imageFailure('cannot read the bundled guest init (guest/maocode-guest-init.sh)', 'Reinstall @maocode/compute-microvm, then retry.'),
+              imageFailure('cannot read the bundled guest init (guest/notrecode-guest-init.sh)', 'Reinstall @maocode/compute-microvm, then retry.'),
             ),
           )
           const worker = yield* workerBundle

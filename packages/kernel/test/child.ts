@@ -47,7 +47,7 @@ export const runChild = (options: ChildOptions): Effect.Effect<ChildRun, Platfor
   })
 
 /** A scratch repository's author, so `jj` never reads the machine's own identity. */
-const jjIdentity = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /**
  * Runs `jj` in `cwd` and returns its stdout, dying with its stderr when it fails: a test that sets up a repository

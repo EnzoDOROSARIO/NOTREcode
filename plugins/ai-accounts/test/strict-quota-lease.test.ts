@@ -171,7 +171,7 @@ const standInWorker = definePlugin({
 
 describe('a strict lease across hosts', () => {
   const remoteOnly = (kernel: KernelShape, id: string) =>
-    kernel.invoke(accountsAdd, { id, kind: 'claude', host: 'w1', profileDir: `/srv/maocode/profiles/claude/${id}` })
+    kernel.invoke(accountsAdd, { id, kind: 'claude', host: 'w1', profileDir: `/srv/notrecode/profiles/claude/${id}` })
 
   it.effect('takes the worker-held account when this machine has none eligible and turns on workers are opt-in', () =>
     Effect.gen(function* () {
@@ -184,7 +184,7 @@ describe('a strict lease across hosts', () => {
       const lease = yield* kernel.invoke(agentExternalAccount, { agent: 'claude-code', threadId: 't1', exclude: [], ...strict })
       assert.strictEqual(lease.account, 'cc-remote')
       assert.strictEqual(lease.host, 'w1')
-      assert.strictEqual(lease.environment.CLAUDE_CONFIG_DIR, '/srv/maocode/profiles/claude/cc-remote')
+      assert.strictEqual(lease.environment.CLAUDE_CONFIG_DIR, '/srv/notrecode/profiles/claude/cc-remote')
     }),
   )
 
@@ -278,7 +278,7 @@ describe("a strict Vibe lease under the turn's auth policy", () => {
     Effect.gen(function* () {
       // The stand-in worker answers `fleet.run` and no stream: `vibe-app-server` cannot be probed on w1 from here.
       const { kernel } = yield* accountsKernel({ accounts: { remoteTurns: true, probeOnSelect: false }, plugins: [standInWorker] })
-      yield* kernel.invoke(accountsAdd, { id: 'vibe-w1', kind: 'vibe', host: 'w1', profileDir: '/srv/maocode/profiles/vibe/vibe-w1' })
+      yield* kernel.invoke(accountsAdd, { id: 'vibe-w1', kind: 'vibe', host: 'w1', profileDir: '/srv/notrecode/profiles/vibe/vibe-w1' })
       const failure = yield* Effect.flip(kernel.invoke(agentExternalAccount, vibeAsk('oidc', 'vibe-w1')))
       assert(failure._tag === 'ExternalAccountUnavailable')
       assert.match(failure.message, /vibe-w1/)

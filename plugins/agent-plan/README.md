@@ -2,7 +2,7 @@
 
 An agent's step-by-step plan per thread, readable at a glance: "Step 2 of 3 · Fix the rounding bug · 12s" pinned in the thread header, opening every step with a done / active / pending glyph and how long it took. Ported from [`@dshfiles/agent-plan`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/agent-plan) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #3).
 
-DSH drew its native `todo_write` tool as a plan card. maocode had no plan tool, so the write itself is an operation here.
+DSH drew its native `todo_write` tool as a plan card. notrecode had no plan tool, so the write itself is an operation here.
 
 ## Operations
 
@@ -33,7 +33,7 @@ On by default since 2026-11-25, like the todo tool of Claude Code and Codex (`no
 ## Design decisions and deltas from upstream
 
 1. **Progress logic ported verbatim** (`src/progress.ts` from `src/plan-progress.ts`): step N of M, timing from the first write showing a step in progress and the first showing it done, a step that jumped to done timed from the write before, and the plan **lineage** (a plan rewritten across turns keeps its timing; a restarted or unrelated plan starts fresh). The untrusted-argument parser is gone: the operation's Schema decodes the list at the boundary.
-2. **Writes are rows** (`agent_plan_writes`), not folded session events: maocode has no `todo/write` event, and a read takes only the newest `historyLimit` writes.
+2. **Writes are rows** (`agent_plan_writes`), not folded session events: notrecode has no `todo/write` event, and a read takes only the newest `historyLimit` writes.
 3. **Times come from the Effect `Clock`**, so tests drive them with `TestClock`; absent times are `null` (JSON) rather than `undefined`.
 4. **Not ported** (each needs a seam the web shell owns or a contract that does not exist yet): the per-call plan card in the transcript (needs `timeline.card:todos_write` to know which write a call made), the live activity strip, the failure card's Retry / Ask to fix (composer contract), and the compaction meter (`agent.context` already reports `window.compactAt`).
 

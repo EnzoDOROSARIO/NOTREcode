@@ -17,7 +17,7 @@ const Listed = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   source: Schema.Struct({ type: Schema.String }),
-  /** The source's own description (`every 30 minutes`, `PR astahmer/maocode#12`). */
+  /** The source's own description (`every 30 minutes`, `PR astahmer/notrecode#12`). */
   summary: Schema.String,
   enabled: Schema.Boolean,
   fires: Schema.Number,

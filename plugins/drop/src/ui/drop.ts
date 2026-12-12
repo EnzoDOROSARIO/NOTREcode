@@ -55,7 +55,7 @@ import { DropCryptoLayer, openEnvelope } from '../seal.ts'
 const defaultBox = 'inbox'
 
 /** Where this browser keeps its drop key. A browser is one device: losing the key loses only what was sealed to it. */
-const keyStorage = 'maocode.drop.key'
+const keyStorage = 'notrecode.drop.key'
 
 /** How many rows one read returns: `drop.list`'s own window, without a pager nobody asked for. */
 const listLimit = 50

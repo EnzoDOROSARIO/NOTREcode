@@ -167,7 +167,7 @@ describe('web: the rail foot tips', () => {
           yield* seeAttached(page, '[data-plugins="loaded"] [data-rail-foot] #copy-url')
           const order = (yield* footItems(page)).filter(id => id === 'copy-url' || id === 'pair-phone' || id === 'core:settings')
           assert.deepStrictEqual(order, ['copy-url', 'pair-phone', 'core:settings'], 'DSH’s order: link, QR, settings')
-          assert.strictEqual(yield* tipOf(page, '#copy-url'), 'Copy the maocode URL')
+          assert.strictEqual(yield* tipOf(page, '#copy-url'), 'Copy the NOTREcode URL')
           yield* paths.shoot(page, 'rail-foot/rail-foot-link-desktop.png')
           yield* Effect.promise(() => page.locator('#copy-url').click())
           // runtime.info's server.url: the kernel server's address, which an agent on this machine reaches.
@@ -187,7 +187,7 @@ describe('web: the rail foot tips', () => {
           const small = yield* open(phone)
           yield* openMenu(small, phone)
           yield* seeVisible(small, '#sidebar #copy-url')
-          assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the maocode URL')
+          assert.strictEqual(yield* Effect.promise(() => small.locator('#sidebar #copy-url').textContent()), 'Copy the NOTREcode URL')
           yield* paths.shoot(small, 'rail-foot/rail-foot-link-phone.png')
           yield* Effect.promise(() => small.locator('#sidebar #pair-phone').click())
           yield* seeVisible(small, '[data-pair-phone="popover"] [data-pair-phone="qr"]', 15_000)

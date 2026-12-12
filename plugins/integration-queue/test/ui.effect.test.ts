@@ -129,7 +129,7 @@ describe('Landing queue panel', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-integration-queue-ui-' })
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-integration-queue-ui-' })
       // The real layout plugin answers `ui.contributions`: what lists the entry is the queue's own contribution.
       const kernel = yield* makeKernel([layoutPlugin(), runsPlugin(), integrationQueuePlugin({ paused: true })]).pipe(
         Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'queue.db') })),
@@ -296,7 +296,7 @@ describe('Landing queue on Effect UI', () => {
         .expectExact(MoveIntegration.make({ id: second.id, before: third.id }))
         .resolve(MoveIntegration, QueueMessage.Failed({ message: 'stopped' }))
         // A drop on the lower half of the first row puts the dragged one right behind it.
-        .drop(Locator.attr('data-queue-entry', second.id), { data: { 'application/x-maocode-integration': third.id }, y: 30, height: 40 })
+        .drop(Locator.attr('data-queue-entry', second.id), { data: { 'application/x-notrecode-integration': third.id }, y: 30, height: 40 })
         .expectExact(MoveIntegration.make({ id: third.id, before: first.id }))
         .resolve(MoveIntegration, QueueMessage.Failed({ message: 'stopped' }))
     }),

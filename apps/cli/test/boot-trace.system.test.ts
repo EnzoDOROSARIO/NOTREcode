@@ -19,7 +19,7 @@ describe('the opt-in boot phase table', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-boot-trace-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-boot-trace-' })
           const dist = path.join(scratch, 'dist')
           const built = yield* runChild({
             command: 'node',

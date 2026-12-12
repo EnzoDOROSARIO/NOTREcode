@@ -250,7 +250,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
         return {
           status: 'failed' as const,
           reason: `${row.recipient} answered a shape this version cannot read`,
-          hint: 'Update maocode on both installations, then run `notre drop outbox drain`.',
+          hint: 'Update NOTREcode on both installations, then run `notre drop outbox drain`.',
         }
       yield* store.setStatus({ id: row.id, status: 'delivered', clearPayload: false })
       yield* store.appendEvent({ drop: row.id, at: options.now, event: 'delivered', actor: row.sender, targetKind: 'peer' })
@@ -371,7 +371,7 @@ export const makeDropOutbox = (deps: OutboxDeps) => {
       yield* publishDropNotice({
         participant: { id: stored.recipient },
         title: `${senderLabel} sent you ${kindLabel}`,
-        body: stored.note ?? 'Open it in maocode.',
+        body: stored.note ?? 'Open it in notrecode.',
         url: `/?drop=${stored.id}`,
         thread: stored.thread,
         drop: stored.id,

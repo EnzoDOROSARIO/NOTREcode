@@ -33,7 +33,7 @@ describe('a reference shows its card and runs its click', () => {
         created => Effect.sync(() => created.remove()),
       )
       const skill = root.appendChild(reference({ kind: 'skill', label: '/animate', card: 'Build an animation from scratch.' }))
-      const thread = root.appendChild(reference({ kind: 'thread', label: 'Fix the login flow', card: 'dev/maocode\nUpdated 3h', open: 'page.thread.open' }))
+      const thread = root.appendChild(reference({ kind: 'thread', label: 'Fix the login flow', card: 'dev/notrecode\nUpdated 3h', open: 'page.thread.open' }))
       const gone = root.appendChild(reference({ kind: 'agent', label: 'old', card: '', state: 'gone' }))
       yield* bindMentionCards({ root }).pipe(Effect.forkScoped)
       const requests = yield* composerRequests.pipe(Stream.take(1), Stream.runCollect, Effect.forkScoped)

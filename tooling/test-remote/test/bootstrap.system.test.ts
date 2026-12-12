@@ -17,7 +17,7 @@ const runBootstrap = (input: { readonly mode: 'run' | 'drain'; readonly closeStd
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-bootstrap-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-bootstrap-' })
     const bin = path.join(root, 'bin')
     yield* fs.makeDirectory(bin)
     yield* fs.writeFileString(path.join(bin, 'node'), stubNode)
@@ -44,7 +44,7 @@ const runBootstrap = (input: { readonly mode: 'run' | 'drain'; readonly closeStd
     )
     if (input.closeStdin) yield* Queue.end(stdin)
     const exitCode = Number(yield* script.exitCode)
-    const runs = yield* fs.readDirectory(path.join(cache, 'maocode', 'test-remote', 'runs'))
+    const runs = yield* fs.readDirectory(path.join(cache, 'notrecode', 'test-remote', 'runs'))
     return { exitCode, runs }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 

@@ -108,7 +108,7 @@ describe('the resume picker stays off the ordinary REPL boot', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-resume-picker-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-resume-picker-' })
           const dist = path.join(scratch, 'dist')
           // The shipped build: `--no-binaries` stops before Bun compiles the same file, `--no-web` skips the UI map
           // this check does not read.

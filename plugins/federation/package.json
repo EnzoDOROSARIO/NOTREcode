@@ -29,7 +29,7 @@
     "@maocode/transport": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "federation",
     "cli": [
       {

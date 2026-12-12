@@ -35,9 +35,9 @@ once the block is no longer a system section. Run it with `node plugins/delegati
 ## The named route: no benefit, and it cannot show one
 
 The 2026-11-27 benchmark cited warm thread reuse 99 % against warm child 83 % at ~24 k tokens. **Those numbers are
-DSH's, not maocode's**, and the route they were taken on (Mistral Vibe, `deepseek-v4-1-flash-1017`) is an _external CLI
-agent_ in maocode (`plugins/agent-runtimes`). An external runtime spawns the vendor CLI with the pending thread text as
-its prompt (`ExternalThreadHistory.prompt`) and never receives maocode's system prompt, tool specs, instructions or
+DSH's, not notrecode's**, and the route they were taken on (Mistral Vibe, `deepseek-v4-1-flash-1017`) is an _external CLI
+agent_ in NOTREcode (`plugins/agent-runtimes`). An external runtime spawns the vendor CLI with the pending thread text as
+its prompt (`ExternalThreadHistory.prompt`) and never receives notrecode's system prompt, tool specs, instructions or
 memory. The lineage block never existed on that route, so moving it changes nothing there.
 
 Measured anyway, 3 cold + 4 warm runs of the same task on `deepseek-v4-1-flash-1017` (2 requests each, `export.json`
@@ -53,7 +53,7 @@ usage, this Mac):
 | warm-4 | 24 909    | 14 080     | 57 %  | 6.2 s |
 
 Cold and warm are indistinguishable: the CLI caches its own fixed preamble (~14 k tokens) whatever the task, and that
-preamble is not maocode's. No number here moved because of the fix, and none should have. `cost_usd` is `0.0` on every
+preamble is not notrecode's. No number here moved because of the fix, and none should have. `cost_usd` is `0.0` on every
 run (subscription auth), so no cost could be reported separately either.
 
 ## Limits

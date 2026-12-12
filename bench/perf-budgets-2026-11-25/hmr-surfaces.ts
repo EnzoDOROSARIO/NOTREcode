@@ -10,7 +10,7 @@
  *
  * The TUI half drives the terminal through `apps/tui/test/harness.ts` (the same keypress and frame driver its tests use),
  * so its numbers are the model and render loop's, not a PTY's. Both halves use a scratch home under /tmp, so nothing
- * touches a real installation, and the plugin files import maocode and Effect by absolute file URL, so they resolve like
+ * touches a real installation, and the plugin files import notrecode and Effect by absolute file URL, so they resolve like
  * an installed plugin without writing into the repo. Appends JSON lines to results/hmr-surfaces.jsonl.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'

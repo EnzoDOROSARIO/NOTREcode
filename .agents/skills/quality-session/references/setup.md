@@ -18,7 +18,7 @@ ls -la ~/.notrecode | head -3; pgrep -af 'notre.mjs serve' | head
    documented offline fallback, so a first-run finding stays about the app, not about a missing key.
 4. Ports: pick 7396–7399 and check first (`lsof -nP -iTCP:7398 -sTCP:LISTEN`). Never 7340 — that is the live server.
 5. Everything the app writes lands in the scratch home, except the macOS keychain: a non-default home gets its own
-   service, `maocode-<hash>`, so the default `maocode` item is never touched. Delete leftovers in step "Clean up".
+   service, `notrecode-<hash>`, so the default `notrecode` item is never touched. Delete leftovers in step "Clean up".
 
 ## Hosts
 
@@ -56,7 +56,7 @@ tmux kill-session -t qa-<surface>            # only sessions you started
 kill <pid>                                   # the pid `notre serve` printed, plus `pgrep -af "$NOTRECODE_HOME"` for a
                                              # `server run` daemon it left behind
 rm -rf "$NOTRECODE_HOME" <scratch project>     # and the worktree: jj workspace forget <name>
-security delete-generic-password -s <the scratch home's service>   # `notre doctor` names it: `maocode-<hash>`, never `maocode`
+security delete-generic-password -s <the scratch home's service>   # `notre doctor` names it: `notrecode-<hash>`, never `notrecode`
 git -C ~/dev/maocode worktree remove --force ~/qa-wt # Linux side
 ```
 

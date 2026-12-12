@@ -107,7 +107,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const project = yield* path.fromFileUrl(root)
-          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-build-web-assets-' })
+          const work = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-build-web-assets-' })
           const buildScript = path.join(project, 'apps', 'cli', 'build.ts')
 
           const withWeb = yield* run({ command: 'node', args: [buildScript, '--no-binaries', '--out-dir', path.join(work, 'dist')], cwd: work })
@@ -132,11 +132,11 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
             [],
             '--no-web must leave the placeholder map out of the bundle',
           )
-          // `maocode-served` is the served page's own marker, and it is in the graph only once the runtime imports
+          // `notrecode-served` is the served page's own marker, and it is in the graph only once the runtime imports
           // `@maocode/web-app`. From then on this is the shipped artifact's own assertion: the map is in the bundle, which
           // is what lets a binary answer `GET /` with no checkout beside it.
           const withWebBundle = yield* readTree(path.join(work, 'dist'))
-          if (withWebBundle.includes('maocode-served')) assert.include(withWebBundle, '"/index.html"')
+          if (withWebBundle.includes('notrecode-served')) assert.include(withWebBundle, '"/index.html"')
 
           // The dist is built once here and read once, so the probe embeds exactly what the last build wrote.
           const prepared = yield* prepareWebAssets({ root: project })

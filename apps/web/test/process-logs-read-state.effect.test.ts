@@ -17,7 +17,7 @@ import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, St
 const process = (name: string, over: Partial<Process> = {}): Process => ({
   name,
   command: `vite --port 5173`,
-  cwd: '/p/maocode',
+  cwd: '/p/notrecode',
   thread: null,
   env: {},
   ports: {},

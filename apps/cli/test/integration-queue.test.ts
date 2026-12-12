@@ -16,11 +16,11 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, startCli
  * so the run carries one instead of reading the ambient git and jj config.
  */
 const identity = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
-  JJ_USER: 'Maocode Test',
+  JJ_USER: 'Notrecode Test',
   JJ_EMAIL: 'test@maocode.local',
 }
 

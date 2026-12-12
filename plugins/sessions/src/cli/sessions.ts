@@ -4,7 +4,7 @@ import { SessionSource, sessionsEnable } from '../contracts.ts'
 
 /** `notre sessions enable`: `--off` inverts the operation's `enabled`, a spelling a generated command cannot express. */
 export const enable = defineCliCommand({
-  args: Schema.Struct({ source: SessionSource.annotate({ description: 'claude | codex | opencode | pi | maocode.' }) }),
+  args: Schema.Struct({ source: SessionSource.annotate({ description: 'claude | codex | opencode | pi | notrecode.' }) }),
   flags: Schema.Struct({
     off: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Disable the source and drop its sessions from the index.' })),
   }),

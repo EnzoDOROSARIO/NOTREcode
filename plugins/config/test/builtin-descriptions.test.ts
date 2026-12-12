@@ -12,7 +12,7 @@ import { Option, Schema } from 'effect'
  * declaration directly; no entry's `load` runs here.
  */
 const capabilityEntries = capabilityBuiltins({
-  project: '/p/maocode',
+  project: '/p/notrecode',
   platform: NodeServices.layer,
   enabled: new Set(),
   scriptedTurns: undefined,

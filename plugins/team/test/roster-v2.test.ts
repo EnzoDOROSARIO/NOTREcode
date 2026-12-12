@@ -129,7 +129,7 @@ describe('team roster v2', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-repos-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-repos-' })
         // A team installation reconciles its shares through the members plugin over federation's grants, as a real one does.
         const world = yield* startInstallation({ databasePath: path.join(directory, 'owner.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
         const first = yield* repository({ directory, name: 'app', url: 'git@github.com:acme/app.git' })
@@ -173,7 +173,7 @@ describe('team roster v2', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-team-people-' })
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-team-people-' })
         const a = yield* startInstallation({ databasePath: path.join(directory, 'a.sqlite'), plugins: [makeMembersPlugin(), teamPlugin] })
         const b = yield* startInstallation({ databasePath: path.join(directory, 'b.sqlite'), plugins: [teamPlugin] })
         const c = yield* startInstallation({ databasePath: path.join(directory, 'c.sqlite'), plugins: [teamPlugin] })

@@ -3,7 +3,7 @@ import type { HarnessSource, ImportItem, ImportStatus } from './settings-contrac
 import type { HarnessMcpServer, HarnessSettings, HarnessTransport } from './settings-readers.ts'
 
 /**
- * The plan of an import, computed without side effects: each harness setting mapped to the maocode operation that
+ * The plan of an import, computed without side effects: each harness setting mapped to the NOTREcode operation that
  * would carry it, with the input that operation takes and why it is (not) applied. Pure, so every mapping row is
  * unit-tested on invented values; the plugin only reads the current state and runs the items.
  */
@@ -73,7 +73,7 @@ const globRegex = (glob: string): string => {
   return out
 }
 
-/** A rule maps to one maocode operation and the input pattern that denies it. */
+/** A rule maps to one notrecode operation and the input pattern that denies it. */
 interface MappedRule {
   readonly tool: string
   readonly match: string
@@ -87,7 +87,7 @@ const bashRule = (content: string): MappedRule => {
 
 const pathRule = (tool: string, glob: string): MappedRule => ({ tool, match: `"path":"[^"]*${globRegex(glob)}` })
 
-/** One Claude deny entry as maocode rules; an entry with no equivalent is `undefined` (reported unsupported). */
+/** One Claude deny entry as notrecode rules; an entry with no equivalent is `undefined` (reported unsupported). */
 const claudeDeny = (text: string): ReadonlyArray<MappedRule> | undefined => {
   const call = /^([A-Za-z]+)\((.*)\)$/u.exec(text)
   if (call !== null) {
@@ -103,7 +103,7 @@ const claudeDeny = (text: string): ReadonlyArray<MappedRule> | undefined => {
   return undefined
 }
 
-/** One opencode deny entry (`edit`, `bash`, `bash: <pattern>`, `webfetch`) as maocode rules. */
+/** One opencode deny entry (`edit`, `bash`, `bash: <pattern>`, `webfetch`) as notrecode rules. */
 const opencodeDeny = (text: string): ReadonlyArray<MappedRule> | undefined => {
   if (text === 'edit')
     return [
@@ -159,11 +159,11 @@ const denyRules = (input: PlanInput): ReadonlyArray<ImportItem> => {
           kind: 'deny-rule' as const,
           name: `${input.source}: ${text}`.slice(0, 120),
           status: 'unsupported' as const,
-          summary: 'a deny rule with no maocode equivalent',
+          summary: 'a deny rule with no notrecode equivalent',
           operation: null,
           input: null,
           secrets: [],
-          reason: `maocode has no equivalent of \`${text}\`; add the rule with \`notre policies save\``,
+          reason: `notrecode has no equivalent of \`${text}\`; add the rule with \`notre policies save\``,
         },
       ]
     return mapped.map(rule => ruleItem(text, rule))
@@ -181,7 +181,7 @@ const denyRules = (input: PlanInput): ReadonlyArray<ImportItem> => {
         operation: null,
         input: null,
         secrets: [],
-        reason: 'maocode has no allowlist; approvals.mode decides',
+        reason: 'notrecode has no allowlist; approvals.mode decides',
       }
     }),
   ]
@@ -212,11 +212,11 @@ const mappedMode = (input: PlanInput): { readonly mode: ApprovalMode } | { reado
   if (native === undefined) return undefined
   if (input.source === 'claude') {
     const mode = claudeMode(native)
-    return mode === undefined ? { unsupported: `\`${native}\` is not an approval mode maocode knows` } : { mode }
+    return mode === undefined ? { unsupported: `\`${native}\` is not an approval mode notrecode knows` } : { mode }
   }
   if (input.source === 'codex') {
     const mode = codexMode(native, input.settings.sandbox)
-    return mode === undefined ? { unsupported: `\`${native}\` is not an approval policy maocode knows` } : { mode }
+    return mode === undefined ? { unsupported: `\`${native}\` is not an approval policy notrecode knows` } : { mode }
   }
   if (input.source === 'opencode') return { mode: opencodeMode(native) }
   return undefined
@@ -232,7 +232,7 @@ const modeItem = (input: PlanInput): ReadonlyArray<ImportItem> => {
         kind: 'approval-mode',
         name: input.source,
         status: 'unsupported',
-        summary: 'an approval mode with no maocode equivalent',
+        summary: 'an approval mode with no notrecode equivalent',
         operation: null,
         input: null,
         secrets: [],
@@ -394,7 +394,7 @@ const serverItem = (input: PlanInput, server: HarnessMcpServer): ImportItem => {
       kind: 'mcp-server',
       name: server.name,
       status: 'unsupported',
-      summary: 'an MCP server whose name is not a valid maocode server name',
+      summary: 'an MCP server whose name is not a valid NOTREcode server name',
       operation: null,
       input: null,
       secrets: [],

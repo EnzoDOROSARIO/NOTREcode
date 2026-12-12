@@ -8,7 +8,7 @@ describe('the machine a shard runs on', () => {
   it('holds Linux awake with systemd-inhibit, in front of the shard', () => {
     const plan = keepAwakeFor({ platform: 'linux', tools: { systemdInhibit: '/usr/bin/systemd-inhibit' }, shard })
     assert.equal(plan.kind, 'systemd-inhibit')
-    assert.deepEqual(plan.argv, ['/usr/bin/systemd-inhibit', '--what=sleep:idle', '--who=maocode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...shard])
+    assert.deepEqual(plan.argv, ['/usr/bin/systemd-inhibit', '--what=sleep:idle', '--who=notrecode', `--why=${keepAwakeWhy}`, '--mode=block', '--', ...shard])
     assert.include(plan.note, 'systemd-inhibit')
   })
 

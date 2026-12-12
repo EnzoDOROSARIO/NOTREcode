@@ -847,7 +847,7 @@ const anyFolderOf = (path: string) => (path === '/' ? '/' : path.slice(0, Math.m
  * The folders opened on this device, newest first: VS Code's Open Recent is per profile, and nothing is written on the
  * server, where the feature is read-only by default.
  */
-const recentKey = 'maocode.files.recentFolders'
+const recentKey = 'notrecode.files.recentFolders'
 const RecentFolders = Schema.fromJsonString(Schema.Array(Schema.String))
 const recentFolders = (): ReadonlyArray<string> => {
   try {

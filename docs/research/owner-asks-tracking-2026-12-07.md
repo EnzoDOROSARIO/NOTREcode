@@ -13,7 +13,7 @@ This note holds the two rounds of outside answers verbatim, then the design they
 hierarchy's rules ([plans/work/work-hierarchy.md](../../plans/work/work-hierarchy.md)): typed markdown is the source of
 truth, a checkbox is a claim and never proof, and one operation serves every channel.
 
-## Round 1: the neutral question (no maocode screen named)
+## Round 1: the neutral question (no notrecode screen named)
 
 Prompt sent verbatim (`lead-tools/.tmp/r71/prompt-asks-r1.md`): "A person gives many requests and questions to a fleet of
 AI agents over chat and annotations. Some of those asks get answered, but are then never built, never closed, and the

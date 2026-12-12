@@ -3,7 +3,7 @@ import type { ChannelMessage, DiscordRest } from './rest.ts'
 
 /**
  * Discord lets any number of Gateway sessions identify with one bot token and sends every one of them the same events
- * (sharding splits guilds, it does not elect a listener), and no API lists a bot's live sessions. Two maocode servers on
+ * (sharding splits guilds, it does not elect a listener), and no API lists a bot's live sessions. Two NOTREcode servers on
  * one token therefore both answer every message. The guard is a lease in Discord itself, so it holds across machines:
  * one message the bot writes in the configured channel names the server that listens and until when; its holder renews
  * it, every other server waits in standby, and `takeover` rewrites it.
@@ -13,7 +13,7 @@ import type { ChannelMessage, DiscordRest } from './rest.ts'
  * listens now; a person reads Discord's own rendering of the lease time, never an epoch.
  */
 
-/** Which maocode server this is: one server runs per installation home, so host and home name it across restarts. */
+/** Which NOTREcode server this is: one server runs per installation home, so host and home name it across restarts. */
 export interface BridgeInstance {
   readonly host: string
   readonly home: string
@@ -32,12 +32,12 @@ export interface LockHolder {
 }
 
 /** The lease end is a Discord timestamp (`<t:seconds:T>`): every reader sees it in their own clock and language. */
-const lockPattern = /^🔒 maocode chat-bridge lock · held by (.+) \((.+)\) · instance (\S+) · until <t:(\d+):T>$/mu
+const lockPattern = /^🔒 notrecode chat-bridge lock · held by (.+) \((.+)\) · instance (\S+) · until <t:(\d+):T>$/mu
 
 const lockText = (instance: BridgeInstance, until: number) =>
   [
-    `🔒 maocode chat-bridge lock · held by ${instance.host} (${instance.home}) · instance ${instance.id} · until <t:${Math.floor(until / 1_000)}:T>`,
-    'Only this maocode server listens to the bot; `notre chat-bridge takeover` on another one moves it there.',
+    `🔒 notrecode chat-bridge lock · held by ${instance.host} (${instance.home}) · instance ${instance.id} · until <t:${Math.floor(until / 1_000)}:T>`,
+    'Only this NOTREcode server listens to the bot; `notre chat-bridge takeover` on another one moves it there.',
   ].join('\n')
 
 /** A lock message the bot itself wrote; anyone else's text that looks like one is not a lock. */
@@ -104,7 +104,7 @@ export const makeGuard = Effect.fn('chat-bridge guard make')(function* (options:
   const announce = (previous: LockHolder) =>
     options.rest.send({
       channelId: options.channelId,
-      content: `🔒 The maocode chat-bridge now listens from ${options.instance.host} (${options.instance.home}), not ${describeHolder(previous)}.`,
+      content: `🔒 The notrecode chat-bridge now listens from ${options.instance.host} (${options.instance.home}), not ${describeHolder(previous)}.`,
     })
   const liveForeign = (all: ReadonlyArray<LockHolder>, now: number) => all.filter(each => !sameServer(each, options.instance) && each.until > now)
 

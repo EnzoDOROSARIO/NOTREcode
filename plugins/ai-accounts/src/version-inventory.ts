@@ -192,7 +192,7 @@ const registryHints = {
 const inventoryError = (message: string) =>
   new HarnessInventoryUnavailable({
     message,
-    hint: 'Check that PATH and the temporary directory are available to maocode, then retry `notre harness versions`.',
+    hint: 'Check that PATH and the temporary directory are available to NOTREcode, then retry `notre harness versions`.',
   })
 
 /** What a probe found, before the row's owner and registry fields are added. */

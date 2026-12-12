@@ -32,7 +32,7 @@ const bundledApiUrl = Effect.gen(function* () {
 /**
  * What an isolated child registers: a build ships one file that answers every specifier, a checkout names each package's
  * own file. The build's file wins even when a partial installation resolves a few of the package files — a child given
- * only those leaves every other import of the plugin dead ("… is not provided by this maocode process"), which made the
+ * only those leaves every other import of the plugin dead ("… is not provided by this notrecode process"), which made the
  * plugin read as broken and `--grant trusted` the only way past it.
  */
 export const childModulesFor = (options: { readonly children: ReadonlyArray<PluginApiChildModule>; readonly bundled: string | undefined }) =>
@@ -56,14 +56,14 @@ export const preparePluginApiSource = (directory: string) =>
         hint: 'Load plugin files through `notre` or the local SDK, which register the plugin API modules; an embedding host calls registerPluginApiModules first.',
       })
     // The loader a host registered imports its own module graph: a rejection here is a broken installation, and every
-    // plugin file of this source still loads if it imports nothing maocode provides.
+    // plugin file of this source still loads if it imports nothing notrecode provides.
     const publicModules = yield* Effect.tryPromise({
       try: registered,
       catch: cause =>
         new PluginApiShimFailed({
           directory,
           reason: cause instanceof Error ? cause.message : String(cause),
-          hint: 'Reinstall maocode or run notre doctor: this host could not import the plugin API modules it registers.',
+          hint: 'Reinstall notrecode or run notre doctor: this host could not import the plugin API modules it registers.',
         }),
     })
     const registry = pluginApiRegistry()

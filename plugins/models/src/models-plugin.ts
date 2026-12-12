@@ -37,10 +37,10 @@ import { type ModelProvider, modelsProviders } from './providers-contracts.ts'
 const planProviders: ReadonlyArray<string> = ['opencode-go']
 
 /** Set on the nested calls a fallback chain makes, so a later model's own chain does not expand again. */
-const InsideFallback = Context.Reference<boolean>('maocode/models/InsideFallback', { defaultValue: () => false })
+const InsideFallback = Context.Reference<boolean>('notrecode/models/InsideFallback', { defaultValue: () => false })
 
 /** Which fallback step the running call belongs to: the chain supplies it, so every wrapper reports the same rung. */
-const CurrentRung = Context.Reference<number>('maocode/models/CurrentRung', { defaultValue: () => 0 })
+const CurrentRung = Context.Reference<number>('notrecode/models/CurrentRung', { defaultValue: () => 0 })
 
 const isRetryable = (error: unknown): boolean => error instanceof ModelError && error.retryable
 

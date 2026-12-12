@@ -1,7 +1,7 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Sets a Windows machine up for maocode from one short line, with nothing to paste and no key to type.
+Sets a Windows machine up for NOTREcode from one short line, with nothing to paste and no key to type.
 
 .DESCRIPTION
 `irm <release>/cli/windows.ps1 | iex` runs this script. It checks Windows, asks to be elevated, enables WSL 2 with an
@@ -39,7 +39,7 @@ param(
     [switch] $NoSshd,
 
     # Do not install `notre` inside WSL: a machine that only needs WSL and the SSH server.
-    [switch] $NoMaocode
+    [switch] $NoNotrecode
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,7 +68,7 @@ function Write-Problem {
 
 if ($Help) {
     Write-Line @"
-Sets a Windows machine up for maocode: WSL, an Ubuntu distro, the OpenSSH server, an authorised key, notre inside WSL.
+Sets a Windows machine up for notrecode: WSL, an Ubuntu distro, the OpenSSH server, an authorised key, notre inside WSL.
 
   irm <release>/cli/windows.ps1 | iex                    # the setup, in an elevated PowerShell
   `$s = irm <release>/cli/windows.ps1; & ([scriptblock]::Create(`$s)) -DryRun   # print every step, change nothing
@@ -81,7 +81,7 @@ Options:
   -ReleaseBaseUrl <url> where the release is served (default $base, NOTRECODE_RELEASE_BASE_URL wins)
   -SourceUrl <url>      where this script is served, for the elevated relaunch (default $SourceUrl)
   -NoSshd               skip the OpenSSH server and its key
-  -NoMaocode            skip installing notre inside WSL
+  -NoNotrecode            skip installing notre inside WSL
   -Help                 this message
 
 Re-running is the repair path: a step whose result is already there is skipped.
@@ -125,7 +125,7 @@ function Get-WslDistros {
     }
 }
 
-function Test-MaocodeInsideWsl {
+function Test-NotrecodeInsideWsl {
     try {
         $null = & wsl.exe -d $Distro -- sh -lc 'test -x "$HOME/.local/bin/notre"'
         return $LASTEXITCODE -eq 0
@@ -255,10 +255,10 @@ if (-not $NoSshd) {
         }
 
     Add-Step 'sshd-firewall' `
-        -Detail "New-NetFirewallRule -Name maocode-sshd -DisplayName 'maocode OpenSSH' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow" `
-        -Check { $null -ne (Get-NetFirewallRule -Name maocode-sshd -ErrorAction SilentlyContinue) } `
+        -Detail "New-NetFirewallRule -Name notrecode-sshd -DisplayName 'notrecode OpenSSH' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow" `
+        -Check { $null -ne (Get-NetFirewallRule -Name notrecode-sshd -ErrorAction SilentlyContinue) } `
         -Action {
-            $null = New-NetFirewallRule -Name maocode-sshd -DisplayName 'maocode OpenSSH' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow
+            $null = New-NetFirewallRule -Name notrecode-sshd -DisplayName 'notrecode OpenSSH' -Direction Inbound -Protocol TCP -LocalPort 22 -Action Allow
         }
 
     Add-Step 'authorized-key' `
@@ -267,10 +267,10 @@ if (-not $NoSshd) {
         -Action { Write-AuthorizedKey }
 }
 
-if (-not $NoMaocode) {
-    Add-Step 'maocode' `
+if (-not $NoNotrecode) {
+    Add-Step 'notrecode' `
         -Detail "inside WSL: wsl -d $Distro -- sh -lc 'curl -fsSL $installUrl | NOTRE_NO_SETUP=1 sh', then wsl -d $Distro -- ~/.local/bin/notre setup --web" `
-        -Check { Test-MaocodeInsideWsl } `
+        -Check { Test-NotrecodeInsideWsl } `
         -Action {
             $null = & wsl.exe -d $Distro -- sh -lc "curl -fsSL '$installUrl' | NOTRE_NO_SETUP=1 sh"
             Write-Line "  inside WSL, next: wsl -d $Distro -- ~/.local/bin/notre setup --web"

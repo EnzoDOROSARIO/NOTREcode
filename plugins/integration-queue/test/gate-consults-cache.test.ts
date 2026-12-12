@@ -206,7 +206,7 @@ const projectWith = (keys: ReadonlyArray<Machine>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-gate-cache-' })
+    const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-gate-cache-' })
     yield* fs.makeDirectory(path.join(project, 'tooling/cache'), { recursive: true })
     yield* fs.writeFileString(
       path.join(project, 'tooling/cache/trusted-keys.json'),

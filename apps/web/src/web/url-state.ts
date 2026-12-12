@@ -53,11 +53,11 @@ const SettingsSection = Schema.String.check(
   }),
 )
 
-/** Which sections Settings lists (DSH's All / DSH / Plugins): every one, maocode's own, or the plugins'. */
+/** Which sections Settings lists (DSH's All / DSH / Plugins): every one, notrecode's own, or the plugins'. */
 export const SettingsOrigin = Schema.Literals(['all', 'harness', 'plugins'])
 export type SettingsOrigin = typeof SettingsOrigin.Type
 
-/** Where a plugin comes from, as Settings › Plugins filters it: shipped with maocode, or installed (a package or a file). */
+/** Where a plugin comes from, as Settings › Plugins filters it: shipped with NOTREcode, or installed (a package or a file). */
 export const PluginOrigin = Schema.Literals(['all', 'builtin', 'installed'])
 export type PluginOrigin = typeof PluginOrigin.Type
 
@@ -82,7 +82,7 @@ export interface PageUrlState {
   /** The panel's kind: a panel id is minted per device, so a link from another device carries the kind it lands on. */
   readonly view: string
   readonly settings: string
-  /** Settings' origin filter: All, maocode or Plugins. */
+  /** Settings' origin filter: All, notrecode or Plugins. */
   readonly settingsIn: SettingsOrigin
   readonly discover: string
   /** Discover's search; its filters are the panel's own (`discoverUrl`, plugin rule 7). */

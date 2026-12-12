@@ -20,7 +20,7 @@ describe('PluginManifest requirements', () => {
       version: '0.1.0',
       requires: {
         plugins: ['threads', { id: 'greeter-fan', version: '^1.2' }],
-        maocode: '^1',
+        notrecode: '^1',
         resources: { binaries: ['git'], env: ['GITHUB_TOKEN'], memoryMb: 512 },
       },
       placement: 'worker',
@@ -37,7 +37,7 @@ describe('PluginManifest requirements', () => {
   })
 
   it('rejects a plugin API range that is not a range', () => {
-    assert.include(failureMessage({ id: 'g', requires: { maocode: 'nope' } }), 'version range')
+    assert.include(failureMessage({ id: 'g', requires: { notrecode: 'nope' } }), 'version range')
   })
 
   it('rejects an env var name that is not an identifier', () => {

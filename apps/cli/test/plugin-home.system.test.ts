@@ -62,7 +62,7 @@ describe('a plugin dropped in the installation home', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-plugin-home-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-plugin-home-' })
           const dist = path.join(scratch, 'dist')
           // The real build artifact, not the sources: a plugin file's imports resolved through the repo only before.
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--no-web', '--out-dir', dist], { cwd: project, env: {} })

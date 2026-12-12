@@ -4,7 +4,7 @@ export interface PageConnection {
   readonly wsUrl: string
   /** The token alone; callers keep it out of every message and file. */
   readonly token: string
-  /** The remote server's `http(s)://` address, for the `maocode-server` meta. */
+  /** The remote server's `http(s)://` address, for the `notrecode-server` meta. */
   readonly serverUrl: string
 }
 
@@ -12,7 +12,7 @@ const metaContent = (html: string, name: string): string | undefined =>
   new RegExp(`<meta[^>]*\\bname=["']${name}["'][^>]*\\bcontent=["']([^"']*)["']`, 'iu').exec(html)?.[1] ??
   new RegExp(`<meta[^>]*\\bcontent=["']([^"']*)["'][^>]*\\bname=["']${name}["']`, 'iu').exec(html)?.[1]
 
-const readConnectionMeta = (html: string) => ({ wsUrl: metaContent(html, 'maocode-ws'), token: metaContent(html, 'maocode-token') })
+const readConnectionMeta = (html: string) => ({ wsUrl: metaContent(html, 'notrecode-ws'), token: metaContent(html, 'notrecode-token') })
 
 const hasConnectionMeta = (html: string) => {
   const connection = readConnectionMeta(html)
@@ -31,9 +31,9 @@ const injectConnectionMeta = (html: string, connection: PageConnection): string 
   const close = html.toLowerCase().lastIndexOf('</head>')
   if (close === -1) return html
   const tags = [
-    { name: 'maocode-ws', content: connection.wsUrl },
-    { name: 'maocode-server', content: connection.serverUrl },
-    { name: 'maocode-token', content: connection.token },
+    { name: 'notrecode-ws', content: connection.wsUrl },
+    { name: 'notrecode-server', content: connection.serverUrl },
+    { name: 'notrecode-token', content: connection.token },
   ]
     .map(tag => `<meta name="${tag.name}" content="${escapeAttribute(tag.content)}">`)
     .join('\n    ')

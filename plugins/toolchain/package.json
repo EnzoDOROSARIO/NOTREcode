@@ -15,7 +15,7 @@
     "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "toolchain"
   }
 }

@@ -70,7 +70,7 @@ Every arm row carries its checks, so the two failure rows above are inspectable 
    was 2.7% of the arm; the 39% wall penalty is the trade to name.
 2. **Flash helpers on short, deterministic tasks: leave effort unset.** Round 1 measured `high` at 8% more cost and
    12% slower with no pass difference on ten such tasks; that result stands.
-3. **maocode's default profile: keep no effort default.** A global `high` would slow every trivial turn by ~40%. If
+3. **notrecode's default profile: keep no effort default.** A global `high` would slow every trivial turn by ~40%. If
    the owner wants one profile knob instead of per-role choices, the defensible split is the one above: unset by
    default, `high` on the executor/delegation roles that run multi-step work.
 4. **Do not read the 20/24 against 24/24 as a quality proof.** n = 3 per task, one real task differs, and two of the

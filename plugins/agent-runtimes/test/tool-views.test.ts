@@ -6,7 +6,7 @@ import { claudeCodeProtocol, codexProtocol, opencodeProtocol } from '../src/inde
 import { cliToolViews } from '../src/tool-views.ts'
 
 /**
- * A CLI's own tools read like maocode's in the timeline (gap 6 of the 2026-12-07 CLI runtime review): `Write a.ts`,
+ * A CLI's own tools read like notrecode's in the timeline (gap 6 of the 2026-12-07 CLI runtime review): `Write a.ts`,
  * `Run pnpm test`, grouped as "Ran 2 commands", instead of a generic row with the raw input.
  */
 const viewOf = (views: ReturnType<typeof cliToolViews>, tool: string) => {
@@ -22,7 +22,7 @@ describe('CLI tool views', () => {
     assert.deepInclude(viewOf(views, 'Write'), { plugin: 'agent-runtimes-claude-code', id: 'agent-runtimes-claude-code.view.Write', label: 'Write' })
   })
 
-  it('summarise Claude Code, Codex and OpenCode calls the way maocode’s own tools read, in the same groups', () => {
+  it('summarise Claude Code, Codex and OpenCode calls the way notrecode’s own tools read, in the same groups', () => {
     const claude = cliToolViews('agent-runtimes-claude-code', claudeCodeProtocol)
     assert.strictEqual(ToolViews.summary(viewOf(claude, 'Write'), { input: { file_path: 'src/a.ts', content: 'x' } }), 'src/a.ts')
     assert.strictEqual(ToolViews.summary(viewOf(claude, 'Bash'), { input: { command: 'pnpm test', description: 'run tests' } }), 'pnpm test')

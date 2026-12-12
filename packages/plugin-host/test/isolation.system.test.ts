@@ -23,7 +23,7 @@ class Isolated extends Context.Service<
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      // Temp directories live outside the repository, which the child may read to import maocode and Effect.
+      // Temp directories live outside the repository, which the child may read to import notrecode and Effect.
       const granted = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'iso-granted-' }))
       const outside = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'iso-outside-' }))
       yield* fs.writeFileString(path.join(granted, 'note.txt'), 'granted content')

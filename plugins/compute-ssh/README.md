@@ -1,7 +1,7 @@
 # @maocode/compute-ssh
 
 Compute provider `ssh` for [@maocode/compute](../compute/README.md): a machine is a directory on a configured host
-(`<homeRoot>/<id>`, default `.maocode-compute/<id>`) and a worker started there over ssh.
+(`<homeRoot>/<id>`, default `.notrecode-compute/<id>`) and a worker started there over ssh.
 
 1. ssh runs by **absolute path** (`sshPath`), `BatchMode=yes`, never through a local shell; a bare name or no hosts
    leaves the provider listed as not configured with the fix in its hint.

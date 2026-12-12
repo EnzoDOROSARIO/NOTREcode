@@ -124,7 +124,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
         if (home === undefined)
           return yield* new LeftoverFailure({
             message: 'neither NOTRECODE_HOME nor HOME is set, so the ownership ledger has no home',
-            hint: 'Pass `home` to leftoversPlugin, or set NOTRECODE_HOME to the directory maocode keeps its data in.',
+            hint: 'Pass `home` to leftoversPlugin, or set NOTRECODE_HOME to the directory notrecode keeps its data in.',
           })
         if (Option.isNone(fs) || Option.isNone(path))
           return yield* new LeftoverFailure({

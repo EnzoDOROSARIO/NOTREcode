@@ -31,7 +31,7 @@ const inThread = (thread: string): Invocation => agent('agent:coder', { scope: {
 const resolveFor = (kernel: KernelShape, thread: string) =>
   kernel.invoke(instructionsResolve, { cwd: '/tmp', workspaceRoot: '/tmp' }).pipe(
     withInvocation(inThread(thread)),
-    Effect.map(resolved => resolved.documents.find(document => document.path === `maocode:spaces/${thread}`)),
+    Effect.map(resolved => resolved.documents.find(document => document.path === `notrecode:spaces/${thread}`)),
   )
 
 const pinnedKernel = (options: Parameters<typeof plugins>[0] = {}) =>

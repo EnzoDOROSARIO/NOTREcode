@@ -1,7 +1,7 @@
 /**
  * A contributed theme's colors, as the semantic colors the preset publishes. A theme gives dshfiles' seventeen roles
  * per scheme (`plugin-ui/src/theme/theme-definition.ts`, so a dshfiles saved theme ports as is); this module places
- * them on maocode's semantic names, derives the washes, and fits every text role to WCAG AA on the surfaces DESIGN.md
+ * them on NOTREcode's semantic names, derives the washes, and fits every text role to WCAG AA on the surfaces DESIGN.md
  * puts it on (4.5:1 for text, 3:1 for the focus ring and field and selection edges), moving only its OKLCH lightness.
  * A theme's fills keep their exact colors. Plain data and math, no CSS tooling: the page paints the result as
  * `--notre-color-*` overrides under `:root[data-theme="<id>"][data-scheme="<scheme>"]`, which out-rank the preset's own.

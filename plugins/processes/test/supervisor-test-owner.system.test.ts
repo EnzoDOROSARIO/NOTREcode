@@ -28,7 +28,7 @@ describe('a processes supervisor dies with the test run that owns it', () => {
           const path = yield* Path.Path
           const host = yield* Host
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-supervisor-test-owner-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-supervisor-test-owner-' })
           const owner = yield* spawner.spawn(
             ChildProcess.make(globalThis.process.execPath, ['-e', 'setInterval(() => {}, 1 << 30)'], {
               stdin: 'ignore',

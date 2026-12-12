@@ -14,7 +14,7 @@ import { evalsPanel } from './ui-metadata.ts'
 /**
  * Evals: the same small deterministic tasks under several agent configurations (model, preset), each run in a scratch
  * home and workspace of its own that are removed afterwards, gated by a per-run budget and an accepted total, with pass,
- * cost, tokens and time stored per run. Inspect AI's task / solver / scorer split on maocode's own CLI
+ * cost, tokens and time stored per run. Inspect AI's task / solver / scorer split on NOTREcode's own CLI
  * (plans/work/agent-profiles-and-evals.md §5).
  */
 export const evalsPlugin = (options: EvalsOptions = {}) =>

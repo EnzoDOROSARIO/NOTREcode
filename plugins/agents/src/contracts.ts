@@ -91,7 +91,7 @@ export const AgentDraft = Schema.Struct({
   /** The external runtime that runs its turns; `null` returns it to the native loop. */
   harness: Schema.optionalKey(
     Schema.NullOr(Schema.NonEmptyString).annotate({
-      description: 'The harness that runs its turns: an external CLI runtime id (`claude-code`, `codex`, `opencode`…); null runs it on maocode’s own loop.',
+      description: 'The harness that runs its turns: an external CLI runtime id (`claude-code`, `codex`, `opencode`…); null runs it on NOTREcode’s own loop.',
     }),
   ),
   /** `false`: the `@` menu and mentions leave it out. */

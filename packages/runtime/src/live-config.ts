@@ -2,7 +2,7 @@ import { Context, Effect, Option, Schema, type Stream } from 'effect'
 import { PendingRestart } from './schemas.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import type { BuiltinPlugin } from './builtins.ts'
-import type { MaocodeConfig } from './config.ts'
+import type { NotrecodeConfig } from './config.ts'
 import { ConfigResolveFailed, type ResolvedSetting, type ResolvedSource } from './config-resolve.ts'
 import type { ConfigStoreShape, JsonObject } from './config-store.ts'
 import type { PluginApplyFailed } from './plugin-control.ts'
@@ -20,7 +20,7 @@ export interface ConfigApplied {
 
 /** The configuration the running generation was built from, and the raw documents it came from. */
 export interface LiveState {
-  readonly config: MaocodeConfig
+  readonly config: NotrecodeConfig
   readonly installation: JsonObject
   /** `null` without a project or while it is untrusted. */
   readonly project: JsonObject | null
@@ -30,7 +30,7 @@ export interface LiveState {
 
 export interface LiveConfigShape {
   /** The effective configuration of the current generation. */
-  readonly current: Effect.Effect<MaocodeConfig>
+  readonly current: Effect.Effect<NotrecodeConfig>
   /**
    * Re-reads the configuration through the `ConfigStore` and applies what changed: one make-before-break generation
    * with the rebuilt built-ins, the server rebound or re-keyed, trust re-evaluated. A rejected generation keeps the
@@ -44,7 +44,7 @@ export interface LiveConfigShape {
   readonly applied: Stream.Stream<ConfigApplied>
 }
 
-export class LiveConfig extends Context.Service<LiveConfig, LiveConfigShape>()('maocode/runtime/LiveConfig') {}
+export class LiveConfig extends Context.Service<LiveConfig, LiveConfigShape>()('notrecode/runtime/LiveConfig') {}
 
 const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -63,7 +63,7 @@ interface KeyInfo {
   readonly apply: SettingApply
   readonly thread: boolean
   /** The value the running configuration holds for this key, as the JSON a caller can see. */
-  readonly effective: (config: MaocodeConfig) => Schema.Json | undefined
+  readonly effective: (config: NotrecodeConfig) => Schema.Json | undefined
 }
 
 /**
@@ -145,11 +145,11 @@ const makeResolver =
     })
 
 /** The runtime keys whose effective value differs between two configurations, by the table in `settings.ts`. */
-const changedRuntimeKeys = (before: MaocodeConfig, after: MaocodeConfig) =>
+const changedRuntimeKeys = (before: NotrecodeConfig, after: NotrecodeConfig) =>
   Object.keys(runtimeSettings).filter(key => !sameJson(getAt(before, key.split('.')), getAt(after, key.split('.'))))
 
 /** Built-in ids whose switch or config differs. */
-const changedBuiltins = (before: MaocodeConfig, after: MaocodeConfig) => {
+const changedBuiltins = (before: NotrecodeConfig, after: NotrecodeConfig) => {
   const ids = new Set([...Object.keys(before.plugins.builtin), ...Object.keys(after.plugins.builtin)])
   return [...ids].filter(id => !sameJson(before.plugins.builtin[id], after.plugins.builtin[id]))
 }
@@ -160,10 +160,10 @@ const changedBuiltins = (before: MaocodeConfig, after: MaocodeConfig) => {
  */
 const holdRestartKeys = (options: {
   /** What the process runs with (process-local overrides included). */
-  readonly running: MaocodeConfig
+  readonly running: NotrecodeConfig
   /** The documents as last applied and as read now, before process-local overrides: only a real edit is reported. */
-  readonly previous: MaocodeConfig
-  readonly next: MaocodeConfig
+  readonly previous: NotrecodeConfig
+  readonly next: NotrecodeConfig
 }) => {
   const running = options.running
   const next = options.next
@@ -172,7 +172,7 @@ const holdRestartKeys = (options: {
     return setting?.apply === 'restart' && setting.restart !== undefined ? [{ key, reason: setting.restart.reason, hint: setting.restart.hint }] : []
   })
   const keep = new Set(held.map(each => each.key))
-  const config: MaocodeConfig = {
+  const config: NotrecodeConfig = {
     ...next,
     dataDir: keep.has('dataDir') ? running.dataDir : next.dataDir,
     sqlite: keep.has('sqlite') || keep.has('dataDir') ? running.sqlite : next.sqlite,

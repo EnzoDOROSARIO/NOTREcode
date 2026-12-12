@@ -130,7 +130,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                 return yield* new OpenRefused({
                   reason: 'remote-caller',
                   message: `${caller.kind} caller ${caller.id} is not this machine's own user, so no editor opens for it`,
-                  hint: 'Open in editor works from the web page or the CLI of the machine maocode runs on.',
+                  hint: 'Open in editor works from the web page or the CLI of the machine notrecode runs on.',
                 })
               const found = yield* detect
               const detected = found.filter(editor => editor.id !== 'file-manager').map(editor => editor.id)
@@ -145,8 +145,8 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
                   message: chosen === undefined ? 'No editor was found on this machine' : `${definition?.label ?? chosen} was not found on this machine`,
                   hint:
                     detected.length === 0
-                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start maocode from a shell whose PATH has it), then run \`notre host editors\` to check.`
-                      : `Use one of the editors maocode found: ${editorLabels(detected)}. \`notre host editors\` lists them.`,
+                      ? `No editor command was found on this machine: install one of ${editorLabels(['vscode', 'cursor', 'zed', 'idea'])} (or start notrecode from a shell whose PATH has it), then run \`notre host editors\` to check.`
+                      : `Use one of the editors notrecode found: ${editorLabels(detected)}. \`notre host editors\` lists them.`,
                 })
               }
               const invocation = yield* CurrentInvocation

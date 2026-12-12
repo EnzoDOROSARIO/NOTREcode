@@ -254,7 +254,7 @@ describe('relay carrier', () => {
       provided(
         Effect.gen(function* () {
           const relay = yield* serveRelay({})
-          const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/' })])
+          const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.notrecode.test/' })])
           const connected = yield* Deferred.make<CarrierPath>()
           yield* kernel.stream(relayServe, {}).pipe(
             Stream.runForEach(event => (event._tag === 'Connected' ? Deferred.succeed(connected, event.path) : Effect.void)),

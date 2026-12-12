@@ -47,16 +47,16 @@ export const claudeCodeRuntime = (options: ExternalRuntimeOptions = {}) =>
     ...options,
   })
 
-/** OpenAI Codex non-interactive (`codex exec --json`), resuming its own thread per maocode thread. */
+/** OpenAI Codex non-interactive (`codex exec --json`), resuming its own thread per notrecode thread. */
 export const codexRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({
     id: codexAgentId,
-    description: 'OpenAI Codex through `codex exec --json`, resuming its own thread and running in the maocode thread workspace.',
+    description: 'OpenAI Codex through `codex exec --json`, resuming its own thread and running in the NOTREcode thread workspace.',
     protocol: codexProtocolId,
     ...options,
   })
 
-/** OpenCode non-interactive (`opencode run --format json --standalone`), resuming its own session per maocode thread. */
+/** OpenCode non-interactive (`opencode run --format json --standalone`), resuming its own session per notrecode thread. */
 export const opencodeRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({
     id: opencodeAgentId,
@@ -65,7 +65,7 @@ export const opencodeRuntime = (options: ExternalRuntimeOptions = {}) =>
     ...options,
   })
 
-/** GitHub Copilot non-interactive (`copilot -p --output-format json`), resuming its own session per maocode thread. */
+/** GitHub Copilot non-interactive (`copilot -p --output-format json`), resuming its own session per notrecode thread. */
 export const copilotRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({
     id: copilotAgentId,
@@ -75,7 +75,7 @@ export const copilotRuntime = (options: ExternalRuntimeOptions = {}) =>
   })
 
 /**
- * Mistral Vibe non-interactive (`vibe -p --output streaming --output-dir`), resuming its session per maocode thread. Its
+ * Mistral Vibe non-interactive (`vibe -p --output streaming --output-dir`), resuming its session per notrecode thread. Its
  * default model is DeepSeek V4.1 Flash, asked for per turn; `model` overrides it and never touches the user's config.
  */
 export const vibeRuntime = (options: ExternalRuntimeOptions = {}) =>
@@ -86,7 +86,7 @@ export const vibeRuntime = (options: ExternalRuntimeOptions = {}) =>
     ...options,
   })
 
-/** pi non-interactive (`pi --mode json`), resuming its own session per maocode thread; read-only tools unless the thread is full-access. */
+/** pi non-interactive (`pi --mode json`), resuming its own session per notrecode thread; read-only tools unless the thread is full-access. */
 export const piRuntime = (options: ExternalRuntimeOptions = {}) =>
   externalAgentPlugin({
     id: piAgentId,

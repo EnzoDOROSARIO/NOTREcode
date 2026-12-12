@@ -24,7 +24,7 @@ carry them):
 
 Figma Community and the Chrome Web Store refused the headless capture (403, consent wall).
 
-| Element               | Best at it        | maocode before              | Verdict                                                                 |
+| Element               | Best at it        | notrecode before            | Verdict                                                                 |
 | --------------------- | ----------------- | --------------------------- | ----------------------------------------------------------------------- |
 | Card size             | Notion, Raycast   | one size                    | copy: Small / Medium / Large select beside Grid/List, grid only         |
 | Where the size lives  | Notion (per view) | —                           | adapt: the panel's own URL state (`p.discover.<panel>.size`, rule 7, 8) |
@@ -33,7 +33,7 @@ Figma Community and the Chrome Web Store refused the headless capture (403, cons
 | Colour per plugin     | Obsidian          | —                           | adapt: the Agents directory's six identity tints, hashed from the id    |
 | Glyph when none given | VS Code (generic) | the name                    | adapt: the first category's icon, else a package                        |
 
-What none of them do that maocode needs: two Discover panels side by side keep their own size, and a link carries it.
+What none of them do that notrecode needs: two Discover panels side by side keep their own size, and a link carries it.
 
 ## Built
 

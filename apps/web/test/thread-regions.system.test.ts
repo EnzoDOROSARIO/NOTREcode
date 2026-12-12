@@ -106,7 +106,7 @@ describe('the thread panel’s regions on the real page', () => {
           // same line on any machine, so the shots are the panel's and not the developer's logins.
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-thread-regions-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-thread-regions-' })
           const home = path.join(scratch, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           const { paths, open, pageErrors } = yield* openSession(script, {

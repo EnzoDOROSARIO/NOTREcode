@@ -23,7 +23,7 @@ const fixture = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectory({ prefix: 'maocode-leftovers-proof-' })
+    const dir = yield* fs.makeTempDirectory({ prefix: 'notrecode-leftovers-proof-' })
     const home = path.join(dir, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')
@@ -51,7 +51,7 @@ const waitDead = (pid: number) =>
       Effect.gen(function* () {
         const command = yield* commandOf(pid)
         if (command === '' || left <= 0) return command
-        // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- polling a signalled pid, an OS state no signal reaches this process
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- polling a signalled pid, an OS state no signal reaches this process
         yield* Effect.sleep('20 millis')
         return yield* loop(left - 1)
       })

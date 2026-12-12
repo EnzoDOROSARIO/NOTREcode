@@ -11,7 +11,7 @@ import { fill, openSession, platform, pressKey, seeVisible, type Viewport } from
 
 /**
  * Discover with the public plugin catalog (marketplace-plan D7, D12), on the real app: the installation points
- * `plugin-manager`'s `index.url` at a static `maocode.catalog.json` served on a local port, and Discover lists its releases next
+ * `plugin-manager`'s `index.url` at a static `notrecode.catalog.json` served on a local port, and Discover lists its releases next
  * to the built-ins with the signature verdict on each card (Verified, Unsigned, Signature mismatch), the Not installed
  * segment, and a release page whose screenshot the server fetched. Desktop 1280 and phone 390; screenshots with
  * `NOTRECODE_SCREENSHOTS=1`.
@@ -38,8 +38,8 @@ const asked = Schema.Struct({ server: Schema.String, token: Schema.String })
 const door = (page: Page) =>
   Effect.gen(function* () {
     const askedFor = yield* Effect.promise(async () => ({
-      server: await page.locator('meta[name="maocode-server"]').getAttribute('content'),
-      token: await page.locator('meta[name="maocode-token"]').getAttribute('content'),
+      server: await page.locator('meta[name="notrecode-server"]').getAttribute('content'),
+      token: await page.locator('meta[name="notrecode-token"]').getAttribute('content'),
     }))
     const { server, token } = yield* Schema.decodeUnknownEffect(asked)(askedFor)
     return (operation: string, input: Schema.Json) => invokeOperation({ server, token, operation, input })
@@ -61,8 +61,8 @@ const indexHost = Effect.gen(function* () {
   const shot = yield* fs.readFile(path.resolve(import.meta.dirname, '..', 'artifacts', 'backlog-desktop-01-board.png'))
   const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1' })
   const url = HttpServer.formatAddress(server.address)
-  const linear = { id: 'linear-sync', version: '1.2.0', source: 'npm:maocode-linear-sync@1.2.0', integrity: 'sha512-Zm9v' }
-  const forged = { id: 'jira-bridge', version: '0.4.0', source: 'npm:maocode-jira-bridge@0.4.0', integrity: 'sha512-YmFy' }
+  const linear = { id: 'linear-sync', version: '1.2.0', source: 'npm:notrecode-linear-sync@1.2.0', integrity: 'sha512-Zm9v' }
+  const forged = { id: 'jira-bridge', version: '0.4.0', source: 'npm:notrecode-jira-bridge@0.4.0', integrity: 'sha512-YmFy' }
   const body = JSON.stringify({
     version: 1,
     plugins: [
@@ -108,7 +108,7 @@ const indexHost = Effect.gen(function* () {
       return HttpServerResponse.text(body, { contentType: 'application/json' })
     }),
   )
-  return { url: `${url}/maocode.catalog.json` }
+  return { url: `${url}/notrecode.catalog.json` }
 })
 
 const identities = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provide(SecureRandom.layerWebCrypto))

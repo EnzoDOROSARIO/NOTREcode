@@ -14,7 +14,7 @@ const mib = 1024 * 1024
 const makeWorkspaceWith = Effect.fn('limits fixture')(function* (files: ReadonlyArray<readonly [string, number]>) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-limits-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limits-' })
   for (const [relative, bytes] of files) {
     const parent = relative.slice(0, relative.lastIndexOf('/'))
     if (parent !== '') yield* fs.makeDirectory(path.join(root, parent), { recursive: true })
@@ -31,7 +31,7 @@ const startOne = Effect.fn('limits cluster')(function* (caps: { readonly maxSnap
   const enrollment = yield* kernel.invoke(fleetEnroll, {})
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-limits-worker-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-limits-worker-' })
   yield* Effect.forkScoped(
     Effect.scoped(
       runWorker({

@@ -64,7 +64,7 @@ const responder = (statuses: ReadonlyArray<number>) =>
 const instantClock = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-clock-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clock-' })
   const shim = path.join(dir, 'sleep')
   yield* fs.writeFileString(shim, '#!/bin/sh\nexit 0\n')
   yield* fs.chmod(shim, 0o755)
@@ -107,7 +107,7 @@ describe('the post-restart readiness probe', () => {
       const ran = yield* runProbe({ url: service.health, clock: yield* instantClock })
       assert.strictEqual(ran.exitCode, 0, `a unit that recovers is a successful deploy:\n${ran.output}`)
       assert.strictEqual(yield* Ref.get(service.seen), 2, 'the probe stops on the first 200, it does not use up the window')
-      assert.match(ran.output, /maocode-threads/u, 'the deploy says which unit answered')
+      assert.match(ran.output, /notrecode-threads/u, 'the deploy says which unit answered')
     }),
   )
 
@@ -116,7 +116,7 @@ describe('the post-restart readiness probe', () => {
       const service = yield* responder([503])
       const ran = yield* runProbe({ url: service.health, clock: yield* instantClock })
       assert.notStrictEqual(ran.exitCode, 0, `an unhealthy unit must fail the deploy:\n${ran.output}`)
-      assert.match(ran.output, /maocode-threads/u, 'the failure names the unit the journal hint is about')
+      assert.match(ran.output, /notrecode-threads/u, 'the failure names the unit the journal hint is about')
       assert.strictEqual(yield* Ref.get(service.seen), attempts, 'the retry window is bounded, not endless')
     }),
   )
@@ -126,7 +126,7 @@ describe('the post-restart readiness probe', () => {
       const service = yield* responder([404])
       const ran = yield* runProbe({ url: service.health, clock: yield* instantClock })
       assert.notStrictEqual(ran.exitCode, 0, `a 404 is not a healthy service:\n${ran.output}`)
-      assert.match(ran.output, /maocode-threads/u, 'the failure names the unit the journal hint is about')
+      assert.match(ran.output, /notrecode-threads/u, 'the failure names the unit the journal hint is about')
       assert.strictEqual(yield* Ref.get(service.seen), attempts, 'the retry window is bounded, not endless')
     }),
   )

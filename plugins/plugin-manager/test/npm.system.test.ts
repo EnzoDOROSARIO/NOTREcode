@@ -29,7 +29,7 @@ describe('plugin manager, npm sources', () => {
         // A readable npm manifest next to the plugin manifest: what `npm pack` names the tarball after.
         yield* fs.writeFileString(
           path.join(packageDirectory, 'package.json'),
-          JSON.stringify({ name: 'maocode-greeter', version: '1.0.0', maocode: { id: 'greeter', entry: 'src/greeter.ts' } }, null, 2),
+          JSON.stringify({ name: 'notrecode-greeter', version: '1.0.0', notrecode: { id: 'greeter', entry: 'src/greeter.ts' } }, null, 2),
         )
 
         const installed = yield* session({

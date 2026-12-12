@@ -6,7 +6,7 @@ dshfiles does something in the background, taken from opencode. What is the most
 
 Short answer, after measuring it twice: **keep the cache warm while the thread is likely to come back (on the two routes
 where a measured ping pays), and otherwise do nothing; compact at a fixed fraction of the window inside a hot turn, as
-maocode already does; never compact an idle thread on a 5-minute cache, never compact a subagent thread, and hand off
+notrecode already does; never compact an idle thread on a 5-minute cache, never compact a subagent thread, and hand off
 only when the work is done.** Compaction before expiry looked best in the first pass because it assumed the post-compaction
 prompt was 0.14 C; with n = 22 measured it is 0.32 C, and warming wins every route we can measure. On the owner's 21 days
 of threads (2 224 sessions, 279 381 model requests): −25 points of root spend on a 5-minute cache (38.8% → 13.5% extra
@@ -28,7 +28,7 @@ judges does not drop (the summary arm scored above the full transcript on both j
 | 6   | OpenCode Go / OpenAI 30 min       | root     | 27–57 min                        | **one warm ping at 27 min** (on by default for `opencode-go/*`)                                  | 6.8% → 2.7% (gateway) and 3.6% → 1.9% (Anthropic-shaped 30 min); a 1 h warming window would reach 1.7–1.9% for ~+0.8 point                                                     |
 | 7   | OpenCode Go / OpenAI 30 min       | root     | > 57 min                         | nothing, or hand off if the work is done                                                         | P(return \| ≥ 55 min) = 0.20 and the cache is gone                                                                                                                             |
 | 8   | OpenCode Go / OpenAI 30 min       | subagent | any                              | nothing                                                                                          | 0.02: warm costs +0.5% and compaction +0.4–1.3% on the 30-minute profile, so children stay out of both                                                                         |
-| 9   | Claude Code / Codex CLI           | any      | any                              | **nothing from maocode**: the CLI owns its cache                                                 | §3.3 measured on the wire: 96.9% read at 4.5 min idle, 99.3% at 6.0 min, no miss; logs keep it 25–30 min; cannot be pinged                                                     |
+| 9   | Claude Code / Codex CLI           | any      | any                              | **nothing from NOTREcode**: the CLI owns its cache                                               | §3.3 measured on the wire: 96.9% read at 4.5 min idle, 99.3% at 6.0 min, no miss; logs keep it 25–30 min; cannot be pinged                                                     |
 | 10  | DeepSeek direct (disk, hours)     | any      | any                              | **nothing**                                                                                      | its disk cache outlives the gaps: 1.00 hit share through 30 min, 0.6% extra spend total                                                                                        |
 | 11  | any, work done or next owner      | any      | any                              | **hand off with `threads.handoff --mode summarize`**                                             | 16 KB deterministic brief, no cache to save, one model call only with `modelSummary` (off)                                                                                     |
 | 12  | any, resuming after `L`           | root     | cache already gone, prompt large | **prune old tool outputs first, then send**                                                      | zero model calls, 15% of the prompt dropped at the median (up to 49%), −0.2 quality points (not significant at n = 22)                                                         |
@@ -47,10 +47,10 @@ warming ≤ 30 min and then compacting), needs the compactor to run _after_ the 
 
 | System                        | What it does before/after an idle cache expires                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Source                                                                          |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| maocode, before this note     | Frozen per-thread prefix (tools → system), `models.invoke { cache: { key: threadId, ttl? } }`: two Anthropic breakpoints, OpenAI `prompt_cache_key`, DeepSeek automatic. `agent.context` reports the hit rate. Compaction runs only past `threshold × window` (0.8). **Nothing while idle.** The summarizer sent its own system prompt, so it could not read the thread's cached prefix.                                                                                                                                                                                                                                 | `plugins/agent-loop/README.md`, `src/compaction.ts`                             |
-| maocode now                   | Keep-warm (`promptCache.warm`, on by default on `anthropic/*` and `opencode-go/*`): after each answered step of a root thread, resends the exact request with `maxOutputTokens: 1` at 0.9 L for up to 30 min; stops on a new step or on a ping that wrote more than it read. Pre-expiry compaction (`promptCache.preExpiryCompaction`, off): one `context.compact` at 0.9 L for a root thread ≥ 300k tokens. `context.compact` sends the thread's own system prompt, tools and cache key, so a summary reads the cached prefix. Measured: the summary read 99.7–99.9% of its prompt from cache, and so did 3 of 4 pings. | `cache-warm.ts`, `pre-expiry-compaction.ts`, `compaction.ts`                    |
+| notrecode, before this note   | Frozen per-thread prefix (tools → system), `models.invoke { cache: { key: threadId, ttl? } }`: two Anthropic breakpoints, OpenAI `prompt_cache_key`, DeepSeek automatic. `agent.context` reports the hit rate. Compaction runs only past `threshold × window` (0.8). **Nothing while idle.** The summarizer sent its own system prompt, so it could not read the thread's cached prefix.                                                                                                                                                                                                                                 | `plugins/agent-loop/README.md`, `src/compaction.ts`                             |
+| notrecode now                 | Keep-warm (`promptCache.warm`, on by default on `anthropic/*` and `opencode-go/*`): after each answered step of a root thread, resends the exact request with `maxOutputTokens: 1` at 0.9 L for up to 30 min; stops on a new step or on a ping that wrote more than it read. Pre-expiry compaction (`promptCache.preExpiryCompaction`, off): one `context.compact` at 0.9 L for a root thread ≥ 300k tokens. `context.compact` sends the thread's own system prompt, tools and cache key, so a summary reads the cached prefix. Measured: the summary read 99.7–99.9% of its prompt from cache, and so did 3 of 4 pings. | `cache-warm.ts`, `pre-expiry-compaction.ts`, `compaction.ts`                    |
 | dshfiles `context-compaction` | **Idle compaction only** (`idleCacheStrategy: compact`, off): a Host sweep every minute compacts a thread idle for `lifetimeMinutes − leadMinutes` (default 5 − 1), ≥ `minTokens` (100k), once per idle stretch, never after expiry. Background summaries start at `startRatio` 0.85 of the threshold, off by default. Warm is documented as **not available** (a plugin ping's usage cannot be recorded).                                                                                                                                                                                                               | `~/dev/dshfiles@4333826a9aa` `plugins/@dshfiles/context-compaction/README.md`   |
-| dshfiles `ai-accounts`        | Off-by-default composer warning when a thread sat idle past its route's lifetime: "cache expired · next send ≈$0.45", with **Compact first / New thread with a reference / Send anyway**. Not built in maocode (see §5).                                                                                                                                                                                                                                                                                                                                                                                                 | `plugins/@dshfiles/ai-accounts/README.md:462-490`                               |
+| dshfiles `ai-accounts`        | Off-by-default composer warning when a thread sat idle past its route's lifetime: "cache expired · next send ≈$0.45", with **Compact first / New thread with a reference / Send anyway**. Not built in NOTREcode (see §5).                                                                                                                                                                                                                                                                                                                                                                                               | `plugins/@dshfiles/ai-accounts/README.md:462-490`                               |
 | opencode                      | **Warming plugin** (`warming` or per-model `cache.warming`): after each request a per-session fiber sends a keep-alive generation at 90% of `cache.ttl` (4 min fallback), for 30 min; stops when a ping writes more than it reads; skips child sessions. **Background compaction** starts a summary near the window ceiling only while the latest response's cache is alive, and sends the normal request prefix plus the summary prompt, so the summary reads the cache. Transcript levels clip and then drop tool outputs inside the summary request.                                                                  | `~/.references/opencode@8fbc3def1` `plugin/warming.ts`, `session/compaction.ts` |
 
 ### Provider cache lifetimes and prices (normalized: uncached input = 1)
@@ -61,7 +61,7 @@ warming ≤ 30 min and then compacting), needs the compactor to run _after_ the 
 | OpenAI GPT-5.6+                         | 30 min default; 12 h optional                                    | 0.1   | 1.25 (30 min), 2.5 (12 h) | [prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)                                                                                      |
 | OpenAI older models                     | `in_memory` 5–10 min idle (≤ 1 h); `24h` ≈ 30 min, up to 24 h    | 0.1   | none                      | same page, "extended prompt cache retention"                                                                                                                        |
 | DeepSeek API (V4.1 Flash)               | disk cache, "cleared … usually within a few hours to a few days" | 0.02  | none (miss = 1)           | [context caching](https://api-docs.deepseek.com/guides/kv_cache/), [pricing](https://api-docs.deepseek.com/quick_start/pricing/): hit $0.003/0.006, miss $0.15/0.30 |
-| Claude Code / Codex CLI (subscriptions) | owned by the CLI, not by maocode; measured below                 | quota | quota                     | ⚠ not documented as a price; maocode cannot ping a CLI runtime's cache                                                                                              |
+| Claude Code / Codex CLI (subscriptions) | owned by the CLI, not by NOTREcode; measured below               | quota | quota                     | ⚠ not documented as a price; notrecode cannot ping a CLI runtime's cache                                                                                            |
 
 Measured on the owner's own logs (median share of the previous prompt read from cache on the next request, previous
 prompt ≥ 20k): Claude CLI (Opus 5.5) and OpenCode Go DeepSeek Flash keep the cache through 25–30 min gaps (1.00, n=177
@@ -95,7 +95,7 @@ Costs are extra spend against a perfectly warm return, in uncached-input-token e
 6. **Cache breakpoints**: put them at the end of the stable prefix (tools + system) **and at the last message**; a third
    adds nothing because the prompt is one contiguous prefix. Per step, one breakpoint costs `S·r + H` (H = history), two
    cost `S·r + H·r + Δ·w` (Δ = new tokens). At C = 700k, S = 10k, Δ = 10k on Anthropic: **691k eq vs 82.5k eq per step,
-   8.4× cheaper**, saving 608k eq every step. History must come after the prefix, never before (maocode's frozen
+   8.4× cheaper**, saving 608k eq every step. History must come after the prefix, never before (notrecode's frozen
    tools → system order); a byte that moves anywhere in the prefix costs a full write.
 7. **Rolling / incremental summary** (summary of summary; opencode's prepared summary, dshfiles' chunked extractions): the
    input becomes `S_prev + Δ` instead of `C`: `(S_prev + Δ)·1 + S_new·o` vs the from-scratch `C·r + S·o`. At C = 700k,
@@ -155,7 +155,7 @@ Subagent threads: warm costs more (+0.5% on either lifetime, +4.7% with a 60-min
 | ----------------------------------------------- | -------- | -------------- | ---------- | ---------------- |
 | thread prefix, first call (a write)             | 68 010   | 0              | 0.0%       | $0.01032         |
 | **summary, thread prefix reused + instruction** | 68 024   | 67 840         | **99.7%**  | $0.00095         |
-| summarizer's own prompt (maocode before)        | 65 186   | 0              | 0.0%       | $0.01050         |
+| summarizer's own prompt (notrecode before)      | 65 186   | 0              | 0.0%       | $0.01050         |
 | prefix with one changed character in the system | 68 011   | 0              | 0.0%       | $0.01020         |
 | warm ping after 2 min (loaded run)              | 68 010   | 0              | **0.0%**   | $0.01020         |
 | warm ping after 2 min, cases 2–4                | 84k–128k | 83 968–127 488 | 99.7–99.9% | $0.00029–0.00044 |
@@ -241,7 +241,7 @@ What it says:
    `claude -p --resume` turn.
 4. **Defaults stay as they are.** `promptCache.warm.lifetimes` names `anthropic/*` (300) and `opencode-go/*` (1800), so a
    CLI route is off by default — now measured rather than assumed, and the reason is stronger than "the ping does not
-   pay": there is nothing for maocode to ping.
+   pay": there is nothing for NOTREcode to ping.
 
 Limits: one account, one model (Haiku), one machine; the thread is small (the CLI's 40.4k system prompt is most of the
 prompt), so a long thread's tail is only represented by the previous turn's prompt; the CLI's own
@@ -250,21 +250,21 @@ first turn rather than as a separate write count.
 
 ## 4. What opencode, dshfiles and the CLI runtimes do, and what to take
 
-1. **opencode**: warming at 90% of TTL for 30 min (the same shape as maocode's `cache-warm.ts`, including the stop rule
-   when a ping wrote more than it read), a background summary near the ceiling that reuses the live prefix (maocode
+1. **opencode**: warming at 90% of TTL for 30 min (the same shape as notrecode's `cache-warm.ts`, including the stop rule
+   when a ping wrote more than it read), a background summary near the ceiling that reuses the live prefix (notrecode
    compacts on demand, also prefix-reusing), and transcript levels that clip then drop tool outputs **inside the summary
-   request** (maocode prunes before summarizing; neither prunes live history). It never compacts an idle thread: its
-   summary is a _hot_ strategy. Take: the prepared-summary window (not built in maocode), not the idle compaction.
+   request** (notrecode prunes before summarizing; neither prunes live history). It never compacts an idle thread: its
+   summary is a _hot_ strategy. Take: the prepared-summary window (not built in NOTREcode), not the idle compaction.
 2. **dshfiles**: idle compaction one minute before expiry, once per idle stretch, never after expiry, off by default with
    a "measure first" note — and on this data it loses to warming; background summary at 0.85 of the threshold; a `warm`
    strategy it could not ship because a plugin ping's usage could not be recorded in DSH. Its composer warning (compact
-   first / new thread with a reference / send anyway) is the user-facing half maocode lacks. Take: the warning copy and
-   the three choices; maocode already has the operations behind two of them (`context.compact`, `threads.handoff`).
-3. **Claude Code / Codex**: own the cache inside the CLI process; maocode driving them through the CLI runtime read
+   first / new thread with a reference / send anyway) is the user-facing half notrecode lacks. Take: the warning copy and
+   the three choices; notrecode already has the operations behind two of them (`context.compact`, `threads.handoff`).
+3. **Claude Code / Codex**: own the cache inside the CLI process; notrecode driving them through the CLI runtime read
    96.9% of the next turn's prompt at 4.5 min idle and 99.3% at 6.0 min (§3.3), so the CLI's cache outlives the API's
-   5-minute lifetime and no miss shows where the 5-minute model would lose it. maocode cannot ping it, so the only levers
+   5-minute lifetime and no miss shows where the 5-minute model would lose it. notrecode cannot ping it, so the only levers
    are a smaller prompt (compaction, pruning, handoff) or a new session.
-4. **t3code / pi**: portable handoffs as a budgeted selection (maocode's `@maocode/handoff` is the same idea) and branch
+4. **t3code / pi**: portable handoffs as a budgeted selection (notrecode's `@maocode/handoff` is the same idea) and branch
    summaries; no cache-aware idle policy. Nothing new here for idle caches.
 
 ## 5. What changed

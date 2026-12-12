@@ -61,7 +61,7 @@ const boot = Effect.gen(function* () {
   yield* silenceWarnings(warning => warning.name === 'ExperimentalWarning' && warning.message.includes('SQLite'))
   const stdio = yield* Stdio.Stdio
   const args = yield* stdio.args
-  // A plugin file loaded later in this process imports maocode's own packages: register them before any command runs.
+  // A plugin file loaded later in this process imports notrecode's own packages: register them before any command runs.
   yield* registerPluginApi
   // Only the build `notre-lkg` started does any work here (it compares itself with the installation's data).
   if ((yield* variable('NOTRECODE_LKG_ID')) !== '')

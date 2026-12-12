@@ -65,5 +65,5 @@ export const promptInstall: Effect.Effect<string> = Effect.gen(function* () {
 /** Registers the service worker; a page served over plain HTTP from a LAN address is not a secure context and has none. */
 export const registerServiceWorker = () => {
   if (!('navigator' in globalThis) || !('serviceWorker' in navigator) || !globalThis.isSecureContext) return
-  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => console.warn('maocode: the offline shell is unavailable', error))
+  navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((error: unknown) => console.warn('notrecode: the offline shell is unavailable', error))
 }

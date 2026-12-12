@@ -27,7 +27,7 @@ const flash: ReadonlyArray<TemplateRoute> = [
 const luna: TemplateRoute = { model: 'openai/gpt-6-luna', account: 'codex-alex2' }
 
 /**
- * The roles the maocode lead and the owner decided (plans/work/agent-profiles-and-evals.md): the model each is
+ * The roles the NOTREcode lead and the owner decided (plans/work/agent-profiles-and-evals.md): the model each is
  * strongest on first, then the routes that take over when an account is missing or out of usage.
  */
 const builtinTemplates: ReadonlyArray<AgentTemplate> = [
@@ -119,7 +119,7 @@ const builtinTemplates: ReadonlyArray<AgentTemplate> = [
     glyph: 'flask',
     description: 'Drives the real app and CLI like a user, then writes ranked findings; never edits product code.',
     instructions:
-      'Test like a user: drive the real app and CLI on a scratch home (the verify-maocode and quality-session skills), take the screenshots, and write ranked findings with how to reproduce each. Do not change product code.',
+      'Test like a user: drive the real app and CLI on a scratch home (the verify-notrecode and quality-session skills), take the screenshots, and write ranked findings with how to reproduce each. Do not change product code.',
     preset: 'qa-tester',
     reasoningEffort: 'medium',
     routes: [...flash, terra],

@@ -23,7 +23,7 @@ describe('code.run sandbox wrapper', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codemode-wrapper-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-codemode-wrapper-' })
         const recorded = path.join(root, 'argv.txt')
         const wrapper = path.join(root, 'wrapper.sh')
         // Records the command line it is handed, then runs it: what an OS sandbox wrapper has to do.

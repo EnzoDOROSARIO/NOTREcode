@@ -99,7 +99,7 @@ export const servedBundle = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const shared = Option.fromNullishOr(inject('servedBundleRun'))
-  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-served-bundle-' }), 'build')
+  const run = path.join(Option.isSome(shared) ? shared.value : yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-served-bundle-' }), 'build')
   const bundle = path.join(run, 'bundle')
   const claimed = yield* fs.makeDirectory(run).pipe(
     Effect.as(true),

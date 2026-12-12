@@ -34,7 +34,7 @@ revisions `2025-11-25` (stateful: stdio, sessions, `resources/subscribe`) and `2
 
 Default marks (`defaultExposures`, on by default): `runtime.info`, `threads.list/get/search`, `messages.list`,
 `runs.list/get`, `inbox.list/counts`, `tools.list`, `mcp.servers.list`, `events.recent`, `threads.create`,
-`messages.send`; resources `maocode://threads|runs|inbox|events` (read with the list query, updated by the watch
+`messages.send`; resources `notrecode://threads|runs|inbox|events` (read with the list query, updated by the watch
 subscription). Marks naming operations that are not loaded are skipped.
 
 **Every built-in operation is classified** in [src/harness-exposures.ts](src/harness-exposures.ts) (on with
@@ -100,7 +100,7 @@ return [
     entries: [
       { _tag: 'Tool', operation: 'notes.list' },
       { _tag: 'Tool', operation: 'notes.delete', destructive: true },
-      { _tag: 'Resource', uri: 'maocode://notes', name: 'notes', read: 'notes.list', watch: 'notes.watch' },
+      { _tag: 'Resource', uri: 'notrecode://notes', name: 'notes', read: 'notes.list', watch: 'notes.watch' },
     ],
   }),
 ]
@@ -109,7 +109,7 @@ return [
 ```sh
 notre tools                                   # what is exposed (same list as MCP tools/list)
 notre tool threads.create title="Fix login"   # key=value strings, key:=<json> for other types, or one JSON object
-notre mcp serve                               # stdio MCP server: claude mcp add maocode -- notre mcp serve
+notre mcp serve                               # stdio MCP server: claude mcp add notrecode -- notre mcp serve
 notre mcp add github --env GITHUB_TOKEN=secret:GITHUB -- npx -y @modelcontextprotocol/server-github
 notre mcp add docs --url https://example.com/mcp --header authorization=secret:DOCS_TOKEN
 notre mcp list | notre mcp refresh [name] | notre mcp remove <name> --yes   # remove is destructive: it asks without --yes
@@ -132,7 +132,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
    `runs.get`), then the tools of the caller's `view` (WebMCP's open panels). `flat` and `progressive` force a mode.
    Without the three meta-tools exposed (`defaultExposures: false`) it stays flat, so no tool becomes unreachable.
 2. The MCP server registers every tool and hides the deferred ones in `tools/list` per client: `flatClients` (default
-   `claude-code`, which defers MCP tools with its own tool search, and `maocode`, whose agents search `mcp.*`) see all.
+   `claude-code`, which defers MCP tools with its own tool search, and `notrecode`, whose agents search `mcp.*`) see all.
    `tools.call` is served by the named tool's own handler (same caller, guards and elicited approval).
 3. Configure under `plugins.builtin.mcp.config.surface` (`notre config set plugins.builtin.mcp.config.surface.mode flat`);
    WebMCP has its own `webmcp.surface`. With the `full` profile a client without tool search now gets 11 tools, ~1.9k

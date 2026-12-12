@@ -8,7 +8,7 @@ import { ImageDraft } from './image-draft.ts'
  * storage, or runs out of it, keeps the draft for this page only; files that do not fit are dropped before the text.
  */
 
-const prefix = 'maocode.draft.'
+const prefix = 'notrecode.draft.'
 
 const Saved = Schema.Struct({ draft: Schema.String, pending: Schema.Array(Pending) })
 type Saved = typeof Saved.Type

@@ -15,7 +15,7 @@ const doc = (path: string, over: Partial<InstructionDocument> = {}): Instruction
   path,
   scope: 'project',
   content: '# Rules\n\nUse pnpm.\n',
-  reason: { _tag: 'Ancestor', directory: '/work/maocode', cwd: '/work/maocode' },
+  reason: { _tag: 'Ancestor', directory: '/work/notrecode', cwd: '/work/notrecode' },
   hash: 'abc123',
   ...over,
 })
@@ -24,7 +24,7 @@ const doc = (path: string, over: Partial<InstructionDocument> = {}): Instruction
 const entry = (path: string, over: Partial<InstructionEntry> = {}): InstructionEntry => ({
   path,
   scope: 'project',
-  reason: { _tag: 'Ancestor', directory: '/work/maocode', cwd: '/work/maocode' },
+  reason: { _tag: 'Ancestor', directory: '/work/notrecode', cwd: '/work/notrecode' },
   status: { _tag: 'Loaded' },
   bytes: 19,
   hash: 'abc123',
@@ -35,7 +35,7 @@ const entry = (path: string, over: Partial<InstructionEntry> = {}): InstructionE
 const refusedImport: InstructionEntry = {
   path: '/home/me/notes/RULES.md',
   scope: 'project',
-  reason: { _tag: 'Imported', by: '/work/maocode/AGENTS.md', depth: 1 },
+  reason: { _tag: 'Imported', by: '/work/notrecode/AGENTS.md', depth: 1 },
   status: {
     _tag: 'Skipped',
     problem: 'imports a file outside the workspace and the global roots',
@@ -49,8 +49,8 @@ const trustCommand = `notre plugins configure instructions '{"externalImports":"
 const inRow = (index: number, locator: Locator.Locator) => Locator.inside(Locator.attr('data-instruction', String(index)), locator)
 const loaded = (documents: ReadonlyArray<InstructionDocument>, entries?: ReadonlyArray<InstructionEntry>) =>
   InstructionsMessage.Loaded({
-    project: '/work/maocode',
-    workspaceRoot: '/work/maocode',
+    project: '/work/notrecode',
+    workspaceRoot: '/work/notrecode',
     documents: [...documents],
     ...(entries === undefined ? {} : { entries: [...entries] }),
   })
@@ -61,10 +61,10 @@ describe('Instructions: why each file applies, and what was refused', () => {
   it.effect('scene: an import the trust gate refused shows the refusal and the command that trusts it, never its content', () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(InstructionsNoDeps, {})
-      s.resolve(LoadInfo, loaded([doc('/work/maocode/AGENTS.md')], [entry('/work/maocode/AGENTS.md'), refusedImport]))
+      s.resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')], [entry('/work/notrecode/AGENTS.md'), refusedImport]))
         .expect(inRow(2, Locator.text('/home/me/notes/RULES.md')))
         .toExist()
-        .expect(inRow(2, Locator.text('imported by /work/maocode/AGENTS.md (depth 1)')))
+        .expect(inRow(2, Locator.text('imported by /work/notrecode/AGENTS.md (depth 1)')))
         .toExist()
         .expect(inRow(2, Locator.text('imports a file outside the workspace and the global roots')))
         .toExist()
@@ -85,11 +85,11 @@ describe('Instructions: why each file applies, and what was refused', () => {
       s.resolve(
         LoadInfo,
         loaded(
-          [doc('/work/maocode/AGENTS.md')],
+          [doc('/work/notrecode/AGENTS.md')],
           [
-            entry('/work/maocode/AGENTS.md'),
-            entry('/work/maocode/docs/DEEP.md', {
-              reason: { _tag: 'Imported', by: '/work/maocode/AGENTS.md', depth: 5 },
+            entry('/work/notrecode/AGENTS.md'),
+            entry('/work/notrecode/docs/DEEP.md', {
+              reason: { _tag: 'Imported', by: '/work/notrecode/AGENTS.md', depth: 5 },
               status: {
                 _tag: 'Skipped',
                 problem: 'import depth limit (4) reached',
@@ -113,12 +113,12 @@ describe('Instructions: why each file applies, and what was refused', () => {
       const s = yield* HtmlScene.make(InstructionsNoDeps, {})
       s.resolve(
         LoadInfo,
-        loaded([doc('/work/maocode/AGENTS.md', { content: '# Rules\n\nUse pnpm, not npm.\n' })], [entry('/work/maocode/AGENTS.md', { bytes: 27 })]),
+        loaded([doc('/work/notrecode/AGENTS.md', { content: '# Rules\n\nUse pnpm, not npm.\n' })], [entry('/work/notrecode/AGENTS.md', { bytes: 27 })]),
       )
         .expect(Locator.attr('data-instruction-reader'))
         .toBeAbsent()
-        .keydown(readButton('/work/maocode/AGENTS.md'), 'Enter')
-        .expect(Locator.attr('data-instruction-reader', '/work/maocode/AGENTS.md'))
+        .keydown(readButton('/work/notrecode/AGENTS.md'), 'Enter')
+        .expect(Locator.attr('data-instruction-reader', '/work/notrecode/AGENTS.md'))
         .toExist()
         .expect(Locator.text('Use pnpm, not npm.'))
         .toExist()
@@ -138,18 +138,18 @@ describe('Instructions: why each file applies, and what was refused', () => {
       s.resolve(
         LoadInfo,
         loaded(
-          [doc('/work/maocode/pkg/docs/RULES.md', { scope: 'directory' })],
+          [doc('/work/notrecode/pkg/docs/RULES.md', { scope: 'directory' })],
           [
-            entry('/work/maocode/pkg/docs/RULES.md', {
+            entry('/work/notrecode/pkg/docs/RULES.md', {
               scope: 'directory',
-              reason: { _tag: 'Nested', directory: '/work/maocode/pkg/docs', touched: '/work/maocode/pkg/docs/guide.md' },
+              reason: { _tag: 'Nested', directory: '/work/notrecode/pkg/docs', touched: '/work/notrecode/pkg/docs/guide.md' },
             }),
           ],
         ),
       )
         .expect(inRow(1, Locator.text('directory')))
         .toExist()
-        .expect(inRow(1, Locator.text('in /work/maocode/pkg/docs, for /work/maocode/pkg/docs/guide.md')))
+        .expect(inRow(1, Locator.text('in /work/notrecode/pkg/docs, for /work/notrecode/pkg/docs/guide.md')))
         .toExist()
         .expect(inRow(1, Locator.text('19 B')))
         .toExist()
@@ -159,11 +159,11 @@ describe('Instructions: why each file applies, and what was refused', () => {
   it.effect('story: reading a document keeps the list it came from, and a reload lets go of it', () =>
     Effect.gen(function* () {
       const s = yield* Story.make(InstructionsNoDeps, {})
-      s.resolve(LoadInfo, loaded([doc('/work/maocode/AGENTS.md')], [entry('/work/maocode/AGENTS.md')]))
-      s.send(InstructionsMessage.Opened({ path: '/work/maocode/AGENTS.md' }))
-      assert.strictEqual(s.model.reading, '/work/maocode/AGENTS.md')
+      s.resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')], [entry('/work/notrecode/AGENTS.md')]))
+      s.send(InstructionsMessage.Opened({ path: '/work/notrecode/AGENTS.md' }))
+      assert.strictEqual(s.model.reading, '/work/notrecode/AGENTS.md')
       s.send(InstructionsMessage.ClickedReload()).expectExact(LoadInfo)
-      s.resolve(LoadInfo, loaded([doc('/work/maocode/AGENTS.md')], [entry('/work/maocode/AGENTS.md')]))
+      s.resolve(LoadInfo, loaded([doc('/work/notrecode/AGENTS.md')], [entry('/work/notrecode/AGENTS.md')]))
       assert.strictEqual(s.model.reading, '')
     }),
   )

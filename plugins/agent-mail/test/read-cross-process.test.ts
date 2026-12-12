@@ -60,7 +60,7 @@ describe('agent mail read state across kernels on one home', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mail-read-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mail-read-' })
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ events: { backend: 'sqlite', pollIntervalMs: 10 } }))
         yield* on(

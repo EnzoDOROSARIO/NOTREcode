@@ -45,13 +45,13 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const screenOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'pull-requests' ? seen.model.overlay : null)
 
 /** jj has no identity on a fresh machine: the child processes of this test and of the runtime get one explicitly. */
-const jjIdentity = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /** A jj project with a `main` bookmark and a GitHub `origin`: where a thread workspace branches from. */
 const initRepo = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pr-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pr-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const jj = (cwd: string, args: ReadonlyArray<string>) =>

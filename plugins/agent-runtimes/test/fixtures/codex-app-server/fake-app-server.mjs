@@ -67,7 +67,7 @@ const otherRequests = {
 }
 const otherRequest = Object.entries(otherRequests).find(([flag]) => argv.includes(flag))?.[1]
 // Started as `codex exec` instead of `app-server`: a headless turn with no channel to ask, whose escalation asks fail
-// inside the CLI, so it ends having asked maocode nothing (quality session 2026-12-09 #2).
+// inside the CLI, so it ends having asked notrecode nothing (quality session 2026-12-09 #2).
 if (argv.includes('exec')) process.exit(0)
 // `--fake-state-db`: the real server's start when a directory sits at a SQLite `-shm`/`-wal` path of its home
 // (codex-cli 0.177, measured 2026-12-12): it exits before it answers `initialize`.

@@ -397,7 +397,7 @@ describe('the CLI subagents of a turn', () => {
     }),
   )
 
-  it.effect('a failed CLI subagent cannot be retried from maocode, and says where it can', () =>
+  it.effect('a failed CLI subagent cannot be retried from NOTREcode, and says where it can', () =>
     Effect.sync(() => {
       const rows = cliTurnChildren({ messages, runId: 'run-1', turnSettled: true })
       assert.match(rows.find(row => row.id === 'c')?.retryBlockedBy ?? '', /^The CLI ran this subagent/u)

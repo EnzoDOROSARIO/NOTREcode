@@ -44,7 +44,7 @@ describe('spaces: a CLI session', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const entry = yield* path.fromFileUrl(main)
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-spaces-cli-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-spaces-cli-' })
         // The one setting the session needs: spaces on. Nothing else is enabled, and nothing is shared but this home.
         yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { spaces: { enabled: true } } } }))
         const env = { NOTRECODE_HOME: home, NOTRECODE_PROJECT: home, NOTRECODE_OPEN: '0' }

@@ -159,9 +159,9 @@ describe('the process rows of the composer stack', () => {
       const restart = Locator.attr('data-process-rows-action', 'restart-supervisor')
       s.expectHas(LoadProcessRows.make()).resolve(
         LoadProcessRows,
-        ProcessRowsMessage.Outdated({ message: 'a supervisor from an older maocode build runs 1 process' }),
+        ProcessRowsMessage.Outdated({ message: 'a supervisor from an older notrecode build runs 1 process' }),
       )
-      s.expect(Locator.attr('data-process-rows-error', '')).toHaveText(/older maocode build/u)
+      s.expect(Locator.attr('data-process-rows-error', '')).toHaveText(/older notrecode build/u)
       s.click(restart).expectHas(RestartSupervisor.make())
       s.expect(restart).toHaveText('Restarting supervisor…')
       s.resolve(RestartSupervisor, ProcessRowsMessage.Refresh())

@@ -59,7 +59,7 @@ interface Scratch {
 const scratchRoot: Effect.Effect<Scratch, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-dsh-route-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-dsh-route-' })
   const bin = path.join(root, 'bin')
   yield* fs.makeDirectory(bin)
   const dsh = path.join(bin, 'dsh')

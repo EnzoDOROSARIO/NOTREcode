@@ -20,7 +20,7 @@ describe('the web profile on a fresh install', () => {
           Effect.gen(function* () {
             const fs = yield* FileSystem.FileSystem
             const path = yield* Path.Path
-            const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-' }), 'home')
+            const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-' }), 'home')
             yield* fs.makeDirectory(home, { recursive: true })
             yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({}))
             const runtime = local({

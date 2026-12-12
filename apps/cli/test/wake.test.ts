@@ -43,17 +43,17 @@ describe('notre wake / notre triggers', () => {
         assert.match(timer.stdout, /^next\s+notre triggers history trg_\w+$/m)
         const timerId = /(trg_\w+)/.exec(timer.stdout)?.[1] ?? ''
 
-        const pr = yield* notre('wake', thread, 'on', 'pr', 'astahmer/maocode#12', '--event', 'merged')
-        assert.match(pr.stdout, /^source\s+github\.pr · PR astahmer\/maocode#12 merged \(once\)$/m)
+        const pr = yield* notre('wake', thread, 'on', 'pr', 'astahmer/notrecode#12', '--event', 'merged')
+        assert.match(pr.stdout, /^source\s+github\.pr · PR astahmer\/notrecode#12 merged \(once\)$/m)
         const checks = yield* notre('wake', thread, 'on', 'script', './check.sh')
         assert.match(checks.stdout, /^source\s+script · script \.\/check\.sh$/m)
         const hook = yield* notre('wake', thread, 'on', 'webhook', 'github', '--secret', 'secret:GH_HOOK', '--event', 'pull_request.closed')
         assert.match(hook.stdout, /^deliveries\s+POST <notre serve address>\/hooks\/trg_/m)
 
-        const invalid = yield* notre('wake', thread, 'on', 'pr', 'maocode#12')
+        const invalid = yield* notre('wake', thread, 'on', 'pr', 'notrecode#12')
         assert.isFalse(invalid.success)
         assert.match(invalid.failure?.message ?? '', /owner\/repo#number/)
-        assert.match(invalid.failure?.hint ?? '', /astahmer\/maocode#12/, 'the error says how to fix it')
+        assert.match(invalid.failure?.hint ?? '', /astahmer\/notrecode#12/, 'the error says how to fix it')
 
         const listed = yield* notre('triggers', 'list')
         assert.lengthOf(listed.stdout.trim().split('\n'), 5, 'a header and one row per trigger')

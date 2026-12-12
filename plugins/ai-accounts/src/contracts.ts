@@ -37,7 +37,7 @@ export const Account = Schema.Struct({
   priority: Schema.Int,
   labels: Schema.Array(Label),
   /**
-   * maocode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
+   * notrecode's own routing policy, not a provider toggle: when false (the default) an account whose plan window is spent
    * counts as exhausted even if the provider would bill extra usage.
    */
   allowExtraUsage: Schema.Boolean,
@@ -81,7 +81,7 @@ export const QuotaWindow = Schema.Struct({
 })
 export type QuotaWindow = typeof QuotaWindow.Type
 
-/** Pay-as-you-go spend beyond the plan, as the provider reports it. Read-only: maocode never toggles it. */
+/** Pay-as-you-go spend beyond the plan, as the provider reports it. Read-only: notrecode never toggles it. */
 export const ExtraUsage = Schema.Struct({
   enabled: Schema.Boolean,
   usedPercent: Schema.NullOr(Percent),
@@ -236,7 +236,7 @@ export const accountsLogin = defineOperation({
   id: 'accounts.login',
   kind: 'mutation',
   description:
-    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status. maocode never sees or stores the resulting tokens. Runs only when the user asked.",
+    "Signs an account in through its provider's official CLI, inside the account's own profile. `instructions` (default) returns the command and environment to run; `interactive` runs it attached to this process's terminal and then checks the status. notrecode never sees or stores the resulting tokens. Runs only when the user asked.",
   input: Schema.Struct({ account: AccountId, mode: Schema.optionalKey(Schema.Literals(['instructions', 'interactive'])) }),
   output: LoginInstructions,
   error: AccountsError,
@@ -306,7 +306,7 @@ export const accountsRemove = defineOperation({
   id: 'accounts.remove',
   kind: 'mutation',
   description:
-    'Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory maocode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.',
+    'Forgets an account. Destructive: requires confirm: true. `deleteProfile: true` also deletes a profile directory notrecode created (never an adopted one), which signs that CLI profile out for good. Runs only when the user asked.',
   input: Schema.Struct({ account: AccountId, confirm: Schema.Literal(true), deleteProfile: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Struct({ account: AccountId, profileDeleted: Schema.Boolean }),
   error: AccountsError,
@@ -459,7 +459,7 @@ export const accountsAdopt = defineOperation({
   id: 'accounts.adopt',
   kind: 'mutation',
   description:
-    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: maocode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
+    "Adds an account for each detected CLI login no account uses yet (all, or `kinds`), on the CLI's own default profile: notrecode runs the official CLI as it already is, never copies or reads its tokens, and never deletes that profile. Turns the agent-runtimes plugin on when an adopted login's agent is not loaded (`runtimesEnabled`). Remove one with accounts.remove. Runs only when the user asked.",
   input: Schema.Struct({ kinds: Schema.optionalKey(Schema.Array(Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe']))) }),
   output: Schema.Struct({
     adopted: Schema.Array(Account),

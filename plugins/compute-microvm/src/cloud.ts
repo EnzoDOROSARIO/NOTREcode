@@ -18,7 +18,7 @@ export interface MicrovmCloudPluginOptions extends MicrovmCloudOptions {
 export const microvmCloudProvider = 'microvm-cloud'
 
 /** A sandbox carries this label with its machine id, so a replay can tell its own sandbox from a stranger of that name. */
-const handleLabel = 'maocode.compute'
+const handleLabel = 'notrecode.compute'
 
 /** A sandbox name: the prefix, the machine id, and nothing a CLI or an API could read as an option. */
 const nameShape = /^[a-z0-9][a-z0-9-]{0,127}$/
@@ -55,7 +55,7 @@ export class MicrovmCloudCli {
 
   /** `<prefix><machineId>`, lower-cased and stripped to what a sandbox name may hold. UUID-safe, so it is stable. */
   static sandboxName(machineId: string) {
-    return `maocode-${machineId.toLowerCase().replaceAll(/[^a-z0-9-]/gu, '-')}`
+    return `notrecode-${machineId.toLowerCase().replaceAll(/[^a-z0-9-]/gu, '-')}`
   }
 
   /**
@@ -215,7 +215,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
       const apiKeyRef = options.apiKey ?? 'secret:MSB_API_KEY'
       const stopTimeoutSeconds = options.stopTimeoutSeconds ?? 30
       const callTimeoutMs = options.callTimeoutMs ?? 300_000
-      const workerHome = options.workerHome ?? '/tmp/maocode-worker'
+      const workerHome = options.workerHome ?? '/tmp/notrecode-worker'
       const tools = options.tools ?? ['node']
 
       const refuse = (why: string) => registerAdapter(notConfigured(describeInfo(options, false, `${why} ${configHint}`)))
@@ -255,7 +255,7 @@ export const microvmCloudPlugin = (options: MicrovmCloudPluginOptions = {}) =>
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const pluginScope = yield* Effect.scope
-      const home = path.resolve(options.homeRoot ?? '.maocode-microvm/cloud')
+      const home = path.resolve(options.homeRoot ?? '.notrecode-microvm/cloud')
       const env = (apiKey: Redacted.Redacted<string> | undefined) => childEnv({ home, apiKey })
       /** Sandboxes this installation is tearing down: their `exec` exiting is expected, so it raises no health entry. */
       const stopping = new Set<string>()

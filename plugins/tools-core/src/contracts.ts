@@ -346,7 +346,7 @@ export const fsOpen = defineOperation({
   kind: 'query',
   ownerOnly: true,
   description:
-    "Opens any path on the machine maocode runs on, for the owner alone (VS Code's Open File…, Finder's Go to Folder): a folder as its entries one level deep with the parent and home, a text file as its text, a PNG/JPEG/WebP/GIF as base64 to draw, any other file as `binary`. `~` is expanded against the server's home, and `thread` answers whether the path sits inside that thread's workspace (outside it, the panel is read-only). The tools' guard keeps .env files and the hidden folders at the top of home or of a volume closed. Never served to a guest, a share link or another credential. Read-only.",
+    "Opens any path on the machine notrecode runs on, for the owner alone (VS Code's Open File…, Finder's Go to Folder): a folder as its entries one level deep with the parent and home, a text file as its text, a PNG/JPEG/WebP/GIF as base64 to draw, any other file as `binary`. `~` is expanded against the server's home, and `thread` answers whether the path sits inside that thread's workspace (outside it, the panel is read-only). The tools' guard keeps .env files and the hidden folders at the top of home or of a volume closed. Never served to a guest, a share link or another credential. Read-only.",
   input: Schema.Struct({
     path: Schema.String.check(Schema.isNonEmpty(), Schema.isMaxLength(4096)).annotate({
       description: 'An absolute path or a `~`/`~/…` path on the server.',
@@ -385,7 +385,7 @@ export const fsBrowseRoots = defineOperation({
   kind: 'query',
   ownerOnly: true,
   description:
-    "The places 'Browse…' starts from on the machine maocode runs on: the server's home folder and every mounted volume (macOS /Volumes, Linux /media, /mnt, /run/media). The owner's alone. Read-only.",
+    "The places 'Browse…' starts from on the machine notrecode runs on: the server's home folder and every mounted volume (macOS /Volumes, Linux /media, /mnt, /run/media). The owner's alone. Read-only.",
   input: Schema.Struct({}),
   output: Schema.Struct({
     home: Schema.String,
@@ -412,7 +412,7 @@ export const fsReveal = defineOperation({
   id: 'fs.reveal',
   kind: 'mutation',
   description:
-    "Show one workspace file or folder in the file manager of the machine maocode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
+    "Show one workspace file or folder in the file manager of the machine notrecode runs on (Finder on macOS, its folder on Linux, Explorer on Windows), as a file reference's Show in Finder does. Only the installation's own user may run it, and only for a path inside the workspace root; it opens a window on the server's screen and changes nothing. Runs only when the user asked.",
   input: Schema.Struct({ path: RelativePath }),
   output: Schema.Struct({ path: Schema.String.annotate({ description: 'The absolute path the file manager shows.' }) }),
   error: Schema.Union([RevealRefused, PathOutsideWorkspace, FileNotFound, FsFailure]),

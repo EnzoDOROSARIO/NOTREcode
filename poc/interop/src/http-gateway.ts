@@ -6,8 +6,8 @@ import { contractManifest } from './manifest.ts'
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
 const CallerHeaders = Schema.Struct({
-  'x-maocode-participant-id': Schema.optionalKey(Schema.NonEmptyString),
-  'x-maocode-participant-kind': Schema.optionalKey(Schema.Literals(participantKinds)),
+  'x-notrecode-participant-id': Schema.optionalKey(Schema.NonEmptyString),
+  'x-notrecode-participant-kind': Schema.optionalKey(Schema.Literals(participantKinds)),
   'x-correlation-id': Schema.optionalKey(Schema.NonEmptyString),
 })
 
@@ -23,7 +23,7 @@ const invokeOverHttp = (kernel: KernelShape, operationId: string) =>
     const body = yield* Effect.flatMap(HttpServerRequest.HttpServerRequest, request => request.json)
     const correlationId = headers['x-correlation-id'] ?? crypto.randomUUID()
     const invocation = {
-      participant: { id: headers['x-maocode-participant-id'] ?? 'anonymous', kind: headers['x-maocode-participant-kind'] ?? 'service' },
+      participant: { id: headers['x-notrecode-participant-id'] ?? 'anonymous', kind: headers['x-notrecode-participant-kind'] ?? 'service' },
       scope: {},
       correlationId,
     }

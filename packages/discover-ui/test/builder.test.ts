@@ -35,7 +35,7 @@ describe('the builder model', () => {
   it('exports changes only, with no secret anywhere in the document', () => {
     const state = { switches: new Map<string, boolean>(), values: new Map([['goals.maxRounds', 5]]) }
     const document = ProfileBuilder.exportDocument({ catalog: catalog(), state, exportedAt: '2026-11-28T00:00:00.000Z' })
-    expect(document.format).toBe('maocode.config')
+    expect(document.format).toBe('notrecode.config')
     expect(document.version).toBe(1)
     expect(document.settings).toEqual([{ key: 'goals.maxRounds', scope: 'installation', value: 5 }])
     expect(document.secrets).toEqual([])

@@ -39,7 +39,7 @@ idea.
 
 ## Decision table
 
-| Element                             | Reference (both seats)          | maocode before                                    | Verdict                                                                                    |
+| Element                             | Reference (both seats)          | notrecode before                                  | Verdict                                                                                    |
 | ----------------------------------- | ------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | A running call                      | Claude Code: inside its group   | its own row, then merged into the group           | **copy**: a running call joins its burst's group from the start (`timeline.ts` groupCalls) |
 | Where the current step lives        | the group's head                | a separate row, plus the live card above composer | **copy** for the timeline: "Run <command> · Ran 2 commands", pulsing icon                  |

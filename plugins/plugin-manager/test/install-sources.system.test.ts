@@ -27,7 +27,7 @@ const fixtures = (path: Path.Path) => path.join(import.meta.dirname, 'fixtures',
 const git = (cwd: string, ...args: ReadonlyArray<string>) =>
   Sources.runCommand({
     command: 'git',
-    args: ['-c', 'user.name=maocode', '-c', 'user.email=maocode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    args: ['-c', 'user.name=notrecode', '-c', 'user.email=notrecode@example.invalid', '-c', 'commit.gpgsign=false', ...args],
     cwd,
     hint: 'git is required for this test',
   })
@@ -40,7 +40,7 @@ const say = (operation: string, name: string) => invoke(kernel => kernel.invokeE
 const outside = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-install-sources-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-install-sources-' })
   const home = path.join(root, 'home')
   const sources = path.join(root, 'sources')
   yield* fs.makeDirectory(home, { recursive: true })
@@ -91,7 +91,7 @@ describe('plugin manager, install sources', () => {
         // The plugin root a user's `npm install` fills: `<home>/plugins/private-greeter/node_modules`.
         yield* copyTree({
           from: path.join(fixtures(path), 'greeting'),
-          to: path.join(dirs.home, 'plugins', 'private-greeter', 'node_modules', 'maocode-private-greeting'),
+          to: path.join(dirs.home, 'plugins', 'private-greeter', 'node_modules', 'notrecode-private-greeting'),
         })
 
         const installed = yield* session({
@@ -114,7 +114,7 @@ describe('plugin manager, install sources', () => {
         assert.includeMembers(content, ['node_modules', 'private-greeter.plugin.ts'])
         for (const each of content.filter(name => name.startsWith('sha256-'))) {
           assert.isFalse(
-            yield* fs.exists(path.join(dirs.home, 'plugins', 'private-greeter', each, 'node_modules', 'maocode-private-greeting')),
+            yield* fs.exists(path.join(dirs.home, 'plugins', 'private-greeter', each, 'node_modules', 'notrecode-private-greeting')),
             'the content copy of the plugin has no dependency tree',
           )
         }
@@ -159,7 +159,7 @@ describe('plugin manager, install sources', () => {
         yield* writeGreeter({ directory: packageDirectory, version: '1.4.2' })
         yield* fs.writeFileString(
           path.join(packageDirectory, 'package.json'),
-          JSON.stringify({ name: 'maocode-greeter', version: '1.4.2', maocode: { id: 'greeter', entry: 'src/greeter.ts' } }, null, 2),
+          JSON.stringify({ name: 'notrecode-greeter', version: '1.4.2', notrecode: { id: 'greeter', entry: 'src/greeter.ts' } }, null, 2),
         )
         const packed = yield* Sources.runCommand({
           command: 'npm',

@@ -13,9 +13,9 @@ import { asThread, boot, database, gateTracer, initRepo, jj, platform, preparedT
  * and without a push — and a target that can only be landed locally never reports a landing onto a configured remote.
  */
 const gitEnvironment = {
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -70,7 +70,7 @@ const repoWithRemote = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const { root, command } = yield* initRepo
-  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-remote-' }), 'remote.git')
+  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* jj(command, ['git', 'remote', 'add', 'origin', remote], root)
@@ -85,10 +85,10 @@ const repoWithRemote = Effect.gen(function* () {
 const gitProjectWithRemote = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-project-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-project-' })
   // A thread workspace defaults to the sibling `<root>-threads`, which the scoped temporary directory does not cover.
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
-  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-remote-' }), 'remote.git')
+  const remote = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-remote-' }), 'remote.git')
   yield* fs.makeDirectory(remote, { recursive: true })
   yield* git(['init', '--bare', remote], root)
   yield* git(['init'], root)
@@ -264,7 +264,7 @@ describe('integration queue (reviewed source pin)', () => {
         const first = yield* moveCommit(command, root, 'main', 'chore: move the base once')
         // On top of `first`, so the base moves forward twice: the gate can move it again during the first landing.
         const second = yield* moveCommit(command, root, first, 'chore: move the base twice')
-        const marker = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-pinned-retry-' }), 'moved-once')
+        const marker = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-pinned-retry-' }), 'moved-once')
         const pinned = yield* Effect.scoped(
           Effect.gen(function* () {
             const kernel = yield* boot({ filename, paused: true })

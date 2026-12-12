@@ -9,11 +9,11 @@ import { initRepo, services } from './harness.ts'
 
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
 const environment = {
-  JJ_USER: 'Maocode Test',
+  JJ_USER: 'Notrecode Test',
   JJ_EMAIL: 'test@maocode.local',
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }

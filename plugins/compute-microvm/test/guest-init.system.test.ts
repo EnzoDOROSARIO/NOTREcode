@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcess } from 'effect/process'
 
 /**
- * `guest/maocode-guest-init.sh` outside a VM: a fake `curl` serves the MMDS document from files, a fake `notre` reports
+ * `guest/notrecode-guest-init.sh` outside a VM: a fake `curl` serves the MMDS document from files, a fake `notre` reports
  * each start and stop through a FIFO, a fake `ip` logs its arguments. A new document (what the host PUTs into a VM
  * restored from a snapshot) must stop the inherited worker, move eth0 and start a worker with the new token.
  */
@@ -16,7 +16,7 @@ describe('guest init', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-guest-init-' })
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-guest-init-' })
         const bin = path.join(dir, 'bin')
         const doc = path.join(dir, 'doc')
         const events = path.join(dir, 'events')
@@ -27,14 +27,14 @@ describe('guest init', () => {
         yield* Shell.requireSuccess(made, 'mkfifo', 'needs /usr/bin/mkfifo')
         const tool = (name: string, body: string) =>
           Effect.andThen(fs.writeFileString(path.join(bin, name), `#!/bin/sh\n${body}\n`), fs.chmod(path.join(bin, name), 0o755))
-        // `curl … -X PUT …/latest/api/token` opens a session; `curl … …/maocode/<key>` prints doc/<key> (404 when absent).
+        // `curl … -X PUT …/latest/api/token` opens a session; `curl … …/notrecode/<key>` prints doc/<key> (404 when absent).
         yield* tool(
           'curl',
           [
             `url=''; for arg; do case "$arg" in http*) url=$arg;; esac; done`,
             'case "$url" in',
             '  */latest/api/token) printf session;;',
-            `  */maocode/*) key=\${url##*/}; if [ -f '${doc}'/"$key" ]; then cat '${doc}'/"$key"; else exit 22; fi;;`,
+            `  */notrecode/*) key=\${url##*/}; if [ -f '${doc}'/"$key" ]; then cat '${doc}'/"$key"; else exit 22; fi;;`,
             '  *) exit 22;;',
             'esac',
           ].join('\n'),
@@ -60,7 +60,7 @@ describe('guest init', () => {
         const nextEvent = fs.readFileString(events).pipe(Effect.map(text => text.trim()))
 
         yield* publish({ machineId: 'm1', coordinatorUrl: 'ws://172.30.0.1:4000', slots: '1', tools: 'node', labels: 'gpu', network: '', token: 'tok1' })
-        const init = path.resolve(import.meta.dirname, '..', 'guest', 'maocode-guest-init.sh')
+        const init = path.resolve(import.meta.dirname, '..', 'guest', 'notrecode-guest-init.sh')
         yield* ChildProcess.make('/bin/sh', [init], {
           env: { NOTRECODE_GUEST_PATH: bin, NOTRECODE_MMDS_URL: 'http://mmds', NOTRECODE_MMDS_POLL_SECONDS: '0.05' },
           extendEnv: true,
@@ -70,7 +70,7 @@ describe('guest init', () => {
         })
         assert.strictEqual(
           yield* nextEvent,
-          'start tok1 worker join ws://172.30.0.1:4000 --id m1 --home /tmp/maocode-worker --slots 1 --tools node --labels gpu',
+          'start tok1 worker join ws://172.30.0.1:4000 --id m1 --home /tmp/notrecode-worker --slots 1 --tools node --labels gpu',
         )
 
         yield* publish({
@@ -82,7 +82,7 @@ describe('guest init', () => {
           network: '172.30.7.2/24 172.30.7.1',
           token: 'tok2',
         })
-        assert.strictEqual(yield* nextEvent, 'start tok2 worker join ws://172.30.0.1:4001 --id m2 --home /tmp/maocode-worker --slots 2 --tools node')
+        assert.strictEqual(yield* nextEvent, 'start tok2 worker join ws://172.30.0.1:4001 --id m2 --home /tmp/notrecode-worker --slots 2 --tools node')
         // The inherited worker was killed before the new one started.
         const inherited = (yield* fs.readFileString(path.join(dir, 'pid-m1'))).trim()
         const alive = yield* Shell.run({ command: '/bin/kill', args: ['-0', inherited], timeoutMs: 10_000, what: 'kill -0', hint: 'none' })

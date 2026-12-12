@@ -140,7 +140,7 @@ export const renderSvg = (scene: Scene) => {
 const unavailable = (detail: string) =>
   new BoardExportUnavailable({
     message: `PNG rendering is not available on this server (${detail})`,
-    hint: 'export with format svg instead, or run maocode where the sharp image library installs (macOS, Linux)',
+    hint: 'export with format svg instead, or run notrecode where the sharp image library installs (macOS, Linux)',
   })
 
 /** PNG through the server's image library (`loadSharp`: libvips + librsvg), loaded on the first PNG export. */

@@ -43,7 +43,7 @@ export const pagePanels = {
   },
 }
 
-export class PagePanels extends Context.Service<PagePanels, typeof pagePanels>()('maocode/web/PagePanels') {
+export class PagePanels extends Context.Service<PagePanels, typeof pagePanels>()('notrecode/web/PagePanels') {
   /** The page's list, for a component that offers views: provided with its other Commands. */
   static readonly layer = Layer.succeed(PagePanels, pagePanels)
 }

@@ -29,10 +29,10 @@ const instance = (options: { readonly tmp: string; readonly ledger: string; read
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const layout = yield* Scratch.layout
-    const dir = yield* fs.makeTempDirectory({ directory: options.tmp, prefix: 'maocode-verify-' })
+    const dir = yield* fs.makeTempDirectory({ directory: options.tmp, prefix: 'notrecode-verify-' })
     const home = path.join(dir, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
-    const owner = yield* spawnIdle(['maocode-test-owner'])
+    const owner = yield* spawnIdle(['notrecode-test-owner'])
     const dev = yield* spawnIdle([layout.dev, '--port', '0', '--home', home])
     const ownerPid = Number(owner.pid)
     const devPid = Number(dev.pid)
@@ -82,7 +82,7 @@ const runGc = (options: { readonly tmp: string; readonly ledger: string }) =>
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'maocode-reap-test-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'notrecode-reap-test-' }))
   yield* Effect.addFinalizer(() => fs.remove(root, { recursive: true }).pipe(Effect.ignore))
   const tmp = path.join(root, 'tmp')
   yield* fs.makeDirectory(tmp)

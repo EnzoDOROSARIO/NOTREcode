@@ -29,7 +29,7 @@ export const anyPluginOff: Check = {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const scratch = yield* Commands.tempDirectory('maocode-plugin-off-')
+      const scratch = yield* Commands.tempDirectory('notrecode-plugin-off-')
       const binaries = yield* buildBundle({ repoRoot: context.repoRoot, directory: scratch })
       const results = yield* runMatrix({ binaries, root: path.join(scratch, 'rows'), concurrency: 2 })
       const report = renderReport(results)

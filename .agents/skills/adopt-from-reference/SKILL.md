@@ -1,6 +1,6 @@
 ---
 name: adopt-from-reference
-description: Researches how other projects solve a need, compares them with maocode, and records evidence-backed adopt / adapt / reject decisions before planning. Use before planning a new or substantially changed feature, or when asked to compare projects, port a capability, or borrow tooling, rules, or skills.
+description: Researches how other projects solve a need, compares them with NOTREcode, and records evidence-backed adopt / adapt / reject decisions before planning. Use before planning a new or substantially changed feature, or when asked to compare projects, port a capability, or borrow tooling, rules, or skills.
 ---
 
 # Adopt from a reference
@@ -28,7 +28,7 @@ and no access to private session data or secrets without explicit authorization.
 3. Describe how each alternative actually delivers the outcome, not just whether it has the feature. Compare data
    and behavior ownership, lifecycle, failure modes, supported platforms or versions, licensing, cost, auth, and
    privacy where they affect the decision. Mark unverified claims and missing evidence explicitly.
-4. Check maocode's current code, tests, installed contracts, and relevant plans. Separate an available package from an
+4. Check notrecode's current code, tests, installed contracts, and relevant plans. Separate an available package from an
    active capability; identify the operation or contribution that owns the behavior today, or name the missing seam.
 
 ## 3. Filter
@@ -65,9 +65,9 @@ Check the reference's license (`LICENSE`, `package.json`). MIT/Apache: keep a he
 revision. No license file: name the repo, path and author in a header and the README, and copy only when the author
 is the user or permission is explicit. Never copy secrets, local paths or personal config.
 
-## 6. Adapt to maocode
+## 6. Adapt to NOTREcode
 
-Rename to maocode terms, scope paths to `packages|plugins|apps/*/src`, Effect 4.1 APIs (no `effect/unstable/*`), no
+Rename to NOTREcode terms, scope paths to `packages|plugins|apps/*/src`, Effect 4.1 APIs (no `effect/unstable/*`), no
 `node:*`, Schema contracts, hints on errors, `<subject> <verb>` spans. Drop options the reference needed and we do not.
 
 ## 7. Prove it
@@ -89,6 +89,6 @@ Unverified: <what>
 ## Worked example
 
 [references/dshfiles-lint.md](references/dshfiles-lint.md): dshfiles' ast-grep rules, oxlint config and
-`effect-migration` repo rules compared with maocode's `.oxlintrc.json` and `tooling/antislop`, the full log, and the
+`effect-migration` repo rules compared with NOTREcode's `.oxlintrc.json` and `tooling/antislop`, the full log, and the
 measured counts that decided `error` vs `warn`. The [dshfiles skills review](references/dshfiles-skills.md) shows how
 this workflow assessed overlapping skills without creating a second research skill.

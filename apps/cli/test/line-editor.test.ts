@@ -127,7 +127,7 @@ describe('a mentioned token', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-mention-' })
+      const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-mention-' })
       yield* fs.writeFileString(path.join(project, 'spec.md'), 'remember the word banana\n')
       const file = yield* expandMentions({ text: 'look at @file:spec.md', project })
       assert.deepStrictEqual(file.attached, ['spec.md'], 'the token names the same file @spec.md does')

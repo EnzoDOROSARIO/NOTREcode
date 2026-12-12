@@ -56,7 +56,7 @@ describe('team roster over federation', () => {
     'a teammate joins with an invite code, both copies verify, and a non-member is refused',
     () =>
       Effect.gen(function* () {
-        const { a, b, c, project, owner, bob, eve } = yield* installations('maocode-team-join-')
+        const { a, b, c, project, owner, bob, eve } = yield* installations('notrecode-team-join-')
 
         const created = yield* a.kernel.invoke(teamCreate, { project, name: 'Acme app' }).pipe(as(owner))
         assert.strictEqual(created.roster.repoKey, 'github.com/acme/app')
@@ -111,7 +111,7 @@ describe('team roster over federation', () => {
     'the creator promotes and demotes admins, the last admin stays, and removal bumps the version',
     () =>
       Effect.gen(function* () {
-        const { a, b, c, project, owner, bob, eve } = yield* installations('maocode-team-roles-')
+        const { a, b, c, project, owner, bob, eve } = yield* installations('notrecode-team-roles-')
         const created = yield* a.kernel.invoke(teamCreate, { project }).pipe(as(owner))
         const team = created.roster.team
         const invited = yield* a.kernel.invoke(teamInvite, { team }).pipe(as(owner))

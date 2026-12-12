@@ -808,7 +808,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const sectionsRead =
         asked.length === 0 ? null : yield* PortableSections.export({ kernel: options.sections, sections: asked, device: input.device, redacted })
       const base: ConfigExport = {
-        format: 'maocode.config',
+        format: 'notrecode.config',
         version: 1,
         exportedAt: new Date(yield* Clock.currentTimeMillis).toISOString(),
         selection: { plugins: input.plugins ?? null, keys: input.keys ?? null },

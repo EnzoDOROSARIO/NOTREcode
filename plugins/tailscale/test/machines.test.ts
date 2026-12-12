@@ -124,7 +124,7 @@ describe('tailscale.machines', () => {
       Effect.gen(function* () {
         // A path no machine has: the spawn fails NotFound, never a raw platform error on the caller's terminal.
         const kernel = yield* kernelOf({
-          binary: '/nonexistent/maocode-tailscale-not-installed',
+          binary: '/nonexistent/notrecode-tailscale-not-installed',
           calls: Effect.succeed([]),
           stdin: Effect.succeed(''),
           setServeStatus: () => Effect.void,
@@ -153,7 +153,7 @@ describe('tailscale.machines', () => {
         )
         assert.include(ok.findings.find(finding => finding.check === 'tailscale')?.summary, '3 tailnet machines reachable on tail0000.ts.net')
 
-        const broken = yield* makeKernel([doctorPlugin, makeTailscalePlugin({ binary: '/nonexistent/maocode-tailscale-not-installed', timeoutSeconds: 5 })])
+        const broken = yield* makeKernel([doctorPlugin, makeTailscalePlugin({ binary: '/nonexistent/notrecode-tailscale-not-installed', timeoutSeconds: 5 })])
         const warning = (yield* broken.invoke(installationDoctor, {})).findings.find(finding => finding.check === 'tailscale')
         assert.strictEqual(warning?.status, 'warn')
         assert.include(warning?.hint, 'https://tailscale.com/download')

@@ -19,7 +19,7 @@ describe('fs.reveal', () => {
         assert.strictEqual(refused._tag, 'RevealRefused')
         if (refused._tag === 'RevealRefused') {
           assert.strictEqual(refused.reason, 'remote-caller')
-          assert.include(refused.hint, 'machine maocode runs on')
+          assert.include(refused.hint, 'machine notrecode runs on')
         }
       }
     }),

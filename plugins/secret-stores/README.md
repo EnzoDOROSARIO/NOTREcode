@@ -16,20 +16,20 @@ this plugin registers, in the declared order. Nothing changes for an installatio
 
 ## Backends
 
-| Backend          | Platform | Store                                                                                     | Writable |
-| ---------------- | -------- | ----------------------------------------------------------------------------------------- | -------- |
-| `keychain`       | macOS    | the login keychain through `/usr/bin/security`, service `maocode` (or `maocode-<hash>`)   | yes      |
-| `secret-service` | Linux    | the Secret Service keyring through `secret-tool`, service `maocode` (or `maocode-<hash>`) | yes      |
-| `wincred`        | Windows  | row only: the Credential Manager is a later opt-in plugin, so it reports `unsupported`    | no       |
-| `file`           | all      | `<home>/secrets/store.json`, mode 0600 in a 0700 directory, plain JSON                    | yes      |
+| Backend          | Platform | Store                                                                                         | Writable |
+| ---------------- | -------- | --------------------------------------------------------------------------------------------- | -------- |
+| `keychain`       | macOS    | the login keychain through `/usr/bin/security`, service `notrecode` (or `notrecode-<hash>`)   | yes      |
+| `secret-service` | Linux    | the Secret Service keyring through `secret-tool`, service `notrecode` (or `notrecode-<hash>`) | yes      |
+| `wincred`        | Windows  | row only: the Credential Manager is a later opt-in plugin, so it reports `unsupported`        | no       |
+| `file`           | all      | `<home>/secrets/store.json`, mode 0600 in a 0700 directory, plain JSON                        | yes      |
 
 A value only ever reaches a store on stdin: `security add-generic-password -w` reads it twice from the pipe, and
 `secret-tool store` takes the raw stream, so it never appears in `ps`, in a shell history or in a span. Each store's row
 carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
 `notre config set secret-stores.writeTo file`).
 
-The service name is `maocode` for `~/.notrecode` and `maocode-<first 8 hex of sha256(home)>` for any other home, so a
-scratch home, a test (`maocode-test-<random>`, deleted after) or a second installation never reads this person's items.
+The service name is `notrecode` for `~/.notrecode` and `notrecode-<first 8 hex of sha256(home)>` for any other home, so a
+scratch home, a test (`notrecode-test-<random>`, deleted after) or a second installation never reads this person's items.
 On a machine with no session bus (`DBUS_SESSION_BUS_ADDRESS` unset) or a locked keyring, the store reports why and
 `secrets.set` falls back to the file store, naming that file in its output.
 

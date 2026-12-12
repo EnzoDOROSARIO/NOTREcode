@@ -21,7 +21,7 @@ export const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compute-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   yield* fs.writeFileString(path.join(workspace, 'hello.txt'), 'hello from the workspace\n')

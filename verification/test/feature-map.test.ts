@@ -76,7 +76,7 @@ describe('feature map', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const repoRoot = path.resolve(import.meta.dirname, '..', '..')
-      const committed = yield* fs.readFileString(path.join(repoRoot, '.agents', 'skills', 'verify-maocode', 'references', 'feature-map.md'))
+      const committed = yield* fs.readFileString(path.join(repoRoot, '.agents', 'skills', 'verify-notrecode', 'references', 'feature-map.md'))
       const parsed = FeatureMap.parse(committed)
       expect(parsed.findings).toEqual([])
       const ids = parsed.rows.flatMap(row => row.operations)

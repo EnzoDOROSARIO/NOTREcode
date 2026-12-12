@@ -27,19 +27,19 @@ export const HookEventSchema = Schema.Literals(hookEvents)
 
 const isEvent = Schema.is(HookEventSchema)
 
-/** Why an event Claude Code knows has no maocode seam, by event name, so `hooks.list` says it instead of dropping it. */
+/** Why an event Claude Code knows has no notrecode seam, by event name, so `hooks.list` says it instead of dropping it. */
 interface EventReasons {
   readonly [event: string]: string
 }
 
 export const unsupportedEvents: EventReasons = {
-  PermissionRequest: 'maocode approvals are guards; write an admit rule (operations.configure) or a PreToolUse hook instead',
-  Notification: 'maocode notifications go to the inbox; a trigger on inbox events replaces it',
+  PermissionRequest: 'notrecode approvals are guards; write an admit rule (operations.configure) or a PreToolUse hook instead',
+  Notification: 'notrecode notifications go to the inbox; a trigger on inbox events replaces it',
   SubagentStop: 'subagent turns are agent.run calls too: use a Stop hook',
   PreCompact: 'compaction is context.compact: a PreToolUse hook matching context.compact runs before it',
 }
 
-/** Claude Code tool names and the maocode operations that do the same. Absent: no equivalent. */
+/** Claude Code tool names and the NOTREcode operations that do the same. Absent: no equivalent. */
 const toolEquivalents = {
   Read: 'fs.read',
   Write: 'fs.write',
@@ -72,7 +72,7 @@ const isToolOperation = (operationId: string) => Object.values(toolEquivalents).
 
 /**
  * Claude Code matchers are regular expressions over the tool name (`Edit|Write`, `mcp__github__.*`); `*` and an empty
- * matcher match every tool. A maocode operation id also matches itself, so `shell.run` works as a matcher.
+ * matcher match every tool. A notrecode operation id also matches itself, so `shell.run` works as a matcher.
  */
 const matcherSelects = (matcher: string | undefined, operationId: string): boolean => {
   if (matcher === undefined || matcher === '' || matcher === '*') return isToolOperation(operationId)
@@ -155,7 +155,7 @@ const changedFields = (operationId: string, updated: Readonly<Record<string, Sch
 /** Maps a hook's `updatedInput` back onto the operation's encoded input. */
 const fromClaudeInput = (operationId: string, original: Schema.Json, updated: Readonly<Record<string, Schema.Json>>): Schema.Json => {
   const record = Option.getOrUndefined(decodeRecord(original)) ?? {}
-  // oxlint-disable-next-line maocode/no-database-row-spread -- the operation's own encoded input; the caller decodes the result with the operation's Schema, which drops unknown keys
+  // oxlint-disable-next-line notrecode/no-database-row-spread -- the operation's own encoded input; the caller decodes the result with the operation's Schema, which drops unknown keys
   return { ...record, ...changedFields(operationId, updated) }
 }
 

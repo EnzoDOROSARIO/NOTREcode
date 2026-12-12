@@ -144,7 +144,7 @@ export const oneLiner = (options: OneLinerOptions): string => {
       `Linux-aarch64|Linux-arm64) asset=linux-arm64; sum=${sums['linux-arm64']} ;;`,
       `*) echo "notre: no release binary for $(uname -s)-$(uname -m) yet: macOS arm64, Intel Mac, Linux x64 and Linux arm64 are covered" >&2; exit 1 ;;`,
       `esac ;`,
-      `curl -fsSLo "$d/notre" "${base}/notre-$asset" || { echo "notre: downloading the maocode binary failed; check that this machine is online, then run the whole line again" >&2; exit 1; } ;`,
+      `curl -fsSLo "$d/notre" "${base}/notre-$asset" || { echo "notre: downloading the NOTREcode binary failed; check that this machine is online, then run the whole line again" >&2; exit 1; } ;`,
       `if command -v shasum >/dev/null 2>&1; then echo "$sum  $d/notre" | shasum -a 256 -c - >/dev/null || { echo "${checksumRefusal}" >&2; exit 1; }; elif command -v sha256sum >/dev/null 2>&1; then echo "$sum  $d/notre" | sha256sum -c - >/dev/null || { echo "${checksumRefusal}" >&2; exit 1; }; else echo "notre: this machine has neither shasum nor sha256sum, so the download cannot be verified; refusing to run it" >&2; exit 1; fi ;`,
       `chmod +x "$d/notre" || { echo "notre: could not make the downloaded binary executable" >&2; exit 1; } ;`,
       // Not `exec`: the shell must outlive the binary for its trap to delete the directory. --temporary-home keeps the

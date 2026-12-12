@@ -115,7 +115,7 @@ describe('a team peer call proves the installation it claims', () => {
     'a key that is not in the roster reads no roster, no feed and joins nobody by naming a member installation',
     () =>
       Effect.gen(function* () {
-        const { a, b, c, owner, bob, team } = yield* installations('maocode-team-peer-identity-')
+        const { a, b, c, owner, bob, team } = yield* installations('notrecode-team-peer-identity-')
         const before = yield* rosterOf(a, owner)
         // A key nobody registered anywhere: the federation server verifies it, and it is a valid did:key like any other.
         const stranger = yield* (yield* KeyIdentities).generate

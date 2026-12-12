@@ -190,5 +190,5 @@ const problemsScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/problems` module `maocode.tui` declares: the TUI loads it the first time `/problems` opens. */
+/** The `./tui/problems` module `notrecode.tui` declares: the TUI loads it the first time `/problems` opens. */
 export default problemsScreen

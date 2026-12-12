@@ -24,7 +24,7 @@
     "@maocode/tools-core": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "agent-runtimes",
     "entries": {
       "keeper": "./keeper/keeper-main"

@@ -11,7 +11,7 @@ const kernelWith = (adapter: (homeRoot: string) => Plugin<FileSystem.FileSystem 
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-compute-local-' })
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compute-local-' })
     const homeRoot = path.join(root, 'machines')
     const services = yield* Layer.build(SqlitePlatform.node({ filename: path.join(root, 'db.sqlite') }))
     const kernel = yield* makeKernel([computePlugin(), adapter(homeRoot)]).pipe(Effect.provideContext(services))

@@ -22,7 +22,7 @@ const runtimeOn = (home: string) =>
 const twoRuntimes = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-members-' }), 'home')
+  const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-members-' }), 'home')
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.writeFileString(
     path.join(home, 'config.json'),

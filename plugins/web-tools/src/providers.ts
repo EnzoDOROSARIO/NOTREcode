@@ -175,7 +175,7 @@ const keyOf = (provider: string, ref: string, resolveSecret: ResolveSecret | und
         failed(
           provider,
           `${provider} needs ${ref}, but this runtime resolves no secrets`,
-          'Run web.search inside the maocode runtime, which resolves secret: references.',
+          'Run web.search inside the NOTREcode runtime, which resolves secret: references.',
         ),
       )
     : resolveSecret(ref).pipe(
@@ -242,7 +242,7 @@ const searchWith = (config: ProviderConfig, input: ProviderSearchInput, resolveS
         const client = yield* HttpClient.HttpClient
         const request = HttpClientRequest.get(config.endpoint ?? 'https://html.duckduckgo.com/html/').pipe(
           HttpClientRequest.setUrlParams({ q: input.query }),
-          HttpClientRequest.setHeaders({ accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; maocode web.search)' }),
+          HttpClientRequest.setHeaders({ accept: 'text/html', 'user-agent': 'Mozilla/5.0 (compatible; NOTREcode web.search)' }),
         )
         const response = yield* client.execute(request).pipe(
           Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(failed('duckduckgo', 'duckduckgo did not answer in time', 'Retry later.')) }),

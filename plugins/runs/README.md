@@ -357,7 +357,7 @@ The claim is the enumerated one, not "a crash anywhere":
   first write past which the lifetime has no more writes. Each scenario must reach at least 15 crash points, and the
   `KNOWN` list must still name exactly the windows that break an invariant (empty since B1–B4): a window that appears or
   heals fails the sweep until the list is updated.
-- **The seed:** 240 schedules drawn from `FAULTS_SEED` (`maocode-faults-1`), not every schedule there is. A different
+- **The seed:** 240 schedules drawn from `FAULTS_SEED` (`notrecode-faults-1`), not every schedule there is. A different
   seed is a different run; a falsification prints its seed and `Replay:` token.
 - **The harness:** the process is interrupted through its SQL statements, not SIGKILL'd (`test/crash.system.test.ts`
   kills a real child at two points), and other processes' timers are out of scope (the harness parks
@@ -372,7 +372,7 @@ A passing run is kept in
 2. **The exhaustive sweep and the wide property run need a variable,** because they take minutes: `FAULTS_SWEEP=1` runs
    `crash-sweep.system.test.ts`'s five scenarios (a crash before each journal write of each, ~40 s), and `FAULTS_RUNS`
    sets how many generated schedules the property test checks (default 8; a schedule is ~0.3 s). `FAULTS_SEED` (default
-   `maocode-faults-1`) is the generator's seed, and `FAULTS_RUNS=300` is the plan's high-seed run on an idle machine.
+   `notrecode-faults-1`) is the generator's seed, and `FAULTS_RUNS=300` is the plan's high-seed run on an idle machine.
 3. **`pnpm run verify:periodic --only runs/fault-sweep`** runs both as one slow periodic check (~2 min, inside the
    runner's 5 min cap): the exhaustive sweep with `FAULTS_SWEEP=1`, then 240 schedules from that one seed. `--skip-slow`
    leaves it out of `--all`; the check is `verification/src/checks/runs.ts`.

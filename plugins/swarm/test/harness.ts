@@ -23,12 +23,12 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
   })
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-swarm-start-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-swarm-start-' })
   return { root, home: path.join(root, 'home'), project: path.join(root, 'project') }
 })
 

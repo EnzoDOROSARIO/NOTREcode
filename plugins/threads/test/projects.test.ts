@@ -9,12 +9,12 @@ import { makePortableThreadsPlugin } from '../src/portable.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { alice, createThread, database } from './harness.ts'
 
-/** A scratch home with `dev/maocode` (a jj repository), `dev/notes`, a hidden `.config` and a plain file. */
+/** A scratch home with `dev/notrecode` (a jj repository), `dev/notes`, a hidden `.config` and a plain file. */
 const scratchHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const home = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: 'projects-home-' }))
-  yield* fs.makeDirectory(path.join(home, 'dev', 'maocode', '.jj'), { recursive: true })
+  yield* fs.makeDirectory(path.join(home, 'dev', 'notrecode', '.jj'), { recursive: true })
   yield* fs.makeDirectory(path.join(home, 'dev', 'notes'), { recursive: true })
   yield* fs.makeDirectory(path.join(home, '.config'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'dev', 'README.md'), 'not a folder')
@@ -42,7 +42,7 @@ describe('projects', () => {
       assert.deepStrictEqual(
         dev.folders.map(folder => [folder.name, folder.repository]),
         [
-          ['maocode', true],
+          ['notrecode', true],
           ['notes', false],
         ],
         'files are not listed',
@@ -51,7 +51,7 @@ describe('projects', () => {
       const filtered = yield* browse('~/dev/notre')
       assert.deepStrictEqual(
         [filtered.directory, filtered.filter, filtered.folders.map(folder => folder.path)],
-        [path.join(home, 'dev'), 'notre', [path.join(home, 'dev', 'maocode')]],
+        [path.join(home, 'dev'), 'notre', [path.join(home, 'dev', 'notrecode')]],
       )
       assert.deepStrictEqual(
         (yield* browse('~/.c')).folders.map(folder => folder.name),
@@ -66,23 +66,23 @@ describe('projects', () => {
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
       const kernel = yield* makeKernelWithBus([threadsPlugin])
-      const maocode = path.join(home, 'dev', 'maocode')
+      const notrecode = path.join(home, 'dev', 'notrecode')
       const notes = path.join(home, 'dev', 'notes')
       const elsewhere = path.join(home, 'dev', 'elsewhere')
       yield* (yield* FileSystem.FileSystem).makeDirectory(elsewhere)
       yield* kernel.invoke(projectsAdd, { path: notes })
-      yield* kernel.invoke(projectsAdd, { path: maocode })
+      yield* kernel.invoke(projectsAdd, { path: notrecode })
       // Known only from its thread: no row until a person drags it.
       yield* createThread(kernel, { title: 'Elsewhere', project: elsewhere })
       const rail = kernel.invoke(projectsList, {}).pipe(Effect.map(result => result.projects.toSorted(byPlacement).map(project => project.name)))
-      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'nobody dragged: by name')
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'notrecode', 'notes'], 'nobody dragged: by name')
 
-      assert.deepStrictEqual((yield* kernel.invoke(projectsMove, { path: notes, before: elsewhere })).order, [notes, elsewhere, maocode])
-      assert.deepStrictEqual(yield* rail, ['notes', 'elsewhere', 'maocode'])
+      assert.deepStrictEqual((yield* kernel.invoke(projectsMove, { path: notes, before: elsewhere })).order, [notes, elsewhere, notrecode])
+      assert.deepStrictEqual(yield* rail, ['notes', 'elsewhere', 'notrecode'])
       yield* kernel.invoke(projectsMove, { path: notes })
-      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'no `before`: last')
-      yield* kernel.invoke(projectsMove, { path: maocode, before: maocode })
-      assert.deepStrictEqual(yield* rail, ['elsewhere', 'maocode', 'notes'], 'before itself: it stays')
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'notrecode', 'notes'], 'no `before`: last')
+      yield* kernel.invoke(projectsMove, { path: notrecode, before: notrecode })
+      assert.deepStrictEqual(yield* rail, ['elsewhere', 'notrecode', 'notes'], 'before itself: it stays')
 
       const unknown = yield* Effect.flip(kernel.invoke(projectsMove, { path: path.join(home, 'nowhere') }))
       assert.strictEqual(unknown._tag, 'ProjectUnavailable')
@@ -94,26 +94,26 @@ describe('projects', () => {
     Effect.gen(function* () {
       const { home, path } = yield* scratchHome
       const kernel = yield* makeKernelWithBus([threadsPlugin])
-      const maocode = path.join(home, 'dev', 'maocode')
+      const notrecode = path.join(home, 'dev', 'notrecode')
       const notes = path.join(home, 'dev', 'notes')
       const list = kernel.invoke(projectsList, {}).pipe(Effect.map(result => result.projects.map(project => [project.name, project.threads])))
 
       const added = yield* kernel.invoke(projectsAdd, { path: '~/dev/notes' }).pipe(Effect.provide(withHome(home)))
       assert.deepStrictEqual([added.path, added.name, added.threads], [notes, 'notes', 0])
-      const thread = yield* createThread(kernel, { title: 'In maocode', project: maocode })
+      const thread = yield* createThread(kernel, { title: 'In notrecode', project: notrecode })
       assert.deepStrictEqual(yield* list, [
-        ['maocode', 1],
+        ['notrecode', 1],
         ['notes', 0],
       ])
       yield* kernel.invoke(threadsArchive, { thread: thread.id }).pipe(withInvocation(alice))
-      const removed = yield* kernel.invoke(projectsRemove, { path: maocode })
+      const removed = yield* kernel.invoke(projectsRemove, { path: notrecode })
       assert.isTrue(removed.removed)
       assert.deepStrictEqual(yield* list, [['notes', 0]], 'its threads are kept, the list forgets the folder')
-      assert.isFalse((yield* kernel.invoke(projectsRemove, { path: maocode })).removed, 'removing twice changes nothing')
-      yield* kernel.invoke(projectsAdd, { path: maocode })
+      assert.isFalse((yield* kernel.invoke(projectsRemove, { path: notrecode })).removed, 'removing twice changes nothing')
+      yield* kernel.invoke(projectsAdd, { path: notrecode })
       assert.deepStrictEqual(
         (yield* list).map(([name]) => name),
-        ['maocode', 'notes'],
+        ['notrecode', 'notes'],
         'adding it again brings it back on top',
       )
       const notAFolder = yield* Effect.flip(kernel.invoke(projectsAdd, { path: path.join(home, 'dev', 'README.md') }))
@@ -135,7 +135,7 @@ describe('projects', () => {
       const inside = yield* kernel.invoke(projectsBrowse, { path: path.join(home, 'dev') + '/' }).pipe(asAlice)
       assert.deepStrictEqual(
         inside.folders.map(folder => folder.name),
-        ['maocode', 'notes'],
+        ['notrecode', 'notes'],
       )
       const outside = yield* Effect.flip(createThread(kernel, { title: 'Elsewhere', project: home }).pipe(remote))
       assert.strictEqual(outside._tag, 'ThreadProjectUnavailable', 'a remote caller cannot start a thread outside the known projects')

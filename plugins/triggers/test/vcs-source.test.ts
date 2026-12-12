@@ -17,7 +17,7 @@ const fakeVcs = (lines: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-vcs-' })
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-vcs-' })
     for (const [index, line] of lines.entries()) yield* fs.writeFileString(path.join(dir, `line-${index + 1}`), `${line}\n`)
     yield* fs.writeFileString(path.join(dir, 'count'), '0')
     const script = path.join(dir, 'vcs')

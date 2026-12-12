@@ -37,7 +37,7 @@ class BenchFailed extends Schema.TaggedError<BenchFailed>()('WorkspaceCreateBenc
 }) {}
 
 /** JJ has no identity on a fresh machine: the fixture's child processes get one explicitly. */
-const jjEnvironment = { JJ_USER: 'Maocode Bench', JJ_EMAIL: 'bench@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Bench', JJ_EMAIL: 'bench@maocode.local' }
 
 const recipe = { copy: ['vendor/**'], setup: ['printf ready > setup.txt'] }
 
@@ -230,7 +230,7 @@ const program = Effect.gen(function* () {
     return
   }
 
-  const root = yield* fs.makeTempDirectory({ prefix: 'maocode-workspace-create-' })
+  const root = yield* fs.makeTempDirectory({ prefix: 'notrecode-workspace-create-' })
   yield* Effect.gen(function* () {
     const main = path.join(root, 'project')
     const filesystem = yield* filesystemOf(root)
@@ -415,7 +415,7 @@ const program = Effect.gen(function* () {
   Effect.scoped,
   Effect.provide(NodeServices.layer),
   Effect.provide(temporaryDatabase('workspace-create-bench.db')),
-  Effect.provide(Workspace.layer('/maocode-bench-installation')),
+  Effect.provide(Workspace.layer('/notrecode-bench-installation')),
   Effect.provide(ShellJobs.layer),
 )
 

@@ -14,9 +14,9 @@ describe.concurrent('projects.clone', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const origin = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-clone-origin-' })
+      const origin = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clone-origin-' })
       yield* initGitRepo(origin)
-      const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-clone-into-' })
+      const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clone-into-' })
       const kernel = yield* vcsGraphKernel
       const destination = path.join(parent, 'app')
       const cloned = yield* kernel.invoke(projectsClone, { source: origin, destination, vcs })
@@ -42,7 +42,7 @@ describe.concurrent('projects.clone', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-clone-into-' })
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-clone-into-' })
         const kernel = yield* vcsGraphKernel
         const taken = path.join(parent, 'taken')
         yield* fs.makeDirectory(taken)

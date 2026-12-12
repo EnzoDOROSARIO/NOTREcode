@@ -3,7 +3,7 @@ import { builtinProtocols } from '../../agent-runtimes/src/protocols.ts'
 import { catalog } from '../src/catalog.ts'
 
 /**
- * The `external-agents` row is the one place COMPARISON.md says which external CLI agents maocode drives, and it is
+ * The `external-agents` row is the one place COMPARISON.md says which external CLI agents notrecode drives, and it is
  * curated by hand in `catalog.ts`. It once named `pi`, which has no protocol here: a cell that names a runtime the
  * package does not ship reads as a capability we have. So the cell lists each runtime by its protocol id in backticks,
  * and this test holds it to the adapters `plugins/agent-runtimes/src/protocols.ts` actually registers.
@@ -19,7 +19,7 @@ const externalAgents = catalog.find(feature => feature.id === 'external-agents')
 describe('the COMPARISON row for external agents', () => {
   it('names every runtime as a shipped protocol id, and every shipped protocol id, so the cell claims only what runs', () => {
     assert.isDefined(externalAgents, 'the catalog still has an external-agents row')
-    const [, evidence] = externalAgents.curated.maocode ?? ['yes', '']
+    const [, evidence] = externalAgents.curated.notrecode ?? ['yes', '']
     const runtimes = named(evidence)
     assert.isNotEmpty(runtimes, `the evidence names its runtimes by protocol id in backticks: ${evidence}`)
     assert.deepStrictEqual(

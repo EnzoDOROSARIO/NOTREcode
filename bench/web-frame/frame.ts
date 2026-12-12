@@ -121,12 +121,12 @@ const program = Effect.gen(function* () {
   yield* buildWeb({ write: true, outDir: dist, minify: has('minify') })
 
   const seeded = yield* Effect.promise(async () => {
-    const maocode = connectLocal({ home, project: null })
+    const notrecode = connectLocal({ home, project: null })
     try {
       const seed = async (title: string, count: number) => {
-        const thread = await maocode.threads.create({ title })
+        const thread = await notrecode.threads.create({ title })
         for (let index = 1; index <= count; index++)
-          await maocode.messages.send({
+          await notrecode.messages.send({
             thread: thread.id,
             parts:
               index % 3 === 0
@@ -144,7 +144,7 @@ const program = Effect.gen(function* () {
       }
       return { long: await seed('Frame bench: long thread', messages), short: await seed('Frame bench: short thread', 30) }
     } finally {
-      await maocode.close()
+      await notrecode.close()
     }
   })
 

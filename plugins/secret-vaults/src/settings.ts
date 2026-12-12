@@ -21,7 +21,7 @@ export type VaultSettings = typeof VaultSettings.Type
 /**
  * `plugins.builtin.secret-vaults.config`: one optional block per vault CLI, so enabling the built-in never reads a value
  * anywhere the user did not map an alias to. Read-only in v1: a vault that holds a key is never written or deleted
- * through maocode, it stays the only writer.
+ * through notrecode, it stays the only writer.
  */
 export const SecretVaultsOptions = Schema.Struct({
   'secret-cli': Schema.optionalKey(VaultSettings).annotate({
@@ -34,7 +34,7 @@ export const SecretVaultsOptions = Schema.Struct({
     description: 'Bitwarden CLI: alias → the item name `bw get password` reads; needs an unlocked `BW_SESSION` where the server starts.',
   }),
   pass: Schema.optionalKey(VaultSettings).annotate({
-    description: 'pass: alias → the entry under `maocode/` that `pass show` reads (its first line); read-only here.',
+    description: 'pass: alias → the entry under `notrecode/` that `pass show` reads (its first line); read-only here.',
   }),
   doppler: Schema.optionalKey(VaultSettings).annotate({
     description: 'Doppler CLI: alias → the secret name `doppler secrets get --plain` reads; needs `doppler login` before the server starts.',

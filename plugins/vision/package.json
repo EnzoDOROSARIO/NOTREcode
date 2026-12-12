@@ -17,7 +17,7 @@
     "@maocode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
-  "maocode": {
+  "notrecode": {
     "id": "vision",
     "name": "Vision for blind models",
     "description": "vision.look: a model that cannot read images asks a cheap model that can for a description of an image, or an answer about it. Offered only to agents whose model cannot see.",

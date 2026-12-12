@@ -4,7 +4,7 @@ import { Console, Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `pnpm run lint:repo-rules`: every maocode repo rule reports on its `fixtures/bad/<rule>.ts` and stays quiet on
+ * `pnpm run lint:repo-rules`: every notrecode repo rule reports on its `fixtures/bad/<rule>.ts` and stays quiet on
  * `fixtures/good/*`, so a rule that can no longer fail is caught. A `browser-` prefix puts a fixture in browser scope.
  */
 
@@ -14,7 +14,7 @@ const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-  const root = path.join('tooling', 'antislop', 'maocode')
+  const root = path.join('tooling', 'antislop', 'notrecode')
   const lines = yield* spawner.lines(
     ChildProcess.make('pnpm', ['exec', 'oxlint', '-c', path.join(root, 'oxlint.fixtures.json'), '--format', 'unix', path.join(root, 'fixtures')], {
       stdin: 'ignore',
@@ -22,7 +22,7 @@ const program = Effect.gen(function* () {
   )
   const reported = new Map<string, Set<string>>()
   for (const line of lines) {
-    const match = /^(.+?):\d+:\d+: .*\[\w+\/maocode\(([a-z-]+)\)\]$/.exec(line)
+    const match = /^(.+?):\d+:\d+: .*\[\w+\/notrecode\(([a-z-]+)\)\]$/.exec(line)
     if (match === null) continue
     const file = path.basename(match[1] ?? '')
     const dir = path.basename(path.dirname(match[1] ?? ''))
@@ -42,8 +42,8 @@ const program = Effect.gen(function* () {
     }),
   ]
   if (failures.length > 0)
-    return yield* new FixtureMismatch({ message: failures.join('\n'), hint: 'fix the rule in tooling/antislop/maocode/index.mjs or the fixture, with the reason in the change' })
-  yield* Console.log(`maocode repo rules: ${bad.length} bad fixtures report their rule, ${good.length} good fixtures are clean`)
+    return yield* new FixtureMismatch({ message: failures.join('\n'), hint: 'fix the rule in tooling/antislop/notrecode/index.mjs or the fixture, with the reason in the change' })
+  yield* Console.log(`notrecode repo rules: ${bad.length} bad fixtures report their rule, ${good.length} good fixtures are clean`)
 })
 
 program.pipe(Effect.provide(NodeServices.layer), NodeRuntime.runMain)

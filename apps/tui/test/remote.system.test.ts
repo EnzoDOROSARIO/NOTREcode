@@ -19,7 +19,7 @@ describe('remote', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-remote-' })
+          const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-remote-' })
           const home = path.join(root, 'home')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(

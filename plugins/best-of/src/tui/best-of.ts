@@ -210,5 +210,5 @@ const bestOfScreen: ScreenSpec = {
   ],
 }
 
-/** The `./tui/best-of` module `maocode.tui` declares: the TUI loads it the first time `/bestof` opens. */
+/** The `./tui/best-of` module `notrecode.tui` declares: the TUI loads it the first time `/bestof` opens. */
 export default bestOfScreen

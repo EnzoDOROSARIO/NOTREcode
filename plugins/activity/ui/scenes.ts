@@ -31,7 +31,7 @@ const entry = (input: {
   title: input.title,
   detail: input.detail ?? null,
   thread: 't1',
-  project: 'maocode',
+  project: 'notrecode',
   inspect: input.inspect ?? null,
 })
 

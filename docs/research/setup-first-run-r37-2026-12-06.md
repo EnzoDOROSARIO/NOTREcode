@@ -8,7 +8,7 @@ plugins had a Turn on button next to a Continue button nobody could tell apart. 
 
 ## How the questions were asked
 
-1. **ask-rephrased** (round 1, neutral, no default stated): sent at 11:50 to the maocode lead
+1. **ask-rephrased** (round 1, neutral, no default stated): sent at 11:50 to the NOTREcode lead
    (`session-bec16f09…`, correlation `r37-setup-first-run`) because this helper cannot start subagents. The question
    described the need — what a coding-agent harness must ask a new user and in what order, how detected and importable
    accounts read as a checklist, whether a "default model" belongs in a first run, whether a feature that needs
@@ -87,7 +87,7 @@ plugins had a Turn on button next to a Continue button nobody could tell apart. 
 
 ## Element table
 
-| Element                        | Best at                     | maocode before                                      | Verdict                                                                                    |
+| Element                        | Best at                     | notrecode before                                    | Verdict                                                                                    |
 | ------------------------------ | --------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Account rows                   | DSH AI accounts rail        | one row per account with quota bars and shell lines | copy: `AccountParts.accountCard`, grouped by provider, details behind Sign in / Details    |
 | Account names                  | DSH (names given by people) | profile notes and route slugs as names              | copy: `AccountNames.readable` (provider + what the id tells apart), notes never names      |

@@ -3,7 +3,7 @@
 Owner: "could we make use of replays in the web as well? like what if I just want to see what happened earlier and
 replay it with a timeline slider (solo or multi)".
 
-## What maocode replays today
+## What notrecode replays today
 
 1. `packages/replay` is the `.notrereplay` v1 tape: a manifest, sequenced records of operation calls and UI inputs, a
    footer with a digest, projector allowlists for privacy, a virtual clock and a strict offline scheduler.

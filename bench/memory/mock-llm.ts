@@ -159,7 +159,7 @@ const answer = (
 
 /**
  * Starts the mock on a free loopback port; closing the scope stops it. One server serves every scenario of a run, so the
- * harnesses and the maocode runs share the same latency.
+ * harnesses and the NOTREcode runs share the same latency.
  */
 export const startMockLlm = (options: MockLlmOptions = {}) =>
   Effect.gen(function* () {

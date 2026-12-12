@@ -1,6 +1,6 @@
 ---
 name: ux-patterns
-description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in maocode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
+description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in NOTREcode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
 ---
 
 # UX patterns
@@ -20,7 +20,7 @@ this skill owns behaviour.
 
 ## Checklist
 
-| Id  | Pattern (reference app)                                                                                 | Apply in maocode                                                                                                                                                                                                                                |
+| Id  | Pattern (reference app)                                                                                 | Apply in NOTREcode                                                                                                                                                                                                                              |
 | --- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1  | Optimistic write, undo as the safety net (Superhuman, Linear)                                           | The page command updates the view model at once and invokes the operation behind; a failure reverts the model and shows the operation's recovery hint. Model it as an XState actor state (`pending → confirmed / reverted`), never a view flag. |
 | S2  | Loading shown only after ~200 ms, kept ≥ 400 ms (Vercel)                                                | One shared delay for skeletons/spinners; a fast answer never flashes a loader. Delays are configurable so tests drive them with `TestClock`, no sleeps.                                                                                         |

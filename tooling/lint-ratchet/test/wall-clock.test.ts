@@ -37,7 +37,7 @@ const timerName = 'setTimeout(() => {}, 100)'
         timeout: '10 seconds',
       })
       const report = yield* Schema.decodeUnknownEffect(LintRatchet.reportFromJson)(result.stdout)
-      const rule = 'maocode(no-wall-clock-in-tests)'
+      const rule = 'notrecode(no-wall-clock-in-tests)'
       const hits = report.diagnostics.filter(entry => entry.code === rule)
       expect(hits.map(hit => [path.basename(hit.filename), hit.labels[0]?.span.line])).toEqual(Array.from({ length: 6 }, (_, index) => ['bad.ts', index + 2]))
       const verdict = LintRatchet.judge({ diagnostics: hits, caps: { [rule]: 5 } })

@@ -4,7 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { notreCli, openSession, openSettings, platform, seeText, seeVisible, settingsTab, type Viewport } from './dev-session.ts'
 
 /**
- * Owner round 26 (item 5): a maocode fork, first-class. The installation watches a fork whose upstream released v0.2.0
+ * Owner round 26 (item 5): a notrecode fork, first-class. The installation watches a fork whose upstream released v0.2.0
  * and landed a security fix: the status bar's `Upstream · 3` (the update chip's fork variant) says why in its tip and opens
  * Settings › General › Fork, which shows the fork against upstream, why to sync and upstream's changelog; a phone reads
  * the same card in the Settings sheet.
@@ -36,9 +36,9 @@ const git = (cwd: string, ...args: ReadonlyArray<string>) =>
 const forkFixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fork-web-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fork-web-' })
   const upstream = path.join(root, 'upstream')
-  const checkout = path.join(root, 'maocode')
+  const checkout = path.join(root, 'notrecode')
   const commit = (repository: string, file: string, message: string) =>
     Effect.gen(function* () {
       yield* fs.writeFileString(path.join(repository, file), `${message}\n`)

@@ -46,7 +46,7 @@ shape in the workstream plugin.
    day later than its heading.
 2. **Subagent card** (`plugins/delegation`): an opened row reads Asked, then Steps · N for a CLI subagent, then Why it
    failed (the error in a quiet danger box), Answer or Latest; a failed CLI subagent offers Copy failure details (its
-   task, last five steps and error, to paste back into the turn) instead of a disabled Retry; a maocode child that cannot
+   task, last five steps and error, to paste back into the turn) instead of a disabled Retry; a notrecode child that cannot
    be retried says what to do instead, with no button.
 
 ## 4. Visual council
@@ -69,7 +69,7 @@ providers. Folded after it: copy icons on the id chips and taller rail targets (
    carry a `Work-Item` trailer today, so most lines read "None recorded".
 2. A subagent's task arrives already cut to one line (`oneLine`, 200 characters) by `delegation.turnChildren`: the card
    cannot show the whole brief; its thread or call has it.
-3. A maocode child's card has no step trail (only a CLI subagent's steps are recorded), and Retry is offered even for an
+3. A notrecode child's card has no step trail (only a CLI subagent's steps are recorded), and Retry is offered even for an
    error a retry will repeat (an invalid request) — Opus asked for both.
 4. The rail does not follow the scroll: it marks the day last jumped to, not the one in view.
 5. "Draft a follow-up to the parent" (all seats) is reduced to Copy failure details.

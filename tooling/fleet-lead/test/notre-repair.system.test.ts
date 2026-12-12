@@ -58,12 +58,12 @@ const failingCheck: CheckDefinition = {
   required: true,
 }
 
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 const gitEnvironment = {
   ...jjEnvironment,
-  GIT_AUTHOR_NAME: 'Maocode Test',
+  GIT_AUTHOR_NAME: 'Notrecode Test',
   GIT_AUTHOR_EMAIL: 'test@maocode.local',
-  GIT_COMMITTER_NAME: 'Maocode Test',
+  GIT_COMMITTER_NAME: 'Notrecode Test',
   GIT_COMMITTER_EMAIL: 'test@maocode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
@@ -102,7 +102,7 @@ const initRepo = Effect.gen(function* () {
   const command = yield* executable('jj')
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-repo-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-repo-' })
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   yield* jj(command, ['git', 'init'], root)
   yield* fs.writeFileString(path.join(root, 'README.md'), 'base\n')
@@ -116,7 +116,7 @@ const initRepo = Effect.gen(function* () {
 const installation = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-home-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-repair-home-' })
   const dataDir = path.join(home, 'data')
   yield* fs.makeDirectory(dataDir, { recursive: true })
   return { home, dataDir, filename: path.join(dataDir, 'notrecode.sqlite') }

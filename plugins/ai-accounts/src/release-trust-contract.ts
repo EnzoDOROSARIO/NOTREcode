@@ -45,7 +45,7 @@ export const releasesVerify = defineOperation({
   id: 'releases.verify',
   kind: 'query',
   description:
-    'Verify a downloaded maocode release binary before anything runs it: its SHA-256 must match SHA256SUMS, AND a Sigstore build-provenance attestation must verify for the configured release repository, workflow and `cli-v*` tag (through `gh attestation verify`). Runs nothing from the artifact; anything missing fails closed with the command to run instead.',
+    'Verify a downloaded notrecode release binary before anything runs it: its SHA-256 must match SHA256SUMS, AND a Sigstore build-provenance attestation must verify for the configured release repository, workflow and `cli-v*` tag (through `gh attestation verify`). Runs nothing from the artifact; anything missing fails closed with the command to run instead.',
   input: Schema.Struct({
     artifact: Schema.String.annotate({ description: 'Path to the downloaded release binary.' }),
     sums: Schema.optionalKey(Schema.String).annotate({ description: 'Path to SHA256SUMS. Default: `SHA256SUMS` next to the artifact.' }),

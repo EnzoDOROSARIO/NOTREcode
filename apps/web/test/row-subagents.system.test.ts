@@ -26,7 +26,7 @@ describe('web: a working thread lists its subagents under its row', () => {
           const path = yield* Path.Path
           const fs = yield* FileSystem.FileSystem
           const project = path.resolve(import.meta.dirname, '..')
-          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-row-subagents-' })
+          const gates = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-row-subagents-' })
           const gate = (viewport: Viewport) => path.join(gates, `${viewport.name}.open`)
           const held = (viewport: Viewport) => `while [ ! -e ${gate(viewport)} ]; do sleep 0.05; done; echo released`
           const script = JSON.stringify(

@@ -40,7 +40,7 @@ export const codexProbe: Check = {
   requires: { binaries: ['codex'], note: 'needs the Codex CLI, signed in' },
   run: () =>
     Effect.gen(function* () {
-      const directory = yield* Commands.tempDirectory('maocode-verify-codex-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-codex-')
       const result = yield* Commands.run({
         command: 'codex',
         args: ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', 'Reply with exactly: pong'],
@@ -82,7 +82,7 @@ export const claudeRuntimeTurn: Check = {
   requires: { binaries: ['claude'], note: 'needs the Claude Code CLI, signed in' },
   run: context =>
     Effect.gen(function* () {
-      const directory = yield* Commands.tempDirectory('maocode-verify-claude-turn-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-claude-turn-')
       const result = yield* Commands.run({
         command: (yield* Host).execPath,
         args: [claudeTurnScript],
@@ -156,7 +156,7 @@ export const codexRuntimeTurn: Check = {
   requires: { binaries: ['codex'], note: 'needs the Codex CLI, signed in' },
   run: context =>
     Effect.gen(function* () {
-      const directory = yield* Commands.tempDirectory('maocode-verify-codex-turn-')
+      const directory = yield* Commands.tempDirectory('notrecode-verify-codex-turn-')
       const result = yield* Commands.run({
         command: (yield* Host).execPath,
         args: [claudeTurnScript],

@@ -237,7 +237,7 @@ export const webScreenshots: Check = {
     Effect.gen(function* () {
       const path = yield* Path.Path
       // A copy, never the checkout: `NOTRECODE_SCREENSHOTS=1` writes every picture it does not keep.
-      const copy = yield* Commands.tempDirectory('maocode-web-screenshots-')
+      const copy = yield* Commands.tempDirectory('notrecode-web-screenshots-')
       yield* Commands.asCheck(copyTree({ from: context.repoRoot, to: copy }), 'could not copy the checkout for the screenshot run')
       const result = yield* Commands.run({
         // The checkout's own vitest, run in the copy: `pnpm exec` would reinstall the workspace it is started in.

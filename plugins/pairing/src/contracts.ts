@@ -133,7 +133,7 @@ interface PairingCodesShape {
   readonly show: (sas: string) => Effect.Effect<void>
 }
 
-export class PairingCodes extends Context.Service<PairingCodes, PairingCodesShape>()('maocode/pairing/PairingCodes') {}
+export class PairingCodes extends Context.Service<PairingCodes, PairingCodesShape>()('notrecode/pairing/PairingCodes') {}
 
 /** What a joiner gets once a method paired it: which installation, which device, the code both sides compare, the path. */
 export const PairingAccepted = Schema.Struct({

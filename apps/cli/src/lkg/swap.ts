@@ -22,7 +22,7 @@ import { capture } from './process.ts'
 const releases = ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-arm64'] as const
 type ReleaseAsset = (typeof releases)[number]
 
-/** This machine's release asset; `None` on a platform maocode publishes no binary for. */
+/** This machine's release asset; `None` on a platform notrecode publishes no binary for. */
 const targetOf = (host: { readonly platform: string; readonly arch: string }): Option.Option<ReleaseAsset> => {
   const arch = host.arch === 'arm64' || host.arch === 'aarch64' ? 'arm64' : host.arch === 'x64' || host.arch === 'amd64' ? 'x64' : host.arch
   const name = `${host.platform}-${arch}`
@@ -31,8 +31,8 @@ const targetOf = (host: { readonly platform: string; readonly arch: string }): O
 }
 
 /** Where the releases live by default; `NOTRECODE_RELEASE_API` / `NOTRECODE_RELEASE_REPO` point a fork or a mirror elsewhere. */
-const defaultReleaseApi = 'https://api.github.com/repos/astahmer/maocode/releases?per_page=30'
-const defaultReleaseRepository = 'astahmer/maocode'
+const defaultReleaseApi = 'https://api.github.com/repos/astahmer/notrecode/releases?per_page=30'
+const defaultReleaseRepository = 'astahmer/notrecode'
 
 const ReleaseFile = Schema.Struct({ name: Schema.String, browser_download_url: Schema.String })
 const Release = Schema.Struct({
@@ -436,7 +436,7 @@ const rollbackBinary = (options: { readonly store: string; readonly target?: str
  * last one. One object, so a caller names what it acts on (`ReleaseSwap.swap`) rather than a bag of helpers.
  */
 export class ReleaseSwap {
-  /** This machine's release asset; `None` on a platform maocode publishes no binary for. */
+  /** This machine's release asset; `None` on a platform notrecode publishes no binary for. */
   static readonly targetOf = targetOf
   /** Installs the newest `cli-v*` release over `target`, or with `apply: false` resolves it and changes nothing. */
   static readonly swap = swapBinary

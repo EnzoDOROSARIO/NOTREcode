@@ -2,7 +2,7 @@
 set -euo pipefail
 umask 077
 
-cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/maocode/test-remote
+cache=${XDG_CACHE_HOME:-"$HOME/.cache"}/notrecode/test-remote
 mkdir -p -- "$cache"
 export CI=1
 lock_hash=$(sha256sum pnpm-lock.yaml)

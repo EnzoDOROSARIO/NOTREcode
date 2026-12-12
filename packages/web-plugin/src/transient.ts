@@ -1,7 +1,7 @@
 import type { Schema } from 'effect'
 
 /** The annotation `transient` sets; the layout reads it when a new build of a view replaces a drawn instance. */
-export const transientAnnotation = 'maocode/transient'
+export const transientAnnotation = 'notrecode/transient'
 
 /**
  * A Model field that does not outlive its instance: when `notre serve --hot` swaps in a new build of the view, the new

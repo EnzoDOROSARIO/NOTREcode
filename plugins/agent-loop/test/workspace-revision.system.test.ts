@@ -12,7 +12,7 @@ import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.scoped(
@@ -48,7 +48,7 @@ describe('run records in a real JJ thread workspace (RP2)', () => {
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-rp2-' }), 'project')
+        const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-rp2-' }), 'project')
         yield* fs.makeDirectory(project)
         yield* jj(['git', 'init'], project)
         yield* fs.writeFileString(path.join(project, 'README.md'), 'base\n')
@@ -104,7 +104,7 @@ describe('run records in a multi-repo thread workspace', () => {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-rp2-multi-' }), 'workspace')
+        const project = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-rp2-multi-' }), 'workspace')
         yield* fs.makeDirectory(project, { recursive: true })
         for (const name of ['api', 'web']) {
           const repo = path.join(project, name)

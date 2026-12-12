@@ -5,7 +5,7 @@
  *   node --expose-gc bench/schema-compilers/async-path.ts --variant <interpreted|jit-global|jit-selective>
  *
  * `worker.ts` measures the synchronous decoders because that is where a compiled fast path shows itself without an
- * Effect runtime in the way. Most of maocode validates through `Schema.decodeUnknownEffect` (1366 call sites against 220
+ * Effect runtime in the way. Most of NOTREcode validates through `Schema.decodeUnknownEffect` (1366 call sites against 220
  * `decodeUnknownSync`), and that path runs the same compiled `decode` operation: `SchemaParser.decodeUnknownEffect` →
  * `run` → `CompilerRegistry.resolve(ast).parser`, and a `CompilerEntry`'s `parser` is `withDecode(decode, …)`. So this
  * script closes the honesty gap: it times the exported `decodeClientFrame`, `decodeServerFrame` and `decodeHello`

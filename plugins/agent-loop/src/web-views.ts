@@ -39,7 +39,7 @@ export class WebUi extends Context.Service<
      */
     readonly views: (loaded: TimelineViews) => Effect.Effect<ReadonlyArray<Contribution | EachContribution>>
   }
->()('maocode/agent-loop/WebUi') {}
+>()('notrecode/agent-loop/WebUi') {}
 
 /**
  * The views the web shell loads for the agent loop: one `ui/` folder server and one `ui.contributions` contribution.

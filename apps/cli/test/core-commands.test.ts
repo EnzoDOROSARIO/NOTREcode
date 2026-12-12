@@ -50,7 +50,7 @@ describe('core command files', () => {
       assert.deepStrictEqual(
         files,
         declared,
-        'A new hand-written command in apps/cli/src/commands must move to the owning plugin: declare it in that plugin’s `maocode.cli` manifest and export a `defineCliCommand` module from `./cli/*`, so help never boots the plugin. Only the bootstrap commands stay here, each with its reason in apps/cli/test/core-commands.test.ts.',
+        'A new hand-written command in apps/cli/src/commands must move to the owning plugin: declare it in that plugin’s `notrecode.cli` manifest and export a `defineCliCommand` module from `./cli/*`, so help never boots the plugin. Only the bootstrap commands stay here, each with its reason in apps/cli/test/core-commands.test.ts.',
       )
       for (const [file, reason] of Object.entries(coreCommands))
         assert.isTrue(

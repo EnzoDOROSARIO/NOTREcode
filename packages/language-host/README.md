@@ -1,14 +1,14 @@
 # @maocode/language-host
 
-Plugins written in any language become regular maocode plugins: their operations are typed from the JSON Schemas they
+Plugins written in any language become regular notrecode plugins: their operations are typed from the JSON Schemas they
 declare and exposed on every channel (agent tool, MCP, generated `notre` command, palette), their calls are validated by the
 kernel, and they run confined to what the user granted. Three transports share one protocol document:
 
-| Kind    | Runs as                                                                   | Kernel callbacks                                         | Confinement                                                                                                                                                   |
-| ------- | ------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `stdio` | a process speaking JSON lines (any language: Python, Go, Rust, …)         | `call` frame → `reply`, as the calling participant       | OS sandbox: macOS `sandbox-exec` (network, writes, forks); Linux bubblewrap (network, writes; forks unenforced), else unshare --net (network only); empty env |
-| `wasm`  | an [Extism](https://extism.org) module (`@extism/extism`), no WASI        | `extism:host/user` `maocode_invoke`, grant-checked       | none needed: the module sees no file, clock, env or socket; memory capped (`maxPages`)                                                                        |
-| `lua`   | a script in [wasmoon](https://github.com/ceifa/wasmoon) (Lua 5.4 in WASM) | `maocode.invoke(ctx, id, input)` (awaits in a coroutine) | no `io`, `os`, `package`, `debug`, `load`, `dofile`; memory cap; CPU time per call                                                                            |
+| Kind    | Runs as                                                                   | Kernel callbacks                                           | Confinement                                                                                                                                                   |
+| ------- | ------------------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stdio` | a process speaking JSON lines (any language: Python, Go, Rust, …)         | `call` frame → `reply`, as the calling participant         | OS sandbox: macOS `sandbox-exec` (network, writes, forks); Linux bubblewrap (network, writes; forks unenforced), else unshare --net (network only); empty env |
+| `wasm`  | an [Extism](https://extism.org) module (`@extism/extism`), no WASI        | `extism:host/user` `notrecode_invoke`, grant-checked       | none needed: the module sees no file, clock, env or socket; memory capped (`maxPages`)                                                                        |
+| `lua`   | a script in [wasmoon](https://github.com/ceifa/wasmoon) (Lua 5.4 in WASM) | `notrecode.invoke(ctx, id, input)` (awaits in a coroutine) | no `io`, `os`, `package`, `debug`, `load`, `dofile`; memory cap; CPU time per call                                                                            |
 
 Ported from `poc/interop` (stdio host, JSON Schema contracts, three validators); the frames and grant checks follow the
 isolation bridge in `packages/plugin-host/src/isolation`.
@@ -84,7 +84,7 @@ const kernel = yield * makeKernel([languages.plugin({ id: 'lua-tags', version: '
 
 | Directory | Plugin                                                                                            | Operations                                                                    |
 | --------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `python/` | `text-tools`, with the 150-line stdlib SDK `maocode_plugin.py`                                    | `text.wordcount` (admit + impl + typed error), `text.greet` (kernel callback) |
+| `python/` | `text-tools`, with the 150-line stdlib SDK `notrecode_plugin.py`                                  | `text.wordcount` (admit + impl + typed error), `text.greet` (kernel callback) |
 | `go/`     | `hash-tools`, standard library only (`go build -o hash-tools .`)                                  | `hash.sha256`                                                                 |
 | `wasm/`   | `wasm-text`, hand-written WebAssembly text (`text.wat` → `text.wasm` with `build.ts`, wabt in JS) | `text.shout`, `wasm.whoami` (callback)                                        |
 | `lua/`    | `lua-tags`                                                                                        | `tags.normalize`, `tags.owner` (callback)                                     |

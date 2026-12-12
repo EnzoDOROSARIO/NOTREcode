@@ -165,7 +165,7 @@ const readCursors = (file: string) =>
         issue =>
           new PluginOperationFailed({
             message: `${file}: ${issue.message}`,
-            hint: 'Delete `whats-new.json` from the maocode home to start the read cursors over: it holds only which notes were read, so the notes show once more.',
+            hint: 'Delete `whats-new.json` from the NOTREcode home to start the read cursors over: it holds only which notes were read, so the notes show once more.',
           }),
       ),
     )
@@ -180,7 +180,7 @@ const orFailed = <A, E extends { readonly message: string }, R>(effect: Effect.E
       ? error
       : new PluginOperationFailed({
           message: error.message,
-          hint: 'Check that the maocode home and the change notes directory are readable, then retry.',
+          hint: 'Check that the NOTREcode home and the change notes directory are readable, then retry.',
         }),
   )
 

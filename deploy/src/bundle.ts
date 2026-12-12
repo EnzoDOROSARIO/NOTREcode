@@ -11,16 +11,16 @@ const repository = slashes(import.meta.dirname)
   .join('/')
 
 /**
- * A module maocode owns: `packages/<name>` or `plugins/<name>` under this checkout's two workspace roots, or an
+ * A module notrecode owns: `packages/<name>` or `plugins/<name>` under this checkout's two workspace roots, or an
  * installed `@maocode/<name>` (any `node_modules`, pnpm's store included).
  */
-const maocode = (id: string) => {
+const notrecode = (id: string) => {
   const file = slashes(id)
   return file.startsWith(`${repository}/packages/`) || file.startsWith(`${repository}/plugins/`) || file.includes('/node_modules/@maocode/')
 }
 
 /**
- * `@maocode/transport`'s barrel re-exports `serve`, which statically imports `node:http`. Maocode packages have no
+ * `@maocode/transport`'s barrel re-exports `serve`, which statically imports `node:http`. Notrecode packages have no
  * top-level side effects, so marking them side-effect-free lets rolldown drop every unused export — which is what keeps
  * `node:` out of a workerd bundle. Everything else (Effect, alchemy, rolldown helpers, a vendored tree) keeps its
  * declared side effects.
@@ -28,4 +28,4 @@ const maocode = (id: string) => {
  * Used by `src/build-worker.ts` (the local workerd bundle) and `alchemy.cloudflare.ts` (the deployed bundle), so both
  * produce the same module graph.
  */
-export const keepSideEffects = (id: string) => !maocode(id)
+export const keepSideEffects = (id: string) => !notrecode(id)

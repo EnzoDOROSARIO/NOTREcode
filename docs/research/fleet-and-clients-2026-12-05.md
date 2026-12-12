@@ -1,6 +1,6 @@
 # Fleet view and the remote clients list (2026-12-05)
 
-Owner round 28, items 7 and 10: a view of the machines maocode runs work on (known and connected hosts, resources, the
+Owner round 28, items 7 and 10: a view of the machines notrecode runs work on (known and connected hosts, resources, the
 work each holds, priority, a pause, notes, health, add a machine), and a better "Connected · N remote clients" popover.
 Method: the `replicate-best` skill. Anything recalled rather than seen is marked _(recall)_.
 
@@ -58,7 +58,7 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
    ([Live Share docs](https://learn.microsoft.com/en-us/visualstudio/liveshare/use/coedit-follow-focus-visual-studio-code)).
 3. Google Docs: avatars named by person, the colour of their cursor, "viewing" vs "editing" _(recall)_.
 
-## What maocode had
+## What notrecode had
 
 1. `fleet.workers`: only the workers connected right now; a machine vanished from every surface once it disconnected.
 2. `fleet.drain` and the drain controls (`move-exposures.ts`): stopping a worker for good, not "keep work off it for an
@@ -68,7 +68,7 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
 
 ## Element by element
 
-| Element                    | Best at it           | maocode before                      | Verdict                                                                               |
+| Element                    | Best at it           | notrecode before                    | Verdict                                                                               |
 | -------------------------- | -------------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
 | Known and connected in one | Tailscale            | connected only                      | Copy: a roster keeps every host that joined, persisted beside the rejoin tokens       |
 | Last seen                  | Tailscale            | none                                | Copy: "now" while connected, "3h ago" after                                           |
@@ -85,7 +85,7 @@ Seen: [Pause and resume an agent](https://buildkite.com/docs/agent/self-hosted/p
 | Presence names the place   | Figma, Live Share    | thread short id                     | Copy: each row is the thread's title, pressing it opens the thread                    |
 | Group by person            | Figma, Google Docs   | one block per session               | Skip: one person rarely has more than two sessions; the Clients panel lists all       |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. The pause and weight are placement policy every channel obeys (`fleet.hostSet` from the panel, `notre fleet host-set`,
    an agent tool), not a UI flag.
@@ -97,7 +97,7 @@ Items 1 and 3 closed on 2026-12-06 (`fleet.run` takes a thread label the CLI fil
 
 1. Thread attribution reaches a host only when the caller's invocation carries a thread scope (an agent tool call); a
    `notre op run --remote` with `NOTRE_THREAD_ID` set does not, so the CLI's own runs show as "Busy" with no title.
-2. No `host.metrics` (CPU load, maocode's own share) yet: the perf work owns it; the row shows what workers report.
+2. No `host.metrics` (CPU load, notrecode's own share) yet: the perf work owns it; the row shows what workers report.
 3. No forget/rename of a roster host, no Diagnose; a host named by mistake stays listed (never connected).
 4. The clients popover still names a CLI session by its participant ("local") when the client sends no name.
 5. The Fleet panel exists only where the fleet coordinator is on (`fleet.enabled`, server profile); elsewhere the

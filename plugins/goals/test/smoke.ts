@@ -40,7 +40,7 @@ const installation = { secrets: { DEEPSEEK_API_KEY: 'DEEPSEEK_API_KEY' } }
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-smoke-goals-' })
+  const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-smoke-goals-' })
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(installation))
   const runtime = local({
     project: null,

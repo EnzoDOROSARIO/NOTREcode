@@ -5,7 +5,7 @@ import { Context, type Schema } from 'effect'
  * content policies such as the tool-content redaction for non-approvers (multiplayer D24) leave that read whole. It lives
  * in the fiber's context, so no caller of a server, MCP or the CLI can set it.
  */
-export const PromptRead = Context.Reference<boolean>('maocode/threads/PromptRead', { defaultValue: () => false })
+export const PromptRead = Context.Reference<boolean>('notrecode/threads/PromptRead', { defaultValue: () => false })
 
 /** What stands in place of a tool call's arguments for a reader who cannot approve the call (multiplayer D22, D24). */
 export const redactedArguments = '[redacted:arguments]'

@@ -10,7 +10,7 @@ import { makeDiscordRest, type SlashCommand } from './rest.ts'
 
 /** `chat-bridge.transport: relay`: Discord reaches this server through the Cloudflare object instead of a Gateway socket. */
 export interface RelayTransport {
-  /** The Worker's address, e.g. `https://maocode-chat-bridge.<account>.workers.dev`. */
+  /** The Worker's address, e.g. `https://notrecode-chat-bridge.<account>.workers.dev`. */
   readonly url: string
   /** The Worker's `RELAY_TOKEN`, resolved server-side from `secret:CHAT_BRIDGE_RELAY_TOKEN`. */
   readonly token: Redacted.Redacted<string>
@@ -36,7 +36,7 @@ export interface DiscordAdapterOptions {
   readonly baseUrl?: string | undefined
   /** The channel the single-listener lock lives in; defaults to `channelId`. */
   readonly lockChannelId?: string | undefined
-  /** This maocode server, as the single-listener lock names it. */
+  /** This NOTREcode server, as the single-listener lock names it. */
   readonly instance: BridgeInstance
   /** The lock's lease and how often its holder renews it (and a standby server looks again). */
   readonly lease?: { readonly ttlMs: number; readonly renewMs: number }
@@ -143,7 +143,7 @@ export const discordAdapter = Effect.fn('discord adapter make')(function* (
       ...current,
       state: 'standby' as const,
       bot: null,
-      problem: `another maocode server listens to this bot: ${describeHolder(holder)}`,
+      problem: `another NOTREcode server listens to this bot: ${describeHolder(holder)}`,
       hint: standbyHint,
     }))
   /** The holder's renewals while it listens; ends with the server that took the lease over. */

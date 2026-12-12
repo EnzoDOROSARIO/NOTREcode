@@ -21,7 +21,7 @@ const instance = Effect.gen(function* () {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const host = yield* Host
   const layout = yield* Scratch.layout
-  const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'maocode-verify-test-' }))
+  const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'notrecode-verify-test-' }))
   yield* Effect.addFinalizer(() => fs.remove(root, { recursive: true }).pipe(Effect.ignore))
   const dir = path.join(root, 'scratch')
   const home = path.join(dir, 'home')
@@ -157,7 +157,7 @@ describe('scratch down', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const host = yield* Host
-        const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'maocode-verify-start-' }))
+        const root = yield* fs.realPath(yield* fs.makeTempDirectory({ prefix: 'notrecode-verify-start-' }))
         yield* Effect.addFinalizer(() => fs.remove(root, { recursive: true }).pipe(Effect.ignore))
         const evidence = path.join(root, 'evidence')
         // Not a directory: an installation ledger that cannot be created, so publication fails after READY.
@@ -174,7 +174,7 @@ describe('scratch down', () => {
         const pid = Number(rolledBack?.[1] ?? -1)
         const dir = rolledBack?.[2] ?? ''
         expect(pid).toBeGreaterThan(0)
-        expect(dir).toContain('maocode-verify-')
+        expect(dir).toContain('notrecode-verify-')
         expect(yield* host.isAlive(pid)).toBe(false)
         expect(yield* host.isGroupAlive(pid)).toBe(false)
         expect(yield* fs.exists(dir)).toBe(false)

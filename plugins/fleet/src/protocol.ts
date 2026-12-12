@@ -26,7 +26,7 @@ export const WorkerCapabilities = Schema.Struct({
   labels: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * This worker understands `RunStream`/`Cancel` and streams `Output` frames (`fleet.exec`). Absent on a worker running a
-   * maocode from before streamed commands; the coordinator refuses it with an upgrade hint instead of leaving it stuck.
+   * notrecode from before streamed commands; the coordinator refuses it with an upgrade hint instead of leaving it stuck.
    */
   streams: Schema.optionalKey(Schema.Boolean),
 })
@@ -80,7 +80,7 @@ export const legacyFleetWireVersion = 1
 
 const spokenFleetWireVersions: ReadonlySet<number> = new Set(fleetWireVersions)
 
-/** Whether this maocode speaks one wire version: what a worker checks the version a coordinator chose against. */
+/** Whether this notrecode speaks one wire version: what a worker checks the version a coordinator chose against. */
 export const speaksFleetWireVersion = (version: number): boolean => spokenFleetWireVersions.has(version)
 
 /**

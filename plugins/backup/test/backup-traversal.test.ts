@@ -32,7 +32,7 @@ const archiveListing = (entry: string) =>
     const database = encoder.encode('database bytes')
     const payload = encoder.encode('escaped\n')
     const manifest = {
-      format: 'maocode-backup',
+      format: 'notrecode-backup',
       version: 1,
       createdAt: mtime * 1000,
       source: { home: '/other/home', dataDir: '/other/data', sqlite: '/other/data/notrecode.sqlite' },

@@ -7,7 +7,7 @@ import { installation, kernelWith, nodeCommand, script, shutdown } from './harne
 
 /**
  * notre-live restarted on a build that speaks supervisor protocol 2 while the protocol-1 supervisor kept running, and every
- * thread showed "The thread's processes could not be read: a supervisor from another maocode build still runs for this
+ * thread showed "The thread's processes could not be read: a supervisor from another notrecode build still runs for this
  * home … Run `notre processes shutdown`" until the owner stopped it by hand. That supervisor is this home's own: one that
  * runs nothing is replaced on the next call, and one that runs processes is named with the one action that replaces it.
  *

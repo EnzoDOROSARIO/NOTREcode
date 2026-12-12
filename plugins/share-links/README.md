@@ -1,7 +1,7 @@
 # @maocode/share-links
 
 Read-only public links to a thread (VISION §5.13): one token, an optional passphrase and expiry, and a plain server-rendered
-page at `/share/<token>` that anyone with the link can read without a maocode account. Adapted from
+page at `/share/<token>` that anyone with the link can read without a notrecode account. Adapted from
 [`@dshfiles/thread-share`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/thread-share) (MIT) — the
 README's behavior spec, ported onto operations; the tunnel (cloudflared / Tailscale Funnel) is a follow-up.
 
@@ -148,6 +148,6 @@ At 390 px neither page overflows (`scrollWidth` 390) and the passphrase input an
 ## Provenance
 
 Behavior and page shape adapted from `@dshfiles/thread-share` (MIT, astahmer/dshfiles): token-only links, optional
-passphrase and expiry, the one 404 page, the text-only projection and the strict CSP. Reimplemented against maocode
+passphrase and expiry, the one 404 page, the text-only projection and the strict CSP. Reimplemented against notrecode
 contracts: operations + contributions instead of a DSH service, `effect/crypto` for PBKDF2 and SHA-256 instead of `node:crypto`,
 Effect `Clock`/`TestClock` instead of timers, and the projector/redaction as pure functions instead of a React page.

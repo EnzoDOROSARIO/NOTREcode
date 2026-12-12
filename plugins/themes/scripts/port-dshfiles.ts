@@ -1,6 +1,6 @@
 /**
  * Regenerates `plugins/themes/src/catalog.gen.ts` from a dshfiles checkout (MIT, the owner's DSH plugins): the Appearance
- * presets maocode has no built-in for, Dracula with Alucard, and every gallery theme, each scheme's seventeen colour
+ * presets notrecode has no built-in for, Dracula with Alucard, and every gallery theme, each scheme's seventeen colour
  * roles as dshfiles' own generator paints them, with the decoration it draws and where it comes from.
  *
  *   node plugins/themes/scripts/port-dshfiles.ts ~/dev/dshfiles
@@ -60,7 +60,7 @@ const Palette = Schema.Struct({
   info: Trio,
 })
 
-/** Presets maocode paints itself: warm stone is `default`; its own `contrast` replaces nothing, so dshfiles' ports too. */
+/** Presets notrecode paints itself: warm stone is `default`; its own `contrast` replaces nothing, so dshfiles' ports too. */
 const ownPresets = new Set(['warm-stone', 'dracula'])
 const dshfilesCommit = '637e0b4728fa006cab441092d3eb7cf9440ffebb'
 const themeExamples = 'anthropics/claude-plugins-official theme-examples @ 893173fb (Apache-2.0, Copyright Anthropic, PBC)'

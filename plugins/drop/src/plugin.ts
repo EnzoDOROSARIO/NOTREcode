@@ -200,7 +200,7 @@ const makeDrop = (deps: DropPluginDeps) => {
         failure(
           'no-recipient-key',
           `${who} has no drop key yet, so it cannot be sent a secret`,
-          `Ask them to open maocode once on that device (the browser registers its key then), or send the text instead.`,
+          `Ask them to open notrecode once on that device (the browser registers its key then), or send the text instead.`,
         ),
       )
     })
@@ -233,7 +233,7 @@ const makeDrop = (deps: DropPluginDeps) => {
       const notice: DropNotice = {
         participant: { id: options.recipient },
         title: `${options.senderLabel} sent you ${kindLabel}`,
-        body: options.note ?? preview ?? 'Open it in maocode.',
+        body: options.note ?? preview ?? 'Open it in notrecode.',
         url: `/?drop=${options.drop.id}`,
         thread: options.thread,
         drop: options.drop.id,

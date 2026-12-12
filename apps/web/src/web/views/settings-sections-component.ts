@@ -11,7 +11,7 @@ import { type SettingsOrigin as Origin, SettingsOrigin } from '../url-state.ts'
 import { SettingsSectionsFacts, settingsSectionsFacts } from './settings-sections-facts.ts'
 
 /**
- * Settings' section list as an Effect UI island (DSH's settings shell): the All / maocode / Plugins switch with its
+ * Settings' section list as an Effect UI island (DSH's settings shell): the All / notrecode / Plugins switch with its
  * counts, one vertical tablist grouped under headings with an icon per row, and on a phone the Back over a pushed
  * panel. The shell keeps the state its commands and the address bar act on, draws the search and the shown section
  * (`settings-sections-facts.ts`); this reports every choice up and moves the focus between its own rows. The panel lives
@@ -89,7 +89,7 @@ const targetIndex = (length: number, index: number, key: string): number => {
 }
 
 const styles = {
-  // The All / maocode / Plugins switch stays at the column's top; only the sections under it scroll (owner round 13).
+  // The All / notrecode / Plugins switch stays at the column's top; only the sections under it scroll (owner round 13).
   nav: css.class({
     display: 'flex',
     flexDirection: 'column',

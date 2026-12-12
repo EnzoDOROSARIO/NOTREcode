@@ -1,8 +1,8 @@
 # @maocode/acp
 
-`notre acp` serves maocode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
+`notre acp` serves notrecode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
 Cursor, Goose and anything else that spawns an ACP agent as a subprocess talk to it over JSON-RPC 2.0 (one JSON object
-per line) on the process stdio. Sessions are maocode threads, prompts are ordinary `messages.send` + `agent.run` turns,
+per line) on the process stdio. Sessions are notrecode threads, prompts are ordinary `messages.send` + `agent.run` turns,
 and each tool-call permission request an editor shows is a `runs.approve` / `runs.reject` on the parked run.
 
 ACP is a channel, like MCP: this plugin adds no business operation. Everything it does is an existing one.
@@ -10,7 +10,7 @@ ACP is a channel, like MCP: this plugin adds no business operation. Everything i
 ## Wiring
 
 ```json
-{ "agent_servers": { "maocode": { "type": "custom", "command": "notre", "args": ["acp"] } } }
+{ "agent_servers": { "notrecode": { "type": "custom", "command": "notre", "args": ["acp"] } } }
 ```
 
 Run it from the project you want served (or set `NOTRECODE_PROJECT`): `session/new` only accepts a `cwd` equal to that
@@ -19,7 +19,7 @@ and credentials are the installation's own, the same as `notre -p`; stdio is spa
 
 ## Wire mapping
 
-| ACP                                  | maocode                                                                                                                                                         |
+| ACP                                  | notrecode                                                                                                                                                       |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `initialize`                         | `protocolVersion: 1`, `loadSession`, prompt capabilities (image/audio off, embedded context on), `session/list`                                                 |
 | `session/new {cwd, mcpServers}`      | `threads.create {title: "ACP session", project}`; a foreign `cwd` is `-32602` naming the served project                                                         |
@@ -46,7 +46,7 @@ Tool kinds map from the operation id: `fs.read`/`fs.list`/`fs.glob` → `read`, 
 ## Limitations (v1)
 
 1. **Editor-supplied `mcpServers` are ignored**, with one stderr line per session that names the count. ACP wants
-   stdio MCP servers mapped to the agent's own MCP client; maocode serves its catalog from its own plugins, and adding
+   stdio MCP servers mapped to the agent's own MCP client; notrecode serves its catalog from its own plugins, and adding
    them would persist installation-wide servers behind the user's back. A session-scoped attach needs a seam in
    `plugins/mcp` (follow-up task); `mcpCapabilities` stays unadvertised.
 2. Image and audio prompt blocks are refused `-32602` with a recovery hint, and `promptCapabilities` says so.

@@ -23,7 +23,7 @@ status colour in the one stylesheet. Fixed in the icons revision.
 Item 4 on main: a live scratch instance (`main-live-folder-click.png`) showed a workspace folder row already toggled by
 click and by → / ←; the gap was the changed-files list, which had no folders at all. Item 2 adds them with the same keys.
 
-## ask-rephrased, round 1 (neutral description, no maocode names), answers verbatim
+## ask-rephrased, round 1 (neutral description, no notrecode names), answers verbatim
 
 Prompt: a web coding workbench's file panel beside an agent chat; five pains stated as user pain; four questions (which
 products, what to copy and skip, the usual steps, one idea we would not think of).

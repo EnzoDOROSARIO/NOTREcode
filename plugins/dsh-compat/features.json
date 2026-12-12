@@ -4,14 +4,14 @@
     {
       "id": "inspect",
       "title": "See what maps before you import",
-      "summary": "`notre dsh inspect <path>` applies a DSH/Cordis package once in a confined child and reports what would become an operation, a config Schema or a guard, what is skipped and why, and the maocode equivalent for a service it cannot stand in for. It changes nothing, and a package maocode cannot run (a library, a client-only plugin) is said so with the reason instead of an empty success.",
+      "summary": "`notre dsh inspect <path>` applies a DSH/Cordis package once in a confined child and reports what would become an operation, a config Schema or a guard, what is skipped and why, and the NOTREcode equivalent for a service it cannot stand in for. It changes nothing, and a package notrecode cannot run (a library, a client-only plugin) is said so with the reason instead of an empty success.",
       "surfaces": ["cli"],
       "operations": ["dsh.inspect"],
       "proof": [
         {
           "kind": "system",
           "file": "plugins/dsh-compat/test/dsh-compat.system.test.ts",
-          "test": "services + events (apply-patch): an unsupported shape is a clear report naming the services and the maocode equivalents"
+          "test": "services + events (apply-patch): an unsupported shape is a clear report naming the services and the NOTREcode equivalents"
         },
         {
           "kind": "system",
@@ -24,7 +24,7 @@
     },
     {
       "id": "import",
-      "title": "An unmodified DSH plugin runs as maocode operations",
+      "title": "An unmodified DSH plugin runs as notrecode operations",
       "summary": "`notre dsh import <path>` installs a DSH/Cordis package as an isolated stdio plugin: it runs as upstream wrote it, and its tools become operations served on every channel. Off by default, so nothing is loaded until `notre plugins enable dsh-compat`.",
       "surfaces": ["cli", "agent"],
       "operations": ["dsh.import"],
@@ -119,8 +119,8 @@
     },
     {
       "id": "profiles",
-      "title": "A DSH profile maps onto maocode",
-      "summary": "`notre dsh profile <dir>` composes `cordis.yml` and `cordis.patch.yml` and maps every Loader row to an import, a native maocode equivalent or a skip with its reason: setting keys only, never values, and a patch a bundle would have resolved is reported instead of dropped. `dsh-compat.pluginsRoot` says where the DSH packages live.",
+      "title": "A DSH profile maps onto notrecode",
+      "summary": "`notre dsh profile <dir>` composes `cordis.yml` and `cordis.patch.yml` and maps every Loader row to an import, a native notrecode equivalent or a skip with its reason: setting keys only, never values, and a patch a bundle would have resolved is reported instead of dropped. `dsh-compat.pluginsRoot` says where the DSH packages live.",
       "surfaces": ["agent", "server"],
       "operations": ["dsh.profile", "dsh.import"],
       "settings": ["dsh-compat.pluginsRoot"],
@@ -128,7 +128,7 @@
         {
           "kind": "system",
           "file": "plugins/dsh-compat/test/dsh-compat.system.test.ts",
-          "test": "a DSH profile maps onto maocode: imports, native equivalents, unresolved bundle patches; keys, never values"
+          "test": "a DSH profile maps onto notrecode: imports, native equivalents, unresolved bundle patches; keys, never values"
         },
         {
           "kind": "unit",

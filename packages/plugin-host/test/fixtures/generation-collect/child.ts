@@ -15,7 +15,7 @@ import { probe } from './probe.ts'
  *
  * Run: `node --expose-gc packages/plugin-host/test/fixtures/generation-collect/child.ts [--swaps 50]`. It prints one JSON
  * line. The ESM module record of a swapped file cannot be unloaded (that is the language, not a holder), so what this
- * measures is what maocode holds: the setup state, contributions and scopes of each retired generation.
+ * measures is what notrecode holds: the setup state, contributions and scopes of each retired generation.
  */
 
 class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed', {

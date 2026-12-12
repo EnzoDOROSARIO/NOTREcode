@@ -18,7 +18,7 @@ export interface Discovered {
   readonly unsupported: number
 }
 
-export type FileSource = Exclude<SessionSource, 'maocode'>
+export type FileSource = Exclude<SessionSource, 'notrecode'>
 
 /** A file larger than this is skipped with a reason instead of being read whole into memory. */
 const maxSessionFileBytes = 64 * 1024 * 1024

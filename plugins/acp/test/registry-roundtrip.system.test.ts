@@ -5,7 +5,7 @@ import { Duration, Effect, FileSystem, Option, Path, Queue, Ref, Schema, Stream 
 import { acpMethods, SessionUpdate } from '../src/schema.ts'
 
 /**
- * `plugins/acp/registry/maocode.json` is the artifact: an editor that installs maocode from an ACP registry reads that
+ * `plugins/acp/registry/notrecode.json` is the artifact: an editor that installs notrecode from an ACP registry reads that
  * entry, downloads the archive for its platform and runs `cmd` with `args` over stdio. This test does what the editor
  * does with it — spawn the command the entry names with the arguments it names — then speaks ACP to that process:
  * `initialize`, `session/new`, one `session/prompt` answered by the scripted model, and the reply.
@@ -18,7 +18,7 @@ import { acpMethods, SessionUpdate } from '../src/schema.ts'
  * 2026-11-29), whose index Zed's `zed: acp registry` reads (https://zed.dev/docs/ai/external-agents, read the same day).
  */
 
-const entryFile = new URL('../registry/maocode.json', import.meta.url)
+const entryFile = new URL('../registry/notrecode.json', import.meta.url)
 const repository = new URL('../../../', import.meta.url)
 
 /** One platform's binary distribution: what the entry says to download, then run. */
@@ -79,7 +79,7 @@ describe('acp registry entry', () => {
         const entry = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Entry))(yield* fs.readFileString(file))
 
         // What an editor needs before it downloads anything: one id, one name, a pinned version and a license.
-        assert.strictEqual(entry.id, 'maocode')
+        assert.strictEqual(entry.id, 'notrecode')
         assert.isNotEmpty(entry.name)
         assert.match(entry.version, /^\d+\.\d+\.\d+$/u)
         assert.isNotEmpty(entry.description)
@@ -98,11 +98,11 @@ describe('acp registry entry', () => {
 
         const machine = platformKey()
         if (machine === undefined)
-          return yield* Effect.die(new Error(`maocode publishes macOS and Linux binaries; this host is ${process.platform}/${process.arch}`))
+          return yield* Effect.die(new Error(`notrecode publishes macOS and Linux binaries; this host is ${process.platform}/${process.arch}`))
         const target = entry.distribution.binary[machine]
         if (target === undefined) return yield* Effect.die(new Error(`the registry entry has no binary for this host (${machine})`))
 
-        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-acp-registry-' })
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-acp-registry-' })
         const root = yield* path.fromFileUrl(repository)
         const project = path.join(home, 'project')
         yield* fs.makeDirectory(project, { recursive: true })
@@ -169,7 +169,7 @@ describe('acp registry entry', () => {
             const initialized = yield* call(acpMethods.initialize, { protocolVersion: 1, clientCapabilities: {} })
             const capabilities = yield* Schema.decodeUnknownEffect(InitializeReply)(initialized.frame.result)
             assert.strictEqual(capabilities.protocolVersion, 1)
-            assert.strictEqual(capabilities.agentInfo.name, 'maocode')
+            assert.strictEqual(capabilities.agentInfo.name, 'notrecode')
 
             const opened = yield* call(acpMethods.newSession, { cwd: project, mcpServers: [] })
             const { sessionId } = yield* Schema.decodeUnknownEffect(SessionReply)(opened.frame.result)

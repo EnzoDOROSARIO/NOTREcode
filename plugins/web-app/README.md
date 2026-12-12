@@ -1,6 +1,6 @@
 # Web app
 
-A server serves the whole maocode web UI itself: `notre serve` answers `/` with the build it carries (`GET /`, `/assets/*`,
+A server serves the whole NOTREcode web UI itself: `notre serve` answers `/` with the build it carries (`GET /`, `/assets/*`,
 and each plugin's `/ui/frame/*` document under its own narrow policy). How a browser signs in is `web-auth`'s
 ([plugins/web-auth/README.md](../web-auth/README.md)).
 
@@ -21,7 +21,7 @@ and each plugin's `/ui/frame/*` document under its own narrow policy). How a bro
   resume from their cursor after a drop, a read gives up after 15 s, a write is never resent. Its model picker lists
   that machine's agents, models and accounts through `web.serverInvoke`, never this server's. Verify with
   `pnpm exec vitest run --project system plugins/web-app/test/server-threads.system.test.ts apps/web/test/fleet-catalog.system.test.ts`.
-- The rail foot's Copy the maocode URL puts this server's address (`runtime.info`) on the clipboard.
+- The rail foot's Copy the NOTREcode URL puts this server's address (`runtime.info`) on the clipboard.
 
 ## Configuration
 

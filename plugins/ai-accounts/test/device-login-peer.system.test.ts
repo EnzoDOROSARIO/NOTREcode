@@ -151,7 +151,7 @@ const notificationCapture = () => {
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-device-login-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-device-login-' })
   return {
     root,
     home: (name: string) => ({ database: path.join(root, `${name}.db`), profiles: path.join(root, `profiles-${name}`) }),

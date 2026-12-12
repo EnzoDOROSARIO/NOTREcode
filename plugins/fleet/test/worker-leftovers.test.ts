@@ -67,7 +67,7 @@ const awaitNextCacheReport = (coordinator: Coordinator) =>
 const makeWorkspaceRoot = Effect.fn('worker leftovers fixture')(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-leftovers-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-leftovers-' })
   yield* fs.makeDirectory(path.join(root, 'tests'), { recursive: true })
   yield* fs.writeFileString(path.join(root, 'tests', 'one.test.mjs'), "console.log('ok one')\n")
   return root
@@ -88,7 +88,7 @@ describe('leftovers kind worker-run', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-leftovers-worker-' })
+          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-leftovers-worker-' })
           const home = path.join(homes, 'worker-1')
           yield* Effect.forkScoped(
             Effect.scoped(
@@ -175,7 +175,7 @@ describe('leftovers kind worker-run', () => {
           const enrollment = yield* kernel.invoke(fleetEnroll, {})
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-worker-leftovers-retained-' })
+          const homes = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-worker-leftovers-retained-' })
           const home = path.join(homes, 'worker-1')
           // Every `Release` the worker receives lands here, so "no frame was sent" is observed, not inferred.
           const released: Array<string> = []

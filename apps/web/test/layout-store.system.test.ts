@@ -6,7 +6,7 @@ import { centerGroup, openSession, platform, pressKey, type Viewport } from './d
 /**
  * Layouts persist through the kernel (`docklayout.*`), per device, not in `localStorage`: a split survives a reload with
  * no layout in the browser's storage; another browser profile (another device) starts from the default; a preset saved
- * from the group menu restores the arrangement after a reset. The shared `maocode.layout` key an older build wrote is
+ * from the group menu restores the arrangement after a reset. The shared `notrecode.layout` key an older build wrote is
  * not a layout any more: a device the kernel has never seen starts from the default, and an owner's save neither reads
  * nor clears it.
  */
@@ -56,8 +56,8 @@ describe('layouts in the kernel', () => {
           yield* pressKey(page, 'Control+Alt+\\')
           yield* Effect.promise(() => page.locator(centerGroup).nth(1).waitFor())
           yield* saved(page)
-          assert.isNull(yield* stored(page, 'maocode.layout'), 'no layout in the browser')
-          const device = yield* stored(page, 'maocode.device')
+          assert.isNull(yield* stored(page, 'notrecode.layout'), 'no layout in the browser')
+          const device = yield* stored(page, 'notrecode.device')
           assert.match(device ?? '', /^web-/, 'a device id per browser profile')
           yield* Effect.promise(() => page.reload())
           yield* ready(page)
@@ -89,14 +89,14 @@ describe('layouts in the kernel', () => {
           yield* Effect.promise(() => other.locator('[data-wb-preset="Side by side"]').waitFor())
           yield* Effect.promise(() => other.close())
 
-          // A device the kernel has never seen, carrying only the shared `maocode.layout` key an older build wrote: the
+          // A device the kernel has never seen, carrying only the shared `notrecode.layout` key an older build wrote: the
           // key is not a layout any more, so the default arrangement shows and an owner's save never clears the key.
           const retired = yield* open(desktop)
           yield* ready(retired)
           yield* Effect.promise(() =>
             retired.evaluate(text => {
-              globalThis.localStorage.setItem('maocode.layout', text)
-              globalThis.localStorage.removeItem('maocode.device')
+              globalThis.localStorage.setItem('notrecode.layout', text)
+              globalThis.localStorage.removeItem('notrecode.device')
             }, legacy),
           )
           yield* Effect.promise(() => retired.reload())
@@ -118,7 +118,7 @@ describe('layouts in the kernel', () => {
             0,
             'no tab from the retired browser layout',
           )
-          assert.strictEqual(yield* stored(retired, 'maocode.layout'), legacy, 'an owner save does not clear the retired browser layout')
+          assert.strictEqual(yield* stored(retired, 'notrecode.layout'), legacy, 'an owner save does not clear the retired browser layout')
           yield* Effect.promise(() => retired.close())
           assert.deepStrictEqual(pageErrors, [], 'no page errors')
         }),

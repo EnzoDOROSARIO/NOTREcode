@@ -8,7 +8,7 @@ import { threadTrailerKey } from './settings.ts'
 
 /**
  * `notre thread-of <commit>` and `notre open <link>`: one thread id out of a commit or a link. A commit names its thread only
- * through the `Maocode-Thread` trailer the team plugin stamps; a link is the `notre://<owner key>/thread/<id>` id itself, or
+ * through the `Notrecode-Thread` trailer the team plugin stamps; a link is the `notre://<owner key>/thread/<id>` id itself, or
  * a served UI URL that carries it. The answer says whether this installation holds the thread, a peer does, or nothing
  * matches — never a dead end: an unknown ref is a refusal with the recovery command.
  */
@@ -16,7 +16,7 @@ import { threadTrailerKey } from './settings.ts'
 const failure = (reason: TeamFailure['reason'], message: string, hint: string) => new TeamFailure({ reason, message, hint })
 
 const httpLink = /^https?:\/\//u
-const trailerLine = /^Maocode-Thread:[ \t]*(.*)$/iu
+const trailerLine = /^Notrecode-Thread:[ \t]*(.*)$/iu
 /** One Git trailer: a token, a colon, then a space or a tab. Anything else in the block means it is prose. */
 const trailerToken = /^[A-Za-z0-9][A-Za-z0-9-]*:[ \t]/u
 /** A trailer's continuation line: indented, and not empty. */
@@ -50,7 +50,7 @@ export class Resolve {
   }
 
   /**
-   * The `Maocode-Thread` trailer value in a commit description, read from the final trailer block only: a description
+   * The `Notrecode-Thread` trailer value in a commit description, read from the final trailer block only: a description
    * whose prose quotes the key resolves to nothing rather than to the thread it quotes. The block is the last
    * paragraph — there is none when the description is one paragraph, because that paragraph is then the subject — and
    * every line of it is a trailer or a continuation line. Git keeps the last trailer, and so does this.

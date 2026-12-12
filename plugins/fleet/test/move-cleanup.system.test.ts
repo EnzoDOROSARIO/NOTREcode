@@ -18,7 +18,7 @@ const fixture = () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const dir = yield* fs.makeTempDirectory({ prefix: 'maocode-move-cleanup-' })
+    const dir = yield* fs.makeTempDirectory({ prefix: 'notrecode-move-cleanup-' })
     const home = path.join(dir, 'home')
     yield* fs.makeDirectory(home, { recursive: true })
     const script = path.join(dir, 'sleeper.mjs')

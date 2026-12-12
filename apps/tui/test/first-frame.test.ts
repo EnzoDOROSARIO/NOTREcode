@@ -130,7 +130,7 @@ describe('the first frame', () => {
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const home = yield* scratchHome({})
           yield* FirstFrame.remember({ home, env: {}, target: undefined, threads: [earlier] })
-          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-first-frame-' })
+          const project = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-tui-first-frame-' })
           const entry = path.join(import.meta.dirname, '..', 'src', 'main.ts')
           const child = yield* spawner.spawn(
             ChildProcess.make(host.execPath, [entry, '--measure', '--home', home, '--project', project, '--color', '256'], { cwd: project }),

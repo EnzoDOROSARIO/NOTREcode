@@ -200,7 +200,7 @@ const decodeLabels = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Arr
 
 export interface StoredAccount {
   readonly account: Account
-  /** True when maocode created the profile directory, so `deleteProfile` may remove it. */
+  /** True when notrecode created the profile directory, so `deleteProfile` may remove it. */
   readonly profileOwned: boolean
 }
 
@@ -217,7 +217,7 @@ const emptyState: AccountState = { auth: null, quota: null, exhaustedUntil: null
 const storeFailure = (what: string) => () =>
   new AccountStoreFailure({
     message: `could not ${what} in the accounts table`,
-    hint: 'Check that the maocode database is writable and migrated (notre doctor), then retry.',
+    hint: 'Check that the NOTREcode database is writable and migrated (notre doctor), then retry.',
   })
 
 const fromRow = (row: AccountRow) =>

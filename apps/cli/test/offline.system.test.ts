@@ -59,7 +59,7 @@ const answer = (options: Parameters<typeof notre>[0], label: string) =>
 const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-offline-' })
+  const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-offline-' })
   const home = path.join(dir, 'home')
   const project = path.join(dir, 'project')
   yield* fs.makeDirectory(home, { recursive: true })

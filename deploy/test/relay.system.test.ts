@@ -27,7 +27,7 @@ describe('Cloudflare relay: RelayRoom Durable Object in workerd', () => {
           assert.notMatch(yield* fs.readFileString(bundle.path), /["'](node|cloudflare):/, 'the bundle with the relay room stays node-free')
           const path = yield* Path.Path
           const config = path.join(yield* path.fromFileUrl(new URL('..', import.meta.url)), 'wrangler.jsonc')
-          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-workerd-relay-' })
+          const persist = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-workerd-relay-' })
           const worker = yield* Effect.acquireRelease(
             Effect.promise(async () => {
               const started = await unstable_startWorker({
@@ -46,7 +46,7 @@ describe('Cloudflare relay: RelayRoom Durable Object in workerd', () => {
             threadsPlugin,
             relayPlugin({
               url: relay,
-              appUrl: 'https://app.maocode.test/',
+              appUrl: 'https://app.notrecode.test/',
               expandExposure: entries => entries.flatMap(entry => (entry === '@default' ? ['threads.list'] : [entry])),
             }),
           ]).pipe(Effect.provide(sqlite))

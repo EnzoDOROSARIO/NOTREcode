@@ -120,7 +120,7 @@ describe('web: managing fleet machines', () => {
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-web-fleet-hosts-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-fleet-hosts-' })
           const serveHome = path.join(scratch, 'serve')
           const cliHome = path.join(scratch, 'cli')
           const webToken = `web-${crypto.randomUUID()}`

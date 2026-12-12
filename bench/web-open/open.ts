@@ -107,12 +107,12 @@ const program = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(scratch, { recursive: true })))
 
   const seeded = yield* Effect.promise(async () => {
-    const maocode = connectLocal({ home, project: null })
+    const notrecode = connectLocal({ home, project: null })
     const started = performance.now()
     try {
-      const thread = await maocode.threads.create({ title: 'Web open bench: 5 000 messages' })
+      const thread = await notrecode.threads.create({ title: 'Web open bench: 5 000 messages' })
       for (let index = 1; index <= messages; index++)
-        await maocode.messages.send({
+        await notrecode.messages.send({
           thread: thread.id,
           parts:
             index % 3 === 0
@@ -128,7 +128,7 @@ const program = Effect.gen(function* () {
         })
       return { thread: thread.id, seedMs: performance.now() - started, marker: `Message ${messages} of the open bench.` }
     } finally {
-      await maocode.close()
+      await notrecode.close()
     }
   })
 

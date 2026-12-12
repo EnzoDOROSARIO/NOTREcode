@@ -256,7 +256,7 @@
         {
           "kind": "system",
           "file": "apps/web/test/statusbar.system.test.ts",
-          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update maocode, updates after the page dialog, and pairs a phone from the rail foot"
+          "test": "draws \"Update · 3\" while the checkout is behind, opens its popover and Update NOTREcode, updates after the page dialog, and pairs a phone from the rail foot"
         },
         {
           "kind": "screenshot",
@@ -267,7 +267,7 @@
     },
     {
       "id": "sign-in-off",
-      "title": "Use maocode with no sign-in on this machine",
+      "title": "Use notrecode with no sign-in on this machine",
       "summary": "With web-auth off, the owner's loopback page opens straight into the app on a per-process credential, every sign-in surface leaves, a bind other machines reach is refused, and a foreign Host or Origin is refused before any route (the DNS-rebinding guard).",
       "surfaces": ["web", "cli"],
       "operations": [],

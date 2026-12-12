@@ -17,7 +17,7 @@ merges a generated file: it is regenerated.
 
 `--check` skips a generator when the content of what it reads — its `inputs` globs, plus the files it owns — hashes to
 the same key as its last green run ([`tooling/gate-cache`](../gate-cache/README.md), cached under
-`node_modules/.cache/maocode-gates`). It prints `packages/sdk: skipped, its inputs and generated files are unchanged`
+`node_modules/.cache/notrecode-gates`). It prints `packages/sdk: skipped, its inputs and generated files are unchanged`
 instead of booting the registry again: 7.1 s of gate becomes under a second when nothing moved. A changed input always
 reruns it, and a red run is never recorded, so the skip never hides a stale file.
 

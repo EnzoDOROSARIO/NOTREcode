@@ -1,7 +1,7 @@
 import { Effect, Queue, Stream } from 'effect'
 
 /**
- * The page's own word between the Update maocode panel and the status bar's chip: each answer the panel gets (a read, a
+ * The page's own word between the Update NOTREcode panel and the status bar's chip: each answer the panel gets (a read, a
  * fetch, an update) says how many revisions the checkout is behind, so the chip follows without reading or polling
  * itself. Both islands load this one module, so it lives once per page.
  */

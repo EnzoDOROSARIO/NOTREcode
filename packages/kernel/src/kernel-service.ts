@@ -137,7 +137,7 @@ export interface KernelShape {
   readonly pin: Effect.Effect<Pin>
 }
 
-export class Kernel extends Context.Service<Kernel, KernelShape>()('maocode/Kernel') {}
+export class Kernel extends Context.Service<Kernel, KernelShape>()('notrecode/Kernel') {}
 
 export class KernelNotReady extends Schema.TaggedError<KernelNotReady>()('KernelNotReady', { message: Schema.String, hint: Schema.String }) {}
 
@@ -153,7 +153,7 @@ export interface KernelHandleShape {
  * reach the kernel from the fibers it forks, e.g. to `refresh` after its operations changed. Contributions get `Kernel`
  * at call time instead.
  */
-export const KernelHandle = Context.Reference<KernelHandleShape>('maocode/KernelHandle', {
+export const KernelHandle = Context.Reference<KernelHandleShape>('notrecode/KernelHandle', {
   defaultValue: () => ({
     current: Effect.fail(
       new KernelNotReady({

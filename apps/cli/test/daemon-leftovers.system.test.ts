@@ -47,7 +47,7 @@ const waitUntil = <A, E, R>(read: Effect.Effect<A, E, R>, done: (value: A) => bo
       Effect.gen(function* () {
         const value = yield* read
         if (done(value) || (yield* Clock.currentTimeMillis) >= deadline) return value
-        // oxlint-disable-next-line maocode/no-wall-clock-in-tests -- the file is written by another process; no signal reaches this one
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the file is written by another process; no signal reaches this one
         yield* Effect.sleep('100 millis')
         return yield* loop()
       })
@@ -64,7 +64,7 @@ describe('the shared server and the ownership ledger', () => {
           const path = yield* Path.Path
           const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
           const entry = yield* path.fromFileUrl(main)
-          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-daemon-leftovers-' })
+          const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-daemon-leftovers-' })
           // A short project-idle window is the daemon's tick (half of it): the drain then takes about a second instead of
           // the five a default tick does, while the idle window stays long enough that the daemon never exits on its own.
           const env = { NOTRECODE_HOME: home, NOTRECODE_SHARED_SERVER_IDLE_MS: '60000', NOTRECODE_SHARED_SERVER_PROJECT_IDLE_MS: '2000' }

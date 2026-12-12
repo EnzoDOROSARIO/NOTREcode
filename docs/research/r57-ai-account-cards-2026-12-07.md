@@ -1,6 +1,6 @@
 # AI account cards after dshfiles (r57, 2026-12-07)
 
-The owner found maocode's AI account cards worse than dshfiles'. The status bar's account cards were already a port
+The owner found notrecode's AI account cards worse than dshfiles'. The status bar's account cards were already a port
 of dshfiles' `AccountUsageCard`; the AI accounts panel was not: its list card had no quota, and its Usage tab drew one
 blue bar of what was _used_, the opposite of the status card.
 
@@ -12,7 +12,7 @@ blue bar of what was _used_, the opposite of the status card.
 
 ## What was taken
 
-| Element                                          | dshfiles                                     | maocode before                               | Verdict                                            |
+| Element                                          | dshfiles                                     | notrecode before                             | Verdict                                            |
 | ------------------------------------------------ | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------- |
 | Window row                                       | label, "N% left", bar of what is left, reset | status card: same; panel: "40% used" in blue | copy, one renderer for both (`quota-window.ts`)    |
 | Bar tones                                        | green, amber at 15 %, red when spent         | grey, amber, red                             | copy (council rounds 1–2 asked for green)          |

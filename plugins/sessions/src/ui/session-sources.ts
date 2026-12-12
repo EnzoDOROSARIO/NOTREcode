@@ -90,7 +90,7 @@ const sourceNames = {
   opencode: 'opencode',
   pi: 'pi',
   dsh: 'DSH',
-  maocode: 'maocode threads',
+  notrecode: 'notrecode threads',
 } satisfies Readonly<Record<SessionSource, string>>
 
 /** `2026-11-26 18:02` in UTC: the same moment in every reader's browser. */

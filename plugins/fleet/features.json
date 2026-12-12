@@ -112,7 +112,7 @@
     {
       "id": "snapshot-privacy",
       "title": "The snapshot leaves your secrets and your home behind",
-      "summary": "A snapshot is a sha256 manifest of the workspace on disk, uncommitted and untracked files included. It skips node_modules, VCS internals, SQLite databases, `.env*` and key/credential files, and refuses a root that is, sits inside or contains the maocode home. A blob that changed after the snapshot is refused rather than shipped, and a command with no workspace ships no snapshot at all.",
+      "summary": "A snapshot is a sha256 manifest of the workspace on disk, uncommitted and untracked files included. It skips node_modules, VCS internals, SQLite databases, `.env*` and key/credential files, and refuses a root that is, sits inside or contains the NOTREcode home. A blob that changed after the snapshot is refused rather than shipped, and a command with no workspace ships no snapshot at all.",
       "surfaces": ["agent"],
       "operations": ["tests.run", "fleet.run"],
       "proof": [
@@ -124,7 +124,7 @@
         {
           "kind": "unit",
           "file": "plugins/fleet/test/snapshot.test.ts",
-          "test": "a snapshot refuses a root that is, is inside, or contains the maocode home"
+          "test": "a snapshot refuses a root that is, is inside, or contains the NOTREcode home"
         },
         {
           "kind": "unit",

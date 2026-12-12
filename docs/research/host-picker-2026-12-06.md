@@ -35,7 +35,7 @@ the fleet research); the `⋯` menu's Edit machine name and Remove, the remove d
 
 ## Element by element
 
-| Element                  | Best at it         | maocode before                 | Verdict                                                                                 |
+| Element                  | Best at it         | notrecode before               | Verdict                                                                                 |
 | ------------------------ | ------------------ | ------------------------------ | --------------------------------------------------------------------------------------- |
 | Machine picker in header | Grafana            | none (this machine only)       | Copy: the kit Select at the header's right, beside Pause; hidden when only one machine  |
 | Named by hostname        | Grafana fork 10242 | ids                            | Copy: the paired grant's host name; a fleet host's own name when set                    |
@@ -45,7 +45,7 @@ the fleet research); the `⋯` menu's Edit machine name and Remove, the remove d
 | Rename                   | Tailscale          | id only                        | Copy: a Name field in the row's disclosure; the id stays beside the name in mono        |
 | Remove with what goes    | Tailscale          | none                           | Copy: Forget host… previews inline (note, weight, pause, join tokens), Forget or Cancel |
 
-## What none of them do that maocode needs
+## What none of them do that notrecode needs
 
 1. Forget is an operation every channel shares (`fleet.hostForget`, `notre fleet host-forget`), previewing without
    `confirm` (golden rule 17), refusing a connected host with the drain command, revoking the join tokens bound to it.

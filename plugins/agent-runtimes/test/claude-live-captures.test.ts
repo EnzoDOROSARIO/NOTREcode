@@ -88,7 +88,7 @@ const states = (entries: ReadonlyArray<Entry>, uuid: string) =>
 
 describe('recorded claude live sessions', () => {
   it.layer(NodeServices.layer)(it => {
-    // plans/work/runtime-hardening.md R2: `notre doctor` compares the installed claude with the versions maocode recorded,
+    // plans/work/runtime-hardening.md R2: `notre doctor` compares the installed claude with the versions notrecode recorded,
     // so the list the protocol declares is exactly the versions these captures name in their first record.
     it.effect('the versions the claude-code protocol says it was recorded on are the versions of these captures', () =>
       Effect.gen(function* () {

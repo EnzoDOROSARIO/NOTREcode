@@ -27,7 +27,7 @@ const withSetupServices = <R>(plugin: Plugin<R>, services: Layer.Layer<R>): Plug
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-agent-loop-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-agent-loop-' })
   const home = path.join(root, 'home')
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })

@@ -26,7 +26,7 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-backlog-' })
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-backlog-' })
   const workspace = path.join(root, 'workspace')
   yield* fs.makeDirectory(workspace, { recursive: true })
   return { root, home: path.join(root, 'home'), workspace }
@@ -42,7 +42,7 @@ export interface SessionOptions {
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Maocode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
 
 /**
  * One process lifetime on the local runtime profile: scripted models, tools-core, the agent loop, reviews (every gate

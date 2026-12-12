@@ -20,12 +20,12 @@ interface ManagedUnit {
   readonly file: string
 }
 
-/** `maocode-serve.service` for a unit, `com.maocode.serve` for a plist (its file name without `.plist`). */
+/** `notrecode-serve.service` for a unit, `com.notrecode.serve` for a plist (its file name without `.plist`). */
 const labelOf = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? serveUnit.fileNameOf(flavor) : serveUnit.fileNameOf(flavor).replace(/\.plist$/u, ''))
 
 /**
  * Where this machine's unit would live: the OS user's service directory, never `NOTRECODE_HOME` (the service manager only
- * reads its own directory). `null` where maocode ships no unit for the platform. `file` overrides the path for a caller
+ * reads its own directory). `null` where notrecode ships no unit for the platform. `file` overrides the path for a caller
  * that already knows it (`--dir`) or for a fixture.
  */
 const managedUnit = (input: {
@@ -64,7 +64,7 @@ const locate = (input: { readonly platform: string; readonly userHome: string; r
     return found ? unit : null
   })
 
-const journalCommand = 'journalctl --user -u maocode-serve.service -n 50 --no-pager'
+const journalCommand = 'journalctl --user -u notrecode-serve.service -n 50 --no-pager'
 
 /**
  * The recovery path for a restart the service manager refused. The update is installed either way, so the honest report

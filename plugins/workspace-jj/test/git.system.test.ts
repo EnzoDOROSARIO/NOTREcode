@@ -21,7 +21,7 @@ describe('git thread workspaces', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const git = yield* testGit
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-' })
         const repo = yield* initGitRepo(path.join(root, 'app'))
         const kernel = yield* workspaceKernel()
 
@@ -82,7 +82,7 @@ describe('git thread workspaces', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const git = yield* testGit
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-submodule-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-submodule-' })
         const lib = yield* initGitRepo(path.join(root, 'lib'))
         const superproject = yield* initGitRepo(path.join(root, 'super'))
         yield* git.text(['-c', 'protocol.file.allow=always', 'submodule', 'add', '--', lib.root, 'vendor/lib'], { cwd: superproject.root })
@@ -145,11 +145,11 @@ describe('git thread workspaces', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const git = yield* testGit
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-git-trailer-' })
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-trailer-' })
         const repo = yield* initGitRepo(path.join(root, 'app'))
         const kernel = yield* workspaceKernel()
-        const trailers = [{ key: 'Maocode-Thread', value: 'notre://k/thread/t' }]
-        const count = (message: string) => message.split('\n').filter(line => line === 'Maocode-Thread: notre://k/thread/t').length
+        const trailers = [{ key: 'Notrecode-Thread', value: 'notre://k/thread/t' }]
+        const count = (message: string) => message.split('\n').filter(line => line === 'Notrecode-Thread: notre://k/thread/t').length
         const messageOf = (cwd: string) => git.text(['log', '-1', '--format=%B'], { cwd })
 
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'g1', project: repo.root })
@@ -172,15 +172,15 @@ describe('git thread workspaces', () => {
         yield* kernel.invoke(workspacesSnapshot, { thread: 'g1', message: 'feat: no trailer' })
         const stamped = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false, trailers })
         assert.isFalse(stamped.baseAdvanced)
-        assert.strictEqual(yield* messageOf(workspace.path), 'feat: no trailer\n\nMaocode-Thread: notre://k/thread/t')
-        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: workspace.path }), 'Maocode Test')
+        assert.strictEqual(yield* messageOf(workspace.path), 'feat: no trailer\n\nNotrecode-Thread: notre://k/thread/t')
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: workspace.path }), 'Notrecode Test')
         const stampedTwice = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', land: false, trailers })
         assert.isFalse(stampedTwice.baseAdvanced)
         assert.strictEqual(count(yield* messageOf(workspace.path)), 1)
         const landed = yield* kernel.invoke(workspacesIntegrate, { thread: 'g1', trailers })
         assert.isTrue(landed.baseAdvanced)
         assert.strictEqual(count(yield* messageOf(repo.root)), 1)
-        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: repo.root }), 'Maocode Test')
+        assert.strictEqual(yield* git.text(['log', '-1', '--format=%an'], { cwd: repo.root }), 'Notrecode Test')
       }).pipe(Effect.provide(services)),
     60_000,
   )

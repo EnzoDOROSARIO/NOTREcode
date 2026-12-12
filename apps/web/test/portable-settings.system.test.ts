@@ -33,7 +33,7 @@ describe('Settings > Export and import', () => {
             yield* shoot('02-exported')
             const href = yield* Effect.promise(() => page.locator('#portable-download').getAttribute('href'))
             const json = decodeURIComponent((href ?? '').replace(/^data:application\/json;charset=utf-8,/u, ''))
-            assert.include(json, '"format": "maocode.config"')
+            assert.include(json, '"format": "notrecode.config"')
 
             yield* fill(page, '#portable-import-text', json)
             yield* click(page, 'button', 'Preview')

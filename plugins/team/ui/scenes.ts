@@ -73,7 +73,7 @@ const unreachable: TeamFeedProblem = {
   member: did('Linus'),
   url: 'https://linus.acme.dev:7340',
   problem: 'peers.ask answered unreachable after 5 s',
-  hint: 'Ask Linus to start maocode, or check the address with notre team list.',
+  hint: 'Ask Linus to start notrecode, or check the address with notre team list.',
 }
 
 const comment = (id: string, author: string, text: string, ago: number): TeamComment => ({
