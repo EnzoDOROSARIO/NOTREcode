@@ -152,10 +152,33 @@ const decodeTransportLine = Schema.decodeUnknownOption(
   Schema.Struct({ type: Schema.Literals(['command_lifecycle', 'control_request', 'control_response', 'control_cancel_request']) }),
 )
 
+const decodeClaudeTextBlock = Schema.decodeUnknownOption(claudeTextBlock)
+
+/**
+ * Claude Code frames a subagent's report on its `Agent` call for the model (2.1.314, real-nested-agent.ndjson): the tools
+ * it used, a hand-back note, the report indented two spaces, then its agent id and usage at column zero. A person reads
+ * the report alone; text without the frame is kept as it came.
+ */
+const handBackReport = (text: string): string => {
+  const note = text.indexOf('[Subagent hand-back]')
+  const follows = note < 0 ? -1 : text.indexOf('\n', text.indexOf('The report follows:', note))
+  if (follows < 0) return text
+  const lines = text.slice(follows + 1).split('\n')
+  const end = lines.findIndex(line => line !== '' && !line.startsWith('  '))
+  return (end < 0 ? lines : lines.slice(0, end))
+    .map(line => line.slice(2))
+    .join('\n')
+    .trim()
+}
+
 const claudeToolOutput = (content: string | ReadonlyArray<Schema.Json> | undefined): Schema.Json => {
   if (content === undefined) return null
-  if (typeof content === 'string') return { text: content }
-  return { content: [...content] }
+  if (typeof content === 'string') return { text: handBackReport(content) }
+  return {
+    content: content.map(block =>
+      Option.match(decodeClaudeTextBlock(block), { onNone: () => block, onSome: text => ({ type: 'text', text: handBackReport(text.text) }) }),
+    ),
+  }
 }
 
 const percentOf = (fraction: number | undefined) =>

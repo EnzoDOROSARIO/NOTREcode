@@ -323,6 +323,24 @@ describe('recorded claude live sessions', () => {
       )
     }
 
+    it.effect("real-nested-agent: each Agent call's answer is its subagent's report, without the CLI's hand-back frame", () =>
+      Effect.gen(function* () {
+        const entries = yield* read('real-nested-agent')
+        const events = entries.flatMap(entry =>
+          entry.dir === 'stdout' ? Option.getOrElse(claudeCodeProtocol.parseLine(JSON.stringify(entry.data)), () => []) : [],
+        )
+        // The call's own answer, not the task_notification's status line that comes before it.
+        const outer = events.find(event => event._tag === 'ToolResult' && JSON.stringify(event.output).includes('"content"'))
+        const inner = events.find(
+          event => event._tag === 'Subagent' && event.activity._tag === 'ToolResult' && JSON.stringify(event.activity.output).includes('echo'),
+        )
+        assert.deepStrictEqual(outer?._tag === 'ToolResult' ? outer.output : null, { content: [{ type: 'text', text: 'inner' }] })
+        assert.deepStrictEqual(inner?._tag === 'Subagent' && inner.activity._tag === 'ToolResult' ? inner.activity.output : null, {
+          content: [{ type: 'text', text: 'The command `echo inner` printed exactly `inner`.' }],
+        })
+      }),
+    )
+
     it.effect("real-background-agent: the subagent's start, steps and answer read apart from the agent's, under its Agent call", () =>
       Effect.gen(function* () {
         const entries = yield* read('real-background-agent')
