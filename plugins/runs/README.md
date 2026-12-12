@@ -363,9 +363,6 @@ The claim is the enumerated one, not "a crash anywhere":
   kills a real child at two points), and other processes' timers are out of scope (the harness parks
   `timerPollInterval` at one day and jumps the clock).
 
-A passing run is kept in
-[verification/artifacts/runs-fault-sweep/](../../verification/artifacts/runs-fault-sweep/README.md).
-
 1. **In `pnpm test`:** `recovery.test.ts` keeps one regression per crash window (B1–B4, plan §1) and
    `crash-schedule.system.test.ts` runs a small fixed-seed property run. `injection.test.ts` covers the faults that are
    not a crash: a SQLite busy error on a journal write, an activity that fails N times, and a lease stolen mid-activity.

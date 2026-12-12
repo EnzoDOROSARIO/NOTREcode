@@ -285,7 +285,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
           evidence: Config.String('NOTRECODE_HANDOFF_EVIDENCE').pipe(Config.withDefault('')),
         })
         if (settings.target === '') {
-          yield* Effect.log('machine-handoff: no second machine (set NOTRECODE_HANDOFF_TARGET=user@host); see verification/artifacts/machine-handoff/README.md')
+          yield* Effect.log('machine-handoff: no second machine (set NOTRECODE_HANDOFF_TARGET=user@host)')
           return
         }
 

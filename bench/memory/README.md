@@ -66,9 +66,8 @@ other work on the machine), and **`memory/ledger` skipped in both of its two pas
 `Mac16,1-24gb-darwin-arm64` entries recorded 2026-11-26, and a machine with no entry is a skip, not a pass. So a passing
 run of this check is recorded on no machine yet; a Mac joins it with one `node bench/memory/run.ts --runs 5 --record` from
 a jj workspace (the bench reads its `commit` from `jj log`, which a plain git worktree leaves empty), after which the
-periodic run can pass or fail there. The two passes' footprints, the run-to-run deltas (one pass moved `repl.turn`
-+13.4 MB / +10.4 % on unchanged code, over both bounds of the rule) and the load beside each run are in
-[verification/artifacts/memory-ledger/](../../verification/artifacts/memory-ledger/README.md).
+periodic run can pass or fail there. The two passes' footprints and the run-to-run deltas are what the check reports on
+its next run; one pass moved `repl.turn` +13.4 MB / +10.4 % on unchanged code, over both bounds of the rule.
 
 ## Growth over repeated use
 
