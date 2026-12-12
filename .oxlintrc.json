@@ -90,6 +90,7 @@
     "notrecode/dispatch-unions-exhaustively": "warn",
     "notrecode/no-secure-context-api": "error",
     "notrecode/use-null-for-a-model-without-state": "error",
+    "notrecode/no-user-filesystem-literals": "error",
     "notrecode/no-raw-error-in-effect": "error",
     "notrecode/no-cause-dropping-catch": "error",
     "notrecode/effect-span-name-format": "warn",
