@@ -7,11 +7,14 @@ import { build } from 'vite'
 /**
  * mao-live restarted on a new build while the owner's page stayed open, and the next view he opened said "This view could
  * not load (TypeError: Failed to fetch dynamically imported module: …/assets/thread-list-….js). Reload the page": the
- * old build's chunks were gone. The page now checks the served build when a lazy import fails and reloads onto the new
- * one, once, at a quiet moment, keeping its address.
+ * old build's chunks were gone. The page now checks the served build when a lazy import fails (`build-skew.ts`), keeps
+ * what it drew and offers the reload; the person presses it and lands on the new build with the address kept.
  *
- * Two real Vite builds of one page, served to a real Chromium from whichever build is current: the test swaps the build
- * under the open page, as `mao serve` restarting on a new checkout does. 30 s: two builds and one reload.
+ * Two real Vite builds of one page, served to a real Chromium from whichever build is current: each carries its build's
+ * `/views/manifest.json` and `maocode-build` meta, which is what the page's check compares (before, the fixture served
+ * neither, so the check always answered "current" and this suite proved nothing). The test swaps the build under the open
+ * page, as `mao serve` restarting on a new checkout does, then presses the reload the way the shell's card does. 30 s:
+ * two builds and one reload.
  */
 const fixture = `${import.meta.dirname}/fixtures/build-skew`
 const origin = 'http://skew.test'
@@ -29,9 +32,27 @@ const built = (outDir: string, name: string) =>
     }),
   )
 
+/**
+ * The served build's description, as the vite manifest plugin writes it for the real app (`../src/view-manifest.ts`): the
+ * page's meta names the build it runs, and its check reads this to learn the served build moved. A fixture without one
+ * made `look()` answer "current" whatever was served.
+ */
+const stamped = (outDir: string, name: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const index = path.join(outDir, 'index.html')
+    yield* fs.writeFileString(index, (yield* fs.readFileString(index)).replace('  </head>', `    <meta name="maocode-build" content="${name}">\n  </head>`))
+    yield* fs.makeDirectory(path.join(outDir, 'views'), { recursive: true })
+    yield* fs.writeFileString(
+      path.join(outDir, 'views', 'manifest.json'),
+      `${JSON.stringify({ build: name, shell: `${name}-shell`, stylesheet: null, views: {} })}\n`,
+    )
+  })
+
 describe('a page whose build is replaced under it', () => {
   it.live(
-    'reloads onto the new build when a lazy view fails, keeping its address, instead of showing the error',
+    'offers the reload when a lazy view fails, and lands on the new build with its address instead of the error',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -40,6 +61,8 @@ describe('a page whose build is replaced under it', () => {
         const builds = { A: path.join(root, 'a'), B: path.join(root, 'b') }
         yield* built(builds.A, 'A')
         yield* built(builds.B, 'B')
+        yield* stamped(builds.A, 'A')
+        yield* stamped(builds.B, 'B')
         let served = builds.A
 
         const browser = yield* Effect.acquireRelease(
@@ -67,11 +90,15 @@ describe('a page whose build is replaced under it', () => {
         yield* Effect.promise(() => page.locator('#build', { hasText: 'build A' }).waitFor())
         navigations = 0
 
-        // `mao serve` restarted on another build: build A's chunks are gone.
+        // `mao serve` restarted on another build: build A's chunks are gone, and the page's check names build B.
         served = builds.B
         yield* Effect.promise(() => page.click('#open'))
+        yield* Effect.promise(() => page.locator('#updates', { hasText: '1' }).waitFor({ timeout: 10_000 }))
+        assert.strictEqual(navigations, 0, 'the page never reloads under the person')
+        // The person presses the card's Reload, which is `location.reload()`.
+        yield* Effect.promise(() => page.reload())
         yield* Effect.promise(() => page.locator('#build', { hasText: 'build B' }).waitFor({ timeout: 10_000 }))
-        assert.strictEqual(navigations, 1, 'the page reloaded once')
+        assert.strictEqual(navigations, 1, 'the reload landed on the new build once')
         assert.strictEqual(page.url(), `${origin}/?thread=t1#panel`, 'the reload kept the address')
 
         yield* Effect.promise(() => page.click('#open'))
