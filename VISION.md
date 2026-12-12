@@ -103,7 +103,7 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 15. ✓ Per-turn checkpoints: rewind the conversation and the files together.
 16. ✓ Hand a thread to a fresh context or another runtime with a brief, and its user guide explains how.
 17. ◐ Best-of-N: several attempts run in parallel workspaces, then are compared and merged. One task fans out into attempts, each in its own workspace; they compare on the evidence they left in a side-by-side panel, and a person keeps one and discards the rest. missing: keeping an attempt does not land it; landing stays a separate integrate step.
-18. ○ Agents check UI work in a worker-local, isolated browser shown next to the thread, alongside the dev servers the thread started. missing: switchable browser plugin, lifecycle and approval proof, secure worker access, and live panel.
+18. ○ Agents check UI work in a worker-local, isolated browser shown next to the thread, alongside the dev servers the thread started. missing: the isolation proof (OS sandbox, egress and portal grants) and secure worker access; the switchable plugin, its thread lifecycle and its panel are built, off by default.
 19. ◐ An opt-in advisor consults a configured second model on a bounded thread excerpt through `advisor.ask`, and can be told to consult on its own when one tool keeps failing. missing: nothing; an opt-in judge (`tools.riskAdvice`) advises on a parked call and never grants it.
 20. ✓ Search every agent session on the machine (Claude Code, Codex, opencode, pi) together with NOTREcode threads.
 21. ✓ Goals stop on their own when rounds make no progress, and continue only with a stated reason.
