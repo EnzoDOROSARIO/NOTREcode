@@ -11,6 +11,7 @@
     "./tui/plan": "./src/tui/plan.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/plan": "./src/ui/plan.ts",
+    "./ui/plan-card": "./src/ui/plan-card.ts",
     "./ui/plan-progress": "./src/ui/plan-progress.ts"
   },
   "dependencies": {
@@ -26,7 +27,8 @@
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@effect/platform-node": "catalog:"
+    "@effect/platform-node": "catalog:",
+    "happy-dom": "catalog:"
   },
   "notrecode": {
     "id": "agent-plan",
