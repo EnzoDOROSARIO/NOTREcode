@@ -294,13 +294,23 @@ const principalNameOf = (message: ThreadMessage, me: string, names: ReadonlyMap<
  */
 export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
   const callKey = (stamp: { readonly runId: string; readonly step: number } | undefined, callId: string) => toolKey(stamp, callId, callId)
-  const results = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const stepResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  // A CLI turn posts one message per line of its CLI, so a call's answer lands in a later step of the same run (QA rerun
+  // 2026-12-12 N8: a settled subagent row read `Not run`): an answer posted without its call stands in for the run's call
+  // of that id. One posted with its call stays that step's, as the native loop reuses a provider's call ids across steps.
+  const runResults = new Map<string, { readonly output: Json; readonly isError: boolean }>()
+  const resultOf = (key: string, callId: string, runId: string) => stepResults.get(key) ?? (runId === '' ? undefined : runResults.get(`${runId}:${callId}`))
   // A stopped run's last call that answered with an error was killed by the stop (Claude Code reports it as a failure).
   const lastCallOfRun = new Map<string, string>()
   for (const message of input.messages) {
     const stamp = stampOf(message)
+    const called = new Set(message.parts.flatMap(part => (part._tag === 'ToolCall' ? [part.callId] : [])))
     for (const part of message.parts) {
-      if (part._tag === 'ToolResult') results.set(callKey(stamp, part.callId), { output: part.output, isError: part.isError })
+      if (part._tag === 'ToolResult') {
+        const result = { output: part.output, isError: part.isError }
+        stepResults.set(callKey(stamp, part.callId), result)
+        if (stamp !== undefined && !called.has(part.callId)) runResults.set(`${stamp.runId}:${part.callId}`, result)
+      }
       if (part._tag === 'ToolCall' && stamp !== undefined) lastCallOfRun.set(stamp.runId, callKey(stamp, part.callId))
     }
   }
@@ -312,7 +322,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
     ),
   )
   const statusOf = (key: string, callId: string, runId: string): ToolStatus => {
-    const result = results.get(key)
+    const result = resultOf(key, callId, runId)
     const stopped = runId !== '' && stoppedRuns.has(runId)
     if (result !== undefined) return !result.isError ? 'done' : stopped && lastCallOfRun.get(runId) === key ? 'stopped' : 'failed'
     if (stopped) return 'stopped'
@@ -412,7 +422,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           callId: part.callId,
           tool: part.tool,
           input: part.input,
-          result: results.get(callKey(stamp, part.callId)),
+          result: resultOf(callKey(stamp, part.callId), part.callId, runId),
           status: statusOf(callKey(stamp, part.callId), part.callId, runId),
           at: message.at,
         })
@@ -483,7 +493,7 @@ export const timelineItems = (input: TimelineInput): ReadonlyArray<Item> => {
           callId: call.callId,
           tool: call.operationId,
           input: call.input,
-          result: results.get(callKey(input.live, call.callId)),
+          result: resultOf(callKey(input.live, call.callId), call.callId, input.live.runId),
           status: statusOf(callKey(input.live, call.callId), call.callId, input.live.runId),
           at: 0,
         })

@@ -789,3 +789,22 @@ describe('the pictures an answer names', () => {
     assert.deepStrictEqual(prose.unshown, { '/root/b.png': 'outside' })
   })
 })
+
+describe('a CLI turn’s tool rows', () => {
+  // QA rerun 2026-12-12 N8: an external runtime posts one message per CLI line, so a call and its answer land in two
+  // steps. The settled Agent row (`Subagent · …`, succeeded) told screen readers `Not run`.
+  it('a call answered in a later step of its run reads as done, not as never run', () => {
+    const step = (seq: number, n: number, part: MessagePart) =>
+      message(seq, agent, [{ _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: n, promptThrough: 1 } }, part])
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Start a subagent' }]),
+      step(2, 1, { _tag: 'ToolCall', callId: 'toolu_1', tool: 'Agent', input: { description: 'Nested subagent reply test' } }),
+      step(3, 2, { _tag: 'ToolResult', callId: 'toolu_1', output: { content: [{ type: 'text', text: 'NEST-1' }] }, isError: false }),
+      step(4, 3, { _tag: 'Text', text: 'SUB-OK' }),
+    ]
+    const statuses = timelineItems(input({ messages, expanded: ['fold:r1'] })).flatMap(item =>
+      item._tag === 'Tool' ? [item.status] : item._tag === 'Calls' ? item.calls.map(call => call.status) : [],
+    )
+    assert.deepStrictEqual(statuses, ['done'])
+  })
+})
