@@ -76,7 +76,7 @@ describe('thread panel part', () => {
     const asks: ReadonlyArray<readonly [ThreadPanelModel, ThreadPanelMessage, ThreadPanelModel['outbox']]> = [
       [
         fresh,
-        toView(ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '' })),
+        toView(ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '', posted: false })),
         { _tag: 'Created', threadId: 't9', title: 'New topic' },
       ],
     ]

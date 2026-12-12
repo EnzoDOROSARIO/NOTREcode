@@ -31,7 +31,7 @@ describe('a new thread draft once its first message is answered', () => {
     const sending = ThreadViewPart.update(page, ThreadViewMessage.Submitted({}))
     const made = ThreadViewPart.update(
       sending.model,
-      ThreadViewMessage.CreatedThread({ threadId: created, title: prompt, text: prompt, correlationId: 'q4-1' }),
+      ThreadViewMessage.CreatedThread({ threadId: created, title: prompt, text: prompt, correlationId: 'q4-1', posted: false }),
     )
     const acked = ThreadViewPart.update(made.model, ThreadViewMessage.StartedRun({ runId: 'run-1' }))
     assert.strictEqual(acked.model.threadId, created)

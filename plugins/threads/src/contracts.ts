@@ -182,6 +182,12 @@ export const threadsCreate = defineOperation({
           'Subscribe the calling agent’s thread to this thread’s turn ends, so each finished turn reports its status and a short answer there. Default true for an agent caller; false starts it silently. A thread a person creates notifies nobody (the thread-notify plugin records the subscription).',
       }),
     ),
+    message: Schema.optionalKey(
+      Schema.NonEmptyString.annotate({
+        description:
+          'The first message, posted by the caller in the same call (messages.send), so the thread never exists without the words that named it. Starts no turn.',
+      }),
+    ),
   }),
   output: Thread,
   error: Schema.Union([ThreadsStorageFailure, ThreadProjectUnavailable]),

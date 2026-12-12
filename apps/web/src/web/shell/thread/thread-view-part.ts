@@ -497,7 +497,8 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   /** The page came back into view: what arrived while it was hidden is read now. */
   Returned: {},
   Saw: { seq: Schema.Number },
-  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String },
+  /** `posted`: the create already posted `text` as the first message. */
+  CreatedThread: { threadId: Schema.String, title: Schema.String, text: Schema.String, correlationId: Schema.String, posted: Schema.Boolean },
   StartedRun: { runId: Schema.String },
   Steered: { runId: Schema.String, delivered: Schema.String, messageId: Schema.String, mode: SteerMode },
   ReceivedMessages: { event: MessagesEvent },
@@ -897,9 +898,10 @@ class RevealImage extends Command.Service<RevealImage>()('RevealImage', { args: 
 }
 
 /**
- * The first message of a new thread names it; the thread is created before the message is sent. The settings its
- * composer drafted (the tools it starts with) are written on it first, so the first turn already runs with them; one
- * that cannot be written stops the send instead of running the turn without it.
+ * The first message of a new thread names it. A plain thread is created with its text in the same call (`message`), so
+ * a page closed right after Send never leaves a titled thread without its words (QA 2026-12-11 codex-b E); files still
+ * follow the create, which their upload needs. The settings its composer drafted (the tools it starts with) are written
+ * on it before the turn starts; one that cannot be written stops the turn instead of running it without them.
  */
 class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
   args: {
@@ -909,6 +911,8 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
     start: Start,
     settings: Schema.Record(Schema.String, Schema.String),
     correlationId: Schema.String,
+    /** No file waits to be attached: the text travels with the create. */
+    textOnly: Schema.Boolean,
   },
   success: ThreadViewMessage,
 }) {
@@ -920,16 +924,22 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
         Object.keys(settings).length === 0
           ? Effect.void
           : Effect.flatMap(startChunk, chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId }))
-      return ({ text, title, project, start, settings, correlationId }) => {
+      return ({ text, title, project, start, settings, correlationId, textOnly }) => {
         const named = ThreadTitles.fromMessage(title)
         const isolated = start.mode === 'workspace' && start.vcs !== null
+        const posted = textOnly && text !== ''
         // No folder is a plain chat: its tools ask for one instead of using the server's own folder.
-        if (start.host === '' && !isolated)
-          return client.invoke(threadsCreate, project === '' ? { title: named, folder: 'none' } : { title: named, project }, correlated(correlationId)).pipe(
+        if (start.host === '' && !isolated) {
+          const created: Types.Mutable<typeof threadsCreate.input.Type> = { title: named }
+          if (project === '') created.folder = 'none'
+          if (project !== '') created.project = project
+          if (posted) created.message = text
+          return client.invoke(threadsCreate, created, correlated(correlationId)).pipe(
             Effect.tap(thread => settle(thread.id, settings, correlationId)),
-            Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId })),
+            Effect.map(thread => ThreadViewMessage.CreatedThread({ threadId: thread.id, title: thread.title, text, correlationId, posted })),
             Effect.catch(error => sendFailed(error, false)),
           )
+        }
         // Its own workspace, or another machine: the owner plugins' operations, in a chunk of their own.
         return startChunk.pipe(
           Effect.flatMap(chunk =>
@@ -945,7 +955,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
           Effect.tap(started => (started._tag === 'here' ? settle(started.threadId, settings, correlationId) : Effect.void)),
           Effect.map(started =>
             started._tag === 'here'
-              ? ThreadViewMessage.CreatedThread({ threadId: started.threadId, title: started.title, text, correlationId })
+              ? ThreadViewMessage.CreatedThread({ threadId: started.threadId, title: started.title, text, correlationId, posted: false })
               : ThreadViewMessage.StartedElsewhere({ host: start.host, threadId: started.threadId, link: started.link }),
           ),
           Effect.catch(error => sendFailed(error, false)),
@@ -1064,13 +1074,15 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
     /** The composer's `sendKey`; `''` makes one. */
     idempotencyKey: Schema.String,
     claim: Schema.optionalKey(DraftClaim),
+    /** `threads.create` already posted the text as the thread's first message: only the turn is left to start. */
+    posted: Schema.optionalKey(Schema.Boolean),
   },
   success: ThreadViewMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
-      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim }) => {
+      return ({ threadId, text, agentId, model, effort, route, keepRoute, files, correlationId, idempotencyKey: kept, claim, posted }) => {
         const idempotencyKey = kept === '' ? Intent.fresh() : kept
         return Effect.gen(function* () {
           const lost = yield* claimFirst(client, claim)
@@ -1084,7 +1096,7 @@ class SendMessage extends Command.Service<SendMessage>()('SendMessage', {
                 client.invoke(config.configSet, { key: 'agent-loop.modelRoute', scope: 'thread', thread: threadId, value: route }, correlated(correlationId)),
               ),
             )
-          yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
+          if (posted !== true) yield* client.invoke(messagesSend, { thread: threadId, parts, idempotencyKey }, correlated(correlationId))
           const input: Types.Mutable<typeof agentRun.input.Type> = { threadId }
           if (route !== null) input.route = route
           if (agentId !== '') input.agent = agentId
@@ -1549,6 +1561,7 @@ const submitted = (model: ThreadViewModel, correlationId: string): ThreadViewSte
           start: model.start,
           settings: model.drafted,
           correlationId,
+          textOnly: model.pending.length === 0,
         }),
       ],
     }
@@ -1949,6 +1962,7 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             files: model.sending?.files ?? model.pending,
             correlationId: message.correlationId,
             idempotencyKey: model.sendKey,
+            posted: message.posted,
           }),
         ],
         out: { _tag: 'ThreadCreated', threadId: message.threadId },

@@ -316,6 +316,27 @@ export const makePortableThreadsPlugin = (
               })
             }),
         }),
+        // A first message travels with the create (QA 2026-12-11 codex-b E): a page closed between two calls left a titled
+        // thread with no message. It is sent through `messages.send`, so its guards and observers run as for any send.
+        contribute(threadsCreate).around({
+          name: 'first-message',
+          wrap: next => input =>
+            Effect.gen(function* () {
+              const thread = yield* next(input)
+              if (input.message === undefined) return thread
+              const kernel = yield* Kernel
+              yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: input.message }] }).pipe(
+                Effect.mapError(
+                  error =>
+                    new ThreadsStorageFailure({
+                      message: `thread ${thread.id} was created, but its first message was not sent (${error._tag})`,
+                      hint: 'Open the thread and send the message again.',
+                    }),
+                ),
+              )
+              return thread
+            }),
+        }),
         contribute(threadsGet).impl({ name: 'sqlite', strength: 'default', run: input => store.resolveThread(input.thread) }),
         // A reader's place in a thread: the participant is the caller, never an input, so no one moves another's place.
         contribute(threadsSeen).impl({

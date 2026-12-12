@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@maocode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { type Invocation, withInvocation } from '@maocode/kernel'
 import { Effect, Fiber } from 'effect'
-import { type MessagesEvent, messagesList, messagesSend, presenceGet } from '../src/contracts.ts'
+import { type MessagesEvent, messagesList, messagesSend, presenceGet, threadsCreate } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'
 import { agent, alice, bob, createThread, database, send, seqs, texts, twoConnections, watchMessages } from './harness.ts'
 
@@ -31,6 +31,21 @@ describe('messages', () => {
       assert.strictEqual(stored?.correlationId, 'corr-run-1')
       const human = yield* send(kernel, thread.id, 'me', bob)
       assert.deepStrictEqual([human.author.id, human.onBehalfOf, human.correlationId], ['bob', null, 'corr-bob'])
+    }).pipe(Effect.provide(database)),
+  )
+
+  // QA 2026-12-11 codex-b E: a page closed right after Send left a titled thread with no message.
+  it.live('threads.create posts its first message as the creator in the same call', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernelWithBus([threadsPlugin])
+      const thread = yield* kernel.invoke(threadsCreate, { title: 'Fix the banner', message: 'Fix the banner' }).pipe(withInvocation(bob))
+      const stored = (yield* kernel.invoke(messagesList, { thread: thread.id })).messages
+      assert.deepStrictEqual(
+        stored.map(message => [message.author.id, message.parts]),
+        [['bob', [{ _tag: 'Text', text: 'Fix the banner' }]]],
+      )
+      const bare = yield* kernel.invoke(threadsCreate, { title: 'Empty' }).pipe(withInvocation(bob))
+      assert.deepStrictEqual((yield* kernel.invoke(messagesList, { thread: bare.id })).messages, [])
     }).pipe(Effect.provide(database)),
   )
 

@@ -227,7 +227,14 @@ describe('thread view messages', () => {
       start: { mode: 'folder', base: '', host: '', vcs: null },
       settings: {},
       correlationId: '',
+      textOnly: true,
     })
+    // QA 2026-12-11 codex-b E: the create posts the text, so the turn's send must not post it again.
+    const created = send(
+      next.model,
+      ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'New topic', text: 'New topic', correlationId: '', posted: true }),
+    )
+    assert.deepInclude(argsOf(created.commands[0]), { threadId: 't9', posted: true })
   })
 
   it('a new thread takes the settings its composer drafted when its first message creates it; a thread that exists keeps none', () => {
@@ -237,7 +244,10 @@ describe('thread view messages', () => {
     const dropped = send(other, ThreadViewMessage.DraftedSetting({ key: 'other.setting', value: null })).model
     const created = send(dropped, { _tag: 'Submitted' })
     assert.deepInclude(argsOf(created.commands[0]), { settings: { 'agent-presets.preset': 'careful' } })
-    const after = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Review it', text: 'Review it', correlationId: '' })).model
+    const after = send(
+      created.model,
+      ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Review it', text: 'Review it', correlationId: '', posted: false }),
+    ).model
     assert.deepStrictEqual(after.drafted, {}, 'the thread holds them now')
     const existing = threadViewInitial('t1', 'Fix login')
     assert.deepStrictEqual(send(existing, ThreadViewMessage.DraftedSetting({ key: 'agent-presets.preset', value: 'careful' })).model.drafted, {})
@@ -291,7 +301,7 @@ describe('thread view messages', () => {
     const correlationId = 'webmcp:page.composer.send:1'
     const created = send({ ...threadViewInitial('', ''), draft: 'From an agent' }, { _tag: 'Submitted', correlationId })
     assert.deepInclude(argsOf(created.commands[0]), { correlationId })
-    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'From an agent', text: 'From an agent', correlationId, posted: true })
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', correlationId })
     const steered = send({ ...threadViewInitial('t1', 'Fix login'), busy: true, runId: 'run-1', draft: 'Also' }, { _tag: 'Submitted', correlationId })
     assert.deepInclude(argsOf(steered.commands[0]), { runId: 'run-1', correlationId })
@@ -301,7 +311,7 @@ describe('thread view messages', () => {
     const context = ThreadViewMessage.ReceivedContext({ me: 'alice', agentId: 'default', model: '', agents: {}, profiles: [] })
     const fresh = send({ ...threadViewInitial('', ''), draft: 'Hi' }, context).model
     const created = send(fresh, { _tag: 'Submitted' })
-    const sent = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Hi', text: 'Hi', correlationId: '' }))
+    const sent = send(created.model, ThreadViewMessage.CreatedThread({ threadId: 't9', title: 'Hi', text: 'Hi', correlationId: '', posted: false }))
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', agentId: '', model: '', route: null })
     const existing = send({ ...threadViewInitial('t1', 'Fix login'), draft: 'Again' }, context).model
     assert.deepInclude(argsOf(send(existing, { _tag: 'Submitted' }).commands[0]), { agentId: '', model: '', route: null })
@@ -449,8 +459,9 @@ describe('thread view attachments', () => {
       start: { mode: 'folder', base: '', host: '', vcs: null },
       settings: {},
       correlationId: '',
+      textOnly: false,
     })
-    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '' })
+    const sent = send(created.model, { _tag: 'CreatedThread', threadId: 't9', title: 'dot.png', text: '', correlationId: '', posted: false })
     assert.deepInclude(argsOf(sent.commands[0]), { threadId: 't9', text: '', files: [dot] })
     assert.deepStrictEqual(sent.model.pending, [], 'the tray emptied on send: the pending message carries them')
     assert.deepStrictEqual(send(sent.model, { _tag: 'StartedRun', runId: 'run-1' }).model.pending, [])
