@@ -583,7 +583,8 @@ const importDocument = (options: {
 
 /**
  * `notre config edit`: the scope's document in `$VISUAL`/`$EDITOR` (default `vi`), validated by `config.write` before it
- * replaces the file. An invalid edit is never written: a terminal may reopen it; otherwise it stays in the temporary file.
+ * replaces the file. An invalid edit is never written: a terminal may reopen it, and the temporary copy is removed either
+ * way, so a refused edit leaves nothing behind.
  */
 const editScope = (options: Where) =>
   Effect.gen(function* () {
@@ -608,53 +609,59 @@ const editScope = (options: Where) =>
     const directory = yield* fs.makeTempDirectory({ prefix: 'notre-config-' }).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
     const file = path.join(directory, 'config.json')
     yield* fs.writeFileString(file, `${JSON.stringify(current.document, null, 2)}\n`).pipe(Effect.mapError(error => failure(error.message, 'Check TMPDIR.')))
-    const invalid = (message: string) =>
-      failure(message, `Your edit is kept in ${file}: fix it and copy it to ${current.location}, or run \`notre config edit\` again.`)
-    for (;;) {
-      const exit = yield* spawner
-        .exitCode(
-          ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-config-edit', file], {
-            stdin: 'inherit',
-            stdout: 'inherit',
-            stderr: 'inherit',
-            extendEnv: true,
+    const invalid = (message: string) => failure(message, 'Nothing was written: fix the edit and run `notre config edit` again.')
+    // The whole edit runs under one teardown: an editor that exits non-zero, invalid JSON, a refused write and a written
+    // edit all leave no `notre-config-*` directory in the system temp root.
+    const edited = Effect.gen(function* () {
+      for (;;) {
+        const exit = yield* spawner
+          .exitCode(
+            ChildProcess.make('/bin/sh', ['-c', `${command} "$1"`, 'notre-config-edit', file], {
+              stdin: 'inherit',
+              stdout: 'inherit',
+              stderr: 'inherit',
+              extendEnv: true,
+            }),
+          )
+          .pipe(Effect.mapError(error => failure(`${command} could not start: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')))
+        if (exit !== 0) return yield* invalid(`${command} exited with ${exit}; nothing was written`)
+        const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(error.message)))
+        const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
+        const checked = Option.isNone(parsed)
+          ? Option.some('the file is not valid JSON')
+          : yield* caller.invoke(configWrite, { ...where, document: parsed.value, dryRun: true }).pipe(
+              Effect.as(Option.none<string>()),
+              Effect.catch(error => Effect.succeed(Option.some(error.message))),
+            )
+        if (Option.isSome(checked)) {
+          const again = yield* ask({
+            yes: false,
+            question: `invalid: ${checked.value}\nOpen the editor again?`,
+            unattended: {
+              message: `invalid: ${checked.value}; nothing was written`,
+              hint: 'Nothing was written: fix the edit and run `notre config edit` again.',
+            },
+          })
+          if (again) continue
+          return yield* invalid(`invalid: ${checked.value}; nothing was written`)
+        }
+        if (Option.isNone(parsed)) return yield* invalid('the file is not valid JSON')
+        const written = yield* caller.invoke(configWrite, { ...where, document: parsed.value })
+        return yield* render(
+          written,
+          Effect.gen(function* () {
+            if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
+            for (const change of written.changes) yield* out.line(actionLine(change))
+            yield* out.status(
+              written.restartRequired
+                ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
+                : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
+            )
           }),
         )
-        .pipe(Effect.mapError(error => failure(`${command} could not start: ${error.message}`, 'Set EDITOR (or VISUAL) to an editor on PATH.')))
-      if (exit !== 0) return yield* invalid(`${command} exited with ${exit}; nothing was written`)
-      const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(error.message)))
-      const parsed = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Json))(text)
-      const checked = Option.isNone(parsed)
-        ? Option.some('the file is not valid JSON')
-        : yield* caller.invoke(configWrite, { ...where, document: parsed.value, dryRun: true }).pipe(
-            Effect.as(Option.none<string>()),
-            Effect.catch(error => Effect.succeed(Option.some(error.message))),
-          )
-      if (Option.isSome(checked)) {
-        const again = yield* ask({
-          yes: false,
-          question: `invalid: ${checked.value}\nOpen the editor again?`,
-          unattended: { message: `invalid: ${checked.value}`, hint: `Nothing was written; your edit is kept in ${file}.` },
-        })
-        if (again) continue
-        return yield* invalid(`invalid: ${checked.value}; nothing was written`)
       }
-      if (Option.isNone(parsed)) return yield* invalid('the file is not valid JSON')
-      const written = yield* caller.invoke(configWrite, { ...where, document: parsed.value })
-      yield* fs.remove(directory, { recursive: true }).pipe(Effect.ignore)
-      return yield* render(
-        written,
-        Effect.gen(function* () {
-          if (written.changes.length === 0) return yield* out.line(`no change to ${written.location}`)
-          for (const change of written.changes) yield* out.line(actionLine(change))
-          yield* out.status(
-            written.restartRequired
-              ? 'A running `notre serve` or web app applies the rest now; the restart-only settings at its next start.'
-              : 'A running `notre serve` or web app re-reads the config and applies these without a restart; its log names any plugin in the new set that fails to load.',
-          )
-        }),
-      )
-    }
+    })
+    return yield* edited.pipe(Effect.ensuring(fs.remove(directory, { recursive: true }).pipe(Effect.ignore)))
   })
 
 const noFields = Schema.Struct({})
