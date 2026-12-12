@@ -186,7 +186,8 @@ export const makeShellView = (options: ShellViewOptions) => {
       drag: options.compact ? Rails.launcherDrag : undefined,
       pick: options.pick,
       core: ShellChrome.footControls(h, model, options),
-      // A launcher that opens a panel wears that panel's pill (Notifications' unread count).
+      // A command launcher that opens a panel wears that panel kind's declared pill (`PanelKind.badge`); an island
+      // launcher (the inbox's bell) draws its own from the same declared count.
       command: item => ShellChrome.commandButton(h, item, { ...options, badge: badgeOf(model, openedKind(item)) }),
     })
 

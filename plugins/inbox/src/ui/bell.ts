@@ -16,9 +16,10 @@ import { unreadInbox } from './inbox-feed.ts'
  * The rail foot's Notifications (owner round 11): the bell keeps its unread pill and opens the inbox in place, as
  * Linear's and Notion's inbox popovers do, instead of a whole panel. Three tabs (multiplayer M10, Linear's For you beside
  * its agents): For you (mentions, notices), Needs action (approvals you may decide) and Agents (finished and failed
- * runs); the badge counts the first two. Rows grouped by day, each with its
- * kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its hover actions mark it read or
- * archive it. "Mark all read" heads the list and "Open in a tab" opens the full Notifications panel.
+ * runs); the pill counts every unread notice, agents' runs included, as the Notifications view's own badge does. Rows
+ * grouped by day, each with its kind, title, thread, age and an unread dot; a row opens its thread and reads it, and its
+ * hover actions mark it read or archive it. "Mark all read" heads the list and "Open in a tab" opens the full
+ * Notifications panel.
  *
  * A wide screen draws a 30 px rail square and the kit's Menu (keyboard rows, Escape and an outside press close it); the
  * phone's menu draws a worded row and a bottom sheet. Every read and write is an `inbox.*` operation.
@@ -534,8 +535,10 @@ export const InboxBellNoDeps = Def.make({
   },
   view: (h, model) => {
     if (model.compact === null) return h.span.attr('hidden', '')
-    // Agents' runs wait in their tab without ringing: the badge is what is addressed to the person or waits on them.
-    const count = model.forYou + model.needsAction
+    // Every unread notice, agents' runs included, exactly as the Notifications view badges them (`PanelKind.badge` reads
+    // `inbox.counts`' `unread`): an inbox of finished runs is 36 rows there and nothing on the rail if the pill counted a
+    // narrower subset.
+    const count = model.unread
     const label = count === 0 ? 'Notifications' : `Notifications, ${count} waiting`
     const pill = (placement: string) =>
       count === 0

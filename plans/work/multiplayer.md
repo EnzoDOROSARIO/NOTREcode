@@ -206,8 +206,10 @@ inline, never a modal; a send whose revision holds Lee's text reads "Sent by Sam
 ### 8.7 Notifications and inbox
 
 For you (mentions, replies to your comments) · Needs action (approvals in threads where you hold `approve` and you own
-it, were mentioned or flagged; cleared for everyone once decided) · Agents (finished, errors). The badge counts For you
-and Needs action. Each row opens at its anchor. Out-of-app delivery reuses the inbox's push and desktop channels.
+it, were mentioned or flagged; cleared for everyone once decided) · Agents (finished, errors). The badge counts every
+unread row, agents' runs included, so the rail's bell and the Notifications view agree (owner, 2026-12-12: the pill
+used to count only For you and Needs action, so 36 unread finished runs showed on the view and nothing on the rail).
+Each row opens at its anchor. Out-of-app delivery reuses the inbox's push and desktop channels.
 
 ### 8.8 Phone
 
