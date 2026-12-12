@@ -668,6 +668,8 @@ export const adminOperations: ReadonlyArray<string> = [
   // Calling a paired server with the token kept for it, and starting a thread there: the same reach as `web.open`.
   'web.serverInvoke',
   'web.serverStart',
+  // The paired servers' turn steps, read with those same tokens: the reach of `web.serverInvoke`.
+  'web.serverTurns',
   // Pairing another machine (the Runs on menu's Add a machine…): a health read, then a code redeemed into a stored token.
   'servers.check',
   'servers.add',
