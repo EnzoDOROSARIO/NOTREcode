@@ -898,7 +898,7 @@ describe('a quota probe that cannot start', () => {
       const failure = yield* Effect.flip(kernel.invoke(accountsQuota, { account: account.id }))
       assert.strictEqual(failure._tag, 'AccountCliFailure')
       assert.include(failure.message, 'failed to initialize sqlite state runtime', "the CLI's own reason reaches the caller")
-      assert.match(failure.hint ?? '', /state directory/, 'the hint names what to fix')
+      assert.match(failure.hint ?? '', /SQLite state in .*`-shm`/, 'the hint names what to fix')
       assert.notInclude(failure.hint ?? '', 'signed in')
     }),
   )

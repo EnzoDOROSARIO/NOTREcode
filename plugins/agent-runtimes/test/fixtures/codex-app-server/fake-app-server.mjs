@@ -69,6 +69,15 @@ const otherRequest = Object.entries(otherRequests).find(([flag]) => argv.include
 // Started as `codex exec` instead of `app-server`: a headless turn with no channel to ask, whose escalation asks fail
 // inside the CLI, so it ends having asked maocode nothing (quality session 2026-12-09 #2).
 if (argv.includes('exec')) process.exit(0)
+// `--fake-state-db`: the real server's start when a directory sits at a SQLite `-shm`/`-wal` path of its home
+// (codex-cli 0.177, measured 2026-12-12): it exits before it answers `initialize`.
+if (argv.includes('--fake-state-db')) {
+  const home = process.env.CODEX_HOME ?? '~/.codex'
+  process.stderr.write(
+    `Error: failed to initialize sqlite state runtime: failed to open state DB at ${home}/state_5.sqlite: error returned from database: (code: 14) unable to open database file\n`,
+  )
+  process.exit(1)
+}
 
 /** The `-c key=value` overrides it was started with: the config a turn handed the server. */
 const overrides = argv.flatMap((arg, index) => (argv[index - 1] === '-c' ? [arg] : []))

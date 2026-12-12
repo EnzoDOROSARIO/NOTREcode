@@ -1,4 +1,11 @@
-import { codexProtocolId, ExternalAgentFailure, type ExternalEvent, type ExternalImage, type ExternalProtocol } from '@maocode/agent-runtime-contracts'
+import {
+  codexProtocolId,
+  codexStateStoreHint,
+  ExternalAgentFailure,
+  type ExternalEvent,
+  type ExternalImage,
+  type ExternalProtocol,
+} from '@maocode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'
@@ -390,9 +397,16 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
         Effect.gen(function* () {
           const code = yield* Ref.get(exitCode)
           const lines = yield* Ref.get(stderr)
+          const stateStore = codexStateStoreHint({
+            binary: options.binary,
+            home: options.environment?.CODEX_HOME ?? '${CODEX_HOME:-$HOME/.codex}',
+            reason: lines.join('\n'),
+          })
           return new ExternalAgentFailure({
             message: `codex app-server ${what} (exit ${code === null ? 'unknown' : code})${lines.length === 0 ? '' : `: ${tail(lines)}`}`,
-            hint: `Restart the turn with agent.run: an app-server stops with its thread, so the next turn starts a new process and resumes the stored thread id. Then check that ${options.binary} is signed in (\`codex login status\`) and can run in the thread's workspace.`,
+            hint:
+              stateStore ??
+              `Restart the turn with agent.run: an app-server stops with its thread, so the next turn starts a new process and resumes the stored thread id. Then check that ${options.binary} is signed in (\`codex login status\`) and can run in the thread's workspace.`,
           })
         })
 

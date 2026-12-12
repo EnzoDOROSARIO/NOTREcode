@@ -1,3 +1,4 @@
+import { codexStateStoreHint } from '@maocode/agent-runtime-contracts'
 import { Option, Schema } from 'effect'
 import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
 
@@ -543,21 +544,15 @@ const cliReasonOf = (output: CliOutput): string | null => {
 }
 
 /**
- * Why a quota probe answered nothing: the CLI exited before its first usage reply. `codex app-server` opens a SQLite
- * state directory first and reports `failed to initialize sqlite state runtime` when one of the sidecar paths it needs
- * as a file is a directory (measured on this machine: `state_5.sqlite-shm` and `-wal` were directories) or another
- * process holds it. That is a machine problem, not a sign-out, and turns still work: only this read uses the app-server.
+ * Why a quota probe answered nothing: the CLI exited before its first usage reply. A Codex state store it cannot open
+ * gets the same hint a turn gets (`codexStateStoreHint`): turns run on the app-server too, so both stop.
  */
 export const quotaProbeFailure = (options: { readonly binary: string; readonly profileDir: string | null; readonly output: CliOutput }) => {
   const reason = cliReasonOf(options.output)
   const exit = options.output.exitCode === null ? 'signal' : options.output.exitCode
   const message = `${options.binary} gave no usage reply (exit ${exit})${reason === null ? '' : `: ${reason}`}`
-  const where = options.profileDir ?? 'its profile'
-  if (reason !== null && /state runtime/i.test(reason))
-    return {
-      message,
-      hint: `${options.binary} cannot open its state directory (${where}): SQLite needs its \`-shm\` and \`-wal\` paths to be files, so a directory left at one of them, or a lock another process holds, stops its app-server before any usage read. List them (\`ls -ld ${where}/*.sqlite*\`) and move the directories out of the way. Turns still work; only this quota read needs the app-server.`,
-    }
+  const stateStore = reason === null ? null : codexStateStoreHint({ binary: options.binary, home: options.profileDir ?? 'its profile', reason })
+  if (stateStore !== null) return { message, hint: stateStore }
   if (reason !== null && /not (logged|signed) in|unauthori[sz]ed|api key/i.test(reason))
     return {
       message,

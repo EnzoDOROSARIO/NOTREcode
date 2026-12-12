@@ -6,5 +6,6 @@
 export * from './contracts.ts'
 export * from './notifications.ts'
 export * from './protocols.ts'
+export { codexStateStoreHint } from './codex-state-store.ts'
 export { harnessProcesses } from './harness-processes.ts'
 export { harnessVersionTargets } from './version-targets.ts'

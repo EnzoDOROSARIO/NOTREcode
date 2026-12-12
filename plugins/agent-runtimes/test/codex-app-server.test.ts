@@ -40,6 +40,7 @@ const serverOf = (
     readonly permissions?: CodexAppServerOptions['permissions']
     readonly question?: CodexAppServerOptions['question']
     readonly register?: CodexAppServerOptions['register']
+    readonly environment?: CodexAppServerOptions['environment']
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -57,6 +58,7 @@ const serverOf = (
       permissions: options.permissions,
       question: options.question,
       register: options.register,
+      environment: options.environment ?? {},
     })
   })
 
@@ -368,6 +370,19 @@ describe('codex app-server: one process per thread', () => {
       // The recovery path names the run and the server, never a dead end.
       assert.match(failure.hint, /agent\.run/)
       assert.match(failure.hint, /app-server/)
+    }),
+  )
+
+  live('names the directories at the SQLite -shm/-wal paths when the server cannot open its state, not a sign-in', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-codex-home-' })
+      const failure = yield* Effect.flip(serverOf({ mode: ['--fake-state-db'], environment: { CODEX_HOME: home } }))
+      if (failure._tag !== 'ExternalAgentFailure') return assert.fail(`expected ExternalAgentFailure, got ${failure._tag}`)
+      assert.match(failure.message, /stopped before it answered initialize/)
+      assert.include(failure.hint, `ls -ld ${home}/*.sqlite*`)
+      assert.match(failure.hint, /-shm/)
+      assert.notMatch(failure.hint, /codex login status/)
     }),
   )
 })
