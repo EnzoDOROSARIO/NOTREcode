@@ -73,6 +73,28 @@ describe('Codex in a real terminal', () => {
   )
 
   it.live(
+    'a REPL prompt clears when a second process approves, and the answer prints there',
+    () =>
+      Effect.gen(function* () {
+        const { terminal, command } = yield* terminalWithCodex(['repl', '--agent', 'codex'], '--fake-approval')
+        yield* terminal.waitFor('›', 'the REPL is ready')
+        yield* terminal.type('approve elsewhere\n')
+        yield* terminal.waitFor('/approve to run it', 'the REPL asks for approval')
+        const list = yield* command(['runs', 'list', '--state', 'waitingApproval', '--json'])
+        const stdout = yield* list.stdout.pipe(Stream.decodeText(), Stream.mkString)
+        const [run] = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Struct({ runId: Schema.String }))))(stdout)
+        if (run === undefined) return yield* Effect.fail(new Error('the REPL did not record a pending approval'))
+        const approve = yield* command(['runs', 'approve', run.runId, '--yes'])
+        assert.strictEqual(yield* approve.exitCode, 0, 'the second process approved the call the REPL showed')
+        yield* terminal.waitFor('approved from another shell', 'the REPL says where the answer came from', '12 seconds')
+        yield* terminal.waitFor('decision:accept', 'the REPL printed the answer the approval produced', '12 seconds')
+        yield* terminal.type('/exit\n')
+        assert.isTrue(Option.isSome(yield* terminal.exitWithin('12 seconds')), 'the REPL left')
+      }).pipe(Effect.scoped, Effect.provide(platform)),
+    100_000,
+  )
+
+  it.live(
     'reports that /now queued the text when a running Codex turn cannot read it',
     () =>
       Effect.gen(function* () {

@@ -623,13 +623,16 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
        * A parked turn can be approved from another shell; the driver then lives there, so this terminal would print nothing.
        * Follow the run's journal and, once it settles, print the thread's last agent reply and the state it ended in.
        */
-      const followElsewhere = (runId: string, threadId: string) =>
+      const followElsewhere = (runId: string, threadId: string, key: string) =>
         Effect.gen(function* () {
           const seen = yield* Ref.get(followed)
           if (seen.has(runId)) return
           yield* Ref.update(followed, current => new Set(current).add(runId))
           let resumed = false
-          const settled = yield* calls.stream(runsWatch, { runId, fromNow: true }).pipe(
+          // Replayed from the park this terminal showed, not from now: an answer given right after the printed question is
+          // in the journal already, and a live subscription would have missed the `running` entry it starts with.
+          const settled = yield* calls.stream(runsWatch, { runId }).pipe(
+            Stream.dropUntil(entry => entry.event._tag === 'Lifecycle' && entry.event.state === 'waitingApproval' && entry.event.pendingApproval?.key === key),
             Stream.tap(entry =>
               Effect.sync(() => {
                 if (entry.event._tag === 'Lifecycle' && entry.event.state === 'running') resumed = true
@@ -673,8 +676,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const run = outcome.run
           yield* Ref.update(session, current => ({ ...current, runId: run.runId }))
           if (run.state === 'waitingApproval' && run.pendingApproval !== null) {
-            yield* showApproval(run.runId, run.pendingApproval)
-            return yield* followElsewhere(run.runId, threadId)
+            const pending = run.pendingApproval
+            yield* showApproval(run.runId, pending)
+            return yield* followElsewhere(run.runId, threadId, pending.key)
           }
           if (run.state === 'failed') return yield* out.status(`✗ the turn failed: ${run.reason ?? 'no reason recorded'} (notre runs show ${run.runId})`)
           if (run.state === 'cancelled') return yield* out.status(`■ the turn was cancelled${run.reason === null ? '' : `: ${run.reason}`} (run ${run.runId})`)
