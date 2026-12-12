@@ -4,6 +4,7 @@ import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
+import { contextChipText } from './context-chip.ts'
 import { Fuzzy } from './fuzzy.ts'
 import { Layout } from './layout.ts'
 import { Pastes } from './pastes.ts'
@@ -355,7 +356,7 @@ const drawStatus = (screen: Screen, rect: Rect, model: Model, theme: Theme, hits
       ? []
       : [
           {
-            text: ` ctx ${model.context.percent}%${model.context.hitPercent === null ? '' : ` · cache ${model.context.hitPercent}%`} `,
+            text: contextChipText(model.context),
             style: bar(theme.muted),
             action: null,
           },
