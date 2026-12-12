@@ -11,6 +11,7 @@ import { launchEditor } from './open.ts'
 import { HostOpenOptions } from './settings.ts'
 import { folderName } from './folder-name.ts'
 import { openFileMenuItem, openInEditorCommand, openInEditorPicker, openPathCommand, openPathOpener, whereCard, copyFolderCommand } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `host-open`: the thread header's Open split button, server side. `host.editors` lists the editors this machine has
@@ -89,7 +90,7 @@ export const makeHostOpenPlugin = (options: HostOpenPluginOptions = {}) =>
        */
       const detect = Effect.gen(function* () {
         const cached = yield* Ref.get(cache)
-        const now = yield* Effect.sync(() => Date.now())
+        const now = yield* Effect.sync(() => WallClock.currentTimeMillis())
         if (cached !== undefined && cacheMillis > 0 && now - cached.at < cacheMillis) return cached.found
         const key = yield* detectionKey(detectOptions).pipe(Effect.provideService(FileSystem.FileSystem, fs), Effect.provideService(Path.Path, path))
         if (cached !== undefined && cached.key === key) {

@@ -102,6 +102,24 @@
         "varsIgnorePattern": "^_"
       }
     ],
+    "no-restricted-properties": [
+      "warn",
+      {
+        "object": "Date",
+        "property": "now",
+        "message": "Read time through the Effect Clock: `yield* Clock.currentTimeMillis` inside an Effect, or `currentTimeMillis()` from @notrecode/runtime-contracts/wall-clock at a sync boundary."
+      },
+      {
+        "object": "Math",
+        "property": "random",
+        "message": "Read randomness through the Effect Random: `yield* Random.next` inside an Effect, or `randomFloat()` from @notrecode/runtime-contracts/wall-clock at a sync boundary."
+      },
+      {
+        "object": "crypto",
+        "property": "randomUUID",
+        "message": "Generate ids from Effect Random (`Random.next`, seeded per test), or `randomId()` from @notrecode/runtime-contracts/wall-clock — the one adapter allowed to touch crypto.randomUUID."
+      }
+    ],
     "no-restricted-imports": [
       "error",
       {
@@ -120,6 +138,12 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["packages/runtime-contracts/src/wall-clock.ts"],
+      "rules": { "no-restricted-properties": "off" }
+    }
+  ],
   "ignorePatterns": [
     "**/dist/**",
     "**/node_modules/**",

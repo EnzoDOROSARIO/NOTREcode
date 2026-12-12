@@ -10,6 +10,7 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Schema } from 'effect'
 import { type TestResult, testsPlan, testsRun } from './contracts.ts'
 import { PlacementPlanner } from './planner.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** One file's outcome in one recorded run: the duration the next plan packs from, and what it did. */
 const RecordedFile = Schema.Struct({
@@ -229,7 +230,7 @@ const contributions = (store: TestHistoryStore) => [
             const workspace = yield* workspaceOf(event.input)
             // No thread root to attribute the run to: record nothing rather than a row nobody would read.
             if (workspace === '') return
-            yield* store.record({ workspace, at: Date.now(), results: event.output.results })
+            yield* store.record({ workspace, at: WallClock.currentTimeMillis(), results: event.output.results })
           }),
   }),
 ]

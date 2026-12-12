@@ -16,6 +16,7 @@ import { serverCapabilities } from '@notrecode/capability-builtins'
 import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
 import { loadScriptedTurns } from './scripted.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
@@ -116,7 +117,7 @@ const boot = <A, E>(
       // Provenance (thread author, message author, approval mode) is the installation's configured participant, and the
       // surface is this terminal: a stop this command sends records that it came from the CLI, not from a page.
       return yield* use({ kernel, runtime, project }).pipe(
-        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: crypto.randomUUID(), channel: 'cli' }),
+        withLocalParticipant({ participant: runtime.config.participant, project, correlationId: WallClock.randomId(), channel: 'cli' }),
       )
     })
     // The notice channel this process prints through (`notices.ts`). Provided before the layer, so every plugin setup

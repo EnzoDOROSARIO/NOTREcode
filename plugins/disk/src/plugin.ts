@@ -40,6 +40,7 @@ import { diskUi } from './ui-metadata.ts'
 import { previewPrune } from './preview.ts'
 import { makeDiskStore, migrations, type DiskSnapshot } from './store.ts'
 import { walkRoots, type DiskRootUsage } from './walk.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DiskPluginOptions extends DiskConfig {
   /** Publish `disk.lowSpace` and resolve it again when the volume recovers. Default true. */
@@ -301,8 +302,8 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               kind: lowSpaceKind,
               payload: { availableBytes: volumeValue.availableBytes, floorBytes: floor },
               audience: { _tag: 'Owner' },
-              eventId: `disk.lowSpace:${volumeValue.path}:${String(Date.now())}`,
-              occurredAt: Date.now(),
+              eventId: `disk.lowSpace:${volumeValue.path}:${String(WallClock.currentTimeMillis())}`,
+              occurredAt: WallClock.currentTimeMillis(),
               subject: { kind: 'volume', id: volumeValue.path, label: volumeValue.path },
               title: `Low disk space: ${readable(volumeValue.availableBytes)} free`,
               body:
@@ -316,7 +317,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           }
           if (!low && !armed) {
             yield* Ref.set(warningArmed, true)
-            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: Date.now() })
+            yield* NotificationKinds.resolve({ kind: lowSpaceKind, dedupeKey, resolution: 'resolved', resolvedAt: WallClock.currentTimeMillis() })
           }
         })
 
@@ -425,14 +426,14 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
 
       const runScan = () =>
         Effect.gen(function* () {
-          const startedAt = Date.now()
+          const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'running', startedAt })
           const [roots, rows, titles, caches] = yield* Effect.all([resolveRoots(), processes(), titleMap(), knownCaches()], { concurrency: 'unbounded' })
           const walk = yield* walkRoots({ roots, maxFiles: settings.maxFiles }).pipe(
             Effect.provideService(FileSystem.FileSystem, fs),
             Effect.provideService(Path.Path, path),
           )
-          const now = Date.now()
+          const now = WallClock.currentTimeMillis()
           const accuracy = yield* accuracyOf()
           const snapshot: DiskSnapshot = {
             at: now,
@@ -465,10 +466,10 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           const busy = yield* Ref.get(scanning)
           if (busy) {
             const current = yield* Ref.get(scanState)
-            return { state: current.state, startedAt: current.startedAt ?? Date.now() }
+            return { state: current.state, startedAt: current.startedAt ?? WallClock.currentTimeMillis() }
           }
           yield* Ref.set(scanning, true)
-          const startedAt = Date.now()
+          const startedAt = WallClock.currentTimeMillis()
           yield* Ref.set(scanState, { state: 'queued', startedAt })
           if (options.inlineScan === true) {
             yield* runScan()
@@ -516,7 +517,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
               roots,
             }
           }
-          const now = Date.now()
+          const now = WallClock.currentTimeMillis()
           const stale = now - snapshot.at > settings.staleAfterMs
           if (stale && settings.scan) yield* startScan()
           const rows = yield* processes()
@@ -604,7 +605,7 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           )
           const freedBytes = Math.max(0, after.availableBytes - before.availableBytes)
           const promisedBytes = receipt.expectedFreeBytes
-          yield* store.appendLedger({ at: Date.now(), kind: 'store-prune', items: removed.length, promisedBytes, freedBytes })
+          yield* store.appendLedger({ at: WallClock.currentTimeMillis(), kind: 'store-prune', items: removed.length, promisedBytes, freedBytes })
           const result: DiskReclaimResult = { kind: 'store-prune', removed, failed, promisedBytes, freedBytes }
           return result
         })
@@ -638,11 +639,11 @@ export const makeDiskPlugin = (options: DiskPluginOptions = {}) =>
           if (snapshot === undefined) return { state: 'unknown' as const, by: null, pid: null }
           const thread = snapshot.threads.find(row => row.path === at)
           if (thread === undefined) return { state: 'idle' as const, by: null, pid: null }
-          const wroteRecently = thread.lastWriteAt !== null && Date.now() - thread.lastWriteAt < settings.liveWriteMs
+          const wroteRecently = thread.lastWriteAt !== null && WallClock.currentTimeMillis() - thread.lastWriteAt < settings.liveWriteMs
           if (wroteRecently)
             return {
               state: 'in-use' as const,
-              by: `written ${Math.max(1, Math.round((Date.now() - (thread.lastWriteAt ?? Date.now())) / 60_000))} minutes ago`,
+              by: `written ${Math.max(1, Math.round((WallClock.currentTimeMillis() - (thread.lastWriteAt ?? WallClock.currentTimeMillis())) / 60_000))} minutes ago`,
               pid: null,
             }
           return { state: 'idle' as const, by: null, pid: null }

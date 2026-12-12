@@ -73,6 +73,7 @@ import { defaultsOf, SpacesOptions } from './settings.ts'
 import { makeStore, migrations } from './store.ts'
 import { PageText } from './text-ops.ts'
 import { spacesPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Spaces: a titled tree of Markdown pages people and agents edit at the same time. The tree, the revision history, pins
@@ -677,7 +678,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
               const author = yield* authorOf
               const slug = PageAddresses.uniqueSlug(PageAddresses.slugOf(input.title), yield* store.slugs())
               const scope: SpaceScopeSummary = { kind: input.scope.kind, ref: input.scope.kind === 'team' ? null : input.scope.ref }
-              const space = yield* store.insertSpace({ id: crypto.randomUUID(), slug, title: input.title, scope, createdBy: author, at })
+              const space = yield* store.insertSpace({ id: WallClock.randomId(), slug, title: input.title, scope, createdBy: author, at })
               yield* announce({ spaceId: space.id, pageId: null, kind: 'created' })
               return { space }
             }),
@@ -758,7 +759,7 @@ export const makeSpacesPlugin = (options: SpacesOptions = {}) =>
                     ? { title: input.title, text, owner: 'spaces' as const, project: scopeRef }
                     : { title: input.title, text, owner: 'spaces' as const }
               const draft = yield* kernel.invoke(draftsCreate, draftInput).pipe(mapDraftErrors('new page'))
-              const id = crypto.randomUUID()
+              const id = WallClock.randomId()
               yield* store
                 .insertPage({ id, spaceId: space.id, parentId, slug, title: input.title, position, draftId: draft.draft.id, text, createdBy: author, at })
                 .pipe(

@@ -2,6 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { Console, Effect, Option, Schema } from 'effect'
 import { build } from 'vite'
 import { hotBuildDefine, webViteConfig } from './vite-config.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
 
@@ -133,16 +134,16 @@ const watchWeb = (options: { readonly outDir: string }) =>
     )
     if (!('on' in watcher))
       return yield* new WebWatchUnavailable({ hint: 'vite build returned no watcher for build.watch: check the Vite version, then restart notre serve --hot' })
-    let started = Date.now()
+    let started = WallClock.currentTimeMillis()
     // Rolldown ends a failed run with END too: only a run without an ERROR is a build the server may serve.
     let failed = false
     watcher.on('event', event => {
       if (event.code === 'START') {
-        started = Date.now()
+        started = WallClock.currentTimeMillis()
         failed = false
       }
       if (event.code === 'BUNDLE_END') return event.result.close()
-      if (event.code === 'END' && !failed) console.log(`web build ready ${Date.now() - started}`)
+      if (event.code === 'END' && !failed) console.log(`web build ready ${WallClock.currentTimeMillis() - started}`)
       if (event.code === 'ERROR') {
         failed = true
         console.log(`web build failed: ${describeBuildError(event.error)}`)

@@ -31,6 +31,7 @@ import { expandHome, readSource } from './read-source.ts'
 import { Comparison } from './render.ts'
 import { makeStore, migrations, type Snapshot } from './store.ts'
 import { watchtowerPanel, watchtowerStatus } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const summaryPrompt = (source: Source, scan: SourceScan) =>
   [
@@ -133,7 +134,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
             })
           const selected = input.sources === undefined ? sources : sources.filter(source => input.sources?.includes(source.id))
           const at = yield* Clock.currentTimeMillis
-          const id = `scan-${at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+          const id = `scan-${at.toString(36)}-${WallClock.randomId().slice(0, 8)}`
           const previous = new Map((yield* store.latestSnapshots()).map(snapshot => [snapshot.sourceId, snapshot]))
           const snapshots = yield* Effect.forEach(selected, source => scanSource(source, previous.get(source.id), input.offline ?? false, { id, at }), {
             concurrency: 4,
@@ -185,7 +186,7 @@ export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
           const map = yield* featuremap
           const snapshots = yield* store.latestSnapshots()
           const markdown = Comparison.renderReport({ map, snapshots })
-          const id = `report-${map.at.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+          const id = `report-${map.at.toString(36)}-${WallClock.randomId().slice(0, 8)}`
           const written =
             input.writeTo === undefined
               ? null

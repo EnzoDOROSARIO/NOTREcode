@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { type FileChange, PluginOperationFailed } from './plugin-switch-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Reading and writing the plugin switches of a config file as JSON, with a snapshot to put it back: what the core
@@ -29,7 +30,7 @@ const writeText = Effect.fn('config file write')(function* (file: string, text: 
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-  const temporary = `${file}.${Date.now().toString(36)}.tmp`
+  const temporary = `${file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
   yield* fs.writeFileString(temporary, text)
   yield* fs.rename(temporary, file)
 })

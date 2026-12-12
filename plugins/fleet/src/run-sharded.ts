@@ -3,6 +3,7 @@ import { PlacementFailed, type ShardEstimate, type TestResult } from './contract
 import type { Coordinator, CoordinatorEvent, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface PendingShard {
   readonly index: number
@@ -185,11 +186,11 @@ export const runSharded = Effect.fn('fleet run-sharded')(function* <E = never, R
             Stream.filter((event): event is Extract<CoordinatorEvent, { _tag: 'WorkerJoined' }> => event._tag === 'WorkerJoined'),
             Stream.runHead,
           )
-          const deadline = Date.now() + waitMs
+          const deadline = WallClock.currentTimeMillis() + waitMs
           while (true) {
             const [eligible] = (yield* replacements).filter(workerId => !failed.has(workerId))
             if (eligible !== undefined) return Option.some(eligible)
-            const remaining = deadline - Date.now()
+            const remaining = deadline - WallClock.currentTimeMillis()
             if (remaining <= 0) return Option.none<string>()
             if (Option.isNone(yield* Effect.timeoutOption(nextJoin, remaining))) return Option.none<string>()
           }

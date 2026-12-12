@@ -33,6 +33,7 @@ import {
   ReleaseSums,
 } from '../index.ts'
 import type { AssistSessionSummary } from '../sessions.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre assist`: the helper's side of a help session someone else hosts.
@@ -171,7 +172,7 @@ const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<Assi
     const sums = yield* releaseSums(releaseUrl)
     const peer = yield* caller.invoke(devicesPair, { peer: true, expose: ['assist.deliver'], ttlSeconds: 600 })
     const invite: Invite = {
-      id: `inv_${crypto.randomUUID()}`,
+      id: `inv_${WallClock.randomId()}`,
       peerLink: peer.link,
       helper: options.name,
       scope: options.scope,
@@ -206,7 +207,7 @@ const assistInvite = (options: AssistInviteOptions, deliveries: Queue.Queue<Assi
 
     const paired = yield* pairToHost(delivery.link, options.name)
     const now = yield* Clock.currentTimeMillis
-    const sessionId = `sess_${crypto.randomUUID()}`
+    const sessionId = `sess_${WallClock.randomId()}`
     const record = {
       sessionId,
       credentials: {

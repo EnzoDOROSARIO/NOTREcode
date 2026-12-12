@@ -29,6 +29,7 @@ import { envelopeExposures } from './exposures.ts'
 import { Humans } from './guards.ts'
 import { EnvelopeScopes } from './scope.ts'
 import { type EnvelopeListFilter, makeEnvelopeStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `EnvelopeListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type EnvelopeFilterFields = { -readonly [Key in keyof EnvelopeListFilter]: EnvelopeListFilter[Key] }
@@ -92,7 +93,7 @@ export const envelopesPlugin = definePlugin({
             ),
           )
         const envelope: Envelope = {
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           threadId: input.threadId,
           runId: input.runId ?? null,
           scope: input.scope,

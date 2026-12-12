@@ -56,6 +56,7 @@ import { SignalAdvice } from './signal-advice.ts'
 import { Friction } from './signals.ts'
 import { defaultThresholds, SelfImproveOptions } from './settings.ts'
 import { makeStore, migrations, type Store } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export { SelfImproveOptions } from './settings.ts'
 
@@ -282,7 +283,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
         Effect.gen(function* () {
           const invocation = yield* CurrentInvocation
           const recorded: FrictionEvent = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             key: event.key.slice(0, 200),
             kind: event.kind,
             operationId: event.operationId,
@@ -529,7 +530,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
               return [
                 candidate.signal.key,
                 {
-                  id: prior?.id ?? crypto.randomUUID(),
+                  id: prior?.id ?? WallClock.randomId(),
                   key: candidate.signal.key,
                   target,
                   title: modelRefined?.title ?? rule.title,
@@ -668,7 +669,7 @@ export const makeSelfImprovePlugin = (input: SelfImproveOptions = {}) =>
           }) =>
             Effect.gen(function* () {
               const row: Retro = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 at: now,
                 outcome: input.outcome,
                 reason: input.reason === null ? null : input.reason.slice(0, 500),

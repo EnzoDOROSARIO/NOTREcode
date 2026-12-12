@@ -93,6 +93,7 @@ import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
 import { elsewherePanel, runRowKind, runsPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
 const StoredApproval = Schema.Union([Schema.Struct({ decision: ApprovalDecision }), Schema.Struct({ value: Schema.String })])
@@ -302,7 +303,7 @@ const driversOf = (sql: SqlClient.SqlClient) => {
   if (existing !== undefined) return existing
   const created: ProcessDrivers = {
     locks: new Map(),
-    owner: crypto.randomUUID(),
+    owner: WallClock.randomId(),
     handingOver: false,
     bootedAt: undefined,
     awaitingRecovery: new Map(),
@@ -626,7 +627,7 @@ const makeEngine = (options: {
         awaitChild: childRunId =>
           Effect.gen(function* () {
             // A fresh key per wait: the child may park again after a retry, and each wait takes one wake.
-            const key = `child-wait:${childRunId.slice(runId.length + 1)}:${crypto.randomUUID().slice(0, 8)}`
+            const key = `child-wait:${childRunId.slice(runId.length + 1)}:${WallClock.randomId().slice(0, 8)}`
             const event = childEvent(childRunId)
             yield* journal.recordWait({ runId, key, kind: 'child', until: null, event })
             yield* transition({ type: 'waitRequested', key, kind: 'child', until: null, event, reason: null })
@@ -1108,7 +1109,7 @@ const makeEngine = (options: {
             return yield* conflict(input.runId, state, `activity ${input.activity} of run ${input.runId} did not fail; runs.timeline lists its failed activity`)
           yield* journal.recordSignal({
             runId: input.runId,
-            signalId: `skip:${input.activity}:${crypto.randomUUID()}`,
+            signalId: `skip:${input.activity}:${WallClock.randomId()}`,
             kind: 'skip',
             payload: { key: input.activity, by: yield* caller, data: input.value },
           })
@@ -1557,7 +1558,7 @@ const makeEngine = (options: {
           message: `no plugin registers run kind ${input.kind}; use one of [${known.join(', ')}] or install the plugin that provides it`,
         })
       }
-      const runId = input.runId ?? crypto.randomUUID()
+      const runId = input.runId ?? WallClock.randomId()
       const pin = yield* kernel.pin
       const initial = RunLifecycle.initial(runId)
       const timeoutMillis = input.timeoutMillis ?? kinds.find(entry => entry.kind === input.kind)?.timeoutMillis
@@ -1821,7 +1822,7 @@ const makeEngine = (options: {
             error.kind === 'MissingImpl' ? Effect.succeed({ input: row.input, threadId: row.thread_id }) : Effect.fail(error),
           ),
         )
-      const runId = crypto.randomUUID()
+      const runId = WallClock.randomId()
       const seed = Effect.andThen(
         journal.copySteps({ from: row.run_id, to: runId, names: kept.map(step => step.name) }),
         journal.putRecord({ runId, name: 'run:fork', data: { from: row.run_id, through: input.through } }),
@@ -2236,7 +2237,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
                 if (state !== 'running') return yield* conflict(runId, state, `run ${runId} is ${state}; only a running run can be paused`)
                 const recorded = yield* journal.recordSignal({
                   runId,
-                  signalId: `pause:${crypto.randomUUID()}`,
+                  signalId: `pause:${WallClock.randomId()}`,
                   kind: 'pause',
                   payload: { key: null, ...(yield* engine.stopper), reason: 'paused' },
                 })

@@ -23,6 +23,7 @@ import {
 } from './contracts.ts'
 import { Policy, type Snapshot } from './policy.ts'
 import type { MembersStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Asking to join an organization, for every organization and every side: a person files a request, an owner or admin
@@ -382,7 +383,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               if (waiting !== undefined) return waiting
               const at = yield* Clock.currentTimeMillis
               const request: MembershipRequest = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 org: org.id,
                 participant: subject,
                 installation: who.participant.installation ?? null,
@@ -575,7 +576,7 @@ export const requestsContributions = (options: RequestsOptions) =>
               const direct = hiring === 'open' || isOwner(known, org.id, who.subject.id)
               const at = yield* Clock.currentTimeMillis
               const request: MembershipRequest = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 org: org.id,
                 participant: input.participant,
                 installation: null,

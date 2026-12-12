@@ -1,6 +1,7 @@
 import { Clock, Duration, Effect, FileSystem, Option, Schema } from 'effect'
 import { ProcessControlFailure } from './contracts.ts'
 import { type PingInfo, PingInfo as PingInfoSchema, type ProcessPaths, Registration, type WireRequest, WireResponse } from './protocol.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const registrationDecoder = Schema.decodeUnknownOption(Schema.fromJsonString(Registration))
 const lockDecoder = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Struct({ pid: Schema.Int })))
@@ -61,7 +62,7 @@ export const supervisorControl = (fs: FileSystem.FileSystem, paths: ProcessPaths
 
   const exchange: SupervisorControl['exchange'] = (request, options) =>
     Effect.gen(function* () {
-      const id = crypto.randomUUID()
+      const id = WallClock.randomId()
       const requestPath = paths.request(id)
       const responsePath = paths.response(id)
       const pollMs = options.pollMs ?? 15

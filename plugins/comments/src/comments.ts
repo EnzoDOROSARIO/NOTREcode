@@ -15,6 +15,7 @@ import {
   maxExcerptLength,
 } from './contracts.ts'
 import type { CommentStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Messages read back, newest first, to find the one a comment is on: comments land on recent messages. */
 const anchorPages = 10
@@ -116,7 +117,7 @@ export const makeComments = (input: { readonly store: CommentStore; readonly cha
     const root = parent === null ? null : (existing.find(comment => comment.id === parent.parent) ?? parent)
     if (root !== null && root.anchor.id !== message.id) return yield* notFound(request.replyTo ?? '')
     const comment: Comment = {
-      id: crypto.randomUUID(),
+      id: WallClock.randomId(),
       thread: request.thread,
       anchor: root?.anchor ?? { kind: 'message', id: message.id, excerpt: excerptOf(message) },
       parent: root?.id ?? null,

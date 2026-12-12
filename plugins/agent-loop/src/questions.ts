@@ -31,6 +31,7 @@ import {
   type WorkLink,
 } from './question-contracts.ts'
 import { questionBoardOf, questionRowOf } from './question-board.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const migrations: ReadonlyArray<Migration> = [
   {
@@ -487,7 +488,7 @@ export const questionContributions = (options: QuestionsOptions = {}) =>
         const relay = settings.relayToParent === false || threadId === null ? null : yield* delegationRoot(threadId)
         const now = yield* Clock.currentTimeMillis
         const asked: Question = {
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           askedBy: invocation.participant.id,
           recipient: humanBehind(invocation.participant),
           threadId,

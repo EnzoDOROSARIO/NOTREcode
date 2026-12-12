@@ -14,6 +14,7 @@ import {
 } from './contracts.ts'
 import type { Store } from './store.ts'
 import { type Json, Template } from './template.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** How many trigger hops one outside event may cause (a trigger whose action feeds another trigger's source). */
 export const defaultMaxDepth = 3
@@ -132,7 +133,7 @@ export const makePipeline = (options: {
         }
         case 'StartRun': {
           // The run is driven in the background; the fire records its id at once (runs.start is idempotent on it).
-          const runId = crypto.randomUUID()
+          const runId = WallClock.randomId()
           const input = Template.render(action.input, context)
           const invocation = yield* CurrentInvocation
           yield* produced(`run:${runId}`)
@@ -223,7 +224,7 @@ export const makePipeline = (options: {
       const { trigger, event, mode } = input
       if (event.checkpoint === true) return Option.none()
       const at = yield* Clock.currentTimeMillis
-      const candidate = crypto.randomUUID()
+      const candidate = WallClock.randomId()
       const eventJson: Json = { key: event.key, subject: event.subject, summary: event.summary, data: event.data }
       const contextOf = (fireId: string): Json => ({ event: eventJson, trigger: { id: trigger.id, name: trigger.name }, fire: { id: fireId, at } })
       const where = Template.matchesAll(trigger.where, eventJson)

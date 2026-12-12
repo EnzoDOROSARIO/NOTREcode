@@ -72,6 +72,7 @@ import { runSharded, type ShardStep } from './run-sharded.ts'
 import { emptySnapshot, type Snapshot, SnapshotFailed, takeSnapshot } from './snapshot.ts'
 import { workspaceMounts, WorkspacePlacements } from './workspace-operations.ts'
 import { fleetWorkerSource } from './worker-source.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 type PlatformServices = FileSystem.FileSystem | Path.Path | Digest.Digest | ChildProcessSpawner.ChildProcessSpawner
 
@@ -553,7 +554,7 @@ export const fleetPlugin = (options: FleetOptions) =>
             worker =>
               worker.capabilities.tools.includes(requiredTool) &&
               worker.capabilities.slots > 0 &&
-              !coordinator.hosts.policy(worker.id, Date.now()).paused &&
+              !coordinator.hosts.policy(worker.id, WallClock.currentTimeMillis()).paused &&
               DiskFloor.clears(worker, coordinator.minFreeDiskBytes) &&
               PlacementCapabilities.attests(worker.capabilities, { arch }),
           ),
@@ -949,7 +950,7 @@ export const fleetPlugin = (options: FleetOptions) =>
 
       /** Every known host, connected first, then most recently seen: what `fleet.hosts` answers. */
       const hostList = Effect.gen(function* () {
-        const now = Date.now()
+        const now = WallClock.currentTimeMillis()
         const live = yield* coordinator.liveWorkers
         const records = yield* coordinator.hosts.list
         return records
@@ -1007,7 +1008,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           strength: 'default',
           run: input =>
             Effect.gen(function* () {
-              const now = Date.now()
+              const now = WallClock.currentTimeMillis()
               const record = yield* coordinator.hosts.set(
                 input.host,
                 { name: input.name?.trim(), weight: input.weight, note: input.note, pauseMinutes: input.pauseMinutes, resume: input.resume },

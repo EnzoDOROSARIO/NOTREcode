@@ -67,6 +67,7 @@ import { KeeperClient } from './keeper/client.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 import { agentExternalSessionsUnposted, agentExternalSessionsWake, WarmSpool } from './warm-unposted.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const
 const runErrorTags = ['RunNotFound', 'UnknownRunKind', 'RunStateConflict', 'JournalError', 'StaleEpoch'] as const
@@ -272,7 +273,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
             ],
           })
           const progress = yield* input.warm.expect(message.id)
-          const requestId = `req_${globalThis.crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`
+          const requestId = `req_${WallClock.randomId().replaceAll('-', '').slice(0, 12)}`
           yield* input.warm.write(ClaudeSessions.steerInput({ text: input.text, uuid: message.id, mode: input.mode, requestId }))
           const event = (state: 'queued' | 'delivered' | 'applied') =>
             bus.publish(agentEventsTopic, {
@@ -725,7 +726,7 @@ export const externalAgentPlugin = (options: ExternalAgentDefinition, extra?: { 
                 asked: input.freshSession === true,
                 dropped: stored !== null && session === null,
               })
-              const runId = input.runId ?? crypto.randomUUID()
+              const runId = input.runId ?? WallClock.randomId()
               // The claim is recorded before the lock is released, with the binding it runs as, so the next caller joins
               // this run id and this executor rather than the empty journal.
               claims.set(thread.id, { runId, execution: input.execution })

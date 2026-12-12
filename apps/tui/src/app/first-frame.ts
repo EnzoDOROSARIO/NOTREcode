@@ -8,6 +8,7 @@ import { Canvas, type Screen } from '../render/screen.ts'
 import type { ColorDepth } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { monoTheme, themeFor, type Theme } from './theme.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** What a session leaves behind so the next start can paint before it asks the kernel for anything. */
 const FirstFrameDocument = Schema.Struct({
@@ -92,7 +93,7 @@ const rememberThreads = (options: {
     if (file === undefined) return
     const temporary = `${file}.tmp`
     yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-    yield* fs.writeFileString(temporary, yield* encodeFirstFrame({ version: 1, at: Date.now(), threads: options.threads }))
+    yield* fs.writeFileString(temporary, yield* encodeFirstFrame({ version: 1, at: WallClock.currentTimeMillis(), threads: options.threads }))
     yield* fs.rename(temporary, file)
   }).pipe(Effect.ignore)
 

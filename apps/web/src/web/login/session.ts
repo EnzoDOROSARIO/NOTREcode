@@ -7,6 +7,7 @@ import { LoginStore, type StoredSession } from '@notrecode/web-auth/login-store'
 import { Effect, Option, Schema } from 'effect'
 import { disabledPluginServing } from './plugin-off.ts'
 import type { SessionProblem } from './session-watch.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The served page's credential: `POST /web/login` trades the one-time code a `notre web login` link carries for a browser
@@ -154,7 +155,7 @@ const keptRequest = (): Option.Option<KeptRequest> => {
   const raw = globalThis.sessionStorage?.getItem(requestStorageKey) ?? ''
   const decoded = decodeKept(raw)
   if (Option.isNone(decoded)) return Option.none()
-  if (decoded.value.expiresAt <= Date.now()) {
+  if (decoded.value.expiresAt <= WallClock.currentTimeMillis()) {
     globalThis.sessionStorage?.removeItem(requestStorageKey)
     return Option.none()
   }

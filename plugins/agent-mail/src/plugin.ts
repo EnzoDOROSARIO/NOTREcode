@@ -35,6 +35,7 @@ import {
 } from './contracts.ts'
 import { mailReceivedKind, publishReceivedMail } from './notification.ts'
 import { makeStore, type MailFilter, type NewMail, type Store } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface AgentMailOptions {
   /** Hops one conversation may take (a reply, or a mail from a turn a mail woke, is one deeper). Default 6. */
@@ -391,7 +392,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             // A thread no agent ever worked in (a person's thread a reply goes back to) only gets the post.
             if (!input.wake || (agent === undefined && Option.isNone(previous)))
               return { messageId: message.id, messageSeq: message.seq, runId: null, wake: { _tag: 'Posted', messageId: message.id } satisfies Wake }
-            const runId = crypto.randomUUID()
+            const runId = WallClock.randomId()
             const turn = agent === undefined ? { threadId: input.threadId, runId } : { threadId: input.threadId, runId, agent }
             const started = yield* kernel
               .invoke(agentRun, turn)
@@ -554,7 +555,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const to = input.thread
           const record = () =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from: input.from,
               fromThread: input.invocation.scope.thread ?? input.thread,
               to,
@@ -569,7 +570,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
             })
           const recordRefusal = (reason: string) =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from: input.from,
               fromThread: input.invocation.scope.thread ?? input.thread,
               to,
@@ -687,7 +688,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
           const depth = Option.isSome(carried) ? Math.max(parentDepth + 1, carried.value) : parentDepth + 1
           const recordRefusal = (reason: string) =>
             store.insert({
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               from,
               fromThread: invocation.scope.thread ?? null,
               to: target.to,
@@ -765,7 +766,7 @@ export const agentMailPlugin = (options: AgentMailOptions = {}) =>
 
           const reply = Option.isSome(replyAddress) ? Option.some(yield* acceptReply(replyAddress.value)) : Option.none<MailReply>()
           const record: NewMail = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             from,
             fromThread: invocation.scope.thread ?? null,
             to: target.to,

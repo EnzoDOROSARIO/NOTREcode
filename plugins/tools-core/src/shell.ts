@@ -6,6 +6,7 @@ import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, s
 import type { ToolLimits } from './limits.ts'
 import { publishShellOsc } from './notification.ts'
 import type { Resolver } from './workspace.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 type ShellStatus = (typeof shellStatuses)[number]
 
@@ -234,7 +235,7 @@ export const shellContributions = (options: { readonly resolve: Resolver; readon
           const env = yield* environment
           // One spawn is one execution, named before the process starts: the escapes it prints belong to this launch,
           // so the same command run again is a second notice rather than a replay of the first.
-          const execution = crypto.randomUUID()
+          const execution = WallClock.randomId()
           const handle = yield* spawner.spawn(
             ChildProcess.make(params.command, { cwd: params.cwd, env, extendEnv: false, shell, stdin: 'ignore', forceKillAfter: '1 second' }),
           )

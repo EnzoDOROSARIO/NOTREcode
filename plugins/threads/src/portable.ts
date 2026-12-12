@@ -69,6 +69,7 @@ import { ThreadSearch, ThreadSearchIndex } from './search.ts'
 import { makeStore, migrations } from './store.ts'
 import { checkRemoteProject, projectContributions, projectsMigrations } from './projects.ts'
 import { projectOperations } from './projects-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const defaultPageSize = 50
 const defaultSearchLimit = 20
@@ -302,7 +303,7 @@ export const makePortableThreadsPlugin = (
               yield* checkRemoteProject(projects, project)
               return yield* changeThread(at => {
                 const thread: Types.Mutable<Thread> = {
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   title: input.title,
                   project: project ?? null,
                   archivedAt: null,
@@ -563,7 +564,7 @@ export const makePortableThreadsPlugin = (
             Effect.gen(function* () {
               const document = input.document
               const thread: Thread = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 title: document.thread.title,
                 project: document.thread.project,
                 createdBy: document.thread.createdBy,
@@ -577,7 +578,7 @@ export const makePortableThreadsPlugin = (
               const created = yield* store.createThreadWithMessages({
                 thread,
                 messages: document.messages.map(message => ({
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   thread: thread.id,
                   seq: message.seq,
                   parts: message.parts,
@@ -607,7 +608,7 @@ export const makePortableThreadsPlugin = (
               const atSeq = input.atSeq
               const kept = atSeq === undefined ? all : all.filter(message => message.seq <= atSeq)
               const forkedAt = kept.at(-1)?.seq ?? 0
-              const id = identity?.threadId ?? crypto.randomUUID()
+              const id = identity?.threadId ?? WallClock.randomId()
               // A second delivery of the same authorized request lands on the child the first one made: no second copy
               // of the messages, no second change on the feed. Only a child of this exact source cut is reused.
               if (identity !== undefined) {
@@ -639,7 +640,7 @@ export const makePortableThreadsPlugin = (
               const created = yield* store.createThreadWithMessages({
                 thread,
                 messages: kept.map(message => ({
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   thread: thread.id,
                   seq: message.seq,
                   parts: message.parts,
@@ -780,7 +781,7 @@ export const makePortableThreadsPlugin = (
               const invocation = yield* CurrentInvocation
               const onBehalfOf = invocation.participant.onBehalfOf
               const appended = yield* store.appendMessage({
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 thread: input.thread,
                 parts: input.parts,
                 author: toRef(invocation.participant),
@@ -845,7 +846,7 @@ export const makePortableThreadsPlugin = (
                 const messages = page.messages
                 const cursor = Math.max(after, messages.at(-1)?.seq ?? 0)
                 const invocation = yield* CurrentInvocation
-                const watcherId = crypto.randomUUID()
+                const watcherId = WallClock.randomId()
                 yield* Effect.acquireRelease(
                   Effect.sync(() => live.presence.watch(input.thread, { watcherId, participant: toRef(invocation.participant) })),
                   () => Effect.sync(() => live.presence.unwatch(input.thread, watcherId)),

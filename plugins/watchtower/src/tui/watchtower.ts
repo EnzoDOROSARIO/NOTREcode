@@ -3,6 +3,7 @@ import { Result, Schema } from 'effect'
 import { type FeatureMap, FeatureMap as FeatureMapSchema, ScanResult, WatchDiff } from '../contracts.ts'
 import { Comparison } from '../render.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Watchtower screen (VISION 3.29, the TUI half): the projects watchtower watches with when each was last scanned, the
@@ -74,7 +75,7 @@ const leaders = (map: FeatureMap, cells: FeatureMap['rows'][number]['cells']): R
  * is unavailable: an unknown age or an unread count is a fact, never a fresh-looking zero. The gap rows need no scan, so
  * they are here either way.
  */
-const rows = (output: Schema.Json, also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const map: FeatureMap = ScreenSpecs.decode(FeatureMapSchema, output)
   const diff = also === undefined ? null : ScreenSpecs.decode(WatchDiff, also)
   const now = context.now

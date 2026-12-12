@@ -39,6 +39,7 @@ import { GoalRules } from './rules.ts'
 import { goalTurnsSource } from './source.ts'
 import { makeStore, migrations, type StoredGoal } from './store.ts'
 import { goalRowItem, goalsPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The plugin configuration (`plugins.builtin.goals.config`). Every field is optional; the defaults follow DSH. */
 export const GoalsOptions = Schema.Struct({
@@ -429,7 +430,7 @@ export const goalsPlugin = (options: GoalsOptions = {}) =>
                   `thread ${threadId} already has ${open.value.goal.phase} goal ${open.value.goal.id}`,
                   'Complete, block or update that goal first (notre goals show / complete / update).',
                 )
-              const id = crypto.randomUUID()
+              const id = WallClock.randomId()
               const triggerId = `${triggerPrefix}${id}`
               const budgetId = input.maxCostMicros === undefined ? null : `goal-${id.slice(0, 8)}`
               if (budgetId !== null)

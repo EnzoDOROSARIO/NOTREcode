@@ -42,6 +42,7 @@ import { Capture } from './capture.ts'
 import { ItemRefs } from './refs.ts'
 import { type BacklogSettings, defaultColumns, defaultPrompt } from './settings.ts'
 import type { Store } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const nonHumanKinds: ReadonlySet<string> = new Set(['agent', 'automation', 'bot', 'webhook', 'worker', 'service'])
 const isPerson = (principal: Principal) => !nonHumanKinds.has(principal.kind)
@@ -212,7 +213,7 @@ export const makeBacklog = (options: BacklogOptions) =>
       Effect.gen(function* () {
         const at = yield* Clock.currentTimeMillis
         const activity: Activity = {
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           item,
           at,
           actor: attribution.actor,
@@ -804,7 +805,7 @@ export const makeBacklog = (options: BacklogOptions) =>
           const actor = yield* caller
           const at = yield* Clock.currentTimeMillis
           const item = yield* load(input.id)
-          const created: Comment = { id: crypto.randomUUID(), item: item.id, author: actor, body: input.body, at, externalId: null }
+          const created: Comment = { id: WallClock.randomId(), item: item.id, author: actor, body: input.body, at, externalId: null }
           yield* store.addComment(created)
           yield* commit(yield* refLinks(item, input.body, at), { actor, kind: 'commented', text: input.body.slice(0, 120) })
           return created

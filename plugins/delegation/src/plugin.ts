@@ -40,6 +40,7 @@ import {
 } from './ui-metadata.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -363,7 +364,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               : post
             const model = task.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
             // The run id is chosen here, so the wake trigger can watch it before the child starts (agent.run takes it).
-            const runId = crypto.randomUUID()
+            const runId = WallClock.randomId()
             yield* sql`INSERT INTO delegations (child_thread, parent_thread, run_id, agent, title, task, depth, created_at, parent_run)
               VALUES (${child.id}, ${parentId}, ${runId}, ${agent ?? null}, ${title}, ${task.task}, ${depth}, ${at}, ${parentRun})`.pipe(
               Effect.mapError(storage('record delegation')),
@@ -495,7 +496,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   if (!HandbackAdvice.due({ advice: handbackAdvice, state: child.state, answer: child.text, resumed: child.alreadyResumed })) return []
                   const advice = yield* HandbackAdvice.advise(kernel, { task: child.task, answer: child.text ?? '' })
                   if (Option.isNone(advice) || advice.value.verdict !== 'handback') return []
-                  const runId = crypto.randomUUID()
+                  const runId = WallClock.randomId()
                   // Posted as the delegation, not as the coordinator's agent: a task the coordinator's own agent wrote in
                   // the child thread would never be input to that agent.
                   yield* kernel

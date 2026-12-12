@@ -17,6 +17,7 @@ import {
 } from './contracts.ts'
 import { ItemRefs } from './refs.ts'
 import type { Backlog } from './service.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const tagPattern = /^[\p{L}\p{N}][\p{L}\p{N}._/-]{0,39}$/u
 
@@ -226,7 +227,7 @@ const remoteComments = (backlog: Backlog, item: Item, issue: TrackerIssue, sourc
       fresh,
       remote =>
         backlog.store.addComment({
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           item: item.id,
           author: { id: `${source.kind}:${remote.author}`, kind: 'external' },
           body: remote.body,

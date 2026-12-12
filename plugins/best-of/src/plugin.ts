@@ -30,6 +30,7 @@ import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
 
@@ -303,7 +304,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const turn = yield* callerTurn
           const agent = input.agent ?? Option.getOrUndefined(Option.map(turn, value => value.agent))
           const model = input.model ?? Option.getOrUndefined(Option.map(turn, value => value.model))
-          const batchId = crypto.randomUUID()
+          const batchId = WallClock.randomId()
           const at = yield* Clock.currentTimeMillis
           const title = input.title ?? parent.title.slice(0, 80)
           const childRows: Array<CandidateRow> = []

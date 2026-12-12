@@ -3,6 +3,7 @@ import { Host, titleProcess } from '@notrecode/host'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { homeFor, joinWorker, workerPidFile, workerPlatformLayer } from '../worker-main.ts'
 import { WorkerHomeLease, WorkerHomeLeaseError } from '../worker-home-lease.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A boolean flag that is off unless passed, as `--no-keep-awake` is: the daemon holds unless it is told not to. */
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
@@ -31,7 +32,7 @@ export const defaultWorkerId = (hostname: string | undefined) => {
     ?.toLowerCase()
     .replaceAll(/[^a-z0-9-]+/gu, '-')
     .replaceAll(/^-+|-+$/gu, '')
-  return name === undefined || name === '' ? `worker-${crypto.randomUUID().slice(0, 8)}` : name
+  return name === undefined || name === '' ? `worker-${WallClock.randomId().slice(0, 8)}` : name
 }
 
 export interface JoinOptions {

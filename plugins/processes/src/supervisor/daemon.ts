@@ -34,6 +34,7 @@ import { makeRegistry, migrations, type Registry } from './registry.ts'
 import { type Pty, PtyUnavailable } from './pty.ts'
 import { decideRestart, runSession } from './session.ts'
 import { runTerminalSession } from './terminal-session.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const pollMs = 20
 /** How long `processes.start` waits for the child to report its pid. */
@@ -343,8 +344,8 @@ const supervisorProgram = (paths: ProcessPaths, registry: Registry, control: Ret
           restart: request.restart,
           terminal: request.terminal !== null,
         }
-        const logFile = existing?.log ?? path.join(paths.logs, `${crypto.randomUUID()}.log`)
-        const stored = existing === undefined ? yield* registry.insert(crypto.randomUUID(), spec, logFile, at) : yield* registry.reuse(spec, logFile, at)
+        const logFile = existing?.log ?? path.join(paths.logs, `${WallClock.randomId()}.log`)
+        const stored = existing === undefined ? yield* registry.insert(WallClock.randomId(), spec, logFile, at) : yield* registry.reuse(spec, logFile, at)
         const record = stored ?? (yield* registry.find(request.name))
         if (record === undefined)
           return yield* new ProcessStorageFailure({

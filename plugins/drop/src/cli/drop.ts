@@ -22,6 +22,7 @@ import {
 } from '../contracts.ts'
 import { DropCryptoLayer, seal } from '../seal.ts'
 import { DropOptions } from '../settings.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The defaults a send is refused against before any call; the server enforces the installation's own on top. */
 const defaults = Schema.decodeUnknownSync(DropOptions)({})
@@ -268,7 +269,7 @@ const sendDrop = (options: DropSendOptions) =>
         // The row id and expiry are chosen here so the sealed header carries them: the server keeps a box it cannot open.
         dropId = `drp_${dropsBase32(crypto.getRandomValues(new Uint8Array(16)))}`
         const ttl = options.ttlSeconds ?? defaults.ttlSeconds ?? 86_400
-        expiresAt = Date.now() + ttl * 1_000
+        expiresAt = WallClock.currentTimeMillis() + ttl * 1_000
         payload = {
           kind: 'secret',
           envelope: yield* sealedPayloadOf({ secret: Redacted.value(read.value), recipient: found.participant, key: found.key, dropId, expiresAt }),

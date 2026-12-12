@@ -67,6 +67,7 @@ import {
 } from './contracts.ts'
 import { type EventHub, makeEventHub } from './events.ts'
 import { versionOf } from './version.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpPluginOptions {
   /** How long connecting to one server (spawn, initialize, list tools) may take before it is reported as failed. Default 10 seconds. */
@@ -189,7 +190,7 @@ const tokenAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '
 const refreshAlias = (name: string) => `MCP_${name.toUpperCase().replaceAll('-', '_')}_REFRESH`
 
 /** A token refresh runs between calls, for whoever's call needed it; the secret write is the installation's own. */
-const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${crypto.randomUUID()}` })
+const refresher = () => ({ participant: { id: 'service:mcp-oauth', kind: 'service' as const }, scope: {}, correlationId: `mcp-oauth:${WallClock.randomId()}` })
 
 /** Signing in opens a browser and stores credentials: a person's act, like granting a standing approval. */
 const personOnly = {
@@ -234,7 +235,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     Effect.mapError(SqlFailure.of),
   ),
   setDisabled: (name: string, disabled: boolean) =>
-    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${Date.now()} WHERE name = ${name}`.pipe(
+    sql`UPDATE mcp_servers SET disabled = ${disabled ? 1 : 0}, updated_at = ${WallClock.currentTimeMillis()} WHERE name = ${name}`.pipe(
       Effect.asVoid,
       Effect.mapError(SqlFailure.of),
     ),
@@ -245,7 +246,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     ),
   put: (config: ServerConfig) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${Date.now()})
+      sql`INSERT INTO mcp_servers (name, config, updated_at) VALUES (${config.name}, ${text}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (name) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`.pipe(Effect.asVoid, Effect.mapError(SqlFailure.of)),
     ),
   /** The saved tool list of each server, kept only where it was saved under the server's current config. */
@@ -257,7 +258,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
     }).pipe(Effect.mapError(SqlFailure.of)),
   saveTools: (config: ServerConfig, tools: string) =>
     Effect.flatMap(Effect.mapError(encodeConfig(config), SqlFailure.of), text =>
-      sql`INSERT INTO mcp_tool_lists (name, config, tools, updated_at) VALUES (${config.name}, ${text}, ${tools}, ${Date.now()})
+      sql`INSERT INTO mcp_tool_lists (name, config, tools, updated_at) VALUES (${config.name}, ${text}, ${tools}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (name) DO UPDATE SET config = excluded.config, tools = excluded.tools, updated_at = excluded.updated_at`.pipe(
         Effect.asVoid,
         Effect.mapError(SqlFailure.of),
@@ -275,7 +276,7 @@ const makeStore = (sql: SqlClient.SqlClient) => ({
       Effect.mapError(SqlFailure.of),
     ),
   putOauthClient: (name: string, client: Client) =>
-    sql`INSERT INTO mcp_oauth (name, client_id, token_endpoint, resource, updated_at) VALUES (${name}, ${client.clientId}, ${client.tokenEndpoint}, ${client.resource}, ${Date.now()})
+    sql`INSERT INTO mcp_oauth (name, client_id, token_endpoint, resource, updated_at) VALUES (${name}, ${client.clientId}, ${client.tokenEndpoint}, ${client.resource}, ${WallClock.currentTimeMillis()})
         ON CONFLICT (name) DO UPDATE SET client_id = excluded.client_id, token_endpoint = excluded.token_endpoint, resource = excluded.resource, updated_at = excluded.updated_at`.pipe(
       Effect.asVoid,
       Effect.mapError(SqlFailure.of),
@@ -547,7 +548,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
                 redirectUri: input.redirectUri,
                 clientId: input.clientId,
               })
-              const now = Date.now()
+              const now = WallClock.currentTimeMillis()
               for (const [state, waiting] of pending) if (waiting.expiresAt < now) pending.delete(state)
               pending.set(started.state, { ...started.pending, expiresAt: now + pendingMillis })
               return { name: input.name, authorizationUrl: started.authorizationUrl, state: started.state }
@@ -559,7 +560,7 @@ export const mcpPlugin = (options: McpPluginOptions = {}): Plugin<SqlClient.SqlC
             Effect.gen(function* () {
               const waiting = pending.get(input.state)
               pending.delete(input.state)
-              if (waiting === undefined || waiting.expiresAt < Date.now())
+              if (waiting === undefined || waiting.expiresAt < WallClock.currentTimeMillis())
                 return yield* new McpLoginFailed({
                   name: waiting?.name ?? 'unknown',
                   message: 'no sign-in is waiting for this browser answer: it expired after ten minutes, or was already used',

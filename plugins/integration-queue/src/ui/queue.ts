@@ -14,6 +14,7 @@ import { checksGet } from '@notrecode/project-checks/contracts'
 import { IntegrationEntry, integrationsCancel, integrationsList, integrationsMove, integrationsRetry, integrationsWatch, isCancellable } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { threadsGet } from '@notrecode/threads/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Landing queue panel (work order NN1): until now the integration queue was a set of generated commands with no
@@ -617,7 +618,7 @@ export const QueueNoDeps = QueueDef.make({
     ),
   ],
   view: (h, model) => {
-    const now = Date.now()
+    const now = WallClock.currentTimeMillis()
     const bySection = (name: ReturnType<typeof sectionOf>) => model.entries.filter(entry => sectionOf(entry) === name)
     const done = bySection('done').toSorted((left, right) => (right.settledAt ?? 0) - (left.settledAt ?? 0))
     return h.section

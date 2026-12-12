@@ -34,6 +34,7 @@ import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from '
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A whole number written as text, as `notre config set` sends one. */
 const isDigitString = Schema.is(Schema.String.check(Schema.isPattern(/^-?\d+$/u)))
@@ -574,7 +575,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
       const layers = yield* readLayers(whereOf(target, input))
       if (options.history !== undefined && !ConfigDocument.sameJson(previous, value))
         yield* options.history.append({
-          id: crypto.randomUUID(),
+          id: WallClock.randomId(),
           key: definition.info.key,
           scope,
           location: store.location(target),
@@ -894,7 +895,7 @@ export const makeConfigService = (options: ConfigServiceOptions) =>
           const location = input.locationOf(item.scope)
           if (location === undefined || item.action === 'unchanged') continue
           yield* options.history.append({
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             key: item.key,
             scope: item.scope,
             location,

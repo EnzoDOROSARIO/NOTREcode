@@ -48,7 +48,8 @@
     "./usage-purpose": "./src/usage-purpose.ts",
     "./page-commands": "./src/page-commands.ts",
     "./which": "./src/which.ts",
-    "./http-streams": "./src/http-streams.ts"
+    "./http-streams": "./src/http-streams.ts",
+    "./wall-clock": "./src/wall-clock.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",

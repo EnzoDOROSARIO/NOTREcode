@@ -19,6 +19,7 @@ import {
   type whiteboardUpdate,
 } from './contracts.ts'
 import { SceneModel } from './scene.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Boards in this plugin's own SQLite table. Ported from `@dshfiles/whiteboard` `src/store.ts` and `src/migrations.ts`
@@ -202,7 +203,7 @@ export const makeBoards = Effect.fnUntraced(function* (options: { readonly maxSc
     const now = yield* Clock.currentTimeMillis
     const drawn = yield* SceneModel.draw({ existing: input.elements ?? [], shapes: input.shapes ?? [], now }).pipe(Effect.mapError(invalidShape))
     const scene: Scene = { elements: drawn.elements, appState: {}, files: {} }
-    const id = crypto.randomUUID()
+    const id = WallClock.randomId()
     const elementCount = SceneModel.liveCount(scene.elements)
     yield* sql`INSERT INTO whiteboard_boards (id, project, thread, title, revision, scene_json, element_count, created_at, updated_at, deleted_at)
       VALUES (${id}, ${project}, ${thread}, ${input.title}, 1, ${yield* encodeBounded(scene)}, ${elementCount}, ${now}, ${now}, NULL)`

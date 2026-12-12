@@ -2,6 +2,7 @@ import { migrate } from '@notrecode/storage'
 import { Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 
@@ -58,7 +59,7 @@ const makeSqliteConfigStore = Effect.gen(function* () {
       Effect.gen(function* () {
         const key = ConfigStores.keyOf(target)
         const text = JSON.stringify(document)
-        yield* sql`INSERT INTO config_documents (target, document, updated_at) VALUES (${key}, ${text}, ${Date.now()})
+        yield* sql`INSERT INTO config_documents (target, document, updated_at) VALUES (${key}, ${text}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (target) DO UPDATE SET document = excluded.document, updated_at = excluded.updated_at`
         yield* PubSub.publish(written, target)
       }).pipe(Effect.mapError(failure(target, 'write'))),

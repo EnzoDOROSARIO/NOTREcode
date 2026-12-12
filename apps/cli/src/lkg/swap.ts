@@ -4,6 +4,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { type CliFailure, cliErrors } from '../errors.ts'
 import { compareVersions } from './install-kind.ts'
 import { capture } from './process.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre upgrade` for a released binary: the one install kind that can replace itself. Resolves the newest `cli-v*`
@@ -201,7 +202,7 @@ const writeRecord = (options: { readonly file: string; readonly record: ReleaseR
     const path = yield* Path.Path
     const encoded = yield* Schema.encodeEffect(ReleaseRecord)(options.record)
     yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
-    const temporary = `${options.file}.${Date.now().toString(36)}.tmp`
+    const temporary = `${options.file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
     yield* fs.writeFileString(temporary, `${JSON.stringify(encoded, null, 2)}\n`)
     yield* fs.rename(temporary, options.file)
   })
@@ -329,7 +330,7 @@ const swapBinary = (options: {
 
     // Staged in the target's own directory, so the rename below is atomic on one filesystem: a running `notre` keeps its
     // inode, and a failure anywhere above leaves the installed binary alone.
-    const staged = path.join(path.dirname(options.target), `.notre-${Date.now().toString(36)}.staged`)
+    const staged = path.join(path.dirname(options.target), `.notre-${WallClock.currentTimeMillis().toString(36)}.staged`)
     const attestation = yield* Effect.gen(function* () {
       yield* fs.writeFile(staged, bytes)
       yield* fs.chmod(staged, 0o755)

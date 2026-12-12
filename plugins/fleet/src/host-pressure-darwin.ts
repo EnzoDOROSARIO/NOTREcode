@@ -1,6 +1,7 @@
 import { Effect, type Option, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { runProbe } from './host-reading.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The host-pressure sample H2 places work on, measured on macOS. Placement asks two questions of the machine a workspace
@@ -351,7 +352,7 @@ export class DarwinProbes {
   static readonly live: Effect.Effect<DarwinProbeSource, never, ChildProcessSpawner.ChildProcessSpawner> = Effect.map(
     ChildProcessSpawner.ChildProcessSpawner,
     spawner => ({
-      nowMs: () => Date.now(),
+      nowMs: () => WallClock.currentTimeMillis(),
       readMemory: () =>
         Effect.gen(function* () {
           const [levelText, installedText, vmStatText] = yield* Effect.all(

@@ -1,5 +1,6 @@
 import { type Channel, type Invocation, type Participant, withInvocation } from '@notrecode/kernel'
 import type { Effect } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface LocalParticipantOptions {
   /** The installation's configured identity (`participant` in `config.json`, default `{ id: 'local', kind: 'human' }`). */
@@ -20,7 +21,7 @@ export const localInvocation = (options: LocalParticipantOptions): Invocation =>
   const base = {
     participant: options.participant,
     scope: options.project === undefined || options.project === null ? {} : { project: options.project },
-    correlationId: options.correlationId ?? `local:${crypto.randomUUID()}`,
+    correlationId: options.correlationId ?? `local:${WallClock.randomId()}`,
   }
   return options.channel === undefined ? base : { ...base, channel: options.channel }
 }

@@ -18,6 +18,7 @@ import { HostRoster } from './host-roster.ts'
 import { PlacementCapabilities } from './placement-capabilities.ts'
 import type { Snapshot } from './snapshot.ts'
 import { type WorkspaceOperationResult, WorkspaceRefusal, WorkspaceTransfer } from './workspace-transport.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export class LeaseExpired extends Schema.TaggedError<LeaseExpired>()('LeaseExpired', {
   workerId: Schema.String,
@@ -398,10 +399,10 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         cpus: session.capabilities.cpus,
         slots: session.capabilities.slots,
       },
-      Date.now(),
+      WallClock.currentTimeMillis(),
     )
-  const paused = (id: string) => roster.policy(id, Date.now()).paused
-  const weightOf = (id: string) => roster.policy(id, Date.now()).weight
+  const paused = (id: string) => roster.policy(id, WallClock.currentTimeMillis()).paused
+  const weightOf = (id: string) => roster.policy(id, WallClock.currentTimeMillis()).weight
   /** Least load for its weight first (dshfiles' Auto weight), then the heavier host, then most slots, then lowest id. */
   const byLoad = (left: WorkerInfo, right: WorkerInfo) =>
     left.outstanding / weightOf(left.id) - right.outstanding / weightOf(right.id) ||
@@ -417,7 +418,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
   const keepTokens = Effect.suspend(() => {
     const file = options.rejoinFile
     if (file === undefined) return Effect.void
-    const now = Date.now()
+    const now = WallClock.currentTimeMillis()
     for (const [sha256, token] of kept) if (token.expiresAt < now) kept.delete(sha256)
     const temporary = `${file}.tmp`
     return fs.makeDirectory(path.dirname(file), { recursive: true }).pipe(
@@ -467,7 +468,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
   /** The unexpired join tokens bound to a worker id: rejoin tokens and enrollment tokens issued for that id. */
   const boundTokens = (workerId: string) => {
-    const now = Date.now()
+    const now = WallClock.currentTimeMillis()
     // With a rejoin file every token this process issued is kept too, so `kept` alone counts each token once.
     const store: Iterable<IssuedToken> = options.rejoinFile === undefined ? tokens.values() : kept.values()
     return [...store].filter(token => token.workerId === workerId && token.expiresAt >= now).length
@@ -499,7 +500,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       Option.match(decodeRejoinTokens(text), {
         onNone: () => empty('unreadable'),
         onSome: decoded => {
-          const now = Date.now()
+          const now = WallClock.currentTimeMillis()
           for (const token of decoded.tokens) if (token.expiresAt >= now) kept.set(token.sha256, { workerId: token.workerId, expiresAt: token.expiresAt })
           return Effect.void
         },
@@ -551,7 +552,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
       const inherited = fromMemory === undefined ? yield* keptToken(message.token) : undefined
       const issued = fromMemory ?? inherited?.issued
       const existing = sessions.get(message.workerId)
-      const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, heartbeatMs: options.heartbeatMs, now: Date.now() })
+      const reason = enrollmentRefusal({ issued, existing, workerId: message.workerId, heartbeatMs: options.heartbeatMs, now: WallClock.currentTimeMillis() })
       if (reason !== undefined) return yield* deny(connection, message.workerId, reason)
       // The version is settled before the token is spent: a worker whose first Hello named an incompatible version still
       // presents the same enrollment after it is upgraded, instead of needing a fresh token.
@@ -570,7 +571,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         covered: new Set(),
         epoch: ++sessionEpoch,
         runs: [],
-        lastHeardAt: Date.now(),
+        lastHeardAt: WallClock.currentTimeMillis(),
         reading: message.reading,
         status: 'live',
         draining: false,
@@ -587,7 +588,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
        * process, in the rejoin file a coordinator keeps its tokens in.
        */
       const rejoinToken = Effect.gen(function* () {
-        const now = Date.now()
+        const now = WallClock.currentTimeMillis()
         for (const [token, issuedToken] of tokens) if (issuedToken.expiresAt < now) tokens.delete(token)
         const token = toHex(yield* random.randomBytes(24))
         tokens.set(token, { expiresAt: now + rejoinTokenTtlMs, workerId: session.id })
@@ -633,7 +634,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
         return enroll(connection, message)
       }
       if (session.status === 'lost') return stop
-      session.lastHeardAt = Date.now()
+      session.lastHeardAt = WallClock.currentTimeMillis()
       if (message._tag === 'Heartbeat' || message._tag === 'Hello') {
         // A heartbeat repeats the last reading its own slower probe took; an absent one says nothing new, never zero.
         if (message.reading !== undefined) session.reading = message.reading
@@ -721,7 +722,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
 
   const watchLease = (session: WorkerSession) =>
     Effect.suspend(() => {
-      const silentForMs = Date.now() - session.lastHeardAt
+      const silentForMs = WallClock.currentTimeMillis() - session.lastHeardAt
       if (silentForMs <= options.leaseTtlMs) return Effect.void
       return Effect.andThen(
         markLost(session, `lease expired after ${silentForMs} ms of silence`),
@@ -1168,7 +1169,7 @@ export const makeCoordinator = Effect.fn('fleet coordinator start')(function* (o
     issueEnrollmentToken: (ttlMs: number, issue: { readonly workerId?: string | undefined } = {}) =>
       Effect.gen(function* () {
         const bytes = yield* random.randomBytes(24)
-        const now = Date.now()
+        const now = WallClock.currentTimeMillis()
         for (const [token, issued] of tokens) if (issued.expiresAt < now) tokens.delete(token)
         const token = toHex(bytes)
         tokens.set(token, { expiresAt: now + ttlMs, workerId: issue.workerId })

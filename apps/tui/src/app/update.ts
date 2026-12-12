@@ -48,6 +48,7 @@ import { TranscriptViewport } from './transcript-viewport.ts'
 import { darkTheme } from './theme.ts'
 import { emptyLive, Timeline } from './timeline.ts'
 import { TuiDialogs } from './ui-control.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface Next {
   readonly model: Model
@@ -981,7 +982,7 @@ const answerDialog = (model: Model, overlay: Extract<Overlay, { readonly _tag: '
   if (under === null || under._tag !== 'Inbox' || choice !== 'confirm') return stay(answered)
   const item = model.inboxItems[under.index]
   if (item === undefined) return stay(answered)
-  const now = Date.now()
+  const now = WallClock.currentTimeMillis()
   const [action] = InboxActions.confirmed(item, now)
   const call = action === undefined ? undefined : InboxActions.callConfirmed(item, action.id, now)
   return call === undefined ? stay({ ...answered, notice: 'that action is no longer offered' }) : run(answered, { _tag: 'DecideInbox', ...call })
@@ -1049,12 +1050,12 @@ const updateOverlay = (model: Model, overlay: Exclude<Overlay, { _tag: 'None' }>
       if (item === undefined) return stay(model)
       if (item.notification?.kind === 'web.access-request' && key.id === 'char' && (key.text === 'a' || key.text === 'd')) {
         const action = key.text === 'a' ? 'approve' : 'deny'
-        const call = InboxActions.call(item, action, Date.now())
+        const call = InboxActions.call(item, action, WallClock.currentTimeMillis())
         return call === undefined ? stay(model) : run(model, { _tag: 'DecideInbox', ...call })
       }
       // A confirmed action asks its own question: the press opens the action's dialog, and answering it is what runs it.
       if (key.id === 'char' && key.text === 'u') {
-        const [action] = InboxActions.confirmed(item, Date.now())
+        const [action] = InboxActions.confirmed(item, WallClock.currentTimeMillis())
         const confirmation = action?.confirmation
         if (confirmation === undefined) return stay(model)
         return stay({ ...model, overlay: { _tag: 'Dialog', dialog: confirmationDialog(item, confirmation), focus: 0 }, dialogUnder: overlay })

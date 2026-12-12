@@ -43,6 +43,7 @@ import { type CompositionDocument, emptyComposition, parseComposition } from './
 import { type CompositionLayer, CompositionRules, type CompositionSource, type ResolvedComposition } from './resolve.ts'
 import { makeProposalStore, makeVersionStore, migrations } from './store.ts'
 import { compositionsPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface CompositionsPluginOptions<R = never> {
   /** The installation directory: `<home>/compositions/*.{json,yaml,yml}` are installation layers. */
@@ -663,7 +664,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
               const checked = yield* check(kernel, current.document, next)
               if (checked.diff.length === 0) return yield* failure('the proposal changes nothing', 'compositions.resolve shows the active composition.')
               const proposal: Proposal = {
-                id: crypto.randomUUID().slice(0, 8),
+                id: WallClock.randomId().slice(0, 8),
                 status: 'pending',
                 reason: input.reason,
                 author: yield* callerLabel,

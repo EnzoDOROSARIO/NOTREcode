@@ -45,6 +45,7 @@ import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails
@@ -424,7 +425,7 @@ export const makePacks = <V extends PackView>(deps: PackDeps<V>) => {
         Effect.gen(function* () {
           const parsed = yield* deps.parse({ source, path: subpath })
           // Each fetch gets its own directory, created here: git and npm run inside it, so it has to exist first.
-          const stage = path.join(options.stage, `fetch-${Math.random().toString(36).slice(2)}`)
+          const stage = path.join(options.stage, `fetch-${WallClock.randomFloat().toString(36).slice(2)}`)
           yield* fs.makeDirectory(stage, { recursive: true })
           const fetched = yield* Sources.fetchSource({ source: parsed, stage })
           return { root: fetched.root, describe: Sources.describeSource(parsed) }

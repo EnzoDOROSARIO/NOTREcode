@@ -51,6 +51,7 @@ import { defaultOperationRights, Policy, type Snapshot, type ThreadFacts } from 
 import { makeShareUntil, ShareUntil } from './share-until.ts'
 import { makeStore } from './store.ts'
 import { requestsContributions, requestsExposures } from './requests.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface MembersPluginOptions extends MembersOptions {
   /** Operation id → the right it needs on its thread; replaces the default table (`defaultOperationRights`). */
@@ -863,7 +864,7 @@ export const makeMembersPlugin = (options: MembersPluginOptions = {}) =>
                 const at = yield* now
                 const code = newCode()
                 const invitation = {
-                  id: crypto.randomUUID(),
+                  id: WallClock.randomId(),
                   org: org.id,
                   role: input.role,
                   project: input.project ?? null,

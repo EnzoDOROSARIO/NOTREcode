@@ -1,5 +1,6 @@
 import { Clock, Effect, HashMap, Option, Ref } from 'effect'
 import { daemonEnvironment } from './environment.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** What a terminal reported about itself when it opened a session: shown by `server.info`, never used to authenticate. */
 interface SessionClient {
@@ -81,7 +82,7 @@ export const makeSessionRegistry = Effect.gen(function* () {
   const open: SessionRegistryShape['open'] = options =>
     Effect.gen(function* () {
       const openedAt = yield* Clock.currentTimeMillis
-      const session: Session = { sessionId: crypto.randomUUID(), ...options, openedAt }
+      const session: Session = { sessionId: WallClock.randomId(), ...options, openedAt }
       yield* Ref.update(state, current => {
         const firstForProject = HashMap.every(current.sessions, live => live.session.project !== options.project)
         return {

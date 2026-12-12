@@ -29,6 +29,7 @@ import {
   type VerificationResult,
 } from './contracts.ts'
 import { makeStore, type ReceiptRow } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface TaskCollabOptions {
   /** A contributor's claim length when tasks.claim names none. Default 120 minutes. */
@@ -126,7 +127,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
         Effect.gen(function* () {
           const signer = (yield* signingIdentity).did
           const row = yield* sign({
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             task: input.task,
             kind: input.kind,
             subject: input.subject,
@@ -272,7 +273,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
               message: `${participant.id} holds no claim on b:${task.id}`,
               hint: `Claim it first: tasks.claim { task: "${task.id}" }.`,
             })
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const signed = yield* receipt({ task: task.id, kind: 'contribution', subject: id, participant, text: input.summary, at: now })
           const contribution: Contribution = {
             id,
@@ -405,7 +406,7 @@ export const taskCollabPlugin = (options: TaskCollabOptions = {}) =>
             Effect.onExit(exit => (exit._tag === 'Failure' ? Effect.ignore(store.setState({ id: task.id, from: 'verifying', to: 'open' })) : Effect.void)),
           )
           const at = yield* Clock.currentTimeMillis
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const attempt = (yield* store.verifications(task.id)).length + 1
           const signed = yield* receipt({
             task: task.id,

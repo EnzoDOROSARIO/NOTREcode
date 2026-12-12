@@ -44,6 +44,7 @@ import { exposures } from './exposures.ts'
 import { SwarmPlan } from './plan.ts'
 import { joinRunIdOf, SwarmRun } from './run-kind.ts'
 import { makeStore, migrations, type AcceptanceRecord, type LandingRecord } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The bytes a digest hashes: UTF-8 text, so the encoding is the same on every runtime. */
 const encoder = new TextEncoder()
@@ -279,7 +280,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             })),
             join: packet.join === undefined ? null : { prompt: packet.join.prompt, own: [...(packet.join.own ?? [])] },
           }
-          const startInput: MutableRunStart = { kind: SwarmRun.kind, input: runInput, runId: crypto.randomUUID() }
+          const startInput: MutableRunStart = { kind: SwarmRun.kind, input: runInput, runId: WallClock.randomId() }
           if (input.threadId !== undefined) startInput.threadId = input.threadId
           const run = yield* kernel.invoke(runsStart, startInput).pipe(
             Effect.mapError(

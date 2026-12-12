@@ -7,6 +7,7 @@ import * as Y from 'yjs'
 import { describeError } from '../errors.ts'
 import { cursorIntervalMillis, foldCursors, type Caret, type CursorState } from './composer-cursors.ts'
 import type { DraftField } from './composer-field.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One shared draft bound to a text field: a Yjs document fed by `drafts.watch` and fed back with `drafts.update`. This
@@ -143,7 +144,7 @@ export const bindDraft = (options: {
       // older text it carries would be drawn back over that keystroke.
       if (field.value !== shown) {
         report(field.value)
-        if (field.value.trim() !== '') remoteEdit(Date.now())
+        if (field.value.trim() !== '') remoteEdit(WallClock.currentTimeMillis())
       }
       renderCarets()
     }
@@ -183,7 +184,7 @@ export const bindDraft = (options: {
     /** Draws every caret against the local document: the anchors are Yjs positions, so they move with the text. */
     const renderCarets = () => {
       if (cursors === undefined) return
-      folded = foldCursors(folded, undefined, Date.now())
+      folded = foldCursors(folded, undefined, WallClock.currentTimeMillis())
       cursors.render(
         Object.values(folded).map(entry => {
           const head = entry.head === null ? undefined : decodeAnchor(entry.head)
@@ -198,7 +199,7 @@ export const bindDraft = (options: {
      */
     const sendCursor = () => {
       if (stopped || cursors === undefined) return
-      lastSentAt = Date.now()
+      lastSentAt = WallClock.currentTimeMillis()
       const anchor = focused ? encodeAnchor(field.selectionStart) : null
       const head = focused ? encodeAnchor(field.selectionEnd) : null
       // A caret is decoration: a failed announcement is dropped, and the next keystroke sends a fresh one.
@@ -207,7 +208,7 @@ export const bindDraft = (options: {
     const announce = () => {
       if (cursors === undefined || announcementPending) return
       announcementPending = true
-      const wait = Math.max(0, cursorIntervalMillis - (Date.now() - lastSentAt))
+      const wait = Math.max(0, cursorIntervalMillis - (WallClock.currentTimeMillis() - lastSentAt))
       Effect.runFork(
         Effect.sleep(wait).pipe(
           Effect.andThen(
@@ -387,7 +388,7 @@ export const bindDraft = (options: {
               field.readOnly = true
               return emit({ _tag: 'Removed' })
             case 'Cursor':
-              folded = foldCursors(folded, event, Date.now())
+              folded = foldCursors(folded, event, WallClock.currentTimeMillis())
               heardCaret(event.participant.id)
               return renderCarets()
           }

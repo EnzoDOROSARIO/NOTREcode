@@ -26,6 +26,7 @@ import {
 import { type DiscoveryOptions, resolveDiscoverySettings } from './settings.ts'
 import { makeDiscoveryStore, migrateDiscovery } from './store.ts'
 import { verifySignedEntry, verifySignedRevocation } from './verify.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 
@@ -180,7 +181,7 @@ export const makeDiscoveryPlugin = (options: DiscoveryOptions = {}) =>
             })
           const ttlSeconds = Math.max(1, Math.min(input.ttlSeconds ?? settings.ttlSeconds, settings.maxTtlSeconds))
           const entry = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             kind: input.kind,
             name: input.name,
             description: input.description ?? '',

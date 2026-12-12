@@ -69,6 +69,7 @@ import { revocationWatch } from './revoke.ts'
 import { Roster, readRepoKey, repoRefKey } from './roster.ts'
 import { makeTeamStore, migrateTeam, type TeamGrantRow, type TeamRow } from './store.ts'
 import { Visibility } from './visibility.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const defaultInviteTtlMs = 7 * 24 * 60 * 60 * 1_000
 
@@ -283,7 +284,7 @@ export const teamPlugin = definePlugin({
               )
             const at = yield* now
             const roster: TeamRoster = {
-              team: ResourceIds.of({ owner: local.identity.did, kind: 'team', id: crypto.randomUUID() }),
+              team: ResourceIds.of({ owner: local.identity.did, kind: 'team', id: WallClock.randomId() }),
               name: input.name ?? repoKey.slice(repoKey.lastIndexOf('/') + 1),
               repoKey,
               repos: [repoKey],
@@ -1000,7 +1001,7 @@ export const teamPlugin = definePlugin({
           return yield* decodeAnswer(TeamComment, teamComment.id)(answer)
         }
         const who = yield* caller()
-        const stored = { id: crypto.randomUUID(), thread: target.resource, author: who.participant, text: input.text, at: yield* now }
+        const stored = { id: WallClock.randomId(), thread: target.resource, author: who.participant, text: input.text, at: yield* now }
         yield* store.putComment(stored)
         return stored
       })

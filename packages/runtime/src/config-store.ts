@@ -1,5 +1,6 @@
 import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
 import { ConfigStoreFailure } from './schemas.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export type JsonObject = { readonly [key: string]: Schema.Json }
 
@@ -241,7 +242,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         Effect.gen(function* () {
           const file = location(target)
           yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-          const temporary = `${file}.${crypto.randomUUID()}.tmp`
+          const temporary = `${file}.${WallClock.randomId()}.tmp`
           yield* fs.writeFileString(temporary, encode(document))
           yield* fs.rename(temporary, file)
           yield* PubSub.publish(written, target)

@@ -17,6 +17,7 @@ import {
   maxDrafts,
 } from './contracts.ts'
 import type { DraftOwner, DraftStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** One change a watcher of `owner` receives. */
 export interface DraftChange {
@@ -103,7 +104,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     )
     const drafts = yield* store.list(owner)
     // A key names the draft it made: the same key again is the same request, answered without a second draft.
-    const id = request.idempotencyKey === undefined ? crypto.randomUUID() : `${owner.participant}:${request.idempotencyKey}`
+    const id = request.idempotencyKey === undefined ? WallClock.randomId() : `${owner.participant}:${request.idempotencyKey}`
     if (drafts.some(draft => draft.id === id)) return yield* answer(owner)
     if (drafts.length >= maxDrafts)
       return yield* new AnnotationLimit({
@@ -192,7 +193,7 @@ export const makeDrafts = (input: { readonly store: DraftStore; readonly changes
     for (const quote of quotes)
       yield* store.insert({
         ...owner,
-        id: crypto.randomUUID(),
+        id: WallClock.randomId(),
         text: quote.text,
         comment: quote.comment,
         messageId: quote.messageId,

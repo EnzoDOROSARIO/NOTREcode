@@ -4,6 +4,7 @@ import { SqlClient } from 'effect/sql'
 import { MembersFailure, ShareRequestKind, requestMinutes, type ShareRequest, type ThreadGrant } from './contracts.ts'
 import type { Snapshot, ThreadSetting } from './policy.ts'
 import type { MembersStore } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The time-boxed side of sharing: when a share stops standing, and the requests that ask a thread's managers for one.
@@ -229,7 +230,7 @@ export const makeShareUntil = (options: ShareUntilOptions) =>
         run(
           'store the request',
           sql`INSERT INTO members_share_requests (id, thread, kind, minutes, note, created_by, created_at, status)
-            VALUES (${`mr_${crypto.randomUUID()}`}, ${input.thread}, ${input.kind}, ${ShareUntil.minutes(input.minutes)}, ${input.note ?? null},
+            VALUES (${`mr_${WallClock.randomId()}`}, ${input.thread}, ${input.kind}, ${ShareUntil.minutes(input.minutes)}, ${input.note ?? null},
               ${input.by}, ${input.at}, 'pending')
             RETURNING ${sql.literal(requestColumns)}`.pipe(
             Effect.flatMap(rowsOf(RequestRow)),

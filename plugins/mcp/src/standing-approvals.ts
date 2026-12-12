@@ -4,6 +4,7 @@ import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ToolCatalog } from './catalog.ts'
 import { McpStorageFailure, type StandingApproval } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Every SQL failure of this plugin's stores: the driver's message, then the one thing a person can check. */
 export class SqlFailure {
@@ -68,7 +69,7 @@ export const makeStandingApprovals = (sql: SqlClient.SqlClient) => ({
   grant: (input: { readonly client: string; readonly operations: string; readonly by: string }) =>
     Effect.gen(function* () {
       yield* sql`INSERT INTO mcp_standing_approvals (id, client, operations, granted_by, granted_at)
-          VALUES (${`sa_${crypto.randomUUID()}`}, ${input.client}, ${input.operations}, ${input.by}, ${Date.now()})
+          VALUES (${`sa_${WallClock.randomId()}`}, ${input.client}, ${input.operations}, ${input.by}, ${WallClock.currentTimeMillis()})
           ON CONFLICT (client, operations) DO UPDATE SET granted_by = excluded.granted_by, granted_at = excluded.granted_at`
       const rows = yield* sql<ApprovalRow>`SELECT id, client, operations, granted_by, granted_at FROM mcp_standing_approvals
           WHERE client = ${input.client} AND operations = ${input.operations}`

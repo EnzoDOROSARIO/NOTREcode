@@ -31,6 +31,7 @@ import {
   threadsHandoff,
 } from './contracts.ts'
 import { handoffExposures } from './exposures.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface HandoffOptions {
   /** Default byte budget of a brief. Default 16000. */
@@ -340,7 +341,7 @@ export const handoffPlugin = (options: HandoffOptions = {}) =>
           const to: AgentRef = { agent: input.to.agent ?? null, model: input.to.model ?? null }
           const at = yield* Clock.currentTimeMillis
           const throughSeq = messages.at(-1)?.seq ?? 0
-          const id = crypto.randomUUID()
+          const id = WallClock.randomId()
           const marker = {
             _tag: 'Extension' as const,
             kind: 'handoff',

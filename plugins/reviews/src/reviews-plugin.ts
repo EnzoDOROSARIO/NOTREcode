@@ -45,6 +45,7 @@ import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
 import { diffStatChip, pendingReviewsPanel, reviewPanel } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
 type ReviewFilterFields = { -readonly [Key in keyof ReviewListFilter]: ReviewListFilter[Key] }
@@ -510,7 +511,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
           const now = yield* Clock.currentTimeMillis
           const side = input.side ?? 'new'
           const added: ReviewComment = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             file: input.file,
             line: input.line,
             side,
@@ -559,7 +560,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
               hint: 'Each quote must be copied exactly from the file it cites. Read the file with fs_read, fix or drop those comments, then call reviews_submit again.',
             })
           const comments: ReadonlyArray<ReviewComment> = cited.map(entry => ({
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             file: entry.file,
             line: entry.line,
             side: 'new',

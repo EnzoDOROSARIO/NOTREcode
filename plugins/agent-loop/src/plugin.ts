@@ -85,6 +85,7 @@ import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
 import { WebUi } from './web-views.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
 const planApprovedPreface = 'The plan below is approved. Switch to building: implement it now, step by step, and verify it.'
@@ -261,7 +262,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const detail = yield* kernel.invoke(runsGet, { runId: run.runId })
               const output = yield* decodeTurnOutput(detail.output)
               if (yield* hasPending({ threadId, seenThrough: output.seenThrough, selfId: agent.participantId })) {
-                const next = crypto.randomUUID()
+                const next = WallClock.randomId()
                 active.set(threadId, next)
                 return Option.some(next)
               }
@@ -466,7 +467,7 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
               const since = yield* lastOwnSeq(thread.id, agent)
               if (!(yield* hasPending({ threadId: thread.id, seenThrough: since, selfId: agent.participantId })))
                 return yield* new NothingToRun({ thread: thread.id, hint: 'Post a message with messages.send (or agent.steer), then call agent.run.' })
-              const runId = input.runId ?? crypto.randomUUID()
+              const runId = input.runId ?? WallClock.randomId()
               active.set(thread.id, runId)
               return { _tag: 'Claimed' as const, runId, posted }
             }),

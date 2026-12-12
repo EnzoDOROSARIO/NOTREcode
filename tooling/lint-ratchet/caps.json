@@ -8,6 +8,7 @@
   "effect-antislop(no-domain-effect-run)": 3,
   "effect-antislop(prefer-effect-array-helpers)": 3772,
   "effect-antislop(use-named-combinators)": 197,
+  "eslint(no-restricted-properties)": 235,
   "notrecode(dispatch-unions-exhaustively)": 150,
   "notrecode(no-effect-gen-arrow)": 891,
   "notrecode(no-inline-schema-decode)": 69,

@@ -8,6 +8,7 @@ import { buildKey, builtAtOf } from './build-id.ts'
 import { daemonEnvironment, envKey } from './environment.ts'
 import { ServerInfo } from './server-plugin.ts'
 import { type ServerFile, type SlotPaths, claimStartLock, decodeServerFile, discardSlot, homeKey, listSlots, slotPaths, slotReadiness } from './slot.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The terminal's half of the shared server (plans/03-harness.md "Shared kernel for terminal sessions", §2.9, §2.10): find
@@ -171,7 +172,7 @@ const awaitServing = (options: { readonly home: string; readonly directory: stri
         if (probed._tag === 'ready') return { self, token: probed.token }
         if (probed._tag === 'failed') return { self, token: undefined }
       }
-      if (Date.now() >= options.deadline) return undefined
+      if (WallClock.currentTimeMillis() >= options.deadline) return undefined
       yield* Effect.sleep(Duration.millis(50))
     }
   })
@@ -180,9 +181,9 @@ const awaitServing = (options: { readonly home: string; readonly directory: stri
 const waitForServerFile = (paths: SlotPaths, deadline: number) =>
   Effect.gen(function* () {
     while (true) {
-      const readiness = yield* slotReadiness({ paths, now: Date.now() })
+      const readiness = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
       if (readiness === 'ready') return true
-      if (readiness === 'failed' || Date.now() >= deadline) return false
+      if (readiness === 'failed' || WallClock.currentTimeMillis() >= deadline) return false
       yield* Effect.sleep(Duration.millis(50))
     }
   })
@@ -334,13 +335,13 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
 
         // A daemon of this exact build: the only one a terminal may attach to (§2.9).
         for (const candidate of mine) {
-          const readiness = yield* slotReadiness({ paths: candidate.paths, now: Date.now() })
+          const readiness = yield* slotReadiness({ paths: candidate.paths, now: WallClock.currentTimeMillis() })
           if (readiness === 'failed') {
             // No server.json and no live starter: nothing serves this slot, and a start will claim it again.
             yield* discardSlot(candidate.paths)
             continue
           }
-          if (readiness === 'starting' && !(yield* waitForServerFile(candidate.paths, Date.now() + 15_000))) continue
+          if (readiness === 'starting' && !(yield* waitForServerFile(candidate.paths, WallClock.currentTimeMillis() + 15_000))) continue
           const probed = yield* probe(candidate)
           if (probed._tag === 'ready')
             return Option.some(attached({ server: candidate.server, paths: candidate.paths, token: probed.token, project: project.value, reconnect }))
@@ -402,15 +403,15 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
         }
 
         // Start on demand, once, under `start.lock`: the loser waits for `server.json` instead of spawning a second daemon.
-        const starting = yield* slotReadiness({ paths, now: Date.now() })
+        const starting = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
         if (starting === 'starting' || starting === 'ready') {
-          if (!(yield* waitForServerFile(paths, Date.now() + 15_000)))
+          if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
             return yield* Effect.andThen(
               warn('the shared server did not finish starting', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
               Effect.succeed(Option.none<SharedServerAttached>()),
             )
         } else {
-          const claim = yield* claimStartLock({ paths, pid: host.pid, now: Date.now() })
+          const claim = yield* claimStartLock({ paths, pid: host.pid, now: WallClock.currentTimeMillis() })
           if (claim === 'owned') {
             const started = yield* Effect.exit(spawnDaemon({ paths, home, env, daemonEnv: options.daemonEnv }))
             if (started._tag === 'Failure')
@@ -419,13 +420,13 @@ export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option
                 Effect.succeed(Option.none<SharedServerAttached>()),
               )
           }
-          if (!(yield* waitForServerFile(paths, Date.now() + 15_000)))
+          if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
             return yield* Effect.andThen(
               warn('the shared server did not come up', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
               Effect.succeed(Option.none<SharedServerAttached>()),
             )
         }
-        const serving = yield* awaitServing({ home, directory: paths.directory, deadline: Date.now() + 15_000 })
+        const serving = yield* awaitServing({ home, directory: paths.directory, deadline: WallClock.currentTimeMillis() + 15_000 })
         if (serving === undefined)
           return yield* Effect.andThen(
             warn('the shared server wrote no server.json', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),

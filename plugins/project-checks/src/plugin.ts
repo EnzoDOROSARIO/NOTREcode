@@ -44,6 +44,7 @@ import { defaultTimeoutMs, runCheck } from './runner.ts'
 import { select } from './test-select.ts'
 import { makeRunStore, migrations } from './store.ts'
 import { checksCard, checksResultsCard } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const resultLine =
   '  {status|map:passed=✓,failed=✗,timed-out=⏱,error=!} {label}[[ (exit {exitCode|unless:0})]] {durationMs}ms[[ · tests {tests.tests.passed}/{tests.tests.total} passed]]'
@@ -292,7 +293,7 @@ export const projectChecksPlugin = (options: ProjectChecksOptions = {}) =>
             )
           })
           const receipt: CheckRun = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             threadId,
             root,
             revision,

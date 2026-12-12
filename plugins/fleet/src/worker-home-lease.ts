@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * One worker home is served by one process at a time. A home is not inert: `notre worker join` writes `worker.pid` in it
@@ -161,7 +162,7 @@ export class WorkerHomeLease {
     const home = input.home
     const directory = leaseDirectory(path, home)
     const file = ownerFile(path, home)
-    const nonce = crypto.randomUUID()
+    const nonce = WallClock.randomId()
     const owner: LeaseOwner = { version: 1, nonce, pid: host.pid, role: input.role, acquiredAt: new Date().toISOString() }
     const temporary = path.join(directory, `${ownerFileName}.tmp-${nonce}`)
     const action = input.role === 'join' ? 'notre worker join' : 'notre worker cache clear'

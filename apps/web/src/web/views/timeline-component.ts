@@ -30,6 +30,7 @@ import type { Embed } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
 import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
 import { Quotes } from '@notrecode/threads/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -1234,7 +1235,7 @@ export const Timeline = TimelineDef.make({
   init: $ =>
     $.set({
       facts: timelineChannels.of($.props.panel).current(),
-      now: Date.now(),
+      now: WallClock.currentTimeMillis(),
       copied: '',
       menu: '',
       registry: pageRegistry.version(),

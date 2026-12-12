@@ -11,6 +11,7 @@ import { offlineModelFlag } from '@notrecode/capability-builtins/builtins'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
 import { webViteConfig } from './vite-config.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const packageDirectory = `${import.meta.dirname}/..`
 
@@ -227,7 +228,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const path = yield* Path.Path
   const root = path.resolve(packageDirectory)
   const home = path.resolve(options.home)
-  const token = options.token ?? `dev-${crypto.randomUUID()}`
+  const token = options.token ?? `dev-${WallClock.randomId()}`
   const project = options.project === undefined ? null : path.resolve(options.project)
 
   yield* fs.makeDirectory(home, { recursive: true })
@@ -294,7 +295,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   ])
   if (safe) environment.set('NOTRECODE_SAFE', '1')
   if (secondToken !== undefined) environment.set('NOTRECODE_SECRET_WEB_SECOND_TOKEN', secondToken)
-  if (owner) environment.set(`NOTRECODE_SECRET_${OwnerTokens.alias}`, `owner-${crypto.randomUUID()}`)
+  if (owner) environment.set(`NOTRECODE_SECRET_${OwnerTokens.alias}`, `owner-${WallClock.randomId()}`)
   if (options.profile !== undefined) environment.set('NOTRECODE_PROFILE', options.profile)
   const devEnvironment = ConfigProvider.layerAdd(ConfigProvider.fromEnvRecord(Object.fromEntries(environment)), { asPrimary: true })
   const scripted = yield* loadScriptedTurns

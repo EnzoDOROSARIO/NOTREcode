@@ -18,6 +18,7 @@ import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
 import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface, type ToolsListInput } from './contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpServeOptions {
   readonly kernel: KernelShape
@@ -73,7 +74,7 @@ const invocationOf = (options: McpServeOptions) =>
     const context = yield* McpSchema.McpRequestContext
     const headers = yield* CallerHeaders
     const token = bearer(headers?.['authorization'])
-    const correlationId = `mcp:${crypto.randomUUID()}`
+    const correlationId = `mcp:${WallClock.randomId()}`
     if (token === undefined)
       return {
         invocation: { participant: callerOf(options, context.clientInfo), scope: options.scope ?? {}, correlationId },

@@ -3,6 +3,7 @@ import { LkgData } from './data.ts'
 import { type Captured, capture, shellQuote } from './process.ts'
 import { untilReadyLine } from './ready-line.ts'
 import type { GateCheck, MigrationRef } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 interface GateInput {
   /** The candidate's dist directory (bundle, chunks, maybe the Bun binary). */
@@ -91,7 +92,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
     path.join(serveHome, 'config.json'),
     JSON.stringify({ server: { host: '127.0.0.1', tokens: [{ token: 'secret:LKG_GATE', participant: { id: 'lkg-gate', kind: 'human' } }] } }),
   )
-  const gateToken = crypto.randomUUID()
+  const gateToken = WallClock.randomId()
   const database = yield* prepareDataHome({ input, home: dataHome })
   const data = yield* LkgData.readMigrations(database)
 

@@ -66,6 +66,7 @@ import { PlanRules } from './rules.ts'
 import type { PlanRunInput as PlanRunInputShape } from './contracts.ts'
 import { planRun } from './run-kind.ts'
 import { makeStore, migrations } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A plan's settings (`plugins.builtin.plans.config`): what a step gets when it names no loop of its own. */
 export const PlansOptions = Schema.Struct({
@@ -309,8 +310,8 @@ export const plansPlugin = (options: PlansOptions = {}) =>
           if (draft === undefined) return yield* refused('plans.start needs a plan', 'Pass `plan`, or `stepsFrom: "todos"` to promote the todos.')
           const definition = yield* validated(draft)
           const at = yield* Clock.currentTimeMillis
-          const id = crypto.randomUUID()
-          const runId = crypto.randomUUID()
+          const id = WallClock.randomId()
+          const runId = WallClock.randomId()
           const runInput = yield* toJson({ planId: id, threadId, definition, runId } satisfies PlanRunInputShape).pipe(
             Effect.mapError(() =>
               refused(

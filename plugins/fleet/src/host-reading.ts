@@ -3,6 +3,7 @@ import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { ChildProcess } from 'effect/process'
 import { DarwinProbes } from './host-pressure-darwin.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * What a worker reports about the machine it runs on: the free bytes on the volume its runs land on and the memory it
@@ -125,7 +126,7 @@ export const HostReadings = {
   live: (homeDirectory: string): Effect.Effect<Option.Option<HostReading>, never, FileSystem.FileSystem | ChildProcessSpawner.ChildProcessSpawner> =>
     Effect.gen(function* () {
       const host = yield* Host
-      const sampledAtMs = Date.now()
+      const sampledAtMs = WallClock.currentTimeMillis()
       if (host.platform === 'linux') {
         const fs = yield* FileSystem.FileSystem
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner

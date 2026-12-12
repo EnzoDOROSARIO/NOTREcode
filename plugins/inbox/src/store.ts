@@ -18,6 +18,7 @@ import {
 import { CenterModel, Notice } from './center/model.ts'
 import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
 import { NotificationResolution } from '@notrecode/runtime-contracts/notifications'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export const migrations: ReadonlyArray<Migration> = [
   {
@@ -393,7 +394,7 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient }) => {
       const changed = reopening || prior?.detail !== fingerprint.detail
       const notice = yield* Schema.encodeEffect(NoticeJson)(CenterModel.noticeOf(event))
       const kind = CenterModel.attentionFor(event.severity)
-      const id = prior?.id ?? crypto.randomUUID()
+      const id = prior?.id ?? WallClock.randomId()
       const archived = material || reopening ? null : (prior?.archived_at ?? null)
       const resetSnooze = material && prior?.snooze?._tag === 'UntilChange'
       const status = material || reopening ? 'unread' : (prior?.status ?? 'unread')

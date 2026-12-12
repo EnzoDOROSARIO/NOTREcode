@@ -2,6 +2,7 @@ import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } 
 import { Schema } from 'effect'
 import { IntegrationStatus, isCancellable } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Landing queue screen (work order NN1, the TUI half of the Landing queue panel): what `integrations.list` holds,
@@ -89,7 +90,7 @@ const detailOf = (entry: QueueEntry, now: number): string => {
 }
 
 /** One row per entry, in queue order, under the target it lands on: Tab moves between the targets. */
-const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: Date.now() }): ReadonlyArray<ScreenRow> => {
+const rows = (output: Schema.Json, _also?: Schema.Json, context: ScreenRowsContext = { now: WallClock.currentTimeMillis() }): ReadonlyArray<ScreenRow> => {
   const entries = ScreenSpecs.decode(Schema.Array(QueueEntry), output)
   const now = context.now
   return entries.map(entry => ({

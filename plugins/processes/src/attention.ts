@@ -4,6 +4,7 @@ import { scanOsc } from '@notrecode/inbox/osc'
 import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Cause, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { logWindow } from './protocol.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * Who a process's terminal notifications go to and how far its log was read for them. The supervisor writes logs and
@@ -67,7 +68,7 @@ export const makeAttention = (options: { readonly home: string }) =>
     const write = (state: State) =>
       Effect.gen(function* () {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-        const temporary = `${file}.${crypto.randomUUID()}.tmp`
+        const temporary = `${file}.${WallClock.randomId()}.tmp`
         yield* fs.writeFileString(temporary, yield* encodeState(state))
         yield* fs.rename(temporary, file)
       }).pipe(Effect.catchCause(cause => Effect.logWarning('processes: could not save the notification cursor; a notification may repeat', { cause })))

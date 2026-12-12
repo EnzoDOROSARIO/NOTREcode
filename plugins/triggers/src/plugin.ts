@@ -45,6 +45,7 @@ import { type Json, Template } from './template.ts'
 import { remindCommand, triggersSettingsSection } from './ui-metadata.ts'
 import { expandWake } from './wake.ts'
 import { macLayer, verifyDelivery, WebhookConfig } from './webhook.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface TriggersOptions {
   /** Trigger hops one outside event may cause before a fire is refused as a loop. Default 3. */
@@ -270,7 +271,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* validateRest(input)
           const invocation = yield* CurrentInvocation
           const at = yield* Clock.currentTimeMillis
-          const id = input.id ?? `trg_${crypto.randomUUID().slice(0, 8)}`
+          const id = input.id ?? `trg_${WallClock.randomId().slice(0, 8)}`
           const existing = yield* store.get(id)
           const base: Trigger = {
             id,
@@ -376,7 +377,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
         Effect.gen(function* () {
           const at = yield* Clock.currentTimeMillis
           const fire: Fire = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             triggerId: trigger.id,
             triggerName: trigger.name,
             at,
@@ -546,7 +547,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           )
           if (verdict._tag === 'Rejected') {
             const fire: Fire = {
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               triggerId: trigger.id,
               triggerName: trigger.name,
               at: now,

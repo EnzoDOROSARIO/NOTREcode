@@ -18,6 +18,7 @@ import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Schema, Stream } from 'effect'
 import { QuestionNames, QuestionState } from '../question-board.ts'
 import { QuestionBoard as QuestionBoardSchema, type QuestionRow, questionsAnswer, questionsBoard } from '../question-contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Questions panel (`docs/research/thread-questions-2026-12-08.md` §8.3): the owner's "everything asked and
@@ -153,7 +154,7 @@ export class LoadBoard extends Command.Service<LoadBoard>()('questions-island/Lo
           Effect.map(([answer, titles]) =>
             answer.board === null
               ? QuestionsMessage.Failed({ message: answer.message })
-              : QuestionsMessage.Loaded({ board: answer.board, threads: titles, now: Date.now() }),
+              : QuestionsMessage.Loaded({ board: answer.board, threads: titles, now: WallClock.currentTimeMillis() }),
           ),
         )
       }

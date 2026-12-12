@@ -13,6 +13,7 @@ import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Layer, Schema } from 'effect'
 import { type DiskThread, diskPreview, diskReclaim, diskScan, diskUsage } from '../contracts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Storage panel: the volume and its floor, each thread's workspace ranked by what reclaiming it would free, the
@@ -52,7 +53,7 @@ const sortedThreads = (threads: ReadonlyArray<DiskThread>, sort: string): Readon
 
 const minutesAgo = (at: number | null): string => {
   if (at === null) return 'never'
-  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000))
+  const minutes = Math.max(0, Math.round((WallClock.currentTimeMillis() - at) / 60_000))
   if (minutes < 1) return 'just now'
   if (minutes < 60) return `${String(minutes)} min ago`
   const hours = Math.round(minutes / 60)

@@ -6,6 +6,7 @@ import { SqlClient } from 'effect/sql'
 import { watchtowerReport, watchtowerScan, watchtowerSources, WatchtowerStorageFailure } from './contracts.ts'
 import { WeeklyOptions } from './options.ts'
 import { makeStore, migrations } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const dayMillis = 24 * 60 * 60 * 1000
 
@@ -191,7 +192,7 @@ export const watchtowerWeeklyPlugin = (options: WeeklyOptions = {}, schedule: We
               'receipt-id',
               Effect.gen(function* () {
                 const startedAt = yield* Clock.currentTimeMillis
-                const id = `weekly-${startedAt.toString(36)}-${crypto.randomUUID().slice(0, 8)}`
+                const id = `weekly-${startedAt.toString(36)}-${WallClock.randomId().slice(0, 8)}`
                 yield* openReceipt(sql)({ id, startedAt })
                 return { id }
               }),

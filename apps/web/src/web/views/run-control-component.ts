@@ -14,6 +14,7 @@ import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import { describeApproval, type PreviewLine, shortPath } from './approval-preview.ts'
 import { RunControlFacts, runControlChannels, type WaitingQuestion } from './run-control-facts.ts'
 import { composerAnswers } from './composer-facts.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The run control's card as an Effect UI component (`plans/30-effect-ui.md`, 3b.4): the approval a run is
@@ -365,7 +366,15 @@ export const RunControl = RunControlDef.make({
   init: $ => {
     const facts = runControlChannels.of($.props.panel).current()
     const answer = composerAnswers.of($.props.panel).current()
-    return $.set({ ...facts, declared: declaredOf(facts), now: Date.now(), picked: [], sent: '', answerSent: answer.sent, composerTyping: answer.typing })
+    return $.set({
+      ...facts,
+      declared: declaredOf(facts),
+      now: WallClock.currentTimeMillis(),
+      picked: [],
+      sent: '',
+      answerSent: answer.sent,
+      composerTyping: answer.typing,
+    })
   },
   subscriptions: $ => [
     Subscription.make('facts', runControlChannels.of($.props.panel).changes.pipe(Stream.map(facts => RunControlMessage.Received({ facts })))),
@@ -385,7 +394,7 @@ export const RunControl = RunControlDef.make({
       $.set({
         ...facts,
         declared: declaredOf(facts),
-        now: Date.now(),
+        now: WallClock.currentTimeMillis(),
         picked: facts.question?.id === $.model.question?.id ? $.model.picked : [],
         // A failed answer takes its receipt back, so the choices can be pressed again.
         sent: facts.question?.id === $.model.question?.id && facts.error === '' ? $.model.sent : '',

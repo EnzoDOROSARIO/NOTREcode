@@ -3,6 +3,7 @@ import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { Caller } from '../caller.ts'
 import { type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export { ExposedOperation, type ManifestInspection } from './manifest-file.ts'
 
@@ -208,7 +209,7 @@ const write = (kernel: KernelShape) =>
     }
     yield* fs.makeDirectory(path.dirname(where.file), { recursive: true })
     // Write then rename: a concurrent `notre --help` reads the old manifest or the new one, never half of one.
-    const temporary = `${where.file}.${generation.id}-${Math.random().toString(36).slice(2)}.tmp`
+    const temporary = `${where.file}.${generation.id}-${WallClock.randomFloat().toString(36).slice(2)}.tmp`
     yield* fs.writeFileString(temporary, yield* Schema.encodeEffect(ManifestJson)(manifest))
     yield* fs.rename(temporary, where.file)
     return manifest.operations

@@ -14,6 +14,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { inboxAct, InboxActions, InboxItem, inboxList, RepeatedAsks } from '../contracts.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { unreadInbox } from './inbox-feed.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export const InboxMessage = UiSchema.TaggedEnum({
   Changed: {},
@@ -300,7 +301,7 @@ export const NotificationInboxNoDeps = Definition.make({
     Chose: ($, { item, action }) => {
       if ($.model.busy) return $.evolve({})
       const selected = $.model.items.find(candidate => candidate.id === item)
-      const call = selected === undefined ? undefined : InboxActions.call(selected, action, Date.now())
+      const call = selected === undefined ? undefined : InboxActions.call(selected, action, WallClock.currentTimeMillis())
       if (call === undefined) return $.run(Load.make())
       const notice = action === 'approve' ? 'Approved.' : action === 'deny' ? 'Denied.' : 'Action complete.'
       return $.evolve({ busy: true, notice: '', refusal: '' }).run(Decide.make({ ...call, notice }))
@@ -344,7 +345,7 @@ export const NotificationInboxNoDeps = Definition.make({
     ),
   ],
   view: (h, model) => {
-    const now = Date.now()
+    const now = WallClock.currentTimeMillis()
     const drawn = RepeatedAsks.fold(model.items)
     const statusOf = (item: InboxItem) => model.settled.find(each => each.item === item.id)?.status
     /** The read that broke and the one way back: the inbox is unread, never empty. */

@@ -34,6 +34,7 @@ import { redactText } from './redaction.ts'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
 import { Utf8 } from './utf8.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface MemoryOptions {
   /**
@@ -232,7 +233,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
                 return yield* invalid(`${change.action} takes one note`)
               if (change.action === 'merge' && new Set(change.notes).size < 2) return yield* invalid('merge takes two or more notes')
               const item: ProposalItem = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 action: change.action,
                 before: [...new Set(change.notes)].flatMap(id => {
                   const note = found.get(id)
@@ -248,7 +249,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
             }),
           )
           const proposal: Proposal = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             title: input.title,
             source: input.source,
             proposedBy: { id: invocation.participant.id, kind: invocation.participant.kind },
@@ -285,7 +286,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
           const redacted = redactText(item.text, redactLiterals)
           const written = yield* store.insertNote(
             {
-              id: crypto.randomUUID(),
+              id: WallClock.randomId(),
               scope: first.scope,
               kind: first.kind,
               text: redacted.text,
@@ -333,7 +334,7 @@ export const memoryPlugin = (options: MemoryOptions = {}) =>
               const tags = redactTags(input.tags ?? [])
               const createdAt = yield* Clock.currentTimeMillis
               const note: Note = {
-                id: crypto.randomUUID(),
+                id: WallClock.randomId(),
                 scope: input.scope,
                 kind: input.kind,
                 text: redacted.text,

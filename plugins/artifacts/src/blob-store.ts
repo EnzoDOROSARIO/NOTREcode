@@ -1,6 +1,7 @@
 import type { Migration } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 // audit-justified error-hint: internal to the store; the plugin maps it to ArtifactStorageFailure, whose hint says what to do
 export class BlobStoreFailure extends Schema.TaggedError<BlobStoreFailure>()('BlobStoreFailure', {
@@ -55,7 +56,7 @@ export const filesystemArtifactStore = (options: { readonly root: string }): Lay
             const file = fileOf(key)
             if (yield* fs.exists(file)) return
             yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-            const temporary = `${file}.${crypto.randomUUID()}.tmp`
+            const temporary = `${file}.${WallClock.randomId()}.tmp`
             yield* fs.writeFile(temporary, bytes)
             yield* fs.rename(temporary, file)
           }).pipe(Effect.mapError(failure('write', key))),

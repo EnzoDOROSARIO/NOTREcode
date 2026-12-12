@@ -1,5 +1,6 @@
 import { Config, Effect, FileSystem, Option, Order, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The last-known-good store: pinned, self-contained CLI builds that passed the health gate, outside the working tree.
@@ -137,7 +138,7 @@ const writeAtomic = (options: { readonly file: string; readonly text: string }) 
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.dirname(options.file), { recursive: true })
-    const temporary = `${options.file}.${Date.now().toString(36)}.tmp`
+    const temporary = `${options.file}.${WallClock.currentTimeMillis().toString(36)}.tmp`
     yield* fs.writeFileString(temporary, options.text)
     yield* fs.rename(temporary, options.file)
   })

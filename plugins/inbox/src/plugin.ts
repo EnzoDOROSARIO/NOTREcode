@@ -87,6 +87,7 @@ import { CenterModel } from './center/model.ts'
 import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
 interface MentionSource {
@@ -412,7 +413,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           const at = yield* Clock.currentTimeMillis
           const route = input.route ?? routeFor({ categories, kind: input.kind, source: input.source ?? null })
           const item: AttentionItem = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             participant: input.participant,
             thread: input.thread,
             runId: input.runId,
@@ -580,7 +581,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
               return Effect.void
             const route = routeFor({ categories, kind: recipient.kind, source: null })
             const row: AttentionItem = {
-              id: prior?.id ?? crypto.randomUUID(),
+              id: prior?.id ?? WallClock.randomId(),
               participant: recipient.participant,
               thread: run.threadId,
               runId: run.runId,
@@ -1245,7 +1246,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                 url: input.url ?? null,
                 source: input.source ?? null,
                 route: input.route ?? null,
-                dedupeKey: `notification:${crypto.randomUUID()}`,
+                dedupeKey: `notification:${WallClock.randomId()}`,
                 notify: true,
               }),
             ),
@@ -1277,7 +1278,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
                       body,
                       url: null,
                       source: input.source,
-                      dedupeKey: `terminal:${crypto.randomUUID()}`,
+                      dedupeKey: `terminal:${WallClock.randomId()}`,
                       notify: true,
                     })
                   },

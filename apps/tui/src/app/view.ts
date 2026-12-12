@@ -25,6 +25,7 @@ import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
 import { RunWaits } from '@notrecode/runs/contracts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {
@@ -276,7 +277,8 @@ const runLabel = (model: Model): RunLabel => {
   if (model.run !== null) {
     if (model.run.state === 'waitingApproval') return { text: '⏸ approval', style: 'warn' }
     const reason = model.run.state === 'waiting' ? model.run.wait?.reason : undefined
-    if (reason !== undefined) return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: Date.now() })}`, style: 'warn' }
+    if (reason !== undefined)
+      return { text: `⏳ ${RunWaits.line({ reason, until: model.run.wait?.until ?? null, now: WallClock.currentTimeMillis() })}`, style: 'warn' }
     if (model.run.state === 'running') return { text: `▶ step ${model.run.step}`, style: 'accent' }
     return { text: `▶ ${model.run.state}`, style: 'accent' }
   }
@@ -503,7 +505,7 @@ const drawOverlay = (screen: Screen, model: Model, theme: Theme, hits: Array<Hit
         action: item.id,
       }))
       const selected = model.inboxItems[overlay.index]
-      const now = Date.now()
+      const now = WallClock.currentTimeMillis()
       // `a`/`d` are the sign-in answer; a confirmed action takes `u`, and only the first one, so the single key the card
       // shows is the single action the key asks its own dialog for (`update.ts`).
       const confirmed = selected === undefined ? [] : InboxActions.confirmed(selected, now).slice(0, 1)

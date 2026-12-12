@@ -15,6 +15,7 @@ import {
 import type { Git } from './git.ts'
 import type { Jj } from './jj.ts'
 import type { CheckpointStore, StoredBlob, StoredFile } from './store.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Every failure a capture can produce, in the order the operations declare them. */
 export type CheckpointCaptureError =
@@ -105,8 +106,15 @@ export const makeRecorder = (deps: RecorderDeps) => {
       // Newest message first: `messageSeq` is what the turn is about to answer, and where a rewind forks.
       const page = yield* kernel.invoke(messagesList, { thread: input.threadId, order: 'desc', limit: 1 })
       const messageSeq = page.messages[0]?.seq ?? 0
-      const createdAt = Date.now()
-      const base = { id: crypto.randomUUID(), threadId: input.threadId, messageSeq, runId: input.runId ?? null, label: input.label ?? null, createdAt } as const
+      const createdAt = WallClock.currentTimeMillis()
+      const base = {
+        id: WallClock.randomId(),
+        threadId: input.threadId,
+        messageSeq,
+        runId: input.runId ?? null,
+        label: input.label ?? null,
+        createdAt,
+      } as const
       const workspace = yield* Effect.option(kernel.invoke(workspacesGet, { thread: input.threadId }))
 
       if (Option.isSome(workspace)) {

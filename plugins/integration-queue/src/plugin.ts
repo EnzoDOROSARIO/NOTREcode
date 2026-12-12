@@ -54,6 +54,7 @@ import { FlakeAdvice, type FlakeAdviceVerdict } from './flake-advice.ts'
 import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegration } from './notification.ts'
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Whether a settled entry parked: the only outcome its requester hears about. */
 const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedStatuses.some(parked => parked === status)
@@ -667,7 +668,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
       const drainLoop = (kernel: KernelShape, target: string): Effect.Effect<void, IntegrationStorageFailure> => {
         const loop: Effect.Effect<void, IntegrationStorageFailure> = Effect.gen(function* () {
           if (paused || submitOnly) return
-          const token = crypto.randomUUID()
+          const token = WallClock.randomId()
           const now = yield* Clock.currentTimeMillis
           const claimed = yield* store.claimBatch(target, batchSize, now, { token, expiresAt: now + claimLeaseMillis })
           if (claimed.length === 0) {
@@ -870,7 +871,7 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
               )
           const description = input.description ?? (title === '' ? `Land thread ${input.thread}` : title)
           const entry: IntegrationEntry = {
-            id: crypto.randomUUID(),
+            id: WallClock.randomId(),
             thread: input.thread,
             project: workspace.project,
             base: workspace.base,
