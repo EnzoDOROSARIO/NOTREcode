@@ -37,7 +37,7 @@ describe('sending many attachments from the web composer', () => {
             const home = path.join(yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-upload-' }), 'home')
             yield* fs.makeDirectory(home, { recursive: true })
             yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({}))
-            const runtime = local({ project: null, pluginLoad: 'off', builtins: webBuiltins({ scriptedTurns: undefined, project: null, coreTools: false }) })
+            const runtime = local({ project: null, pluginLoad: 'off', builtins: webBuiltins({ scriptedTurns: undefined, project: null }) })
             const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
             yield* Effect.gen(function* () {
               const kernel = yield* Kernel

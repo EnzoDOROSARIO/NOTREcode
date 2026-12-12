@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defaultAgentCatalog } from '@notrecode/agent-loop/settings'
+import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
 import { serverCapabilities } from '@notrecode/capability-builtins'
 import { devAgent, webBuiltins } from '../src/server/profile.ts'
 
@@ -10,11 +10,9 @@ import { devAgent, webBuiltins } from '../src/server/profile.ts'
  */
 describe('the web dev profile', () => {
   it('turns on every capability a `notre serve` server turns on', () => {
-    const enabled = new Set(
-      webBuiltins({ scriptedTurns: undefined, project: '/scratch/project', coreTools: false }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])),
-    )
+    const enabled = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
     assert.isTrue(enabled.has('watchtower'), 'watchtower, which `notre plugins list` names enabled, loads on the page too')
-    const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project', coreTools: false }).map(entry => entry.id))
+    const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).map(entry => entry.id))
     const missing = serverCapabilities.filter(capability => ids.has(capability) && !enabled.has(capability))
     assert.deepStrictEqual(missing, [], 'no capability the server loads is off in the dev entry')
   })
@@ -22,7 +20,23 @@ describe('the web dev profile', () => {
   it("keeps the default agent's catalog, so a scratch agent reaches a plugin's tools through tools_search as on `notre serve`", () => {
     // An agent that names its `tools` gets no catalog unless it names one too: the dev agent then had no tools_search,
     // and a scripted `whiteboard_draw` call on a scratch instance was refused as a tool the turn did not offer.
-    assert.deepStrictEqual(devAgent(false).deferredTools, defaultAgentCatalog)
+    assert.deepStrictEqual(devAgent().deferredTools, defaultAgentCatalog)
     assert.include(defaultAgentCatalog, '@exposed')
+  })
+
+  it('offers the tools a `notre serve` agent starts with, so a scripted fs or shell call runs on the scratch entry', () => {
+    // The demo tools alone left `shell_run` out of the model call: a scripted turn on the scratch entry got
+    // "unknown tool shell_run", while the same turn on `notre serve` ran it. One list, so the two never drift again.
+    assert.deepStrictEqual(devAgent().tools, [
+      ...defaultTools,
+      'demo.write',
+      'demo.notify',
+      'goals.get',
+      'goals.create',
+      'goals.complete',
+      'goals.block',
+      'goals.extend',
+    ])
+    assert.include(devAgent().tools, 'shell.run')
   })
 })

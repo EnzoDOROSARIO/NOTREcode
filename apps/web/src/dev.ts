@@ -205,8 +205,6 @@ export interface DevOptions {
   readonly modelsAccounts?: ReadonlyArray<Account> | undefined
   /** `agent-loop.defaultModel`: the model a new thread starts with (`opencode-go/deepseek-v4.1-flash`). */
   readonly defaultModel?: string | undefined
-  /** Load the read-only file tools so a real model can inspect the project. */
-  readonly coreTools: boolean
   /** `NOTRECODE_PROFILE`: the profile this session composes with (a home or trusted-project profile name). */
   readonly profile?: string | undefined
   /** `notre --safe`: core plugins only, no profile or project config, no plugin files. `NOTRECODE_SAFE` says the same. */
@@ -313,7 +311,7 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
   const runtimeContext = yield* Layer.build(
     server({
       project,
-      builtins: webBuiltins({ scriptedTurns: scripted, project, coreTools: options.coreTools, offlineModel: yield* offlineModelFlag }),
+      builtins: webBuiltins({ scriptedTurns: scripted, project, offlineModel: yield* offlineModelFlag }),
       plugins: [demoToolsPlugin, ...extraPlugins],
     }).pipe(Layer.provide(devEnvironment)),
   )
@@ -387,7 +385,6 @@ const dev = Command.make(
     'models-accounts': Flag.String('models-accounts').pipe(Flag.optional),
     'default-model': Flag.String('default-model').pipe(Flag.optional),
     profile: Flag.String('profile').pipe(Flag.optional),
-    'core-tools': Flag.Boolean('core-tools').pipe(Flag.withDefault(false)),
     safe: Flag.Boolean('safe').pipe(Flag.withDefault(false)),
     'keep-config': Flag.Boolean('keep-config').pipe(Flag.withDefault(false)),
   },
@@ -409,7 +406,6 @@ const dev = Command.make(
           modelsAccounts,
           defaultModel: Option.getOrUndefined(flags['default-model']),
           profile: Option.getOrUndefined(flags.profile),
-          coreTools: flags['core-tools'],
           safe: flags.safe,
           keepConfig: flags['keep-config'],
         })

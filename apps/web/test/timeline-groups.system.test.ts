@@ -69,7 +69,7 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
           const project = path.resolve(import.meta.dirname, '..')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-groups'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
           // The dev agent may run commands, unasked: the turn is about how its calls read, not about approving them.
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],

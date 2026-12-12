@@ -44,7 +44,7 @@ describe('web: a working thread lists its subagents under its row', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'row-subagents'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
           const agents = [
             { id: 'default', tools: ['shell.run', 'agent.delegate'] },
             { id: 'worker', tools: ['shell.run'] },

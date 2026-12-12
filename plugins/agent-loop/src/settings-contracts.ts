@@ -22,6 +22,19 @@ const PickedAccount = AccountChoice.annotate({ [settingKindKey]: 'account' })
  * `always`: deferred: the model gets `tools_search`, and the full schemas of what a search found from the next step on.
  * `off`: every catalog tool is in every model call.
  */
+/** The tools-core operations: what a coding agent needs and what the CLI and a real server's default agent start with. */
+export const defaultTools: ReadonlyArray<string> = [
+  'fs.read',
+  'fs.write',
+  'fs.edit',
+  'fs.applyPatch',
+  'fs.glob',
+  'fs.grep',
+  'shell.run',
+  'shell.output',
+  'shell.kill',
+]
+
 /**
  * The default agent's catalog: what plugins expose and every MCP server's tools, deferred behind `tools_search` once it
  * is large. Managing MCP servers spawns processes, and `tools.list` returns every schema at once, so both stay out.

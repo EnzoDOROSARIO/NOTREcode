@@ -72,7 +72,7 @@ describe('web: where a new thread works', () => {
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
           const session = yield* openSession(JSON.stringify([{ text: ['Working in the worktree.'] }]), {
-            devArgs: ['--project', server, '--core-tools'],
+            devArgs: ['--project', server],
             lastFolder: '',
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
@@ -144,7 +144,7 @@ describe('web: where a new thread works', () => {
             { toolCalls: [{ id: 'c2', name: 'fs_read', params: { path: 'README.md' } }] },
             { text: ['Read the readme.'] },
           ]
-          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
+          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server], lastFolder: '' })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])
@@ -189,7 +189,7 @@ describe('web: where a new thread works', () => {
           const path = yield* Path.Path
           const { project, server, tree } = yield* makeFolders
           const session = yield* openSession(JSON.stringify([{ text: ['Working in the fix worktree.'] }]), {
-            devArgs: ['--project', server, '--core-tools'],
+            devArgs: ['--project', server],
             lastFolder: '',
           })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
@@ -269,7 +269,7 @@ describe('web: where a new thread works', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const { project, server } = yield* makeFolders
-          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server, '--core-tools'], lastFolder: '' })
+          const session = yield* openSession(JSON.stringify([{ text: ['Hi.'] }]), { devArgs: ['--project', server], lastFolder: '' })
           if (globalThis.process?.env.NOTRECODE_SCREENSHOTS === '1')
             yield* fs.makeDirectory(path.join(session.paths.artifacts, 'new-thread-r13'), { recursive: true })
           yield* notreCli(session.home, ['projects', 'add', project])

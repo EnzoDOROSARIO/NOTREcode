@@ -26,7 +26,7 @@ describe('the web profile on a fresh install', () => {
             const runtime = local({
               project: null,
               pluginLoad: 'off',
-              builtins: webBuiltins({ scriptedTurns: undefined, project: null, coreTools: false }),
+              builtins: webBuiltins({ scriptedTurns: undefined, project: null }),
             })
             const environment = Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: home } })))
             yield* Effect.gen(function* () {

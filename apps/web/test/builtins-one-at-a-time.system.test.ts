@@ -71,7 +71,7 @@ describe('every built-in, switched on alone, leaves the others serving', () => {
             plugins: { builtin: { 'secret-stores': { config: { writeTo: 'file' } } } },
           }),
         )
-        const builtins = webBuiltins({ scriptedTurns: undefined, project, coreTools: false })
+        const builtins = webBuiltins({ scriptedTurns: undefined, project })
         yield* Effect.gen(function* () {
           const kernel = yield* Kernel
           yield* kernel.invokeEncoded('secrets.set', { alias: 'SCRATCH_TOKEN', value: 'scratch-token-value' })

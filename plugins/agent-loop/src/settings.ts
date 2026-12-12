@@ -3,14 +3,11 @@ import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
 import type { ReasoningEffort } from '@notrecode/models/contracts'
-import { type AgentLoopSettings, type CompactionSettings, defaultAgentCatalog, type DeferredMode, type EditFormat } from './settings-contracts.ts'
+import { type AgentLoopSettings, type CompactionSettings, defaultAgentCatalog, defaultTools, type DeferredMode, type EditFormat } from './settings-contracts.ts'
 import { modelRetryDefaults, type ModelRetrySettings } from './model-retry.ts'
 import { PreExpiryCache } from './pre-expiry-compaction.ts'
 
 const defaultAgentId = 'default'
-
-/** The tools-core operations: what a coding agent needs and what the CLI and web call too. */
-const defaultTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.applyPatch', 'fs.glob', 'fs.grep', 'shell.run', 'shell.output', 'shell.kill']
 
 /**
  * Operations the default agent gains only when a plugin loaded them: notes it can save and search, the way to land a

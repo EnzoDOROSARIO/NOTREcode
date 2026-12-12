@@ -47,7 +47,7 @@ describe('web: a burst of commands is one row while it runs', () => {
             ]),
           )
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-burst'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],

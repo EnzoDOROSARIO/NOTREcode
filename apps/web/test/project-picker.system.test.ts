@@ -38,7 +38,7 @@ describe('web: start a thread in any folder', () => {
           // The server's own project, which holds no ACME.md: a read that finds it ran in the thread's folder.
           const server = path.join(home, 'server-root')
           yield* fs.makeDirectory(server, { recursive: true })
-          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server, '--core-tools'], env: { HOME: home } })
+          const session = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', server], env: { HOME: home } })
           const page = yield* session.open(desktop)
 
           // A server with a project opens its sidebar on Version control: `?view=threads` names the thread list.

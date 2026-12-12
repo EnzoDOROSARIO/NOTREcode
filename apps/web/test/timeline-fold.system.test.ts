@@ -55,7 +55,7 @@ describe('web: an expanded turn folds back in one press', () => {
           const project = path.resolve(import.meta.dirname, '..')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'timeline-fold'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
           // The dev agent may run commands, unasked: the turn is about how its work folds, not about approving it.
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],

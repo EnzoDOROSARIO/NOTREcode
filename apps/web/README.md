@@ -22,12 +22,12 @@ node apps/web/src/dev.ts --port 0 --server-port 0 --home /tmp/notrecode-web --pr
 4. From a terminal the dev server opens the app in your browser (Vite `server.open`); a script or test (stdout is a pipe) never does. `NOTRECODE_OPEN=0` keeps it closed, `NOTRECODE_OPEN=1` opens it anyway.
 5. `--token <value>` replaces the generated token. The token reaches the page through a `<meta name="notrecode-token">` tag, never through a URL or a proxy hop; the page is loopback-only like the transport.
 6. `--models-accounts <json>` is `plugins.builtin.models.config.accounts`: who pays for a model call. `--default-model <provider/model>` is `agent-loop.defaultModel`, the model a new thread starts with. Both are written into the dev home's config on start.
-7. `--core-tools` loads `tools-core` scoped to the project and offers the read-only file tools (`fs.read`, `fs.glob`, `fs.grep`) to the dev agent, so a real model can inspect the repository. Without it the agent only has the demo tools.
+7. With `--project`, the dev agent offers the same tools a `notre serve` agent starts with (`fs.read`, `fs.write`, `fs.edit`, `fs.applyPatch`, `fs.glob`, `fs.grep`, `shell.run`, `shell.output`, `shell.kill`), plus the demo plugin's. Without a project the file and shell tools do not load, so only the demo tools are left.
 
 A real model, no script: an OpenCode Go account is an API-key account for its OpenAI-compatible gateway (`opencode-go/deepseek-v4.1-flash`), and the key stays a reference resolved from `NOTRECODE_SECRET_<ALIAS>`:
 
 ```sh
-NOTRECODE_OPEN=0 NOTRECODE_SECRET_OPENCODE_GO_KEY=… node apps/web/src/dev.ts --project "$PWD" --core-tools \
+NOTRECODE_OPEN=0 NOTRECODE_SECRET_OPENCODE_GO_KEY=… node apps/web/src/dev.ts --project "$PWD" \
   --models-accounts '[{"id":"opencode-go-alex","provider":"opencode-go","apiKey":"secret:OPENCODE_GO_KEY"}]' \
   --default-model opencode-go/deepseek-v4.1-flash
 ```

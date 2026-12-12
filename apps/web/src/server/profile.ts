@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { defaultAgentCatalog } from '@notrecode/agent-loop/settings'
+import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
 import { capabilityBuiltins } from '@notrecode/capability-builtins/builtins'
 import { type Capability, serverCapabilities } from '@notrecode/capability-builtins'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
@@ -7,29 +7,26 @@ import type { ScriptedStep } from '@notrecode/models'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { builtinPlugins, type BuiltinPlugin } from '@notrecode/runtime'
 
-/** The tools the dev agent may call: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
+/** The tools the dev agent may call besides the real ones: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
 const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goals.get', 'goals.create', 'goals.complete', 'goals.block', 'goals.extend']
 
-/** Read-only file tools, offered by `--core-tools` so a real model can inspect the project without a guard. */
-const coreReadTools: ReadonlyArray<string> = ['fs.read', 'fs.glob', 'fs.grep']
-
 /**
- * The dev app's one agent: the demo tools always offered (and, with `--core-tools`, the read-only file tools), plus the
- * catalog `notre serve`'s default agent has, behind `tools_search`. Naming `tools` alone leaves an agent with no catalog,
- * so a scratch instance could never show a plugin's tool call (a whiteboard drawing) the way a real server does.
+ * The dev app's one agent: every operation a `notre serve` agent starts with (`defaultTools`: the file and shell tools),
+ * so a scripted turn drives the real tool path instead of being refused as an unknown tool, plus the demo plugin's for
+ * the approval card. Its catalog is `notre serve`'s, behind `tools_search`: naming `tools` alone leaves an agent with no
+ * catalog, so a scratch instance could never show a plugin's tool call (a whiteboard drawing) the way a real server does.
+ * An operation whose plugin is off (no `--project`: no fs or shell) is filtered out of the model call.
  */
-export const devAgent = (coreTools: boolean) => ({
+export const devAgent = () => ({
   id: 'default',
-  tools: coreTools ? [...demoAgentTools, ...coreReadTools] : [...demoAgentTools],
+  tools: [...defaultTools, ...demoAgentTools],
   deferredTools: defaultAgentCatalog,
 })
 
 export interface WebProfileOptions {
   readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
-  /** The project root the core tools resolve files in; required by `coreTools`. */
+  /** The project root the file and shell tools resolve in; without one they do not load. */
   readonly project: string | null
-  /** Load the file tools (`fs.read`, `fs.glob`, `fs.grep`) for a real model to inspect the project. */
-  readonly coreTools: boolean
   /** Load the test-only offline demo model (`NOTRECODE_OFFLINE_MODEL=1`). */
   readonly offlineModel?: boolean
 }
@@ -61,7 +58,7 @@ export const webBuiltins = (options: WebProfileOptions): ReadonlyArray<BuiltinPl
       // The scripted provider lists both ids the dev UI switches a thread's model between; a turn that names none
       // starts on the first, which the agent-loop entry resolves.
       scriptedModelIds: ['default', 'alt'],
-      agentLoop: { agents: [devAgent(options.coreTools)] },
+      agentLoop: { agents: [devAgent()] },
       // The dev app renders the web shell: the agent loop serves its timeline views from its own `ui/` folder.
       webUi: true,
     }),

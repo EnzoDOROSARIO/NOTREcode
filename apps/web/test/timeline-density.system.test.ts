@@ -77,7 +77,7 @@ describe('web: the process list is as dense as DSH’s transcript', () => {
           const project = path.resolve(import.meta.dirname, '..')
           const fs = yield* FileSystem.FileSystem
           yield* fs.makeDirectory(path.join(project, 'artifacts', 'r52-timeline'), { recursive: true })
-          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project, '--core-tools'] })
+          const { open, paths, pageErrors, home } = yield* openSession(script, { devArgs: ['--project', project] })
           for (const args of [
             ['config', 'set', 'agent-loop.agents', JSON.stringify([{ id: 'default', tools: ['shell.run'] }])],
             ['config', 'set', 'approvals.mode', 'full-access'],

@@ -23,7 +23,7 @@ describe('web: tool rows drawn by their plugin', () => {
         Effect.gen(function* () {
           const path = yield* Path.Path
           const project = path.resolve(import.meta.dirname, '..')
-          const { open, pageErrors } = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', project, '--core-tools'] })
+          const { open, pageErrors } = yield* openSession(JSON.stringify(turns), { devArgs: ['--project', project] })
           const page = yield* open({ name: 'desktop', width: 1280, height: 900 })
           yield* fill(page, '#message-draft', 'Look at the package')
           yield* press(page, '#message-draft', 'Enter')

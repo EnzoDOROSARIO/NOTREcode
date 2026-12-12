@@ -48,7 +48,9 @@ $S gc --dry-run                          # lists instances whose owner died or l
    `{"toolCalls":[{"name":"tools_search","params":{"query":"select:whiteboard.draw"}}]}` turn first. A missing or non-array file
    exits non-zero naming `--turns` before anything starts. `up --project <dir>` boots the server on that folder: without
    it the instance has no project, so the project-scoped built-ins (the file and shell tools, their Files panel, the
-   palette's Files tab) load nothing.
+   palette's Files tab) load nothing. With it the agent offers the same tools `notre serve` does, so a scripted `shell_run`
+   turn runs; `shell.run` is a mutation, so under the default `ask` mode the turn parks until it is approved
+   (`runs.approve`, or Allow once on the page) and only then writes its file.
 3. `up --pass-env NAME[,NAME…]` also hands the server those variables from your shell, never printed (a missing one
    is refused by name). `secret:ALIAS` reads `NOTRECODE_SECRET_ALIAS`, the variable the server resolves that reference
    from: a live proof the owner named runs as
