@@ -1,0 +1,6 @@
+$ mao accounts detect
+(node:43446) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+claude	<home>/.claude — signed out; run claude auth login then mao accounts adopt.
+codex	<home>/.codex — signed out; run codex login then mao accounts adopt.
+opencode	<home>/.local/share/opencode — signed out; run opencode auth login --standalone then mao accounts adopt.

@@ -1,7 +1,9 @@
-$ mao setup
+$ mao setup --skip ai-accounts/import-dsh
+(node:43491) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
 ✓ Trust this project
+✓ Bring your accounts over from DSH
 ✓ Turn on the runtime of your signed-in subscription
-✓ Run turns on your subscription
 ✓ Network for isolated plugins
 ◻ Use the CLI logins already on this machine (optional)
   Adopt a Claude Code, Codex, OpenCode, Copilot or Vibe login as an account:
@@ -13,36 +15,19 @@ $ mao setup
   Skip (stop asking) 
   Later 
   Later, and the remaining optional steps ✔ Use the CLI logins already on this machine? …  Adopt logins
-  ✓ Adopt logins: claude-default, codex-default, opencode-default
-◻ Connect a model (optional)
+  · Adopt logins: No new CLI login to adopt — if none is signed in, sign in, then run mao setup again
+◻ Connect a model
   Adopt a Claude Code or Codex login (mao accounts adopt) or add an API key;
-  until then the offline demo answers.
+  until then nothing answers a turn.
   or: mao accounts adopt
 ? Connect a model? › 
 ❯ Adopt logins 
   Skip (stop asking) 
-  Later 
-  Later, and the remaining optional steps ? Connect a model? › 
+  Later ? Connect a model? › 
   Adopt logins 
 ❯ Skip (stop asking) 
-  Later 
-  Later, and the remaining optional steps ✔ Connect a model? …  Skip (stop asking)
+  Later ✔ Connect a model? …  Skip (stop asking)
   · skipped (mao setup --unskip harness/model-source offers it again)
-◻ Pick a default model
-  The cheapest available model is offered first; with no account the offline
-  fallback answers until you add one.
-  or: mao config set agent-loop.defaultModel offline/default
-? Pick a default model? › 
-❯ Use this model (offline/default) 
-  Skip (stop asking) 
-  Later ? Pick a default model? › 
-  Use this model (offline/default) 
-❯ Skip (stop asking) 
-  Later ? Pick a default model? › 
-  Use this model (offline/default) 
-  Skip (stop asking) 
-❯ Later ✔ Pick a default model? …  Later
-  · left for later
 ◻ Choose what agents may do unasked
   ask: every change asks; auto-edit: file edits run, commands ask; full-access:
   nothing asks. A thread or project can tighten it later.
@@ -50,5 +35,19 @@ $ mao setup
 ? Choose what agents may do unasked? › 
 ❯ Set approvals (ask) 
   Skip (stop asking) 
-  Later error: setup stopped
+  Later ? Choose what agents may do unasked? › 
+  Set approvals (ask) 
+❯ Skip (stop asking) 
+  Later ? Choose what agents may do unasked? › 
+  Set approvals (ask) 
+  Skip (stop asking) 
+❯ Later ✔ Choose what agents may do unasked? …  Later
+  · left for later
+◻ Recommended plugins (optional)
+  Off by default and worth having. Discover lists every other plugin.
+? Recommended plugins? › 
+❯ Enable 
+  Skip (stop asking) 
+  Later 
+  Later, and the remaining optional steps error: setup stopped
 hint: Run `mao setup` again to continue where you left off.

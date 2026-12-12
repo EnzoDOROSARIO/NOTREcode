@@ -1,16 +1,17 @@
-$ mao setup  # the same scratch home, after Skip, Later and a quit
+$ mao setup --skip ai-accounts/import-dsh  # the same scratch home, after Skip, Later and a quit
+(node:43922) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+Picking up where you left off: Recommended plugins
 ✓ Trust this project
-✓ Use the CLI logins already on this machine
+✓ Bring your accounts over from DSH
 ✓ Turn on the runtime of your signed-in subscription
 ↷ Connect a model (skipped)
-✓ Run turns on your subscription
 ✓ Network for isolated plugins
-◻ Pick a default model
-  The cheapest available model is offered first; with no account the offline
-  fallback answers until you add one.
-  or: mao config set agent-loop.defaultModel offline/default
-? Pick a default model? › 
-❯ Use this model (offline/default) 
+◻ Recommended plugins (optional)
+  Off by default and worth having. Discover lists every other plugin.
+? Recommended plugins? › 
+❯ Enable 
   Skip (stop asking) 
-  Later error: setup stopped
+  Later 
+  Later, and the remaining optional steps error: setup stopped
 hint: Run `mao setup` again to continue where you left off.
