@@ -85,6 +85,20 @@ describe('narrowed one-shot query boot', () => {
     }),
   )
 
+  live('a query whose exposure names no capability still boots only its plan', () =>
+    Effect.gen(function* () {
+      yield* writeManifest
+      const only = yield* bootSetOf('threads.list')
+      assert.isDefined(only)
+      // What `callGenerated` passes for an exposure without `cli.capabilities`: every capability, one-shot.
+      const runtime = { submitOnly: true }
+      const narrowed = yield* withNarrowedRuntime({ only: only ?? [], runtime, use: kernel => Effect.orDie(builtinIds(kernel)) })
+      const full = yield* withCliRuntime(({ kernel }) => builtinIds(kernel), runtime)
+      assert.isBelow(narrowed.length, full.length, 'the plugin host a run pins is not a reason to boot every built-in for a read')
+      assert.notInclude(narrowed, 'participants')
+    }),
+  )
+
   live('a query reaching a built-in left out reruns once on every built-in and answers like the full boot', () =>
     Effect.gen(function* () {
       const setups = yield* Ref.make(0)

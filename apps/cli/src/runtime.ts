@@ -66,8 +66,9 @@ const keptForSecrets: ReadonlyArray<string> = ['secret-stores']
  * `once` when a plugin source holds a plugin file, or when `withPluginHost` (full-profile commands, which start, wake and
  * drive runs): a run pins every plugin of the generation that started it, the plugin host's own included, so a command
  * booted without it could not wake a run `notre serve` (which always loads it) started, nor the reverse (`PlanDrift`).
+ * `withPluginHost` is only asked when no file decides it: a command that narrows answers it by reading its snapshot.
  */
-const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: boolean }) =>
+const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHost: Effect.Effect<boolean, never, R> }) =>
   Effect.gen(function* () {
     // `notre --safe` / `NOTRECODE_SAFE=1`: no plugin files at all, so a broken one cannot stop the recovery command.
     if (Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_SAFE')), () => '') !== '') return 'off' as const
@@ -84,7 +85,7 @@ const oneShotPluginLoad = (project: string, options: { readonly withPluginHost: 
         ),
       { concurrency: 'unbounded' },
     )
-    return options.withPluginHost || holdsPlugins.some(Boolean) ? ('once' as const) : ('off' as const)
+    return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
 
 /**
@@ -182,7 +183,7 @@ export const withCoreRuntime = <A, E>(
     if (shared !== undefined) return shared.value
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     const only = yield* ProfileBuiltins
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: false }))
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: Effect.succeed(false) }))
     const keep = options.secrets === true ? keptForSecrets : []
     const coreOptions = {
       project,
@@ -269,7 +270,12 @@ export const withCliRuntime = <A, E>(
     const project = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
     // Imported here, not at the module top: a core-only command never evaluates the capability plugins.
     const { cliRuntimeLayer } = yield* Effect.promise(() => import('./profile.ts'))
-    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost: options.capabilities === undefined }))
+    // A generated query passes its own boot set; a hand-written one derives it from its command-table row (read once).
+    const requested = yield* Effect.cached(options.onlyBuiltins === undefined ? commandOnlyBuiltins : Effect.succeed(Option.none()))
+    // A narrowed boot starts and wakes no run, so the plugin host a run pins is no reason to boot every built-in.
+    const withPluginHost =
+      options.capabilities !== undefined || options.onlyBuiltins !== undefined ? Effect.succeed(false) : Effect.map(requested, Option.isNone)
+    const pluginLoad = options.pluginLoad ?? (yield* oneShotPluginLoad(project, { withPluginHost }))
     // Plugin files may extend any capability's operations (agent.run, models.invoke, ...): a command that loads them boots
     // every capability, so a plugin is never rejected because this command did not need its target.
     // The command's own list still applies on top: `sessions` and `ai-accounts` are opt-in even then.
@@ -304,8 +310,7 @@ export const withCliRuntime = <A, E>(
             ? baseOptions
             : { ...baseOptions, onlyBuiltins: options.onlyBuiltins, recoverRuns: false },
       )
-    // A generated query passes its own boot set; a hand-written one derives it from its command-table row.
-    const derived = pluginLoad === 'off' && options.onlyBuiltins === undefined ? yield* commandOnlyBuiltins : Option.none()
+    const derived = pluginLoad === 'off' ? yield* requested : Option.none()
     const lifetime = { submitOnly: options.submitOnly ?? false }
     if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
     return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
