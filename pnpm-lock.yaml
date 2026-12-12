@@ -9035,6 +9035,9 @@ importers:
       '@maocode/observability':
         specifier: workspace:*
         version: link:../observability
+      '@maocode/presence':
+        specifier: workspace:*
+        version: link:../presence
       '@maocode/runs':
         specifier: workspace:*
         version: link:../runs

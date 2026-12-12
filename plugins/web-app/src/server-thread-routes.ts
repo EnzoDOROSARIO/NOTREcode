@@ -13,6 +13,7 @@ import {
 import { MembersFailure, threadsAccess } from '@maocode/members/contracts'
 import type { WebServer } from '@maocode/runtime-contracts/servers'
 import { usageThreadRoutes } from '@maocode/observability/contracts'
+import { presenceList, PresenceStorageFailure } from '@maocode/presence/contracts'
 import { UsageStoreError } from '@maocode/runtime-contracts/usage'
 import { FsFailure } from '@maocode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
@@ -264,6 +265,11 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
       })),
     }))
   const rejectThere = forward(runsReject, runFailure(runsReject.id), 'write')
+  /**
+   * Who watches the thread is that server's to say (QR#11): its own viewers and runs in one read, where this server's
+   * presence would read that thread and its runs over the link at every composer poll.
+   */
+  const presenceThere = forward(presenceList, failure => new PresenceStorageFailure(failure))
   /** A delta moves no list row and is most of a turn's traffic: the page gets the steps that change a row. */
   const movesRow = (event: AgentEvent) => event._tag !== 'TextDelta' && event._tag !== 'ReasoningDelta'
   /** One server's turn steps (QR#5); a server that is off or drops is asked again, so its rows move once it answers. */
@@ -315,6 +321,7 @@ export const serverThreadRoutes = (options: ServerThreadRouteOptions): ReadonlyA
     routeBy(runsReject, input => input.runId, rejectThere),
     routeBy(usageThreadRoutes, input => input.threadId, routesThere),
     routeBy(hostWhere, input => input.thread, whereThere),
+    routeBy(presenceList, input => input.thread, presenceThere),
     contribute(threadsGet).around({
       name: 'server-threads',
       band: 'outermost',

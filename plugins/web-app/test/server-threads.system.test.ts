@@ -5,6 +5,7 @@ import { agentEvents, agentRun, agentSteer } from '@maocode/agent-loop/contracts
 import { hostWhere } from '@maocode/host-open/contracts'
 import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
 import { threadsAccess } from '@maocode/members/contracts'
+import { presenceList } from '@maocode/presence/contracts'
 import { usageThreadRoutes } from '@maocode/observability/contracts'
 import { runsGet, runsList } from '@maocode/runs/contracts'
 import { temporaryDatabaseFile } from '@maocode/kernel-test/database'
@@ -42,8 +43,16 @@ const asked: Array<readonly [string, unknown]> = []
 const bWork = definePlugin({
   id: 'fixture-b-work',
   version: '1.0.0',
-  operations: [agentEvents, agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes, hostWhere],
+  operations: [agentEvents, agentRun, agentSteer, runsList, threadsAccess, usageThreadRoutes, hostWhere, presenceList],
   setup: Effect.succeed([
+    contribute(presenceList).impl({
+      name: 'b',
+      run: input =>
+        Effect.sync(() => {
+          asked.push([presenceList.id, input])
+          return { thread: input.thread ?? '', state: 'attended' as const, watching: 1, watchers: [], heartbeatMillis: 10_000, ttlMillis: 30_000 }
+        }),
+    }),
     // B's whole feed: a reasoning delta, then a turn parked on an approval.
     contribute(agentEvents).impl({
       name: 'b',
@@ -113,8 +122,9 @@ const bWork = definePlugin({
 const aWork = definePlugin({
   id: 'fixture-a-work',
   version: '1.0.0',
-  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess, usageThreadRoutes, hostWhere],
+  operations: [agentRun, agentSteer, runsList, runsGet, threadsAccess, usageThreadRoutes, hostWhere, presenceList],
   setup: Effect.succeed([
+    contribute(presenceList).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(hostWhere).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(usageThreadRoutes).impl({ name: 'a', run: () => Effect.die('ran on A') }),
     contribute(runsGet).impl({ name: 'a', run: () => Effect.die('ran on A') }),
@@ -150,6 +160,7 @@ const serveB = (kernel: KernelShape, port: number) =>
         usageThreadRoutes.id,
         hostWhere.id,
         agentEvents.id,
+        presenceList.id,
         threadsWatch.id,
       ],
       port,
@@ -447,6 +458,15 @@ describe("fleet threads: acting on a paired server's thread", () => {
         steps.map(step => [step._tag, step.threadId, step.runId]),
         [['ApprovalNeeded', 'server:b/thread_b', 'server:b/run_1']],
       )
+    }),
+  )
+
+  scenario("who watches B's thread is one read of B's presence, not this server's reads of B's thread and runs", ({ a, b }) =>
+    Effect.gen(function* () {
+      const onB = yield* b.invoke(threadsCreate, { title: 'There on B' }).pipe(withInvocation(owner))
+      const view = yield* a.invoke(presenceList, { thread: `server:b/${onB.id}` }).pipe(withInvocation(owner))
+      assert.deepStrictEqual([view.thread, view.state], [`server:b/${onB.id}`, 'attended'])
+      assert.deepStrictEqual(asked, [[presenceList.id, { thread: onB.id }]])
     }),
   )
 
