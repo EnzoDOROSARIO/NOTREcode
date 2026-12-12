@@ -111,6 +111,29 @@ describe('a model id picks its runtime', () => {
     ),
   )
 
+  // QA remote 2026-12-11 row 12: `mao ops run agent.run '{threadId,message}'` on a thread that runs claude-code/haiku failed
+  // on the native loop with "No configured provider can serve model claude-code/haiku".
+  live('agent.run with only a thread runs on the runtime its saved route or model names, not the native default', () =>
+    withRuntimes(
+      calls =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const routed = yield* kernel.invoke(threadsCreate, { title: 'a routed claude thread' })
+          const route = { model: 'claude-code/haiku', account: null, effort: null }
+          yield* kernel.invoke(configSet, { key: 'agent-loop.modelRoute', value: route, scope: 'thread', thread: routed.id })
+          yield* kernel.invoke(agentRun, { threadId: routed.id, wait: false })
+          const modelled = yield* kernel.invoke(threadsCreate, { title: 'a claude thread by model' })
+          yield* kernel.invoke(configSet, { key: 'agent-loop.defaultModel', value: 'claude-code/haiku', scope: 'thread', thread: modelled.id })
+          yield* kernel.invoke(agentRun, { threadId: modelled.id, wait: false })
+          assert.deepStrictEqual(
+            (yield* Ref.get(calls)).map(call => call.split(' ')[0]),
+            ['claude-code', 'claude-code'],
+          )
+        }),
+      { defaultAgent: 'default' },
+    ),
+  )
+
   live('a model with no runtime namespace stays with the default agent', () =>
     withRuntimes(calls =>
       Effect.gen(function* () {

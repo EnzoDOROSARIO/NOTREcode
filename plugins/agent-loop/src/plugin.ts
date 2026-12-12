@@ -353,21 +353,32 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
           // A model id names its runtime: an unnamed turn that asks for `claude-code/…` runs on claude-code, whatever the
           // thread's or the installation's default agent is (a codex default would refuse that model at once). So does a
           // turn naming a role of this loop's own (the composer's agent select), whose model the model picker chose apart.
-          const askedModel = input.route?.model ?? input.model
-          const role = input.agent === undefined ? undefined : settings.agents.find(agent => agent.id === input.agent)
-          const roleOnly = role !== undefined && role.harness === undefined
-          const runtime = (input.agent === undefined || roleOnly) && askedModel !== undefined ? yield* runtimeOfModel(askedModel) : undefined
-          if (runtime !== undefined) {
-            // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.defaultAgent --thread`).
-            const carried = roleOnly ? input.agent : yield* threadRole(input.threadId)
-            const handed = { ...input, agent: runtime }
-            return yield* kernel.invoke(agentRun, carried === undefined || carried === settings.defaultAgentId ? handed : { ...handed, profile: carried })
-          }
           // A thread's own agent and model (`config.set --thread`) apply unless the caller names one; its preset's model
           // comes after both, before the agent's own.
           const overrides = yield* ThreadSettings.overrides(input.threadId)
           const savedRoute = Option.getOrUndefined(overrides.route)
-          const named = input.agent ?? Option.getOrUndefined(overrides.agent)
+          const threadAgent = Option.getOrUndefined(overrides.agent)
+          // So does a thread whose own route or model names a runtime, when nobody names an agent of a CLI (QR#12: a bare
+          // `agent.run {threadId}` on a claude-code/haiku thread ran on the native loop, which cannot serve that model).
+          const threadModel =
+            input.agent === undefined && (threadAgent === undefined || settings.agents.some(agent => agent.id === threadAgent && agent.harness === undefined))
+              ? (savedRoute?.model ?? Option.getOrUndefined(overrides.model))
+              : undefined
+          const askedModel = input.route?.model ?? input.model
+          const fromThread = askedModel === undefined && threadModel !== undefined
+          const runtimeModel = askedModel ?? threadModel
+          const role = input.agent === undefined ? undefined : settings.agents.find(agent => agent.id === input.agent)
+          const roleOnly = role !== undefined && role.harness === undefined
+          const runtime = (input.agent === undefined || roleOnly) && runtimeModel !== undefined ? yield* runtimeOfModel(runtimeModel) : undefined
+          if (runtime !== undefined) {
+            // The CLI carries the role's brief: the one named, else the thread's own (`agent-loop.defaultAgent --thread`).
+            const carried = roleOnly ? input.agent : yield* threadRole(input.threadId)
+            const handed = fromThread
+              ? { ...input, agent: runtime, ...(savedRoute === undefined ? { model: threadModel } : { route: savedRoute }) }
+              : { ...input, agent: runtime }
+            return yield* kernel.invoke(agentRun, carried === undefined || carried === settings.defaultAgentId ? handed : { ...handed, profile: carried })
+          }
+          const named = input.agent ?? threadAgent
           // No native provider serves a bare id: one a single CLI lists runs there, several name the ids to pick from.
           if (named === undefined && askedModel !== undefined && !askedModel.includes('/') && settings.servesAgent(settings.defaultAgentId)) {
             const listing = yield* runtimesListing(askedModel)
