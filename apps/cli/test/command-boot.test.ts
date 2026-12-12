@@ -4,41 +4,70 @@ import { type KernelShape } from '@notrecode/kernel'
 import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
+import { exposedManifest } from '../src/exposed/manifest.ts'
 import { knownWidened } from '../src/exposed/widened.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
 
 describe('the boot set a hand-written command derives', () => {
-  it.effect('names the entries its operations need, and refuses when it is unsure', () =>
-    Effect.gen(function* () {
-      const derived = (command: ReadonlyArray<string>) => commandBuiltins({ command, bundled: true })
-      for (const command of [['config', 'get'], ['usage'], ['skills', 'show']]) {
-        const only = yield* derived(command)
-        assert.isTrue(Option.isSome(only), `notre ${command.join(' ')} derives a boot set`)
-        assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
-      }
-      // A write derives its set from its plan like a read: `config set` boots the settings registry, the guard and the
-      // timing wrapper its plan names, and nothing else. Nobody lists it by hand.
-      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
-      const planned = builtinOperations.find(each => each.operation === 'config.set')?.builtins
-      assert.includeMembers([...(planned ?? [])], ['config', 'plugin-manager', 'runs'])
-      for (const command of [
-        ['config', 'set'],
-        ['config', 'unset'],
-        ['config', 'undo'],
-      ])
-        assert.deepStrictEqual(Option.getOrUndefined(yield* derived(command)), planned, `notre ${command.join(' ')} boots config.set's plan`)
-      // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
-      assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
-      // A write whose plan reaches an entry nobody can bound (a keyed secret store), a row that names no operation, and
-      // from sources the snapshot is the last build's: all three boot everything.
-      assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a write into a keyed store boots everything')
-      assert.isTrue(Option.isNone(yield* derived(['threads', 'list'])), 'a generated command derives its own set')
-      assert.isTrue(Option.isNone(yield* derived(['ops', 'run'])), 'a command that names no operation of its own never narrows')
-      assert.isTrue(Option.isNone(yield* derived(['not-a-command'])), 'an unknown command narrows nothing')
-      assert.isTrue(Option.isNone(yield* commandBuiltins({ command: ['config', 'get'], bundled: false })), 'a source checkout never narrows')
-    }),
+  it.live('names the entries its operations need, and refuses when it is unsure', () =>
+    onScratch(() =>
+      Effect.gen(function* () {
+        const derived = (command: ReadonlyArray<string>) => commandBuiltins({ command, bundled: true })
+        for (const command of [['config', 'get'], ['usage'], ['skills', 'show']]) {
+          const only = yield* derived(command)
+          assert.isTrue(Option.isSome(only), `notre ${command.join(' ')} derives a boot set`)
+          assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
+        }
+        // A write derives its set from its plan like a read: `config set` boots the settings registry, the guard and the
+        // timing wrapper its plan names, and nothing else. Nobody lists it by hand.
+        const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+        const planned = builtinOperations.find(each => each.operation === 'config.set')?.builtins
+        assert.includeMembers([...(planned ?? [])], ['config', 'plugin-manager', 'runs'])
+        for (const command of [
+          ['config', 'set'],
+          ['config', 'unset'],
+          ['config', 'undo'],
+        ])
+          assert.deepStrictEqual(Option.getOrUndefined(yield* derived(command)), planned, `notre ${command.join(' ')} boots config.set's plan`)
+        // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
+        assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
+        // A write whose plan reaches an entry nobody can bound (a keyed secret store), a row that names no operation, and
+        // from sources the snapshot is the last build's: all three boot everything.
+        assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a write into a keyed store boots everything')
+        assert.isTrue(Option.isNone(yield* derived(['threads', 'list'])), 'a generated command derives its own set')
+        assert.isTrue(Option.isNone(yield* derived(['ops', 'run'])), 'a command that names no operation of its own never narrows')
+        assert.isTrue(Option.isNone(yield* derived(['not-a-command'])), 'an unknown command narrows nothing')
+        assert.isTrue(Option.isNone(yield* commandBuiltins({ command: ['config', 'get'], bundled: false })), 'a source checkout never narrows')
+      }),
+    ),
+  )
+
+  it.live(
+    'a config that names a plugin narrows on no snapshot set: on nothing until a current manifest records its own',
+    () =>
+      onScratch(dirs =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          // The write `notre config set tracing.…` or `notre plugins enable tracing` makes: the plugin may now sit in any plan.
+          yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true } } } }))
+          assert.isTrue(
+            Option.isNone(yield* commandBuiltins({ command: ['config', 'get'], bundled: true })),
+            'the snapshot was read for a default installation: with no current manifest the command boots every built-in',
+          )
+          // A full boot writes this installation's manifest, as the next generated command does: its set is the one used.
+          const written = yield* withCliRuntime(({ kernel }) => exposedManifest.write(kernel))
+          const recorded = written.find(each => each.operation === 'config.get')?.builtins
+          assert.isDefined(recorded, 'config.get derives a set on this installation too')
+          assert.deepStrictEqual(Option.getOrUndefined(yield* commandBuiltins({ command: ['config', 'get'], bundled: true })), recorded)
+          // The next config write makes it stale again: nothing is trusted until a boot rewrites it.
+          yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true, config: {} } } } }))
+          assert.isTrue(Option.isNone(yield* commandBuiltins({ command: ['config', 'get'], bundled: true })), 'a stale manifest names no set')
+        }),
+      ),
+    60_000,
   )
 
   it.effect('every operation listed as needing more than its plan is one this build exposes with a derived set', () =>
@@ -62,6 +91,23 @@ describe('the boot set a hand-written command derives', () => {
   })
 })
 
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-command-boot-' })
+  const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
+  yield* fs.makeDirectory(dirs.home, { recursive: true })
+  yield* fs.makeDirectory(dirs.project, { recursive: true })
+  return dirs
+})
+
+/** `test` on a scratch home and project: the derivation reads the installation's config and manifest. */
+const onScratch = (test: (dirs: { readonly home: string; readonly project: string }) => Effect.Effect<void, unknown, CliRequirements>) =>
+  Effect.gen(function* () {
+    const dirs = yield* scratch
+    yield* test(dirs).pipe(Effect.provide(environment(dirs)))
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
 const environment = (dirs: { readonly home: string; readonly project: string }) =>
   Layer.mergeAll(
     NodeServices.layer,
@@ -81,16 +127,6 @@ const environment = (dirs: { readonly home: string; readonly project: string }) 
       }),
     ),
   )
-
-const scratch = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem
-  const path = yield* Path.Path
-  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-command-boot-' })
-  const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
-  yield* fs.makeDirectory(dirs.home, { recursive: true })
-  yield* fs.makeDirectory(dirs.project, { recursive: true })
-  return dirs
-})
 
 interface Case {
   readonly command: ReadonlyArray<string>

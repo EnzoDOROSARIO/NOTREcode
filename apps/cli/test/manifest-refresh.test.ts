@@ -96,6 +96,60 @@ describe('exposed manifest refresh', () => {
     }),
   )
 
+  live('a config write that names no plugin keeps the shipped snapshot as the table: no boot rewrites the stale manifest', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-manifest-config-write-' })
+      const home = path.join(root, 'home')
+      const project = path.join(root, 'project')
+      yield* fs.makeDirectory(home, { recursive: true })
+      yield* fs.makeDirectory(project, { recursive: true })
+      const listing = definePlugin({
+        id: 'listing',
+        version: '1.0.0',
+        operations: [toolsList],
+        setup: Effect.succeed([contribute(toolsList).impl({ name: 'list', run: () => Effect.succeed({ tools: [], resources: [] }) })]),
+      })
+      const boots = yield* Ref.make(0)
+      const load = exposedManifest.load({
+        mode: 'fresh',
+        boot: () =>
+          Effect.as(
+            Ref.update(boots, count => count + 1),
+            [],
+          ),
+      })
+      yield* Effect.gen(function* () {
+        // The snapshot is a bundle's table only: this run is that bundle.
+        yield* Effect.sync(() => {
+          globalThis.NOTRE_BUILD_ID = 'config-write-build'
+        })
+        // A manifest on disk, written by an earlier boot of this build.
+        yield* exposedManifest.refresh(yield* makeKernel([listing]))
+        // `notre config set server.port 7999`: the key changes, and the snapshot is still a default installation's table.
+        yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 7999 } }))
+        const operations = yield* load
+        assert.strictEqual(yield* Ref.get(boots), 0, 'nothing boots every built-in to rewrite a list the snapshot already is')
+        assert.isTrue(
+          operations.some(each => each.operation === 'config.get' && each.builtins !== undefined),
+          'the snapshot answers, boot sets included',
+        )
+        // A write that turns a plugin on changes what the table is: that one still rebuilds it.
+        yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { tracing: { enabled: true } } } }))
+        yield* load
+        assert.strictEqual(yield* Ref.get(boots), 1)
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            globalThis.NOTRE_BUILD_ID = undefined
+          }),
+        ),
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: { HOME: home, NOTRECODE_HOME: home, NOTRECODE_PROJECT: project } }))),
+      )
+    }),
+  )
+
   live('keys the manifest on the CLI build that wrote it, not on its own source', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
