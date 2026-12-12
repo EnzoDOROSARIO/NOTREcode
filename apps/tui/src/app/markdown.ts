@@ -1,4 +1,4 @@
-import { parseBlocks } from '@maocode/docklayout/markdown'
+import { type List, parseBlocks } from '@maocode/docklayout/markdown'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import type { Theme } from './theme.ts'
@@ -197,10 +197,22 @@ const paragraphLines = (text: string, width: number, theme: Theme): ReadonlyArra
   return lines
 }
 
+/** How far one nesting level of a list indents, in columns. */
+const listStep = 2
+
+/** A list as rows: every item's marker and wrapping, then the lists nested under it one step in (`plans/17` MD1). */
+const listLines = (list: List, width: number, theme: Theme, depth = 0): ReadonlyArray<Line> =>
+  list.items.flatMap((item, position) => {
+    const marker = list.ordered ? `${(list.start ?? 1) + position}. ` : '• '
+    const prefix = `${' '.repeat(depth * listStep)}${marker}`
+    const rows = wrapped(item.text, width, prefix, ' '.repeat(prefix.length), theme.text, theme)
+    return [...rows, ...item.nested.flatMap(nested => listLines(nested, width, theme, depth + 1))]
+  })
+
 /**
- * Markdown as terminal rows at `width` columns: headings bold, lists with markers, quotes with a bar, code blocks on a
- * shaded background with their language, never wrapped (a long code line is cut so columns stay aligned), and GFM tables
- * as aligned columns under a header rule.
+ * Markdown as terminal rows at `width` columns: headings bold, lists with markers and their nesting indented, quotes
+ * with a bar, code blocks on a shaded background with their language, never wrapped (a long code line is cut so columns
+ * stay aligned), and GFM tables as aligned columns under a header rule.
  */
 export const markdownLines = (source: string, width: number, theme: Theme): ReadonlyArray<Line> => {
   const lines: Array<Line> = []
@@ -214,10 +226,7 @@ export const markdownLines = (source: string, width: number, theme: Theme): Read
         lines.push(...wrapped(block.text, width, '', '', theme.heading, theme))
         return
       case 'List':
-        block.items.forEach((item, position) => {
-          const marker = block.ordered ? `${position + 1}. ` : '• '
-          lines.push(...wrapped(item, width, marker, ' '.repeat(marker.length), theme.text, theme))
-        })
+        lines.push(...listLines(block, width, theme))
         return
       case 'Quote':
         lines.push(...wrapped(block.text, width, '▎ ', '▎ ', theme.muted, theme))

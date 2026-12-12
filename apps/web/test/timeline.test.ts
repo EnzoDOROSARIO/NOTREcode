@@ -281,7 +281,7 @@ describe('markdown', () => {
   it('splits paragraphs, lists and fenced code, and keeps an unclosed fence as code', () => {
     assert.deepStrictEqual(parseBlocks('Intro line\n\n- one\n- two\n\n```ts\nconst a = 1\n```\nAfter\n\n```sh\necho'), [
       { _tag: 'Paragraph', text: 'Intro line' },
-      { _tag: 'List', ordered: false, items: ['one', 'two'] },
+      { _tag: 'List', ordered: false, items: [{ text: 'one', nested: [] }, { text: 'two', nested: [] }] },
       { _tag: 'Code', language: 'ts', text: 'const a = 1' },
       { _tag: 'Paragraph', text: 'After' },
       { _tag: 'Code', language: 'sh', text: 'echo' },

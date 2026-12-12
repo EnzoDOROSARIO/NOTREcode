@@ -1,0 +1,23 @@
+Three things to check:
+
+• the parser keeps each item
+  • a nested bullet sits two columns in
+    1. an ordered list under the bullet
+    2. counting from one
+• the renderer indents it
+
+1. first
+2. second
+
+
+
+
+
+
+
+
+
+
+
+
+
