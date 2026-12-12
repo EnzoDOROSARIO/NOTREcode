@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Popover } from '@effect/ui-kit'
+import { Combobox, Popover } from '@effect/ui-kit'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { messagesWatch } from '@notrecode/threads/contracts'
@@ -8,15 +8,19 @@ import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-pl
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { iconMasks } from '@notrecode/web-plugin/icons'
+import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
+import { TurnRef, turnList, turnName } from '@notrecode/web-plugin/turn-list'
 import { Effect, Schema, Stream } from 'effect'
 import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../contracts.ts'
 
 /**
  * dshfiles' composer statistics (`@dshfiles/chat` `StatsPills`, MIT), on the meter line under the composer card
  * (`thread.composer.meter`): "298 turns · 5327 steps" opens Thread statistics (LLM time, tool time, time to first token,
- * tokens per second) and "3005M tok · Cache hit 97% · ≈$1,177" opens Token usage (the four buckets and the cost). Each
- * figure is an operation's answer (`usage.thread`, and `usage.threadTiming` read when its popover opens); a figure no
- * operation measured is left out, never drawn as a zero.
+ * tokens per second, and a jump list of the thread's turns) and "3005M tok · Cache hit 97% · ≈$1,177" opens Token usage
+ * (the four buckets and the cost). Each figure is an operation's answer (`usage.thread`, and `usage.threadTiming` read
+ * when its popover opens); a figure no operation measured is left out, never drawn as a zero. The jump list lists the
+ * turns the thread panel's rail counts (`turnList`), the way Slack's and Linear's jump-to and VS Code's go-to-symbol
+ * list what their own navigation already knows.
  */
 
 export type MeterPopover = 'stats' | 'tokens'
@@ -33,6 +37,14 @@ export const ThreadMeterMessage = UiSchema.TaggedEnum({
   Closed: { popover: Schema.Literals(['stats', 'tokens']) },
   /** A new answer in the thread: the totals moved. */
   Refreshed: {},
+  /** The thread's turns, as its rail counts them (`turnList`): the jump list's rows, read when Thread statistics opens. */
+  TurnsRead: { turns: Schema.Array(TurnRef) },
+  /** The jump list's field was typed in: its rows filter on these words. */
+  JumpTyped: { value: Schema.String },
+  /** A turn picked in the jump list: the thread scrolls to its message, and the popover closes. */
+  JumpPicked: { elementId: Schema.String },
+  /** The thread scrolled to that turn (`ScrollToTurn`). */
+  Jumped: {},
 })
 export type ThreadMeterMessage = typeof ThreadMeterMessage.Type
 
@@ -66,6 +78,19 @@ export class LoadTiming extends Command.Service<LoadTiming>()('thread-meter/Load
         client
           .invoke(usageThreadTiming, { threadId })
           .pipe(Effect.match({ onSuccess: timing => ThreadMeterMessage.TimingLoaded({ timing }), onFailure: () => ThreadMeterMessage.TimingFailed() }))
+    }),
+  )
+}
+
+/**
+ * The turns the thread panel's rail counts, read when Thread statistics opens: the rail publishes its own list on every
+ * draw (`turnList`), so the jump list never counts the messages a second time.
+ */
+export class LoadTurns extends Command.Service<LoadTurns>()('thread-meter/LoadTurns', { args: {}, success: ThreadMeterMessage, mode: 'switch' }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const thread = (yield* IslandParams).threadId ?? ''
+      return () => Effect.succeed(ThreadMeterMessage.TurnsRead({ turns: turnList.of(thread) }))
     }),
   )
 }
@@ -202,6 +227,61 @@ const styles = {
   term: css.class({ margin: 0, color: 'fg-subtle' }),
   value: css.class({ margin: 0, color: 'fg-muted', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }),
   note: css.class({ margin: 0, color: 'fg-subtle' }),
+  // The jump list under the figures (Slack's and Linear's jump-to, VS Code's go-to-symbol): a field over the turns the
+  // rail already counts, newest first, a rule above it so the popover reads as two parts. A zero width with a 100 %
+  // minimum keeps the popover sized to its figures: a long turn's name wraps to the popover's width instead of widening
+  // it to the 440 px cap.
+  jump: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.75,
+    width: 0,
+    minWidth: '100%',
+    marginTop: 1.5,
+    paddingTop: 1.5,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: 'border',
+  }),
+  jumpBody: css.class({ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }),
+  jumpField: css.class({
+    boxSizing: 'border-box',
+    width: '100%',
+    height: '26px',
+    paddingInline: 1,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border',
+    borderRadius: 'sm',
+    backgroundColor: 'bg',
+    color: 'fg',
+    font: 'inherit',
+    fontSize: 'xs',
+    outline: 'none',
+    _focusVisible: { borderColor: 'focus' },
+    phone: { height: '44px', fontSize: 'sm' },
+    touch: { height: '44px' },
+  }),
+  // Eight rows at most, then scrolled: a long thread never makes the statistics popover taller than the page.
+  jumpList: css.class({ display: 'flex', flexDirection: 'column', gap: 'px', minHeight: 0, maxHeight: '9rem', overflowY: 'auto' }),
+  jumpRow: css.class({
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: 1,
+    boxSizing: 'border-box',
+    minWidth: 0,
+    minHeight: '24px',
+    paddingInline: 1,
+    borderRadius: 'sm',
+    cursor: 'pointer',
+    userSelect: 'none',
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    phone: { minHeight: '44px' },
+    touch: { minHeight: '44px' },
+  }),
+  jumpKind: css.class({ flex: 'none', color: 'fg-subtle', fontSize: 'xs' }),
+  jumpName: css.class({ flex: 1, minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
 }
 
 const ThreadMeterModel = Schema.Struct({
@@ -211,6 +291,10 @@ const ThreadMeterModel = Schema.Struct({
   timing: Schema.NullOr(ThreadTiming),
   timingFailed: Schema.Boolean,
   open: Schema.NullOr(Schema.Literals(['stats', 'tokens'])),
+  /** The turns the thread's rail counts, oldest first, read when Thread statistics opens (the jump list). */
+  turns: Schema.Array(TurnRef),
+  /** The jump list's field's text. */
+  jumpQuery: Schema.String,
 })
 type ThreadMeterModel = typeof ThreadMeterModel.Type
 
@@ -316,15 +400,81 @@ const rows = (h: H, entries: ReadonlyArray<readonly [string, string]>, part: str
     .attr('data-meter-rows', part)
     .children(...entries.flatMap(([term, value]) => [h.dt.class(styles.term).children(term), h.dd.class(styles.value).children(value)]))
 
-const statsBody = (h: H, model: ThreadMeterModel) => {
+const timingRows = (h: H, model: ThreadMeterModel): ReadonlyArray<View.Content<ThreadMeterMessage>> => {
   if (model.timingFailed) return [h.p.class(styles.note).attr('role', 'alert').children('The timing could not be read. Open it again to retry.')]
   if (model.timing === null) return [h.p.class(styles.note).attr('aria-busy', 'true').children('Reading the timing…')]
   const entries = MeterReadings.timing(model.timing)
   return entries.length === 0 ? [h.p.class(styles.note).children('No call reported its timing yet.')] : [rows(h, entries, 'stats')]
 }
 
+const statsBody = (h: H, model: ThreadMeterModel) => {
+  const figures = timingRows(h, model)
+  return model.turns.length === 0 ? figures : [...figures, jumpSection(h, model)]
+}
+
+/**
+ * The jump list: the thread's turns, the last one taken first (Slack's and Linear's jump-to open on the newest), each row
+ * the rail's own name for the turn, filtered as it is typed. A pick runs the rail's scroll-to-turn (golden rule 12) and
+ * closes the popover.
+ */
+const jumpSection = (h: H, model: ThreadMeterModel) => {
+  const turns = [...model.turns].reverse()
+  const byElement = new Map(turns.map(turn => [turn.elementId, turn] as const))
+  const id = `meter-jump-${model.thread}`
+  return h.div
+    .class(styles.jump)
+    .attr('data-meter-jump', model.thread)
+    .children(
+      Combobox(h, {
+        key: `meter-jump:${model.thread}`,
+        props: {
+          // Inline, as in a command palette: the list draws inside the popover that hosts it. A popup of its own would sit
+          // outside this popover, whose own outside-press close would then swallow every press on it.
+          open: true,
+          inline: true,
+          inputValue: model.jumpQuery,
+          items: turns.map(turn => ({ value: turn.elementId, label: turnName(turn) })),
+          autoHighlight: true,
+          id,
+        },
+        onEmit: {
+          RequestedOpen: () => undefined,
+          // Escape and the clear button belong to the popover that hosts the field, which closes as its own dismissable.
+          RequestedClose: () => undefined,
+          Picked: ({ value }) => (typeof value === 'string' ? ThreadMeterMessage.JumpPicked({ elementId: value }) : undefined),
+          // Only typing filters: a pick writes its label back, which would leave the field naming one turn.
+          RequestedInputValue: ({ inputValue, reason }) => (reason === 'input-change' ? ThreadMeterMessage.JumpTyped({ value: inputValue }) : undefined),
+          Highlighted: () => undefined,
+          Settled: () => undefined,
+        },
+        view: combobox =>
+          h.div.class(styles.jumpBody).children(
+            combobox
+              .input(h.input)
+              .attr('data-meter-jump-field', '')
+              .attr('aria-label', 'Jump to a turn')
+              .attr('placeholder', 'Jump to a turn…')
+              .attr('autocomplete', 'off')
+              .attr('spellcheck', 'false')
+              .class(styles.jumpField),
+            combobox.list(h.div.class(styles.jumpList).attr('data-meter-turns', '')).children(
+              ...combobox.items.map(item => {
+                const turn = byElement.get(item.value)
+                return combobox
+                  .item({ element: h.div, value: item.value })
+                  .attr('data-meter-turn', item.value)
+                  .class(styles.jumpRow)
+                  .children(h.span.class(styles.jumpKind).children(turn?.kind ?? ''), h.span.class(classes(truncate, styles.jumpName)).children(item.label))
+              }),
+            ),
+            combobox.empty(h.div.class(styles.note).attr('data-meter-jump-empty', '').children(`No turn matches “${model.jumpQuery}”.`)),
+          ),
+      }),
+    )
+}
+
 export const ThreadMeterNoDeps = Def.make({
-  init: $ => $.set({ thread: '', usage: null, timing: null, timingFailed: false, open: null }).run(LoadUsage.make()),
+  init: $ => $.set({ thread: '', usage: null, timing: null, timingFailed: false, open: null, turns: [], jumpQuery: '' }).run(LoadUsage.make()),
   subscriptions: ({ model }) => [
     model.thread === ''
       ? false
@@ -345,10 +495,20 @@ export const ThreadMeterNoDeps = Def.make({
     Loaded: ($, { thread, usage }) => $.evolve(usage === null ? { thread, usage, open: null } : { thread, usage }),
     TimingLoaded: ($, { timing }) => $.evolve({ timing, timingFailed: false }),
     TimingFailed: $ => $.evolve({ timingFailed: true }),
-    // Statistics read again on each open: the turns just taken count.
-    Opened: ($, { popover }) => (popover === 'stats' ? $.evolve({ open: popover, timingFailed: false }).run(LoadTiming.make()) : $.evolve({ open: popover })),
-    Closed: ($, { popover }) => ($.model.open === popover ? $.evolve({ open: null }) : $),
-    Refreshed: $ => ($.model.open === 'stats' ? $.run(LoadUsage.make()).run(LoadTiming.make()) : $.run(LoadUsage.make())),
+    // Statistics read again on each open: the turns just taken count, and the jump list lists them.
+    Opened: ($, { popover }) =>
+      popover === 'stats'
+        ? $.evolve({ open: popover, timingFailed: false, jumpQuery: '' }).run(LoadTiming.make()).run(LoadTurns.make())
+        : $.evolve({ open: popover }),
+    Closed: ($, { popover }) => ($.model.open === popover ? $.evolve({ open: null, jumpQuery: '' }) : $),
+    // A new answer moves the totals and adds a turn the jump list lists.
+    Refreshed: $ => ($.model.open === 'stats' ? $.run(LoadUsage.make()).run(LoadTiming.make()).run(LoadTurns.make()) : $.run(LoadUsage.make())),
+    TurnsRead: ($, { turns }) => $.evolve({ turns }),
+    JumpTyped: ($, { value }) => $.evolve({ jumpQuery: value }),
+    // The rail's own scroll-to-turn, run from a jump list row: the thread moves, and the popover makes way for it.
+    JumpPicked: ($, { elementId }) =>
+      $.evolve({ open: null, jumpQuery: '' }).run(Command.map(ScrollToTurn.make({ elementId }), () => ThreadMeterMessage.Jumped())),
+    Jumped: $ => $,
   },
   view: (h, model) => {
     const usage = model.usage
@@ -381,6 +541,6 @@ export const ThreadMeterNoDeps = Def.make({
   },
 })
 
-export const ThreadMeter = ThreadMeterNoDeps.pipe(Component.provide([LoadUsage.layer, LoadTiming.layer], { local: true }))
+export const ThreadMeter = ThreadMeterNoDeps.pipe(Component.provide([LoadUsage.layer, LoadTiming.layer, LoadTurns.layer], { local: true }))
 
 export default { component: ThreadMeter, events: IslandEvents } satisfies IslandModule

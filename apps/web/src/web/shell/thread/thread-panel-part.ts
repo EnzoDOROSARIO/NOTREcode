@@ -2,6 +2,8 @@ import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
 import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
+import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
+import { turnList } from '@notrecode/web-plugin/turn-list'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -350,12 +352,6 @@ const FollowTail = Mount.makeStream('FollowTail', { args: { reading: Schema.Null
   ),
 )
 
-const ScrollToTurn = Command.make('ScrollToTurn', { args: { elementId: Schema.String } }, ({ elementId }) =>
-  Effect.sync(() => {
-    document.getElementById(elementId)?.scrollIntoView({ block: 'start' })
-    return ThreadPanelMessage.ScrolledToTurn()
-  }),
-)
 export type ThreadPanelMessage = typeof ThreadPanelMessage.Type
 
 /** What every thread panel's Commands need: the page's connection. */
@@ -483,7 +479,8 @@ const update = (current: ThreadPanelModel, message: ThreadPanelMessage): ThreadP
     case 'GotHoldsMessage':
       return { model: { ...model, holds: HoldsPart.update(message.message) }, commands: [] }
     case 'PressedTurn':
-      return { model, commands: [ScrollToTurn.make({ elementId: message.elementId })] }
+      // The rail's own scroll-to-turn, shared with the composer statistics' jump list (`@notrecode/web-plugin/scroll-to-turn`).
+      return { model, commands: [Command.map(ScrollToTurn.make({ elementId: message.elementId }), () => ThreadPanelMessage.ScrolledToTurn())] }
     case 'PickedTurnScope':
       return {
         model: { ...model, turnScope: message.scope },
@@ -1290,6 +1287,11 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
   const scrub = model.threadView.scrub
   const ordered = <C, S, K>(composer: C, scroll: S, skip: K): ReadonlyArray<C | S | K> =>
     model.threadView.threadId === '' ? [composer, scroll] : [skip, scroll, composer]
+  // The thread's turns, counted once for its rail and published for its own islands (the composer's statistics popover
+  // lists them and jumps to one), so the two never disagree on what a turn is. The list is the rail's, newest marks only:
+  // a turn older than the loaded window is reached by scrolling the timeline (`page.timeline.earlier`), as in the rail.
+  const turns = turnsOf(model.threadView.messages, model.runControl.state === 'failed')
+  if (model.threadView.threadId !== '') turnList.publish({ thread: model.threadView.threadId, turns })
   return (
     h.div
       .class(styles.panel)
@@ -1316,7 +1318,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                 // Find in thread docks under the header, inside the conversation: a row of its own at 1280, a full-width
                 // row at 390, so it never covers a transcript row, a meta line or the header's own actions.
                 ThreadViewPart.view(h, model.threadView, { part: 'find', panel: inputs.panel, wrap: toThreadView }),
-                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs) }),
+                inputs.region(ThreadRegions.rail, { 'core:rail': () => railView(h, model, inputs, turns) }),
                 columnHandle(h, model, inputs),
                 ...ordered(
                   scrub !== null
@@ -1906,8 +1908,9 @@ const turnsOf = (messages: ReadonlyArray<ThreadMessage>, latestFailed: boolean) 
   })
 }
 
-const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>) => {
-  const turns = turnsOf(model.threadView.messages, model.runControl.state === 'failed')
+type RailTurn = ReturnType<typeof turnsOf>[number]
+
+const railView = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: ThreadPanelInputs<M, RS>, turns: ReadonlyArray<RailTurn>) => {
   if (turns.length === 0) return null
   return (
     h.div
