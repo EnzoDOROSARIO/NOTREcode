@@ -20,7 +20,7 @@ const fakeHome = Effect.gen(function* () {
  * profile it serves through the profile variable, so its answer says whether the read moved the CLI's home: it signs in
  * for a profile directory it was given, and answers signed out when it was given none.
  */
-describe('accounts.status on an adopted default profile', () => {
+describe('accounts.status on the default profile', () => {
   it.effect('runs the CLI on its own home: no CLAUDE_CONFIG_DIR, so a macOS keychain entry keyed by it still resolves', () =>
     Effect.gen(function* () {
       const { home, fakeCliPath } = yield* fakeHome
@@ -29,10 +29,11 @@ describe('accounts.status on an adopted default profile', () => {
         // CLI's home sees the first, so the pair separates "the profile variable reached the CLI" from "it did not".
         const { kernel } = yield* accountsKernel({ accounts: { cli: fakeCli(fakeCliPath, { '.claude': { loggedIn: true }, private: { loggedIn: true } }) } })
         const adopted = yield* kernel.invoke(accountsAdopt, { kinds: ['claude'] })
-        assert.deepStrictEqual(
-          adopted.adopted.map(account => [account.id, account.profileDir]),
-          [['claude-default', `${home}/.claude`]],
-        )
+        assert.deepStrictEqual(adopted.adopted, [])
+        assert.include(adopted.skipped[0]?.reason, 'signed out')
+
+        // Explicitly attaching the default profile still checks the exact same keychain entry.
+        yield* kernel.invoke(accountsAdd, { kind: 'claude', id: 'claude-default', profileDir: `${home}/.claude` })
 
         const status = yield* kernel.invoke(accountsStatus, { account: 'claude-default' })
         assert.strictEqual(status.state, 'unauthenticated', 'the CLI ran on its own profile: it was given no CLAUDE_CONFIG_DIR')
