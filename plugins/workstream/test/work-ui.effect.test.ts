@@ -6,10 +6,10 @@ import { IslandEvents } from '@notrecode/web-plugin'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Effect, Option, Schema } from 'effect'
-import type { BoardRow, BoardView } from '../src/contracts.ts'
+import type { BoardRow, BoardView, HistoryEntry } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
 import { workCard, workPanel } from '../src/ui-metadata.ts'
-import workIsland, { CopyLink, CopyValue, LoadBoard, ReadOpening, ResolveAsk, WorkMessage, WorkNoDeps, WorkRows, workUrl } from '../src/ui/work.ts'
+import workIsland, { CopyLink, CopyValue, LoadBoard, LoadHistory, ReadOpening, ResolveAsk, WorkMessage, WorkNoDeps, WorkRows, workUrl } from '../src/ui/work.ts'
 
 /**
  * The Work panel (docs/research/work-panel-2026-12-07.md): Linear's list grouped by stage, a desktop board over the same
@@ -149,9 +149,25 @@ const focusing = (pending: ReadonlyArray<{ readonly command: { readonly args: un
     .filter(entry => entry.command.name === 'HtmlCommand.focus')
     .flatMap(entry => Option.toArray(Schema.decodeUnknownOption(FocusArgs)(entry.command.args)).map(args => args.ref.key))
 
-const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
+/**
+ * A Workstreams scene whose sheet history reads settle empty when the test ends: most scenes look at the sheet, not at
+ * its Activity, and one that does resolves its read itself first.
+ */
+const workScene = () =>
   Effect.gen(function* () {
     const s = yield* HtmlScene.make(WorkNoDeps, {})
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        while (s.pending.some(entry => entry.command.name === 'work-island/LoadHistory'))
+          s.resolve(LoadHistory, WorkMessage.HistoryLoaded({ key: '', entries: [] }))
+      }),
+    )
+    return s
+  })
+
+const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessage.Opened({ thread: '', item: '', instance: '' })) =>
+  Effect.gen(function* () {
+    const s = yield* workScene()
     return s
       .resolve(workUrl.reading, { ...workUrl.defaults, ...url })
       .resolve(ReadOpening, opening)
@@ -286,7 +302,7 @@ describe('Workstreams panel', () => {
       const plans = ['Alpha', 'Beta', 'Gamma'].map((title, index) =>
         row({ id: `bt00000${String(index)}`, text: `Built ${title}`, stage: 'built', plan: { id: `pn00000${String(index)}`, title } }),
       )
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: plans }, now }))
@@ -345,7 +361,7 @@ describe('Workstreams panel', () => {
           }),
         ),
       ]
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: queued }, now }))
@@ -371,7 +387,7 @@ describe('Workstreams panel', () => {
         .expect(Locator.inside(Locator.attr('data-work-row', 'qa000001'), Locator.attr('data-work-meta-source')))
         .toExist()
       // One plan in the group: its rows rank bare, #1 on.
-      const one = yield* HtmlScene.make(WorkNoDeps, {})
+      const one = yield* workScene()
       one
         .resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -408,7 +424,7 @@ describe('Workstreams panel', () => {
   it.effect('scene: the sheet shows the item’s description, folds a long one under Show all, and Related stages as neutral chips', () =>
     Effect.gen(function* () {
       const described = rows.map(each => (each.id === 'tm000003' ? { ...each, body: 'Draw a minimap beside the file.\nIt follows the scroll.' } : each))
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: described }, now }))
@@ -426,7 +442,7 @@ describe('Workstreams panel', () => {
         .toHaveAttribute('class', new RegExp(`^${panelClasses.chip.split(' ').join(' ')} `, 'u'))
       const long = Array.from({ length: 8 }, (_, index) => `Line ${String(index + 1)} of the plan excerpt.`).join('\n')
       const longRows = rows.map(each => (each.id === 'tm000003' ? { ...each, body: long } : each))
-      const folded = yield* HtmlScene.make(WorkNoDeps, {})
+      const folded = yield* workScene()
       folded
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000003' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -441,7 +457,7 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-section-toggle', 'description'))
         .toHaveText('Show less')
       // An item with no description says so, quietly, instead of leaving the sheet's body empty.
-      const bare = yield* HtmlScene.make(WorkNoDeps, {})
+      const bare = yield* workScene()
       bare
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000002' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -451,7 +467,7 @@ describe('Workstreams panel', () => {
         // No date known: no `last changed` line, never an invented one.
         .expect(Locator.attr('data-work-changed'))
         .toBeAbsent()
-      const dated = yield* HtmlScene.make(WorkNoDeps, {})
+      const dated = yield* workScene()
       dated
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000001' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -493,7 +509,7 @@ describe('Workstreams panel', () => {
   it.effect('scene: a shared plan is named once in the page header, not in every row’s meta column', () =>
     Effect.gen(function* () {
       const same: BoardView = { ...board, rows: rows.map(each => ({ ...each, plan: { id: 'pn000001', title: 'Highlighting' } })) }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: same, now }))
@@ -574,7 +590,7 @@ describe('Workstreams panel', () => {
         ],
       })
       const withWaiting: BoardView = { ...board, rows: [...rows, waiting] }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:tm000030' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: withWaiting, now }))
@@ -590,10 +606,68 @@ describe('Workstreams panel', () => {
     }),
   )
 
+  it.effect("the sheet's Activity reads the item's history: who changed what, old → new, newest first, commits apart", () =>
+    Effect.gen(function* () {
+      const change = (over: Partial<HistoryEntry> & Pick<HistoryEntry, 'id' | 'at' | 'field'>): HistoryEntry => ({
+        project: '/dev/notrecode',
+        item: 'tm000001',
+        before: null,
+        after: null,
+        actor: { kind: 'human', id: 'local', name: 'local', onBehalfOf: null },
+        source: 'operation',
+        operation: 'workstream.link',
+        commit: null,
+        channel: 'web',
+        thread: null,
+        ...over,
+      })
+      const s = yield* opened({ item: '/dev/notrecode:tm000001' })
+      s.expectHas(LoadHistory.make({ root: '/dev/notrecode', item: 'tm000001', key: '/dev/notrecode:tm000001', window: '7d' }))
+      s.expect(Locator.attr('data-work-change')).toBeAbsent()
+      s.resolve(
+        LoadHistory,
+        WorkMessage.HistoryLoaded({
+          key: '/dev/notrecode:tm000001',
+          entries: [
+            change({
+              id: 'bbbbbbbb2222:0',
+              at: now - 2 * hour,
+              field: 'status',
+              before: 'In flight',
+              after: 'Landed',
+              actor: { kind: 'commit', id: 'ada@example.invalid', name: 'Ada', onBehalfOf: null },
+              source: 'commit',
+              operation: null,
+              commit: { id: 'bbbbbbbb2222', title: 'docs(plans): highlight landed' },
+            }),
+            change({
+              id: 'op:2',
+              at: now - 3 * hour,
+              field: 'thread',
+              after: 't-1',
+              actor: { kind: 'agent', id: 'agent:coder', name: 'agent:coder', onBehalfOf: null },
+            }),
+            change({ id: 'op:1', at: now - 40 * hour, field: 'text', before: 'Highlight lines', after: 'Highlighted lines stay lit' }),
+          ],
+        }),
+      )
+      s.expect(Locator.inside(Locator.attr('data-work-change', 'status'), Locator.attr('data-work-change-actor', 'commit'))).toHaveText('Ada')
+      s.expect(Locator.attr('data-work-change', 'status')).toHaveText(/Ada changed status In flight → Landed/u)
+      s.expect(Locator.attr('data-work-change-commit', 'bbbbbbbb2222')).toHaveAttribute('data-tip', 'From bbbbbbbb: docs(plans): highlight landed')
+      // A reworded line folds its old and new words under the row.
+      s.expect(Locator.attr('data-work-change', 'text')).toHaveText(/You reworded it/u)
+      // The commit the item's trailer names keeps its row in the same timeline, after the newer changes.
+      s.expect(Locator.inside(Locator.attr('data-work-activity-section'), Locator.attr('data-work-commit', 'aaaaaaaa1111'))).toExist()
+      s.expect(Locator.attr('data-work-section-toggle', 'activity')).toHaveText('Activity4')
+      // The linked thread reads as one row, the agent's link, and opens the thread.
+      s.expect(Locator.attr('data-work-thread', 't-1')).toHaveText(/coder linked t-1/u)
+    }),
+  )
+
   it.effect('scene: the meta column stays on a row that keeps its own source and age', () =>
     Effect.gen(function* () {
       const bare = { ...board, rows: [row({ id: 'tm000010', text: 'Bare line', stage: 'queued' })] }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: bare, now }))
@@ -620,7 +694,7 @@ describe('Workstreams panel', () => {
         row({ id: `nw0000${String(index).padStart(2, '0')}`, text: `Queued line ${String(index)}`, stage: 'queued' }),
       )
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
@@ -663,7 +737,7 @@ describe('Workstreams panel', () => {
         row({ id: `nw0000${String(index).padStart(2, '0')}`, text: `Queued line ${String(index)}`, stage: 'queued' }),
       )
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
@@ -755,7 +829,7 @@ describe('Workstreams panel', () => {
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, queued: 35 } }
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '' }).length, 12)
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '/dev/notrecode:nw000033' }).length, 34, 'the open row stays drawn')
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
@@ -772,7 +846,7 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-more', 'queued'))
         .toBeAbsent()
       // A filter's foot counts the matches only while the list hides some of them (council round 16).
-      const filtered = yield* HtmlScene.make(WorkNoDeps, {})
+      const filtered = yield* workScene()
       filtered
         .resolve(workUrl.reading, { ...workUrl.defaults, q: 'Queued' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -793,7 +867,7 @@ describe('Workstreams panel', () => {
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '' }).length, 12, 'a built group caps like the queue')
       assert.strictEqual(WorkRows.drawnOrder(many, { expanded: [], item: '', collapsed: ['built'] }).length, 0, 'a folded group walks no row')
       const long: BoardView = { ...board, rows: many, counts: { ...board.counts, built: 25 } }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
@@ -819,7 +893,7 @@ describe('Workstreams panel', () => {
       )
       const around = [row({ id: 'qu000001', text: 'Queued one', stage: 'queued' }), ...built, row({ id: 'ld000001', text: 'Landed one', stage: 'landed' })]
       const long: BoardView = { ...board, rows: around }
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: long, now }))
@@ -832,7 +906,7 @@ describe('Workstreams panel', () => {
         .resolve(HtmlCommand.ScrollIntoView, { found: true })
         .expect(Locator.attr('data-work-row', 'ld000001'))
         .toHaveAttribute('data-caret', 'true')
-      const stretched = yield* HtmlScene.make(WorkNoDeps, {})
+      const stretched = yield* workScene()
       stretched
         .resolve(workUrl.reading, { ...workUrl.defaults, item: '/dev/notrecode:bt000020' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -850,7 +924,7 @@ describe('Workstreams panel', () => {
 
   it.effect('scene: a row packs only the chips it has right after its title, never a reserved cell or a dash, and a visible fold', () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
@@ -923,7 +997,7 @@ describe('Workstreams panel', () => {
         .toExist()
       // A trailing `(P1)` leaves the title and shows as a muted chip in the rail's tag slot, on the card and in the sheet.
       const tagged = row({ id: 'tg000001', text: 'The composer keeps its model (P1)', stage: 'queued' })
-      const tags = yield* HtmlScene.make(WorkNoDeps, {})
+      const tags = yield* workScene()
       tags
         .resolve(workUrl.reading, { ...workUrl.defaults, item: tagged.key })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -950,7 +1024,7 @@ describe('Workstreams panel', () => {
         workstream: { id: 'ws000002', title: 'Asks' },
         plan: null,
       })
-      const asks = yield* HtmlScene.make(WorkNoDeps, {})
+      const asks = yield* workScene()
       asks
         .resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
@@ -1045,7 +1119,7 @@ describe('Workstreams panel', () => {
   it.effect('scene: a card with no chip draws no chip row; Needs you is a switch and Refresh lives in the header’s `…`', () =>
     Effect.gen(function* () {
       const bare = row({ id: 'tm000009', text: 'Built and quiet', stage: 'built', state: 'built', plan: null })
-      const s = yield* HtmlScene.make(WorkNoDeps, {})
+      const s = yield* workScene()
       s.resolve(workUrl.reading, { ...workUrl.defaults, view: 'board' })
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: '' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board: { ...board, rows: [...rows, bare] }, now }))
@@ -1354,7 +1428,7 @@ describe('Workstreams panel', () => {
       const right = yield* opened({ kind: 'ask' }, WorkMessage.Opened({ thread: '', item: '', instance: 'p2' }))
       left.expect(Locator.attr('id', 'work-panel-p1')).toExist()
       right.expect(Locator.attr('id', 'work-panel-p2')).toExist()
-      const failed = yield* HtmlScene.make(WorkNoDeps, {})
+      const failed = yield* workScene()
       failed
         .resolve(workUrl.reading, workUrl.defaults)
         .resolve(ReadOpening, WorkMessage.Opened({ thread: '', item: '', instance: 'p3' }))

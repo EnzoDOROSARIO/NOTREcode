@@ -76,6 +76,35 @@ Visual council (`replicate-best` §5) gates H3 and H4 before they land. Open for
 person or per device, and whether H0 should instead make the board read `trunk()` by default (the working copy shows a
 helper's unlanded edits; trunk shows only landed truth).
 
+## 6. Built (2026-12-12)
+
+1. **Recorded changes.** Each workstream mutation (link, unlink, asks capture, close, decide, merge) appends one row per
+   changed field after its write succeeded: item, field, old and new, operation, participant (kind, id, whom it acts
+   for), channel and thread. A preview, a refusal or a no-op appends nothing.
+2. **`workstream.history`** (CLI `notre workstream history --item --actor --since`, MCP, agent tool, palette) merges those
+   rows with the changes the trunk commits touching the work files show (created, removed, file, status, text, done,
+   and an ask's fields), read from one batched `jj log --git` over at most 200 commits and kept by commit id. Measured on
+   main (2026-12-12, M4 at load 15): 476 commits touched `plans/` in one week; 200 commits' diffs read in 6.7 s wall,
+   1.1 s CPU, once per server. Commit rows carry `source: commit`, the commit and its author; the plan's H2
+   (attribution through the landing record) is not built, so the author is often the lander.
+3. **Activity** in the item sheet: one timeline newest first of the recorded and committed changes, the linked threads
+   (a link row opens its thread) and the trailer commits. Row: event glyph on a connector (GitHub), actor in `fg`,
+   verb muted, `old → new` kept together, age on one right rail with the full date in its tip (Linear); a change read
+   from a commit has a small commit mark whose tip names it; a reworded line folds its old and new words.
+
+### Visual council (replicate-best §5)
+
+Captures: [`workstream-history-2026-12-11/`](workstream-history-2026-12-11/) (`ours-*` round 2, `ref-*` the references).
+
+References, real pictures: Linear's Activity (`https://linear.app/docs/comment-on-issues`, the docs' own screenshot)
+and GitHub's issue timeline (`https://github.com/cli/cli/issues/7412`, captured dark at 1280 with Playwright). Ours:
+a seeded scratch project (four commits by two authors, an agent's link, a person's close) at 1280 and 390, dark.
+
+| Round | Opus (lead, Claude R) ours p1/p2/p3a/p3b | Flash alex                     | Flash mathias | Top asks                                                                                                                                                                    |
+| ----- | ---------------------------------------- | ------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 7.5 / 7.5 / 7 / 7 (refs 8 / 8)           | 7 / 7 / 7 / 6 (refs 8 / 6)     | empty answer  | an orphan thread row with no actor or time; `old → new` broke after the arrow; drop the sha column (one time rail); a spine through the glyphs; one row rhythm on the phone |
+| 2     | 8.5 / 8.5 / 8 / 7.5 → **8.25**           | 8 / 8 (refs 6 / 6), p3 cut off | empty answer  | lighter commit mark (done, 60 %); the phone's last row under the footer mid-scroll: at scroll end it clears the footer (the sheet pads 64 px, `ours-390-end.png`), kept   |
+
 ## Appendix: round 1 answers, verbatim
 
 Prompt (neutral, no product names of ours): [ask-prompt.md](workstream-history-2026-12-11/ask-prompt.md), sent through

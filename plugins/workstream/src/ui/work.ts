@@ -1,4 +1,4 @@
-import { Command, Component, Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema, type View as UiView } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { AgentTones } from '@notrecode/agents/agent-glyphs'
@@ -20,7 +20,7 @@ import { switchControl } from '@notrecode/web-plugin/switch'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { type BoardRow, BoardStage, BoardView, workstreamAsksClose, workstreamBoard } from '../contracts.ts'
+import { type BoardRow, BoardStage, BoardView, HistoryEntry, workstreamAsksClose, workstreamBoard, workstreamHistory } from '../contracts.ts'
 
 /**
  * The Workstreams panel (owner 2026-12-07; redesigned 2026-12-08, docs/research/workstream-panel-2026-12-08.md): every
@@ -134,6 +134,9 @@ export const WorkMessage = UiSchema.TaggedEnum({
   ToggledLine: { key: Schema.String },
   /** A changelog line's work item: the list opens on it. */
   OpenedItem: { key: Schema.String },
+  /** The open item's changes from `workstream.history`, for the sheet row `key` they were read for. */
+  HistoryLoaded: { key: Schema.String, entries: Schema.Array(HistoryEntry) },
+  HistoryFailed: { key: Schema.String, message: Schema.String },
 })
 
 /** The params the panel was opened with, read once. */
@@ -194,6 +197,30 @@ export class ResolveAsk extends Command.Service<ResolveAsk>()('work-island/Resol
           Effect.match({
             onSuccess: answer => WorkMessage.Resolved({ id: answer.ask.id, state: answer.ask.state }),
             onFailure: error => WorkMessage.Failed({ message: describeError(error) }),
+          }),
+        )
+    }),
+  )
+}
+
+/** One item's changes over the board's window: what the sheet's Activity merges with its threads and commits. */
+export class LoadHistory extends Command.Service<LoadHistory>()('work-island/LoadHistory', {
+  args: { root: Schema.String, item: Schema.String, key: Schema.String, window: Window },
+  success: WorkMessage,
+  mode: 'switch',
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return (input: { readonly root: string; readonly item: string; readonly key: string; readonly window: Window }) =>
+        Effect.gen(function* () {
+          const now = yield* Clock.currentTimeMillis
+          const read = yield* client.invoke(workstreamHistory, { root: input.root, item: input.item, since: now - windowDays[input.window] * day })
+          return WorkMessage.HistoryLoaded({ key: input.key, entries: read.entries })
+        }).pipe(
+          Effect.match({
+            onSuccess: message => message,
+            onFailure: error => WorkMessage.HistoryFailed({ key: input.key, message: describeError(error) }),
           }),
         )
     }),
@@ -263,6 +290,10 @@ const WorkModel = Schema.Struct({
   openLine: Schema.String,
   /** The day the rail or Jump to day last went to, `0` before any. Transient. */
   jumpedDay: Schema.Number,
+  /** The sheet row whose history was asked for, `''` when none; its read's state and its changes, newest first. */
+  historyKey: Schema.String,
+  historyState: Schema.Literals(['loading', 'ready', 'failed']),
+  history: Schema.Array(HistoryEntry),
 })
 type WorkModel = typeof WorkModel.Type
 
@@ -1454,6 +1485,75 @@ const styles = {
     phone: { minHeight: '44px' },
   }),
   mono: css.class({ fontFamily: 'mono', fontSize: 'xs' }),
+  /** One change in the Activity timeline (Linear's activity row): glyph, who and what in muted words, the values, the age. */
+  eventRow: css.class({
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: 1,
+    width: '100%',
+    paddingBlock: 0.75,
+    fontSize: 'sm',
+    lineHeight: 'base',
+    color: 'fg-muted',
+    listStyle: 'none',
+    '&::-webkit-details-marker': { display: 'none' },
+    // One rhythm on a phone too: the same padding on every row, enough for a 44 px target on one line.
+    phone: { paddingBlock: 1.5 },
+  }),
+  /** A row that opens or copies: the whole row is its target. */
+  eventButton: css.class({
+    paddingInline: 0,
+    border: 'none',
+    color: 'fg-muted',
+    background: 'none',
+    font: 'inherit',
+    textAlign: 'start',
+    cursor: 'pointer',
+    borderRadius: 'sm',
+    _hover: { backgroundColor: 'bg-hover' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
+  }),
+  /** Each row carries its piece of the connector GitHub draws through a timeline's glyphs. */
+  eventItem: css.class({
+    position: 'relative',
+    _before: { content: '""', position: 'absolute', insetBlock: 0, left: '7px', width: '1px', backgroundColor: 'border' },
+    '&:first-child::before': { top: '12px' },
+    '&:last-child::before': { bottom: 'auto', height: '12px' },
+    '&:only-child::before': { display: 'none' },
+  }),
+  /** The glyph on the first line of a wrapped row, on the sheet's own color so the connector passes behind it. */
+  eventMark: css.class({
+    position: 'relative',
+    display: 'inline-flex',
+    flex: 'none',
+    marginTop: 0.25,
+    backgroundColor: 'bg-raised',
+    paddingBlock: 'px',
+  }),
+  eventText: css.class({ flex: '1 1 auto', minWidth: 0, overflowWrap: 'anywhere' }),
+  eventActor: css.class({ color: 'fg', fontWeight: 'medium' }),
+  eventValue: css.class({ color: 'fg', textDecoration: 'none' }),
+  eventOld: css.class({ color: 'fg-subtle', textDecorationColor: 'fg-subtle' }),
+  eventPair: css.class({ display: 'inline-block', maxWidth: '100%' }),
+  /** The mark of a change read from a commit, on the time rail before its age. */
+  eventFrom: css.class({ display: 'inline-flex', flex: 'none', marginTop: 0.5, marginInlineStart: 'auto', color: 'fg-subtle', opacity: 0.6 }),
+  eventFromGlyph: css.class({ width: '12px', height: '12px' }),
+  eventAge: css.class({ flex: 'none', minWidth: '28px', marginTop: 0.25, textAlign: 'end' }),
+  /** A reworded line folds its old and new words under the row (the research's word diff, folded). */
+  eventFold: css.class({
+    '& > summary': { cursor: 'pointer', _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' } },
+    '&[open] > summary': { color: 'fg' },
+  }),
+  eventDiff: css.class({
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 0.5,
+    paddingInlineStart: '22px',
+    paddingBottom: 1,
+    fontSize: 'sm',
+    lineHeight: 'base',
+    overflowWrap: 'anywhere',
+  }),
   actions: css.class({ display: 'flex', flexWrap: 'wrap', gap: 1 }),
   words: css.class({ display: 'flex', flexDirection: 'column', gap: 1 }),
   changelog: css.class({ display: 'flex', flexDirection: 'column', gap: 4, padding: 3, maxWidth: '80ch', phone: { padding: 1.5 } }),
@@ -2705,6 +2805,190 @@ const changedLine = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, row: 
   ]
 }
 
+/** Who made a change, as a row names them: the person at this machine is You, an agent its name, a commit its author. */
+const actorName = (entry: HistoryEntry) => {
+  if (entry.actor.kind === 'human' && entry.actor.id === 'local') return 'You'
+  return entry.actor.kind === 'agent' ? entry.actor.name.replace(/^agent:/u, '') : entry.actor.name
+}
+
+const fileName = (path: string | null) => (path === null ? null : (path.split('/').at(-1) ?? path))
+
+/** A change in words (Linear: `changed status from In progress to Done`): the verb, then old → new when it has them. */
+interface ChangeWords {
+  readonly verb: string
+  readonly before: string | null
+  readonly after: string | null
+  readonly mask: string
+  /** Long values fold under the row instead of running inline. */
+  readonly long: boolean
+}
+
+const changeWords = (entry: HistoryEntry, threadTitle: (id: string) => string): ChangeWords => {
+  const field = entry.field
+  if (field === 'created') return { verb: 'added it', before: null, after: null, mask: iconMasks.plus, long: false }
+  if (field === 'removed') return { verb: 'dropped it', before: null, after: null, mask: iconMasks.trash, long: false }
+  if (field === 'file') return { verb: 'moved it', before: fileName(entry.before), after: fileName(entry.after), mask: iconMasks.file, long: false }
+  if (field === 'done')
+    return { verb: entry.after === 'yes' ? 'checked it' : 'unchecked it', before: null, after: null, mask: iconMasks.circleCheck, long: false }
+  if (field === 'thread')
+    return entry.after === null
+      ? { verb: 'unlinked', before: null, after: threadTitle(entry.before ?? ''), mask: iconMasks.chat, long: false }
+      : { verb: 'linked', before: null, after: threadTitle(entry.after), mask: iconMasks.chat, long: false }
+  if (field === 'text') return { verb: 'reworded it', before: entry.before, after: entry.after, mask: iconMasks.pencil, long: true }
+  const fieldMask = field === 'status' || field === 'state' ? iconMasks.activity : iconMasks.pencil
+  if (entry.before === null) return { verb: `set ${field}`, before: null, after: entry.after, mask: fieldMask, long: (entry.after?.length ?? 0) > 48 }
+  if (entry.after === null) return { verb: `cleared ${field}`, before: null, after: null, mask: fieldMask, long: false }
+  return { verb: `changed ${field}`, before: entry.before, after: entry.after, mask: fieldMask, long: entry.before.length + entry.after.length > 64 }
+}
+
+/**
+ * The sheet's Activity: one timeline newest first (Linear's activity rows, GitHub's event glyphs on one connector) of
+ * what changed on the item, the threads linked to it and the commits that name it. A link row opens its thread; a
+ * change read from a commit carries that commit's short id, so it reads apart from one an operation recorded.
+ */
+const activityView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
+  const changes = model.historyKey === keyOf(row) ? model.history : []
+  const changeCommits = new Set(changes.flatMap(entry => (entry.commit === null ? [] : [entry.commit.id])))
+  const linkedThreads = new Set(changes.flatMap(entry => (entry.field === 'thread' && entry.after !== null ? [entry.after] : [])))
+  const threadTitle = (id: string) => row.threads.find(thread => thread.id === id)?.title ?? id
+  const timeline = [
+    ...changes.map(entry => ({ _tag: 'change' as const, at: entry.at, key: `change-${entry.id}`, entry })),
+    ...row.threads
+      .filter(thread => !linkedThreads.has(thread.id))
+      .map(thread => ({ _tag: 'thread' as const, at: thread.at ?? null, key: `thread-${thread.id}`, thread })),
+    ...row.commits
+      .filter(commit => !changeCommits.has(commit.id))
+      .map(commit => ({ _tag: 'commit' as const, at: commit.at, key: `commit-${commit.id}`, commit })),
+  ].toSorted((left, right) => (right.at ?? 0) - (left.at ?? 0))
+  const failed = model.historyKey === keyOf(row) && model.historyState === 'failed'
+  if (timeline.length === 0 && !failed) return []
+  const glyphOf = (mask: string) =>
+    h.span
+      .attr('aria-hidden', 'true')
+      .class(styles.eventMark)
+      .children(h.span.class(`${mask} ${styles.factGlyph}`))
+  const ageView = (at: number | null) =>
+    at === null ? [] : h.span.attr('data-tip', TextKit.fullDate({ at })).class(`${styles.activityAge} ${styles.eventAge}`).children(ageOf(model, at))
+  const threadRow = (input: {
+    readonly key: string
+    readonly threadId: string
+    readonly words: ReadonlyArray<UiView.Children<typeof WorkMessage.Type>[number]>
+    readonly at: number | null
+  }) =>
+    h.li
+      .key(input.key)
+      .class(styles.eventItem)
+      .children(
+        h.button
+          .attr('type', 'button')
+          .attr('data-work-thread', input.threadId)
+          .class(`${styles.eventRow} ${styles.eventButton}`)
+          .on('click', WorkMessage.OpenedThread({ threadId: input.threadId }))
+          .children(glyphOf(iconMasks.chat), h.span.class(styles.eventText).children(...input.words), ageView(input.at)),
+      )
+  return h.section
+    .attr('data-work-activity-section', '')
+    .attr('data-work-section', 'activity')
+    .attr('aria-busy', String(model.historyKey === keyOf(row) && model.historyState === 'loading'))
+    .class(styles.peekSection)
+    .children(
+      sectionHead(h, model, { section: 'activity', label: 'Activity', count: timeline.length }),
+      model.foldedSections.includes('activity')
+        ? []
+        : h.ul.class(styles.peekList).children(
+            ...timeline.map(event => {
+              if (event._tag === 'thread')
+                return threadRow({
+                  key: event.key,
+                  threadId: event.thread.id,
+                  words: ['Linked ', h.span.class(styles.eventValue).children(event.thread.title)],
+                  at: event.at,
+                })
+              if (event._tag === 'commit') {
+                const commit = event.commit
+                return h.li
+                  .key(event.key)
+                  .class(styles.eventItem)
+                  .children(
+                    h.button
+                      .attr('type', 'button')
+                      .attr('data-work-commit', commit.id)
+                      .attr('data-tip', `Copy ${commit.id}`)
+                      .class(`${styles.eventRow} ${styles.eventButton}`)
+                      .on('click', WorkMessage.ClickedCopy({ text: commit.id, what: 'commit id' }))
+                      .children(
+                        glyphOf(iconMasks.branch),
+                        h.span.class(styles.eventText).children(
+                          h.span.class(styles.mono).children(commit.id.slice(0, 8)),
+                          ' ',
+                          h.span
+                            .attr('data-work-on-trunk', String(commit.onTrunk))
+                            .class(commit.onTrunk ? panelClasses.chipSuccess : panelClasses.chip)
+                            .children(commit.onTrunk ? 'on trunk' : 'not on trunk'),
+                        ),
+                        ageView(commit.at),
+                      ),
+                  )
+              }
+              const entry = event.entry
+              const words = changeWords(entry, threadTitle)
+              const said = [
+                h.span.attr('data-work-change-actor', entry.actor.kind).class(styles.eventActor).children(actorName(entry)),
+                ` ${words.verb}`,
+                ...(words.long || (words.before === null && words.after === null)
+                  ? []
+                  : [
+                      ' ',
+                      // The pair wraps as one: never between the old value and the new one.
+                      h.span
+                        .class(styles.eventPair)
+                        .children(
+                          ...(words.before === null ? [] : [h.span.class(styles.eventOld).children(words.before), ' → ']),
+                          h.span.class(styles.eventValue).children(words.after ?? '—'),
+                        ),
+                    ]),
+              ]
+              if (entry.field === 'thread' && entry.after !== null) return threadRow({ key: event.key, threadId: entry.after, words: said, at: entry.at })
+              const line = [
+                glyphOf(words.mask),
+                h.span.class(styles.eventText).children(...said),
+                // Read from a commit, not recorded by an operation: a small mark whose tip names the commit.
+                entry.commit === null
+                  ? []
+                  : h.span
+                      .attr('data-work-change-commit', entry.commit.id)
+                      .attr('data-tip', `From ${entry.commit.id.slice(0, 8)}: ${entry.commit.title}`)
+                      .attr('aria-label', `from commit ${entry.commit.id.slice(0, 8)}`)
+                      .class(styles.eventFrom)
+                      .children(h.span.attr('aria-hidden', 'true').class(`${iconMasks.branch} ${styles.eventFromGlyph}`)),
+                ageView(entry.at),
+              ]
+              return h.li
+                .key(event.key)
+                .attr('data-work-change', entry.field)
+                .attr('data-work-change-source', entry.source)
+                .class(styles.eventItem)
+                .children(
+                  words.long
+                    ? h.details
+                        .class(styles.eventFold)
+                        .children(
+                          h.summary.class(styles.eventRow).children(...line),
+                          h.div
+                            .class(styles.eventDiff)
+                            .children(
+                              words.before === null ? [] : h.del.class(styles.eventOld).children(words.before),
+                              h.ins.class(styles.eventValue).children(words.after ?? ''),
+                            ),
+                        )
+                    : h.div.class(styles.eventRow).children(...line),
+                )
+            }),
+            failed ? h.li.children(h.p.attr('role', 'status').class(styles.changed).children('Its changes could not be read; Refresh tries again.')) : [],
+          ),
+    )
+})
+
 const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
   const resolvable = row.kind === 'ask' && row.stage !== 'closed'
   const facts = sheetFacts(row)
@@ -2997,55 +3281,10 @@ const detailView = WorkDef.fragment((h, model: WorkModel, row: BoardRow) => {
               ),
             )
           : [],
-        // Under Related, the item's real activity when it has some: the threads on it, then its commits newest first, each
-        // with its age; an item with neither ends at Related (council round 12).
-        row.threads.length === 0 && row.commits.length === 0
-          ? []
-          : h.section
-              .attr('data-work-activity-section', '')
-              .attr('data-work-section', 'activity')
-              .class(styles.peekSection)
-              .children(
-                sectionHead(h, model, { section: 'activity', label: 'Activity', count: row.threads.length + row.commits.length }),
-                model.foldedSections.includes('activity')
-                  ? []
-                  : h.ul.class(styles.peekList).children(
-                      ...row.threads.map(thread =>
-                        h.li.key(`thread-${thread.id}`).children(
-                          h.button
-                            .attr('type', 'button')
-                            .attr('data-work-thread', thread.id)
-                            .class(styles.linkRow)
-                            .on('click', WorkMessage.OpenedThread({ threadId: thread.id }))
-                            .children(
-                              h.span.attr('aria-hidden', 'true').class(`${iconMasks.chat} ${styles.factGlyph}`),
-                              h.span.class(truncate).children(thread.title),
-                            ),
-                        ),
-                      ),
-                      ...row.commits
-                        .toSorted((left, right) => (right.at ?? 0) - (left.at ?? 0))
-                        .map(commit =>
-                          h.li.key(`commit-${commit.id}`).children(
-                            h.button
-                              .attr('type', 'button')
-                              .attr('data-work-commit', commit.id)
-                              .attr('data-tip', `Copy ${commit.id}`)
-                              .class(styles.linkRow)
-                              .on('click', WorkMessage.ClickedCopy({ text: commit.id, what: 'commit id' }))
-                              .children(
-                                h.span.attr('aria-hidden', 'true').class(`${iconMasks.branch} ${styles.factGlyph}`),
-                                h.span.class(styles.mono).children(commit.id.slice(0, 8)),
-                                h.span
-                                  .attr('data-work-on-trunk', String(commit.onTrunk))
-                                  .class(commit.onTrunk ? panelClasses.chipSuccess : panelClasses.chip)
-                                  .children(commit.onTrunk ? 'on trunk' : 'not on trunk'),
-                                commit.at === null ? [] : h.span.class(styles.activityAge).children(ageOf(model, commit.at)),
-                              ),
-                          ),
-                        ),
-                    ),
-              ),
+        // Under Related, the item's real activity when it has some: the threads on it, then one timeline newest first of
+        // what changed on it (Linear's activity rows, GitHub's event glyphs) and the commits that name it, each with its
+        // age; an item with none of these ends at Related (council round 12).
+        activityView(h, model, row),
         // The plumbing last, folded (council round 19): Source, File, Id and Ledger under Details.
         h.section
           .attr('data-work-section', 'details')
@@ -3460,6 +3699,19 @@ const cardMeasures = (model: WorkModel, stage: BoardStage, end: number) => {
     )
 }
 
+/**
+ * The open item's history read: when the sheet shows a row whose changes are not the ones held, the fields that say it
+ * is loading and the read itself; nothing otherwise, so stepping back onto the same row reads nothing again.
+ */
+const followHistory = (model: WorkModel) => {
+  const row = model.item === '' ? undefined : model.board?.rows.find(each => keyOf(each) === model.item)
+  if (row === undefined || model.historyKey === model.item) return { fields: {}, commands: [] }
+  return {
+    fields: { historyKey: model.item, historyState: 'loading' as const, history: [] },
+    commands: [LoadHistory.make({ root: row.project, item: row.id, key: model.item, window: model.window })],
+  }
+}
+
 export const WorkNoDeps = WorkDef.make({
   init: $ =>
     $.set({
@@ -3486,6 +3738,9 @@ export const WorkNoDeps = WorkDef.make({
       words: '',
       openLine: '',
       jumpedDay: 0,
+      historyKey: '',
+      historyState: 'loading',
+      history: [],
     }).run(
       workUrl.load(values => WorkMessage.ReadUrl({ values })),
       ReadOpening.make({}),
@@ -3493,28 +3748,46 @@ export const WorkNoDeps = WorkDef.make({
   update: {
     ReadUrl: ($, { values }) => {
       const windowMoved = values.window !== $.model.window || !$.model.loaded
-      const next = $.evolve({ ...values })
+      const follow = followHistory({ ...$.model, ...values, historyKey: windowMoved ? '' : $.model.historyKey })
+      const next = $.evolve({ ...values, ...follow.fields }).run(...follow.commands)
       return windowMoved ? next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window })) : next
     },
     Opened: ($, { thread, item, instance }) => {
       if (thread === '' && item === '') return $.evolve({ instance })
       const values = { ...workUrlValues($.model), thread: thread === '' ? $.model.thread : thread, item: item === '' ? $.model.item : item }
-      return $.evolve({ ...values, instance, caret: values.item }).run(workUrl.save(values))
+      const follow = followHistory({ ...$.model, ...values })
+      return $.evolve({ ...values, instance, caret: values.item, ...follow.fields }).run(workUrl.save(values), ...follow.commands)
     },
-    Loaded: ($, { board, now }) => $.evolve({ board, now, loaded: true, busy: false, error: '', cards: [] }).run(...laneMeasures({ ...$.model, board })),
+    Loaded: ($, { board, now }) => {
+      // A fresh board (a refresh, another window, a close) reads the open item's history again.
+      const follow = followHistory({ ...$.model, board, historyKey: '' })
+      return $.evolve({ board, now, loaded: true, busy: false, error: '', cards: [], ...follow.fields }).run(
+        ...laneMeasures({ ...$.model, board }),
+        ...follow.commands,
+      )
+    },
     Failed: ($, { message }) => $.evolve({ busy: false, loaded: true, error: message }),
     Picked: ($, { patch }) => {
       const decoded = Schema.decodeUnknownOption(WorkUrlValues)({ ...workUrlValues($.model), ...patch })
       if (Option.isNone(decoded)) return $
       const values = decoded.value
-      const next = $.evolve({ ...values, laneMenu: '', rowMenu: '' }).run(workUrl.save(values), ...laneMeasures({ ...$.model, ...values }))
+      const follow = followHistory({ ...$.model, ...values })
+      const next = $.evolve({ ...values, laneMenu: '', rowMenu: '', ...follow.fields }).run(
+        workUrl.save(values),
+        ...laneMeasures({ ...$.model, ...values }),
+        ...follow.commands,
+      )
       return values.window === $.model.window ? next : next.evolve({ busy: true }).run(LoadBoard.make({ window: values.window }))
     },
     ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),
     ToggledHeaderMenu: $ => $.evolve({ headerMenu: !$.model.headerMenu }),
     Selected: ($, { key }) => {
       const item = key === $.model.item ? '' : key
-      return $.evolve({ item, caret: key, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item }))
+      const follow = followHistory({ ...$.model, item })
+      return $.evolve({ item, caret: key, resolving: '', words: '', ...follow.fields }).run(
+        workUrl.save({ ...workUrlValues($.model), item }),
+        ...follow.commands,
+      )
     },
     FocusedRow: ($, { key }) => (key === $.model.caret ? $ : $.evolve({ caret: key })),
     Focused: $ => $,
@@ -3557,7 +3830,13 @@ export const WorkNoDeps = WorkDef.make({
         const closed = $.evolve({ item: '', resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: '' }))
         return back === '' ? closed : closed.run(focusBack($.model, back))
       }
-      if (key === 'Enter') return $.evolve({ item: row, resolving: '', words: '' }).run(workUrl.save({ ...workUrlValues($.model), item: row }))
+      if (key === 'Enter') {
+        const follow = followHistory({ ...$.model, item: row })
+        return $.evolve({ item: row, resolving: '', words: '', ...follow.fields }).run(
+          workUrl.save({ ...workUrlValues($.model), item: row }),
+          ...follow.commands,
+        )
+      }
       const caret = steppedFrom({
         rows: visible($.model.board?.rows ?? [], $.model),
         view: $.model,
@@ -3567,9 +3846,11 @@ export const WorkNoDeps = WorkDef.make({
       if (caret === '') return $
       // An open peek follows the caret (Linear's peek under j/k): the next item opens in its place.
       if ($.model.item === '') return $.evolve({ caret }).run(...KeyboardList.focusRow(rowRef(caret)))
-      return $.evolve({ caret, item: caret, resolving: '', words: '' }).run(
+      const follow = followHistory({ ...$.model, item: caret })
+      return $.evolve({ caret, item: caret, resolving: '', words: '', ...follow.fields }).run(
         workUrl.save({ ...workUrlValues($.model), item: caret }),
         ...KeyboardList.focusRow(rowRef(caret)),
+        ...follow.commands,
       )
     },
     ClosedDetail: $ => {
@@ -3607,6 +3888,8 @@ export const WorkNoDeps = WorkDef.make({
       toasts.show({ message: state === 'declined' ? 'Declined the ask.' : 'Closed the ask.' })
       return $.evolve({ resolving: '', words: '', notice: '' }).run(LoadBoard.make({ window: $.model.window }))
     },
+    HistoryLoaded: ($, { key, entries }) => (key === $.model.historyKey ? $.evolve({ historyState: 'ready', history: entries }) : $),
+    HistoryFailed: ($, { key }) => (key === $.model.historyKey ? $.evolve({ historyState: 'failed', history: [] }) : $),
   },
   view: (h, model) => {
     const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)
@@ -3710,6 +3993,8 @@ export class WorkRows {
 
 export const WorkEvents = IslandEvents
 
-export const Work = WorkNoDeps.pipe(Component.provide([ReadOpening.layer, LoadBoard.layer, ResolveAsk.layer, CopyValue.layer, CopyLink.layer], { local: true }))
+export const Work = WorkNoDeps.pipe(
+  Component.provide([ReadOpening.layer, LoadBoard.layer, LoadHistory.layer, ResolveAsk.layer, CopyValue.layer, CopyLink.layer], { local: true }),
+)
 
 export default { component: Work, events: WorkEvents } satisfies IslandModule
