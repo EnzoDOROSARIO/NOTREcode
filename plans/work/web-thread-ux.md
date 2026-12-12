@@ -517,3 +517,17 @@ Resume here: integrate R13-A/B/C as they report; then start R13-D, R13-E and R13
 
 DECIDED (owner): a real polish phase, planned in `web-polish-phase.md` so other models can execute it; Claude quota is nearly out, so executors may be DeepSeek 4.1 flash following the plan. Slices PP1-PP9 live there.
 
+## Owner round 33 (2026-12-06) — r33.4, a status chip reveals the panel it names
+
+DECIDED (owner ask, ledger OW2/`pxg13yb4`): a status bar chip that opens a panel focuses the one already open instead of
+adding a tab. The borrowed pattern is VS Code's status bar item, which reveals its view; a panel asking for another panel
+still opens a tab (a link navigates the open view, a view opens a view).
+
+| Slice | State | Branch | Notes |
+| ----- | ----- | ------ | ----- |
+| UX33-1 | ✓     | — (`1b33a9a710fb`, 2026-12-06) | DONE on `main@origin`: a slot item (a status chip, a header button) asking for a panel reveals the open panel of that kind whose params hold what it asks for, and opens one only when none does; a body drawn inside a panel keeps opening a tab (`packages/docklayout/src/ui/update.ts`, the `BodyEmitted` case). Regression test `packages/docklayout/test/chip-opens-existing.test.ts`: two asks from one chip → one panel of that kind, focused; another kind's params → two. |
+| UX33-2 | ○     | — | Not done: proof on the running app. The layout part is tested, but no system test or screenshot presses the real Fleet chip (or a header button) twice, and the reveal a chip does by params (ai-accounts' route chip asks `{account}`) has no test. Recovery: `CI_HOST=cachyos bash lead-tools/briefs/remote-test.sh <ws> ./node_modules/.bin/vitest run packages/docklayout/test/chip-opens-existing.test.ts`, then a `verify-notrecode` pass pressing the chip twice. |
+
+Verified: nothing run in this workspace (helper rule 28, no tests on this Mac); the slice landed on `main@origin` with its test.
+Unverified: the chips in the running app, and the reveal by params (golden rule 9, `plans/17-verification-debt.md`).
+
