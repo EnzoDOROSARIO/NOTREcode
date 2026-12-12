@@ -11,6 +11,7 @@ import {
   workstreamBackends,
 } from './contracts.ts'
 import type { WorkFile, WorkId } from './markdown.ts'
+import { WorkstreamProjection } from './projection.ts'
 
 /**
  * The tracker seam (plans/work/workstream-backends.md B1, WH28): the work files stay the one source of truth and a tracker
@@ -26,14 +27,6 @@ const nodeOf = (item: RecapItem, files: ReadonlyArray<WorkFile>, fallback: Reado
   if (item.plan !== null) return item.plan
   const holder = (candidates: ReadonlyArray<WorkFile>) => candidates.find(file => file.items.some(each => each.id === item.id))?.id
   return holder(files) ?? holder(fallback)
-}
-
-/** A node's status folded from its items: a landed revert wins, then every item done, then some. */
-const statusOf = (checked: ReadonlyArray<boolean>, reverted: boolean): typeof Projection.Type.status => {
-  if (reverted) return 'reverted'
-  const done = checked.filter(Boolean).length
-  if (done === 0) return 'open'
-  return done === checked.length ? 'done' : 'partial'
 }
 
 /**
@@ -59,19 +52,7 @@ export const projectionsOf = (input: {
     if (node !== undefined) nodes.add(node)
   }
   const files = input.to.filter(file => nodes.has(file.id)).toSorted((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
-  return files.map(file => {
-    const items = file.items.flatMap(item => (item.id === null ? [] : [{ item, id: item.id, state: stateOf.get(item.id) }]))
-    const checklist = items.map(({ item, id, state }) => ({ id, text: item.text, checked: state === undefined ? item.checked : state === 'done' }))
-    return {
-      nodeId: file.id,
-      title: file.title,
-      checklist,
-      status: statusOf(
-        checklist.map(item => item.checked),
-        items.some(({ state }) => state === 'reverted'),
-      ),
-    }
-  })
+  return files.map(file => WorkstreamProjection.projectionOf(file, stateOf))
 }
 
 /**

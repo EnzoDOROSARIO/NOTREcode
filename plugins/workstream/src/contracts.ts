@@ -194,7 +194,11 @@ export const WorkBackend = Schema.Struct({
 export type WorkBackend = typeof WorkBackend.Type
 
 /** One checklist item of a projection: the work file's item id, its words, and whether the work reads it done. */
-const ProjectionItem = Schema.Struct({ id: WorkId, text: Schema.String, checked: Schema.Boolean })
+export const ProjectionItem = Schema.Struct({ id: WorkId, text: Schema.String, checked: Schema.Boolean })
+export type ProjectionItem = typeof ProjectionItem.Type
+
+/** A node's status, folded from its items: what the tracker's issue or milestone reads. */
+export const ProjectionStatus = Schema.Literals(['open', 'partial', 'done', 'reverted'])
 
 /**
  * One work node (a workstream, phase or plan file) as a tracker holds it: the tracker's object is the node, its task list
@@ -204,7 +208,7 @@ export const Projection = Schema.Struct({
   nodeId: WorkId,
   title: Schema.String,
   checklist: Schema.Array(ProjectionItem),
-  status: Schema.Literals(['open', 'partial', 'done', 'reverted']).annotate({
+  status: ProjectionStatus.annotate({
     description: 'Folded from the node items: done when every one is, partial when some are, reverted after a landed revert.',
   }),
 })
@@ -214,7 +218,7 @@ export type Projection = typeof Projection.Type
  * What a tracker holds for one node, read back and never written from here (WH28: assignee, priority and comments belong
  * to the tracker; a title, checklist or status edit there becomes a proposed work-file change, never an overwrite).
  */
-const RemoteState = Schema.Struct({
+export const RemoteState = Schema.Struct({
   remoteId: Schema.String.annotate({ description: "The tracker's immutable id: a GitHub issue `node_id`, a Linear issue `id`." }),
   url: Schema.String,
   assignee: Schema.NullOr(Schema.String),
@@ -222,6 +226,7 @@ const RemoteState = Schema.Struct({
   title: Schema.String,
   checklistText: Schema.String.annotate({ description: 'The checklist as the tracker reads it back, a task list in the issue body.' }),
 })
+export type RemoteState = typeof RemoteState.Type
 
 /** One write a sync would make: the tracker, the work node and the action its remote object takes. */
 const SyncCall = Schema.Struct({
