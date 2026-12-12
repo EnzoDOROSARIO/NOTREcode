@@ -37,7 +37,7 @@ const Reminders = Component.lazy('Reminders', () => import('../../views/reminder
 const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
 const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
 const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
-const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
+const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
@@ -1769,7 +1769,7 @@ const addFlow = <M>(h: Html.H<M>, model: ThreadPanelModel, panel: string, toThre
 /** A width the reader chose overrides the column's default measure, for the transcript and the composer alike. */
 const columnStyle = (model: ThreadPanelModel) => (model.columnWidth === null ? {} : { maxWidth: `${model.columnWidth}px` })
 
-/** DSH's width handle (`views/column-handle-component.ts`, lazy): a narrow pane has no room to resize, so it draws none. */
+/** DSH's width handle (`@notrecode/web-plugin/column-handle`, lazy): a narrow pane has no room to resize, so it draws none. */
 /** The panel's drop mask: what a drop does here, or why it would attach nothing. */
 const dropMask = <M>(h: Html.H<M>, refusal: string) =>
   h.div
@@ -1804,6 +1804,7 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
           max: widestColumn,
           scope: '[data-thread-panel]',
           track: null,
+          anchor: 'centre',
           label: 'Conversation width',
           tip: 'Drag to resize the conversation; double-click to reset',
         },

@@ -2,6 +2,7 @@ import { Command, Component, Subscription, UiSchema, type View } from '@effect/u
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { ColumnHandle } from '@notrecode/web-plugin/column-handle'
 import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
 import { prose } from '@notrecode/web-plugin/markdown-blocks'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -31,11 +32,21 @@ import { type ChangeBlock, type ChangedFolder, type DeletedLine, FilesText, type
  * Forward move through files), the folders it opened are its own model. The thread is the panel's `threadId` param.
  */
 
-/** This panel's shareable state: the open file and the selected line (`p.tools-core.<panel>.file`). */
+/**
+ * This panel's shareable state: the open file and the selected line (`p.tools-core.<panel>.file`), and the width its
+ * tree column was dragged to (`p.tools-core.<panel>.tree`, `0` for the class width), so two Files panels resize apart.
+ */
 export const filesUrl = PanelUrl.make({
   plugin: 'tools-core',
-  fields: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String, changesAs: Schema.String },
-  defaults: { file: '', line: '', diff: '', view: '', changesAs: '' },
+  fields: {
+    file: Schema.String,
+    line: Schema.String,
+    diff: Schema.String,
+    view: Schema.String,
+    changesAs: Schema.String,
+    tree: Schema.NumberFromString,
+  },
+  defaults: { file: '', line: '', diff: '', view: '', changesAs: '', tree: 0 },
 })
 
 /**
@@ -188,12 +199,16 @@ export const FilesMessage = UiSchema.TaggedEnum({
     diff: Schema.Boolean,
     view: FileView,
     changesAs: ChangesAs,
+    /** The width this panel's tree column was dragged to (`0`, the default: the class width). */
+    tree: Schema.optionalKey(Schema.Int),
     goto: Schema.optionalKey(Schema.Boolean),
   },
   /** The panel was opened without a thread: its one line is the hint that names it. */
   Refused: { hint: Schema.String },
   /** Back or Forward moved this panel's URL state. */
-  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String, changesAs: Schema.String },
+  ReadUrl: { file: Schema.String, line: Schema.String, diff: Schema.String, view: Schema.String, changesAs: Schema.String, tree: Schema.Int },
+  /** The tree column's width handle moved: the width it was dragged or nudged to, or `null` for the default. */
+  Resized: { width: Schema.NullOr(Schema.Int) },
   /** The changed files as one flat list or as their folders (VS Code's Source Control View as List / View as Tree). */
   ClickedChangesAs: { as: ChangesAs },
   /** A folder of the changed-files tree opened or closed. */
@@ -329,6 +344,8 @@ const FilesModel = Schema.Struct({
   showTree: Schema.Boolean,
   /** Which of the two a narrow pane shows: wide, the tree sits beside the file and this only remembers the last one. */
   pane: Schema.Literals(['tree', 'file']),
+  /** The width the reader dragged the tree column to (`0`: its class default). */
+  treeWidth: Schema.Int,
   file: Schema.String,
   line: Schema.Int,
   doc: DocStatus,
@@ -431,6 +448,7 @@ export class StartFiles extends Command.Service<StartFiles>()('files-island/Star
             diff: url.diff === '1',
             view: viewOf({ view: url.view, line }),
             changesAs: url.changesAs === 'tree' ? 'tree' : 'list',
+            tree: url.tree,
             goto: params['goto'] === 'file',
           })
         })
@@ -1057,6 +1075,7 @@ const gutterBase = {
 /** The tree column beside the file (GitHub's code view, VS Code's explorer): 260 px wide, the whole pane when narrow. */
 const treeColumnBase = {
   ...column,
+  position: 'relative',
   flex: 'none',
   width: '260px',
   borderRightWidth: '1px',
@@ -1065,6 +1084,12 @@ const treeColumnBase = {
   backgroundColor: 'bg-sidebar',
   paneCompact: { width: '100%', borderRightWidth: 0 },
 } as const
+
+/** The width the tree column carries before anyone drags it (its class default), and the bounds a drag stays inside. */
+// The same 260 px as `treeColumnBase.width`, written out so the update never reads a style object at run time.
+const defaultTreeWidth = 260
+const narrowestTree = 180
+const widestTree = 560
 
 const bar = {
   display: 'flex',
@@ -1123,6 +1148,19 @@ const styles = {
   crumbFile: css.class({ flex: '0 1 auto', minWidth: 0, paddingInline: 0.5, color: 'fg', fontWeight: 'medium' }),
   pressed: css.class({ backgroundColor: 'bg-active', color: 'fg' }),
   treeBody: css.class({ flex: '1 1 0px', minHeight: 0, overflow: 'auto', paddingBlock: 0.5, paddingInline: 0.5 }),
+  /**
+   * The tree column's width handle: a strip straddling its right border, so it is where the pointer looks for it. It
+   * sits above the file column it overlaps, and a narrow pane (the tree alone, filling the pane) has nothing to drag.
+   */
+  treeHandle: css.class({
+    position: 'absolute',
+    insetBlock: 0,
+    insetInlineEnd: '-12px',
+    width: '24px',
+    zIndex: 2,
+    phone: { display: 'none' },
+    paneCompact: { display: 'none' },
+  }),
   group: css.class({ listStyle: 'none', margin: 0, padding: 0 }),
   /** VS Code's indent guide: a hairline under an open folder's chevron, so a deep tree keeps its shape. */
   nested: css.class({ listStyle: 'none', margin: 0, padding: 0, position: 'relative' }),
@@ -2372,59 +2410,88 @@ const rootsPicker = (h: H, model: FilesModel) => {
     )
 }
 
-const treeColumn = (h: H, model: FilesModel) =>
-  h.div
-    .attr('data-files-tree-column', '')
-    .class(treeClass(model))
-    .children(
-      h.div.class(classes(styles.treeBar, phoneTargets)).children(
-        queryField(h, model),
-        ...(model.browseDir === ''
-          ? [
-              changedToggle(h, model),
-              h.button
-                .attr('type', 'button')
-                .attr('data-files-action', 'browse')
-                .attr('aria-haspopup', 'true')
-                .attr('aria-expanded', String(model.rootsOpen))
-                .attr('aria-label', 'Browse folders on this machine')
-                .attr('data-tip', 'Browse… home, volumes and recent folders')
-                .class(classes(buttonClasses.iconSm, model.rootsOpen && styles.pressed))
-                .on('click', FilesMessage.ClickedBrowse())
-                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.folder)),
-              h.button
-                .attr('type', 'button')
-                .attr('data-files-action', 'refresh')
-                .attr('aria-label', 'Refresh files')
-                .attr('data-tip', 'Refresh files')
-                .class(buttonClasses.iconSm)
-                .on('click', FilesMessage.ClickedRefresh())
-                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
-            ]
-          : [
-              h.button
-                .attr('type', 'button')
-                .attr('data-files-action', 'browse-up')
-                .attr('aria-label', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
-                .attr('data-tip', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
-                .class(buttonClasses.iconSm)
-                .disabled(model.browseParent === null)
-                .on('click', FilesMessage.ClickedBrowseUp())
-                .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.flip))),
-              h.button
-                .attr('type', 'button')
-                .attr('data-files-action', 'browse-close')
-                .attr('aria-label', 'Back to the project tree')
-                .attr('data-tip', 'Back to the project tree')
-                .class(buttonClasses.iconSm)
-                .on('click', FilesMessage.ClosedBrowse())
-                .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
-            ]),
-      ),
-      model.rootsOpen && model.query === '' ? rootsPicker(h, model) : null,
-      model.browseDir === '' || (model.rootsOpen && model.query === '') ? null : h.div.class(styles.browseCrumbs).children(browseCrumbs(h, model)),
-      treeBody(h, model),
-    )
+const treeColumn = (h: H, model: FilesModel) => {
+  // Not `column`: that name is the file column's style constant, and shadowing it stops yumcss folding `css.class(column, …)`.
+  const treeDiv = h.div.attr('data-files-tree-column', '').class(treeClass(model))
+  // The dragged width goes on the column itself, so the class default (what a reset goes back to) still holds otherwise.
+  const sized = model.treeWidth > 0 ? treeDiv.style({ width: `${model.treeWidth}px` }) : treeDiv
+  return sized.children(
+    h.div.class(classes(styles.treeBar, phoneTargets)).children(
+      queryField(h, model),
+      ...(model.browseDir === ''
+        ? [
+            changedToggle(h, model),
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'browse')
+              .attr('aria-haspopup', 'true')
+              .attr('aria-expanded', String(model.rootsOpen))
+              .attr('aria-label', 'Browse folders on this machine')
+              .attr('data-tip', 'Browse… home, volumes and recent folders')
+              .class(classes(buttonClasses.iconSm, model.rootsOpen && styles.pressed))
+              .on('click', FilesMessage.ClickedBrowse())
+              .children(h.span.attr('aria-hidden', 'true').class(iconMasks.folder)),
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'refresh')
+              .attr('aria-label', 'Refresh files')
+              .attr('data-tip', 'Refresh files')
+              .class(buttonClasses.iconSm)
+              .on('click', FilesMessage.ClickedRefresh())
+              .children(h.span.attr('aria-hidden', 'true').class(iconMasks.refresh)),
+          ]
+        : [
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'browse-up')
+              .attr('aria-label', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
+              .attr('data-tip', model.browseParent === null ? 'No folder above' : `Up to ${model.browseParent}`)
+              .class(buttonClasses.iconSm)
+              .disabled(model.browseParent === null)
+              .on('click', FilesMessage.ClickedBrowseUp())
+              .children(h.span.attr('aria-hidden', 'true').class(classes(iconMasks.chevronDown, styles.flip))),
+            h.button
+              .attr('type', 'button')
+              .attr('data-files-action', 'browse-close')
+              .attr('aria-label', 'Back to the project tree')
+              .attr('data-tip', 'Back to the project tree')
+              .class(buttonClasses.iconSm)
+              .on('click', FilesMessage.ClosedBrowse())
+              .children(h.span.attr('aria-hidden', 'true').class(iconMasks.close)),
+          ]),
+    ),
+    model.rootsOpen && model.query === '' ? rootsPicker(h, model) : null,
+    model.browseDir === '' || (model.rootsOpen && model.query === '') ? null : h.div.class(styles.browseCrumbs).children(browseCrumbs(h, model)),
+    treeBody(h, model),
+    treeHandle(h, model),
+  )
+}
+
+/** The width the tree column shows: the width dragged, or the class default. */
+const treeWidthOf = (model: FilesModel) => (model.treeWidth > 0 ? model.treeWidth : defaultTreeWidth)
+
+/**
+ * The tree column's width handle: the shared one (`@notrecode/web-plugin/column-handle`), anchored on the column's start
+ * edge, so the right arrow widens the tree. A narrow pane fills its width with the tree alone and draws none.
+ */
+const treeHandle = (h: H, model: FilesModel) =>
+  h.div.class(styles.treeHandle).children(
+    ColumnHandle(h, {
+      key: 'files-tree-handle',
+      props: {
+        id: 'files-tree-handle',
+        width: treeWidthOf(model),
+        min: narrowestTree,
+        max: widestTree,
+        scope: '[data-files-panel]',
+        track: null,
+        anchor: 'start',
+        label: 'File tree width',
+        tip: 'Drag to widen or narrow the file tree; double-click to reset',
+      },
+      onEmit: event => FilesMessage.Resized({ width: event.width }),
+    }),
+  )
 
 /** Under the tree bar: nothing while the root list is open, else Go to file's results, the browsed folder or the project. */
 const treeBody = (h: H, model: FilesModel) => {
@@ -2913,6 +2980,7 @@ export const FilesNoDeps = FilesDef.make({
       cursor: '',
       showTree: true,
       pane: 'tree',
+      treeWidth: 0,
       file: '',
       line: 0,
       doc: 'none',
@@ -2960,12 +3028,13 @@ export const FilesNoDeps = FilesDef.make({
       readOnly: false,
     }).run(StartFiles.make()),
   update: {
-    Started: ($, { thread, file, line, diff, view, changesAs, goto }) => {
+    Started: ($, { thread, file, line, diff, view, changesAs, tree, goto }) => {
       const started = $.evolve({
         thread,
         diff,
         view,
         changesAs,
+        treeWidth: tree ?? 0,
         dirs: { '': loadingDir },
         changes: { status: 'loading', files: [], note: '' },
         recent: [...recentFolders()],
@@ -2981,11 +3050,20 @@ export const FilesNoDeps = FilesDef.make({
       return goto === true ? goToFile(shown) : shown
     },
     Refused: ($, { hint }) => $.evolve({ refusal: hint }),
-    ReadUrl: ($, { file, line, diff, view, changesAs }) => {
+    ReadUrl: ($, { file, line, diff, view, changesAs, tree }) => {
       if ($.model.thread === '' || dirty($.model) || $.model.browseDir !== '') return $
-      const read = $.evolve({ diff: diff === '1', view: viewOf({ view, line: lineOf(line) }), changesAs: changesAs === 'tree' ? 'tree' : 'list' })
+      const read = $.evolve({
+        diff: diff === '1',
+        view: viewOf({ view, line: lineOf(line) }),
+        changesAs: changesAs === 'tree' ? 'tree' : 'list',
+        treeWidth: tree,
+      })
       if (file === $.model.file) return read.evolve({ line: lineOf(line) })
       return openFile(read, file, lineOf(line))
+    },
+    Resized: ($, { width }) => {
+      const treeWidth = width === null ? 0 : Math.min(widestTree, Math.max(narrowestTree, width))
+      return $.evolve({ treeWidth }).run(filesUrl.save({ tree: treeWidth }))
     },
     // Preview drops the selected line: a line is a place in the source, and the link would open the source again.
     ClickedView: ($, { view }) =>

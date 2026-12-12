@@ -105,6 +105,7 @@ const bootModules = [
   '/apps/web/src/web/views/composer-tray-component.ts',
   '/packages/docklayout/src/ui/sources.ts',
   '/packages/docklayout/src/keys.ts',
+  '/packages/web-plugin/src/column-handle.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',
 ]
