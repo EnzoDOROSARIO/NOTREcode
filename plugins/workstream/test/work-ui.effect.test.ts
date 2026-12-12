@@ -2,6 +2,7 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
+import { Menu, MenuEvents } from '@effect/ui-kit'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { panelClasses } from '@notrecode/web-plugin/panel'
@@ -1068,7 +1069,8 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-group-more', 'built'))
         .expect(Locator.inside(Locator.attr('data-work-group-menu', 'built'), Locator.attr('data-work-menu-action', 'only')))
         .toHaveText('List Built only')
-        .click(Locator.inside(Locator.attr('data-work-group-menu', 'built'), Locator.attr('data-work-menu-action', 'fold')))
+        // The menu is ui-kit's (a top-layer popover): a pick arrives as its Picked event.
+        .childEmit(Menu, 'menu:work-group-more-built', MenuEvents.Picked({ value: 'fold' }))
         .expect(Locator.attr('data-work-group-menu'))
         .toBeAbsent()
         .expect(Locator.attr('data-work-row', 'ak000003'))
@@ -1079,7 +1081,7 @@ describe('Workstreams panel', () => {
         .expect(Locator.attr('data-work-row', 'ak000003'))
         .toExist()
         .click(Locator.attr('data-work-group-more', 'built'))
-        .click(Locator.inside(Locator.attr('data-work-group-menu', 'built'), Locator.attr('data-work-menu-action', 'only')))
+        .childEmit(Menu, 'menu:work-group-more-built', MenuEvents.Picked({ value: 'only' }))
         .expectHas(workUrl.save({ ...workUrl.defaults, stage: 'built' }))
         .resolve(workUrl.writing, undefined)
     }),
@@ -1096,7 +1098,7 @@ describe('Workstreams panel', () => {
         .toBeAbsent()
         .expect(Locator.inside(Locator.attr('data-work-row-menu', 'tm000002'), Locator.attr('data-work-menu-action', 'open-thread')))
         .toExist()
-        .click(Locator.inside(Locator.attr('data-work-row-menu', 'tm000002'), Locator.attr('data-work-menu-action', 'copy-id')))
+        .childEmit(Menu, 'menu:work-row-more--dev-notrecode-tm000002', MenuEvents.Picked({ value: 'copy-id' }))
         .expectHas(CopyValue.make({ text: 'tm000002', what: 'id' }))
         .resolve(CopyValue, WorkMessage.Copied({ what: 'id', ok: true }))
         .expect(Locator.attr('data-work-row-menu'))
@@ -1163,7 +1165,7 @@ describe('Workstreams panel', () => {
         .click(Locator.attr('data-work-header-more'))
         .expect(Locator.attr('data-work-header-more'))
         .toHaveAttribute('aria-expanded', 'true')
-        .click(Locator.inside(Locator.attr('data-work-header-menu'), Locator.attr('data-work-menu-action', 'refresh')))
+        .childEmit(Menu, 'menu:work-header-more', MenuEvents.Picked({ value: 'refresh' }))
         .expectHas(LoadBoard.make({ window: '7d' }))
         .resolve(LoadBoard, WorkMessage.Loaded({ board, now }))
         .expect(Locator.attr('data-work-header-menu'))
@@ -1313,7 +1315,9 @@ describe('Workstreams panel', () => {
       s.click(Locator.attr('data-work-lane-menu-button', 'built'))
         .expect(Locator.attr('data-work-lane-hint', 'built'))
         .toHaveText('waits on the land')
-        .click(Locator.attr('data-work-lane-action', 'only'))
+        .expect(Locator.attr('data-work-lane-action', 'only'))
+        .toHaveText('List Built only')
+        .childEmit(Menu, 'menu:work-lane-more-built', MenuEvents.Picked({ value: 'only' }))
         .expectHas(workUrl.save({ ...workUrl.defaults, view: 'list', stage: 'built' }))
         .resolve(workUrl.writing, undefined)
         .expect(Locator.attr('data-work-lane-menu'))

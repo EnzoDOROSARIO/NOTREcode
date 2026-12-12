@@ -1,6 +1,6 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View as UiView } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { Button } from '@effect/ui-kit'
+import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
 import { AgentTones } from '@notrecode/web-plugin/agent-glyphs'
 import { css } from '@notrecode/design/css'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -15,6 +15,7 @@ import { closeButton, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { watchInView } from '@notrecode/web-plugin/in-view'
 import { describeError } from '@notrecode/web-plugin/errors'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
@@ -116,6 +117,8 @@ export const WorkMessage = UiSchema.TaggedEnum({
   ToggledRowMenu: { key: Schema.String },
   /** Open or close the phone header's `…` menu, where Refresh lives. */
   ToggledHeaderMenu: {},
+  /** An open `…` menu asked to close (Escape, a press outside, a pick): every one closes. */
+  ClosedMenus: {},
   /** Copy the link that reopens the panel on the open item. */
   ClickedCopyLink: {},
   Focused: {},
@@ -855,12 +858,8 @@ const styles = {
     color: 'fg-subtle',
     phone: { display: 'none' },
   }),
-  /** A menu under a row's or a group's `…`, the lane menu's own surface. */
+  /** A `…` menu's card (a row's, a group's, a lane's, the phone header's), in the top layer: no lane or list clips it. */
   popMenu: css.class({
-    position: 'absolute',
-    top: '100%',
-    right: '8px',
-    zIndex: 4,
     display: 'flex',
     flexDirection: 'column',
     gap: 'px',
@@ -873,6 +872,7 @@ const styles = {
     backgroundColor: 'bg-raised',
     boxShadow: 'popover',
     fontWeight: 'normal',
+    outline: 'none',
   }),
   title: css.class({ display: 'flex', flexDirection: 'column', gap: 0.25, minWidth: 0 }),
   /** The title and its chips on one line; a phone wraps the chips under a full-width title. */
@@ -1075,25 +1075,9 @@ const styles = {
     '&::before': { content: '""', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'border-strong' },
     '&[aria-current="true"]::before': { backgroundColor: 'fg-muted' },
   }),
-  laneMenu: css.class({
-    position: 'absolute',
-    top: '100%',
-    right: '4px',
-    zIndex: 4,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 'px',
-    minWidth: '200px',
-    padding: 0.5,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'border',
-    borderRadius: 'lg',
-    backgroundColor: 'bg-raised',
-    boxShadow: 'popover',
-  }),
   laneHint: css.class({ margin: 0, paddingInline: 1.25, paddingBlock: 0.75, color: 'fg-subtle', fontSize: 'xs' }),
   laneMenuItem: css.class({
+    boxSizing: 'border-box',
     display: 'flex',
     alignItems: 'center',
     minHeight: '32px',
@@ -1106,8 +1090,9 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'start',
     cursor: 'pointer',
-    _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: focusRing,
+    outline: 'none',
+    '&[data-highlighted]': { backgroundColor: 'bg-hover' },
+    '&[data-disabled]': { color: 'fg-subtle', cursor: 'default' },
     phone: { minHeight: '44px' },
   }),
   /** An empty lane folds to a 44 px strip that still reads as a lane: glyph, count, then its name turned to read upward. */
@@ -1717,7 +1702,7 @@ const styles = {
     },
   }),
   /** The phone header's `…` (council round 15): Refresh lives in it, never in the Filters sheet. */
-  phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex', position: 'relative' } }),
+  phoneOnly: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
   /** The Filters sheet's Needs you: its words at the start, a real switch at the end, the whole row one target. */
   switchRow: css.class({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, fontSize: 'sm', color: 'fg' }),
   /** The Filters sheet's Needs you: the whole row is the switch's 44 px target (council round 14). */
@@ -2157,15 +2142,76 @@ const moreButton = (h: Html.H<typeof WorkMessage.Type>, stage: BoardStage, hidde
 
 /** The plans a stage's rows come from are not repeated in its band: it names the stage and its count alone. */
 
-/** A `…` menu's item: a plain menu row that runs one message. */
-const menuItem = (h: Html.H<typeof WorkMessage.Type>, input: { readonly action: string; readonly label: string; readonly onPress: typeof WorkMessage.Type }) =>
-  h.button
-    .attr('type', 'button')
-    .attr('role', 'menuitem')
-    .attr('data-work-menu-action', input.action)
-    .class(styles.laneMenuItem)
-    .on('click', input.onPress)
-    .children(input.label)
+/** One row of a `…` menu: the message it runs, and the attribute that names it (`data-work-menu-action` by default). */
+interface WorkMenuItem {
+  readonly value: string
+  readonly label: string
+  readonly onPress: typeof WorkMessage.Type
+  readonly disabled?: boolean
+  readonly attr?: string
+}
+
+/**
+ * A `…` menu (a row's, a group's, a lane's, the phone header's) on ui-kit's Menu, as the thread row's ⋯ and the context
+ * card's places: a popover in the top layer, so a lane or the scrolled list never clips it, anchored to its button and
+ * flipped or shifted to stay inside the window. It takes the focus, closes on Escape or a press outside, and gives the
+ * focus back to its button.
+ */
+const workMenu = (
+  h: Html.H<typeof WorkMessage.Type>,
+  input: {
+    readonly triggerId: string
+    readonly popupId: string
+    readonly label: string
+    readonly mark: readonly [name: string, value: string]
+    /** A muted first line above the rows (a lane's "waits on the land"), marked with `data-work-lane-hint`. */
+    readonly hint?: { readonly stage: string; readonly text: string }
+    readonly items: ReadonlyArray<WorkMenuItem>
+  },
+) =>
+  Menu(h, {
+    key: `menu:${input.triggerId}`,
+    props: {
+      open: true,
+      id: input.popupId,
+      triggerId: input.triggerId,
+      items: input.items.map(item => ({ value: item.value, label: item.label, disabled: item.disabled ?? false })),
+      side: 'bottom',
+      align: 'end',
+      sideOffset: 4,
+      collisionPadding: 8,
+      collisionAvoidance: { side: 'flip', align: 'shift', fallbackAxisSide: 'none' },
+    },
+    onEmit: {
+      Picked: ({ value }) => input.items.find(item => item.value === value)?.onPress,
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+      RequestedOpen: () => undefined,
+      // The button's own click toggles it: a press on the button is not one outside.
+      RequestedClose: ({ reason }) => (reason === 'trigger-press' ? undefined : WorkMessage.ClosedMenus()),
+    },
+    view: menu =>
+      menu.positioner(h.div.class(headerChip.positioner)).children(
+        menu
+          .popup(h.div.class(styles.popMenu))
+          .attr(input.mark[0], input.mark[1])
+          .attr('aria-label', input.label)
+          .children(
+            input.hint === undefined ? null : h.p.attr('data-work-lane-hint', input.hint.stage).class(styles.laneHint).children(input.hint.text),
+            ...input.items.map(item =>
+              menu
+                .item({ element: h.div, value: item.value })
+                .class(styles.laneMenuItem)
+                .attr(item.attr ?? 'data-work-menu-action', item.value)
+                .children(item.label),
+            ),
+          ),
+      ),
+  })
+
+/** A DOM id from a row's key (`plan:tm000001`): letters, digits and dashes. */
+const idPart = (text: string) => text.replace(/[^a-z0-9-]/giu, '-')
 
 const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: MetaColumns) => {
   const key = keyOf(row)
@@ -2209,26 +2255,28 @@ const rowView = WorkDef.fragment((h, model: WorkModel, row: BoardRow, columns: M
           rowMeta(h, model, row, columns),
         ),
       // The row's overflow, on hover or focus (Linear's row `…`): the row's own verbs without opening it.
-      h.button
-        .attr('type', 'button')
-        .attr('data-work-row-more', row.id)
-        .attr('aria-label', `More for ${row.id}`)
-        .attr('aria-haspopup', 'menu')
-        .attr('aria-expanded', String(menuOpen))
-        .attr('data-tip', 'More')
-        .class(`${buttonClasses.iconSm} ${styles.rowMore}`)
-        .on('click', WorkMessage.ToggledRowMenu({ key }))
-        .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+      MenuTrigger(h, {
+        element: h.button
+          .attr('type', 'button')
+          .attr('id', domId(model, `work-row-more-${idPart(key)}`))
+          .attr('data-work-row-more', row.id)
+          .attr('aria-label', `More for ${row.id}`)
+          .attr('data-tip', 'More')
+          .class(`${buttonClasses.iconSm} ${styles.rowMore}`),
+        props: { open: menuOpen, popupId: 'work-row-menu' },
+        onPress: WorkMessage.ToggledRowMenu({ key }),
+      }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
       menuOpen
-        ? h.div
-            .attr('role', 'menu')
-            .attr('aria-label', `${row.id} menu`)
-            .attr('data-work-row-menu', row.id)
-            .class(styles.popMenu)
-            .children(
-              menuItem(h, { action: 'copy-id', label: 'Copy id', onPress: WorkMessage.ClickedCopy({ text: row.id, what: 'id' }) }),
-              threadId === undefined ? [] : menuItem(h, { action: 'open-thread', label: 'Open in thread', onPress: WorkMessage.OpenedThread({ threadId }) }),
-            )
+        ? workMenu(h, {
+            triggerId: domId(model, `work-row-more-${idPart(key)}`),
+            popupId: 'work-row-menu',
+            label: `${row.id} menu`,
+            mark: ['data-work-row-menu', row.id],
+            items: [
+              { value: 'copy-id', label: 'Copy id', onPress: WorkMessage.ClickedCopy({ text: row.id, what: 'id' }) },
+              ...(threadId === undefined ? [] : [{ value: 'open-thread', label: 'Open in thread', onPress: WorkMessage.OpenedThread({ threadId }) }]),
+            ],
+          })
         : [],
     )
 })
@@ -2272,26 +2320,28 @@ const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boar
                       h.span.attr('data-work-group-count', String(inStage.length)).class(styles.groupCount).children(String(inStage.length)),
                     ),
                   // The header's hover `…` (Linear's group menu): fold, and the stage on its own. No add: no operation adds work.
-                  h.button
-                    .attr('type', 'button')
-                    .attr('data-work-group-more', stage)
-                    .attr('aria-label', `${stageWords[stage]} group menu`)
-                    .attr('aria-haspopup', 'menu')
-                    .attr('aria-expanded', String(model.laneMenu === stage))
-                    .attr('data-tip', 'More')
-                    .class(`${buttonClasses.iconSm} ${styles.groupMore}`)
-                    .on('click', WorkMessage.ToggledLaneMenu({ stage }))
-                    .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+                  MenuTrigger(h, {
+                    element: h.button
+                      .attr('type', 'button')
+                      .attr('id', domId(model, `work-group-more-${stage}`))
+                      .attr('data-work-group-more', stage)
+                      .attr('aria-label', `${stageWords[stage]} group menu`)
+                      .attr('data-tip', 'More')
+                      .class(`${buttonClasses.iconSm} ${styles.groupMore}`),
+                    props: { open: model.laneMenu === stage, popupId: 'work-group-menu' },
+                    onPress: WorkMessage.ToggledLaneMenu({ stage }),
+                  }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
                   model.laneMenu === stage
-                    ? h.div
-                        .attr('role', 'menu')
-                        .attr('aria-label', `${stageWords[stage]} group`)
-                        .attr('data-work-group-menu', stage)
-                        .class(styles.popMenu)
-                        .children(
-                          menuItem(h, { action: 'fold', label: open ? 'Fold' : 'Unfold', onPress: WorkMessage.Collapsed({ stage }) }),
-                          menuItem(h, { action: 'only', label: `List ${stageWords[stage]} only`, onPress: WorkMessage.Picked({ patch: { stage } }) }),
-                        )
+                    ? workMenu(h, {
+                        triggerId: domId(model, `work-group-more-${stage}`),
+                        popupId: 'work-group-menu',
+                        label: `${stageWords[stage]} group`,
+                        mark: ['data-work-group-menu', stage],
+                        items: [
+                          { value: 'fold', label: open ? 'Fold' : 'Unfold', onPress: WorkMessage.Collapsed({ stage }) },
+                          { value: 'only', label: `List ${stageWords[stage]} only`, onPress: WorkMessage.Picked({ patch: { stage } }) },
+                        ],
+                      })
                     : [],
                 ),
               open
@@ -2324,21 +2374,21 @@ const listView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boar
 const laneMenuView = (h: Html.H<typeof WorkMessage.Type>, model: WorkModel, stage: BoardStage) =>
   model.laneMenu !== stage
     ? []
-    : h.div
-        .attr('role', 'menu')
-        .attr('aria-label', `${stageWords[stage]} lane`)
-        .attr('data-work-lane-menu', stage)
-        .class(styles.laneMenu)
-        .children(
-          h.p.attr('data-work-lane-hint', stage).class(styles.laneHint).children(columnWaits[stage]),
-          h.button
-            .attr('type', 'button')
-            .attr('role', 'menuitem')
-            .attr('data-work-lane-action', 'only')
-            .class(styles.laneMenuItem)
-            .on('click', WorkMessage.Picked({ patch: { stage, view: 'list' } }))
-            .children(`List ${stageWords[stage]} only`),
-        )
+    : workMenu(h, {
+        triggerId: domId(model, `work-lane-more-${stage}`),
+        popupId: 'work-lane-menu',
+        label: `${stageWords[stage]} lane`,
+        mark: ['data-work-lane-menu', stage],
+        hint: { stage, text: columnWaits[stage] },
+        items: [
+          {
+            value: 'only',
+            label: `List ${stageWords[stage]} only`,
+            onPress: WorkMessage.Picked({ patch: { stage, view: 'list' } }),
+            attr: 'data-work-lane-action',
+          },
+        ],
+      })
 
 const laneRef = (stage: BoardStage) => Html.ref(`WorkLane-${stage}`, 'section')
 const laneCardsRef = (stage: BoardStage) => Html.ref(`WorkLaneCards-${stage}`, 'div')
@@ -2406,16 +2456,17 @@ const boardView = WorkDef.fragment((h, model: WorkModel, rows: ReadonlyArray<Boa
                   h.p.attr('data-work-lane-sub', stage).class(styles.columnHint).children(columnWaits[stage]),
                   laneDots(h, stage),
                 ),
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-work-lane-menu-button', stage)
-                  .attr('aria-label', `${stageWords[stage]} lane menu`)
-                  .attr('aria-haspopup', 'menu')
-                  .attr('aria-expanded', String(model.laneMenu === stage))
-                  .attr('data-tip', columnWaits[stage])
-                  .class(`${buttonClasses.iconSm} ${styles.laneMenuButton}`)
-                  .on('click', WorkMessage.ToggledLaneMenu({ stage }))
-                  .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
+                MenuTrigger(h, {
+                  element: h.button
+                    .attr('type', 'button')
+                    .attr('id', domId(model, `work-lane-more-${stage}`))
+                    .attr('data-work-lane-menu-button', stage)
+                    .attr('aria-label', `${stageWords[stage]} lane menu`)
+                    .attr('data-tip', columnWaits[stage])
+                    .class(`${buttonClasses.iconSm} ${styles.laneMenuButton}`),
+                  props: { open: model.laneMenu === stage, popupId: 'work-lane-menu' },
+                  onPress: WorkMessage.ToggledLaneMenu({ stage }),
+                }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
                 laneMenuView(h, model, stage),
               ),
               h.div
@@ -3810,6 +3861,7 @@ export const WorkNoDeps = WorkDef.make({
     },
     ClickedRefresh: $ => $.evolve({ busy: true, error: '', headerMenu: false }).run(LoadBoard.make({ window: $.model.window })),
     ToggledHeaderMenu: $ => $.evolve({ headerMenu: !$.model.headerMenu }),
+    ClosedMenus: $ => $.evolve({ laneMenu: '', rowMenu: '', headerMenu: false }),
     Selected: ($, { key }) => {
       const item = key === $.model.item ? '' : key
       const follow = followHistory({ ...$.model, item })
@@ -3925,6 +3977,26 @@ export const WorkNoDeps = WorkDef.make({
     const shown = model.board === null || model.view === 'changelog' ? [] : visible(model.board.rows, model)
     // The subtitle names the plan most of the panel's rows share, so a filter never rewrites it (council round 13).
     const shared = model.view === 'changelog' ? null : majoritySource(model.board?.rows ?? [])
+    // The phone header's menu is drawn at the page's own level, not beside its button: a popup mounted inside the
+    // header's relative box anchors against it and lands at the page's corner.
+    const headerMenu = !model.headerMenu
+      ? []
+      : [
+          workMenu(h, {
+            triggerId: domId(model, 'work-header-more'),
+            popupId: 'work-header-menu',
+            label: 'Workstreams',
+            mark: ['data-work-header-menu', ''],
+            items: [
+              {
+                value: 'refresh',
+                label: model.busy && model.loaded ? 'Reading…' : 'Refresh',
+                onPress: WorkMessage.ClickedRefresh(),
+                disabled: model.busy,
+              },
+            ],
+          }),
+        ]
     return h.section
       .attr('id', domId(model, 'work-panel'))
       .attr('data-panel-page', '')
@@ -3953,36 +4025,21 @@ export const WorkNoDeps = WorkDef.make({
               h.span.class(styles.hideOnPhone).children(refreshButton(h, model)),
               // A phone's header keeps its one line: Refresh is a verb, not a filter, so it waits in the header's `…`.
               h.span.class(styles.phoneOnly).children(
-                h.button
-                  .attr('type', 'button')
-                  .attr('data-work-header-more', '')
-                  .attr('aria-label', 'More')
-                  .attr('aria-haspopup', 'menu')
-                  .attr('aria-expanded', String(model.headerMenu))
-                  .class(buttonClasses.iconSm)
-                  .on('click', WorkMessage.ToggledHeaderMenu())
-                  .children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
-                model.headerMenu
-                  ? h.div
-                      .attr('role', 'menu')
-                      .attr('aria-label', 'Workstreams')
-                      .attr('data-work-header-menu', '')
-                      .class(styles.popMenu)
-                      .children(
-                        h.button
-                          .attr('type', 'button')
-                          .attr('role', 'menuitem')
-                          .attr('data-work-menu-action', 'refresh')
-                          .attr('disabled', model.busy ? '' : undefined)
-                          .class(styles.laneMenuItem)
-                          .on('click', WorkMessage.ClickedRefresh())
-                          .children(model.busy && model.loaded ? 'Reading…' : 'Refresh'),
-                      )
-                  : [],
+                MenuTrigger(h, {
+                  element: h.button
+                    .attr('type', 'button')
+                    .attr('id', domId(model, 'work-header-more'))
+                    .attr('data-work-header-more', '')
+                    .attr('aria-label', 'More')
+                    .class(buttonClasses.iconSm),
+                  props: { open: model.headerMenu, popupId: 'work-header-menu' },
+                  onPress: WorkMessage.ToggledHeaderMenu(),
+                }).children(h.span.attr('aria-hidden', 'true').class(iconMasks.dots)),
               ),
             ],
           }),
         ),
+        ...headerMenu,
         // A phone's peek takes the body: the filters step aside so the item has the screen.
         h.div.class(model.item === '' ? '' : styles.hideOnPhone).children(toolbarView(h, model)),
         model.notice === '' ? [] : h.p.attr('role', 'status').attr('data-work-notice', '').class(panelClasses.notice).children(model.notice),
