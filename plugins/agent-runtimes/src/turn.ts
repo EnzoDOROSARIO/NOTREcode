@@ -1141,9 +1141,10 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
       let notDispatched: RemoteTurnNotDispatched | null = null
       /** The CLI said the session it was asked to resume does not exist: the next attempt starts fresh, with the brief. */
       let sessionLost = false
+      let refused: ExternalProcessResult | undefined
       while (true) {
         // Re-leased through the same request, so a caller's pinned account, the model and the quota rule stay as asked.
-        const leased = yield* lease(failed).pipe(
+        const candidate = yield* lease(failed).pipe(
           Effect.mapError(error =>
             notDispatched === null
               ? error
@@ -1152,7 +1153,17 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
                   hint: `${notDispatched.hint} The next account could not take the turn either: ${error.message}`,
                 }),
           ),
+          Effect.result,
         )
+        if (candidate._tag === 'Failure') {
+          if (refused === undefined) return yield* candidate.failure
+          // A failed fallback lease must not discard the completed CLI's receipt: Retry would see only a dispatch.
+          const reason = (yield* Ref.get(failure)) ?? refused.stderr
+          yield* Ref.set(failure, `${reason}. ${candidate.failure.message}`)
+          return refused
+        }
+        const leased = candidate.success
+        refused = undefined
         // A strict turn runs the account it proved, on the host it proved it on: a lease that moved is a refusal, never a
         // start. This is also where the profile environment is read, so it never had to be journaled.
         if (pinned !== null && (leased.account !== pinned.account || (leased.host ?? 'local') !== pinned.host))
@@ -1336,6 +1347,7 @@ export const externalTurnBody = (deps: TurnDeps) => (input: ExternalTurnInput) =
         if (!answer.retry || failed.length + 1 >= attemptLimit || pinned !== null)
           return { ...result, account: leased.account, failedAccounts: [...failed, leased.account] }
         failed.push(leased.account)
+        refused = { ...result, account: leased.account, failedAccounts: failed }
         yield* Effect.annotateCurrentSpan({ 'account.fallback.from': leased.account, 'account.fallback.reason': refusal })
       }
     })

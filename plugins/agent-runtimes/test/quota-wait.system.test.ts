@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentInterrupt, agentRun } from '@maocode/agent-loop'
 import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { runsGet, runsRecord, runsWatch } from '@maocode/runs'
+import { runsGet, runsRecord, runsRetry, runsWatch } from '@maocode/runs'
 import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
@@ -84,6 +84,7 @@ const quotaAccounts = (input: {
                   ? new ExternalAccountUnavailable({ agent: request.agent, message, hint })
                   : new ExternalAccountUnavailable({ agent: request.agent, message, hint, resetAt }),
               )
+            if (request.exclude.includes(script.account)) return yield* refuse('no eligible account remains', 'Add another account with accounts.add.', null)
             if (request.strictQuota !== true) return lease(script.account, host)
             // A dispatch-time re-lease names the account the turn proved: as itself, moved to another host, or refused.
             if (request.requiredAccount !== undefined) {
@@ -326,6 +327,21 @@ describe.concurrent('a strict external turn waits for quota before it starts a C
         }),
       )
     }),
+  )
+
+  live('retry preserves the quota refusal when no fallback account can take the turn', () =>
+    boot({ strict: false, script: { account: 'exhausted' } }, fixture =>
+      Effect.gen(function* () {
+        const kernel = yield* Kernel
+        const { started: run } = yield* startTurn('no fallback')
+        const done = yield* detailOf(run.runId)
+        const retried = yield* kernel.invoke(runsRetry, { runId: run.runId })
+        assert.strictEqual(retried.state, 'failed')
+        assert.include(retried.reason ?? '', 'usage limit')
+        assert.strictEqual(retried.reason, done.reason)
+        assert.deepStrictEqual(yield* Ref.get(fixture.refused), ['exhausted:quota'])
+      }),
+    ),
   )
 
   live('a live quota refusal records the account and starts no second CLI', () =>
