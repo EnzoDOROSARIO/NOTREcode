@@ -175,7 +175,7 @@ export const evalsTasks = defineOperation({
   id: 'evals.tasks',
   kind: 'query',
   description:
-    'The eval tasks this install has — built in, `<home>/evals/*.eval.json`, then a trusted project’s `.maocode/evals/*.eval.json` — each with its prompt, starting files, scorers, threshold, source file and content hash, and the files skipped with why. Read-only.',
+    'The eval tasks this install has — built in, `<home>/evals/*.eval.json`, then a trusted project’s `.notrecode/evals/*.eval.json` — each with its prompt, starting files, scorers, threshold, source file and content hash, and the files skipped with why. Read-only.',
   input: Schema.Struct({}),
   output: Schema.Struct({ tasks: Schema.Array(EvalTaskEntry), skipped: Schema.Array(SkippedFile) }),
 })
@@ -188,12 +188,12 @@ export const evalsNew = defineOperation({
   id: 'evals.new',
   kind: 'mutation',
   description:
-    'Writes a new eval task file `<name>.eval.json` to edit: a prompt, starting files, deterministic scorers, a judge rubric, a threshold and a script that runs it dry at once. In the open project’s `.maocode/evals/` by default, else `<home>/evals/`. Refused when the file exists. Runs only when the user asked.',
+    'Writes a new eval task file `<name>.eval.json` to edit: a prompt, starting files, deterministic scorers, a judge rubric, a threshold and a script that runs it dry at once. In the open project’s `.notrecode/evals/` by default, else `<home>/evals/`. Refused when the file exists. Runs only when the user asked.',
   input: Schema.Struct({
     name: TaskName,
     where: Schema.optionalKey(
       Schema.Literals(['project', 'installation']).annotate({
-        description: '`project` (`.maocode/evals/`, versioned with the project) or `installation` (`<home>/evals/`). Default: the project when one is open.',
+        description: '`project` (`.notrecode/evals/`, versioned with the project) or `installation` (`<home>/evals/`). Default: the project when one is open.',
       }),
     ),
   }),

@@ -38,7 +38,7 @@ export const scratch = Effect.gen(function* () {
     /** Writes `<home>/agents/<id>.json`: a preset, or raw text for a broken file. */
     homePreset: (id: string, value: AgentPreset | string) =>
       writeText(path.join(home, 'agents', `${id}.json`), typeof value === 'string' ? value : JSON.stringify(value)),
-    projectPreset: (id: string, value: AgentPreset) => writeText(path.join(project, '.maocode', 'agents', `${id}.json`), JSON.stringify(value)),
+    projectPreset: (id: string, value: AgentPreset) => writeText(path.join(project, '.notrecode', 'agents', `${id}.json`), JSON.stringify(value)),
     exists: (file: string) => fs.exists(file),
   }
 })

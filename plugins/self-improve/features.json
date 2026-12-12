@@ -150,7 +150,7 @@
     {
       "id": "retro",
       "title": "The retro runs on a trigger, off until you enable it, and never past its budget",
-      "summary": "A trigger fires `improve.retro`, which runs one review only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, and only after `review.minEvents` new friction events; while the budget `retro.budgetId` names has nothing left (or cannot be read) it spends nothing. Every fire and every skip writes a row with its reason, and `improve.retros` (mao improve retros) lists them. `.maocode/triggers/self-improve.json` ships the nightly and after-friction triggers disabled until a person turns them on.",
+      "summary": "A trigger fires `improve.retro`, which runs one review only when `retro.enabled` is set, at most once per `retro.cooldownMinutes`, and only after `review.minEvents` new friction events; while the budget `retro.budgetId` names has nothing left (or cannot be read) it spends nothing. Every fire and every skip writes a row with its reason, and `improve.retros` (mao improve retros) lists them. `.notrecode/triggers/self-improve.json` ships the nightly and after-friction triggers disabled until a person turns them on.",
       "surfaces": ["cli", "agent"],
       "operations": ["improve.retro", "improve.retros"],
       "settings": ["self-improve.retro", "self-improve.review"],

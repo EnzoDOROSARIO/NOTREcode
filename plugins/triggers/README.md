@@ -115,7 +115,7 @@ yield *
   })
 ```
 
-Config as data: `.maocode/triggers/*.json` (one spec or a list) and `.maocode/triggers.json`, loaded at each generation
+Config as data: `.notrecode/triggers/*.json` (one spec or a list) and `.notrecode/triggers.json`, loaded at each generation
 start **only when the project is trusted** (`mao trust grant`); file triggers have ids `file:<path>[#n]` and vanish with
 their file.
 

@@ -85,8 +85,8 @@ describe('day in the life', () => {
         assert.include((yield* mao('config', 'get', 'agent-loop.defaultModel')).stdout, 'scripted/default')
         yield* mao('config', 'set', 'approvals.mode', 'auto-edit')
 
-        // 2. Trust the JJ project: its .maocode/config.json turns the backlog on, and loads only once trusted.
-        yield* where.writeText(path.join(project, '.maocode', 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
+        // 2. Trust the JJ project: its .notrecode/config.json turns the backlog on, and loads only once trusted.
+        yield* where.writeText(path.join(project, '.notrecode', 'config.json'), JSON.stringify({ plugins: { builtin: { backlog: { enabled: true } } } }))
         assert.include((yield* mao('trust', 'status')).stdout, 'untrusted')
         yield* mao('trust', '--yes')
         assert.include((yield* mao('trust', 'status')).stdout, 'trusted')

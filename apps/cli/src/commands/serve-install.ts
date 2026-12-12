@@ -35,7 +35,7 @@ export interface ServiceUnitOptions {
   /** The installation home, pinned in the environment so the service reads the same config the install read. */
   readonly home: string
   /** The directory the server treats as its project. Never `%h`: a home directory is a poor project (and reads every
-   * `~/.maocode` it finds), so the installation home or an explicit `--project` is the honest default. */
+   * `~/.notrecode` it finds), so the installation home or an explicit `--project` is the honest default. */
   readonly workingDirectory: string
   /** The address in the description: `127.0.0.1`, a tailnet address, … */
   readonly host: string
@@ -230,7 +230,7 @@ const profileProblem = (input: { readonly home: string; readonly project: string
     if (UserProfiles.reserved.includes(input.profile)) return null
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.maocode', 'profiles', `${input.profile}.json`)]
+    const files = [path.join(input.home, 'profiles', `${input.profile}.json`), path.join(input.project, '.notrecode', 'profiles', `${input.profile}.json`)]
     const found = yield* Effect.forEach(files, file => fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
     return found.some(Boolean) ? null : `no profile is named ${input.profile}`
   })

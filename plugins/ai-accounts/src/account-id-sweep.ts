@@ -9,7 +9,7 @@ import { SqlClient } from 'effect/sql'
  *
  * The migration owns the accounts tables and the two bare id columns. This pass rewrites every other text column's JSON
  * strings (`"<old id>"`), and the files that carry config: the installation's `config.json` and `profiles/*.json`, the
- * project's `.maocode` config and profiles, and the keeper records a resumed CLI turn reads. It runs once at boot,
+ * project's `.notrecode` config and profiles, and the keeper records a resumed CLI turn reads. It runs once at boot,
  * consumes the mapping, and leaves nothing behind.
  */
 
@@ -90,7 +90,7 @@ const configPlaces = (options: { readonly home: string | null; readonly project:
       options.path.join(options.home, 'agent-runtimes', 'keepers'),
     )
   if (options.project !== null)
-    places.push(options.path.join(options.project, '.maocode', 'config.json'), options.path.join(options.project, '.maocode', 'profiles'))
+    places.push(options.path.join(options.project, '.notrecode', 'config.json'), options.path.join(options.project, '.notrecode', 'profiles'))
   return places
 }
 
@@ -126,7 +126,7 @@ const rewriteFile = Effect.fn('ai accounts rewrite account file')(function* (opt
 export interface AccountReferenceOptions {
   /** The installation home (`config.json`, `profiles/`, keeper records); null leaves the files alone. */
   readonly home: string | null
-  /** The project whose `.maocode` config carries agent routes; null leaves them alone. */
+  /** The project whose `.notrecode` config carries agent routes; null leaves them alone. */
   readonly project: string | null
 }
 

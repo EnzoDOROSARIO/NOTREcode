@@ -67,8 +67,8 @@ describe('project plugin settings', () => {
         const installed = yield* mao(dirs, ['plugins', 'install', source, '--grant', 'trusted', '--yes'])
         assert.isTrue(installed.success, installed.output)
         const fs = yield* FileSystem.FileSystem
-        yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
-        yield* dirs.write('.maocode/config.json', '{}')
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+        yield* dirs.write('.notrecode/config.json', '{}')
         const trusted = yield* mao(dirs, ['trust', '--yes'])
         assert.isTrue(trusted.success, trusted.output)
         const disabled = yield* mao(dirs, ['plugins', 'disable', 'trophy', '--project'])

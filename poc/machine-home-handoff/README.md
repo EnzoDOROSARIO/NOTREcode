@@ -26,7 +26,7 @@ are signals the test waits on; nothing sleeps.
   `holder`, `route`. It answers `acquire` (CAS), `release` (CAS), `fence` (may this home write?) and `route` (what the
   stable endpoint points at). Because it is a third process with its own file, a partition between the two homes cannot
   make either one believe it is the installation.
-- **home** — one copy of the installation. Its database (`data/maocode.sqlite`) stands in for the real home: events and
+- **home** — one copy of the installation. Its database (`data/notrecode.sqlite`) stands in for the real home: events and
   both cursors, threads, runs and approvals, placement, artifacts, ACLs, worker sessions, plugin pins. Every mutation
   asks the anchor first: **no cached lease, no TTL, no local timer** — an unreachable anchor answers
   `authority-unreachable` and the write is refused.

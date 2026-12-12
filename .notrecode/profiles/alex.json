@@ -1,5 +1,5 @@
 {
-  "format": "maocode.profile",
+  "format": "notrecode.profile",
   "version": 1,
   "name": "alex",
   "description": "Alex's setup, mapped from the DSH web profile (~/.dsh/profiles/web): full access, every first-party plugin he uses on, one JJ workspace per thread.",
@@ -56,7 +56,7 @@
   },
   "theme": "light",
   "notes": [
-    "Accounts (Claude, Codex, OpenCode Go, Copilot) stay in the home profile ~/.maocode/profiles/alex.json: a profile committed in a project is shared with every collaborator, so it never carries accounts. The home profile layers over this one.",
+    "Accounts (Claude, Codex, OpenCode Go, Copilot) stay in the home profile ~/.notrecode/profiles/alex.json: a profile committed in a project is shared with every collaborator, so it never carries accounts. The home profile layers over this one.",
     "Mapped from ~/.dsh/profiles/web (106 @dshfiles packages, cordis.patch.yml rows); names only, no value copied.",
     "Approvals: DSH permission preset danger-full-access \u2192 approvals.mode full-access.",
     "jj-integration isolateByDefault \u2192 workspace.autoWorkspace; models, tools, the agent loop, memory, checkpoints, processes, sessions and ai-accounts load when a command needs them (not forced on, so one-shot commands stay fast).",

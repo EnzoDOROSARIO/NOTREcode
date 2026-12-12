@@ -6,7 +6,7 @@ import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type SourceEvent, triggersCheck, triggersPlugin, triggersSource } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /**
  * A stand-in for `jj` or `git` that prints `lines[n]` on its n-th call and records its arguments in `argv`, advancing a

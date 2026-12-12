@@ -1,6 +1,6 @@
 ---
 name: quality-session
-description: Run a real-user quality session on maocode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the Linux box over ssh or a DSH remote thread, or this Mac against a Linux server), set up a scratch home that never touches ~/.maocode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
+description: Run a real-user quality session on maocode — choose a surface (CLI, web, TUI, remote) and a host (this Mac, the Linux box over ssh or a DSH remote thread, or this Mac against a Linux server), set up a scratch home that never touches ~/.notrecode or the live :7340 server, drive the app like someone who just installed it, and turn what breaks into a ranked report plus the cheapest failing-first fixes. Use when enough user-facing changes landed since the last report, before a release or milestone, or when asked to QA, dogfood, hunt UX bugs, test the app as a new user, or write a QA report.
 ---
 
 # Quality session
@@ -52,7 +52,7 @@ host or the account state (no model, no organization, no plugins) to reach new o
 
 ## 3. Isolate first, then drive
 
-Three rules, no exceptions: scratch `NOTRECODE_HOME`, own project directory, own ports. Never `~/.maocode`, never the
+Three rules, no exceptions: scratch `NOTRECODE_HOME`, own project directory, own ports. Never `~/.notrecode`, never the
 live `mao serve` on 7340. Recipes per host, including the Linux box's tmpfs limit and the pairing commands:
 [references/setup.md](references/setup.md).
 
@@ -105,7 +105,7 @@ blocker:
 7. Remote: `mao web servers`, `mao web open <name>`, `mao tui --url <paired address>` (the pairing supplies the token),
    `mao threads new --server <name>` (say which project it was filed under).
 8. `mao doctor` exits non-zero on `worst: fail`; `mao setup` piped exits non-zero while incomplete.
-9. `mao serve` on a project with no `.maocode`: no warning, and a 404 for a path nobody built.
+9. `mao serve` on a project with no `.notrecode`: no warning, and a 404 for a path nobody built.
 
 ## 6. Fix the cheapest real problems, hand the rest on
 
@@ -122,7 +122,7 @@ blocker:
 ## 7. Clean up, then record
 
 Stop only the PIDs and tmux sessions you started (never `pkill -f`), delete the scratch homes, projects and worktrees,
-and confirm the live installation and its `~/.maocode` were untouched. Then add the session's row — date, surface, host,
+and confirm the live installation and its `~/.notrecode` were untouched. Then add the session's row — date, surface, host,
 report path, top findings, commit range — to [references/last-sessions.md](references/last-sessions.md), the file step 1
 reads, and move that file's `Next session starts at` line to the newest landing across every row: a session running in
 parallel can land after yours.

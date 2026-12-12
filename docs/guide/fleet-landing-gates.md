@@ -20,7 +20,7 @@ plugin's own contract:
 | `integration-queue` | `plugins.builtin.integration-queue.config` |
 | `project-checks`    | `plugins.builtin.project-checks.config`    |
 
-Copy the two blocks into the lander's installation config, or into the project's `.maocode/config.json` when everyone
+Copy the two blocks into the lander's installation config, or into the project's `.notrecode/config.json` when everyone
 who lands there should gate the same way. Unknown keys are refused where the file is read, so a typo fails at load
 instead of silently limiting nothing.
 

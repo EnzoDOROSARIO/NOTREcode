@@ -17,7 +17,7 @@ export const scratch = Effect.gen(function* () {
     home,
     project,
     installationFile: path.join(home, 'config.json'),
-    projectFile: path.join(project, '.maocode', 'config.json'),
+    projectFile: path.join(project, '.notrecode', 'config.json'),
     writeJson,
     writeText: (file: string, text: string) => Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, text)),
   }

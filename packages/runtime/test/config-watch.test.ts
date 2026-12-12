@@ -4,21 +4,21 @@ import { ConfigStores, watchTargetOf } from '../src/config-store.ts'
 import { platform, scratch } from './harness.ts'
 
 /**
- * Which directory a config watcher watches, decided without touching the disk. A project without `.maocode` is the
- * normal case: its `.maocode/profiles` has a parent nobody created, and watching that path only produced a WARN about a
+ * Which directory a config watcher watches, decided without touching the disk. A project without `.notrecode` is the
+ * normal case: its `.notrecode/profiles` has a parent nobody created, and watching that path only produced a WARN about a
  * directory the user then had to wonder about.
  */
 describe('watchTargetOf', () => {
   it('watches the directory itself when it exists', () => {
-    assert.deepStrictEqual(watchTargetOf({ directory: '/p/.maocode', parent: '/p', exists: true, parentExists: true }), Option.some('/p/.maocode'))
+    assert.deepStrictEqual(watchTargetOf({ directory: '/p/.notrecode', parent: '/p', exists: true, parentExists: true }), Option.some('/p/.notrecode'))
   })
 
   it('watches the parent while the directory is still to appear, the way a fresh installation home does', () => {
-    assert.deepStrictEqual(watchTargetOf({ directory: '/home/.maocode', parent: '/home', exists: false, parentExists: true }), Option.some('/home'))
+    assert.deepStrictEqual(watchTargetOf({ directory: '/home/.notrecode', parent: '/home', exists: false, parentExists: true }), Option.some('/home'))
   })
 
-  it('watches nothing when the parent is missing too, so a project without .maocode stays quiet', () => {
-    assert.deepStrictEqual(watchTargetOf({ directory: '/p/.maocode/profiles', parent: '/p/.maocode', exists: false, parentExists: false }), Option.none())
+  it('watches nothing when the parent is missing too, so a project without .notrecode stays quiet', () => {
+    assert.deepStrictEqual(watchTargetOf({ directory: '/p/.notrecode/profiles', parent: '/p/.notrecode', exists: false, parentExists: false }), Option.none())
   })
 
   it('watches nothing at a filesystem root', () => {

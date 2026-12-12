@@ -22,7 +22,7 @@ const skill = (name: string): SkillSummary => ({
   name,
   description: `${name} tells you how to do it`,
   origin: 'installed',
-  path: `/home/me/.maocode/skills/${name}`,
+  path: `/home/me/.notrecode/skills/${name}`,
   files: ['SKILL.md'],
   pack: null,
 })

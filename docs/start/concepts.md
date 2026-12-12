@@ -85,10 +85,10 @@ mao profiles list
 
 ## Project trust
 
-A project's `.maocode/` config, plugins and hooks load only once you trust it, so cloning a repository cannot run its
+A project's `.notrecode/` config, plugins and hooks load only once you trust it, so cloning a repository cannot run its
 code. Trust is per project; `trust.reaskOnChange` asks again when that project's config, hooks or plugin files change.
 Trust fingerprints files by their raw bytes, caps a file at 4 MiB (larger ones by size, mtime and their edges), never
-follows a symbolic link, and refuses a `.maocode/` above 512 files. A project holding a binary file or a large file asks
+follows a symbolic link, and refuses a `.notrecode/` above 512 files. A project holding a binary file or a large file asks
 for trust once after this update; granting it settles the new fingerprint.
 
 <!-- doc-run -->
@@ -99,7 +99,7 @@ mao trust
 
 ## Installation and home
 
-One installation is one home: `$NOTRECODE_HOME`, `~/.maocode` by default, holding `config.json`, the SQLite database,
+One installation is one home: `$NOTRECODE_HOME`, `~/.notrecode` by default, holding `config.json`, the SQLite database,
 plugin history and logs. Every command, the web UI and `mao serve` on that home act as the same installation, with its
 own identity.
 

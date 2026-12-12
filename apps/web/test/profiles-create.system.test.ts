@@ -32,7 +32,7 @@ describe('creating a profile from Settings', () => {
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
           yield* fs.writeFileString(
             path.join(home, 'profiles', 'wide.json'),
-            JSON.stringify({ format: 'maocode.profile', version: 1, name: 'wide', description: 'Two panels, side by side', layout: 'Side by side' }),
+            JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'wide', description: 'Two panels, side by side', layout: 'Side by side' }),
           )
 
           const page = yield* open(desktop)

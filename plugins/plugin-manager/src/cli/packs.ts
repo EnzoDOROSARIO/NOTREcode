@@ -98,7 +98,7 @@ const showPreview = (plan: PackPlan, argument: string) =>
 const marketplacePluginFlag = Schema.optionalKey(Schema.String.annotate({ description: 'The plugin to take from a Claude Code marketplace.' }))
 const packSubpathFlag = Schema.optionalKey(Schema.String.annotate({ description: 'Subdirectory of a git source that holds the pack.' }))
 const projectScopeFlag = Schema.optionalKey(
-  Schema.Boolean.annotate({ description: "Write this project's .maocode/config.json instead of the installation's." }),
+  Schema.Boolean.annotate({ description: "Write this project's .notrecode/config.json instead of the installation's." }),
 )
 const packArgument = Schema.String.annotate({
   description:

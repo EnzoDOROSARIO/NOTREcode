@@ -8,7 +8,7 @@ import { distributionProfile, UserProfileFile } from '../src/index.ts'
  */
 const decode = (builtin: Readonly<Record<string, Schema.Json>>) =>
   Schema.decodeUnknownEffect(UserProfileFile)(
-    { format: 'maocode.profile', version: 1, name: 'fixture', config: { plugins: { builtin } } },
+    { format: 'notrecode.profile', version: 1, name: 'fixture', config: { plugins: { builtin } } },
     { onExcessProperty: 'error', errors: 'all' },
   )
 

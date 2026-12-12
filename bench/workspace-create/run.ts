@@ -5,7 +5,7 @@
  *   node bench/workspace-create/run.ts [--runs 15] [--mb 200] [--files 400] [--keep]
  *
  * The fixture is a scratch jj repository in the box's temp directory: a tracked `README.md` with `main` as its bookmark, a
- * `.gitignore` naming `vendor/`, a `.maocode/workspace.json` with `copy: ["vendor/**"]` and one `setup` command, and
+ * `.gitignore` naming `vendor/`, a `.notrecode/workspace.json` with `copy: ["vendor/**"]` and one `setup` command, and
  * `vendor/` holding `--files` files of `--mb` MiB in total. The payload is not called `node_modules`: the recipe's copy
  * globs exclude it on purpose (`defaultCopyExcludes` in plugins/workspace-jj/src/recipe.ts), and the `exclusion` line
  * measures that instead of assuming it.
@@ -257,7 +257,7 @@ const program = Effect.gen(function* () {
       })
     yield* initRepo(main)
     yield* write('.gitignore', 'vendor/\n')
-    yield* write(path.join('.maocode', 'workspace.json'), `${JSON.stringify(recipe, null, 2)}\n`)
+    yield* write(path.join('.notrecode', 'workspace.json'), `${JSON.stringify(recipe, null, 2)}\n`)
     const bytesPerFile = Math.floor((options.mb * 1_048_576) / options.files)
     const chunk = payload(bytesPerFile)
     yield* Effect.forEach(
@@ -276,8 +276,8 @@ const program = Effect.gen(function* () {
     const excluded = path.join(root, 'excluded')
     yield* initRepo(excluded)
     yield* fs.writeFileString(path.join(excluded, '.gitignore'), 'node_modules/\n')
-    yield* fs.makeDirectory(path.join(excluded, '.maocode'), { recursive: true })
-    yield* fs.writeFileString(path.join(excluded, '.maocode', 'workspace.json'), JSON.stringify({ copy: ['node_modules/**'] }))
+    yield* fs.makeDirectory(path.join(excluded, '.notrecode'), { recursive: true })
+    yield* fs.writeFileString(path.join(excluded, '.notrecode', 'workspace.json'), JSON.stringify({ copy: ['node_modules/**'] }))
     yield* fs.makeDirectory(path.join(excluded, 'node_modules', 'pkg'), { recursive: true })
     yield* fs.writeFileString(path.join(excluded, 'node_modules', 'pkg', 'index.js'), 'module.exports = 1\n')
     const nodeModules = yield* kernel.invoke(workspacesRecipe, { thread: 'excluded', project: excluded })
@@ -322,8 +322,8 @@ const program = Effect.gen(function* () {
     // is the difference between this row and the warm one.
     const bare = path.join(root, 'bare')
     yield* initRepo(bare)
-    yield* fs.makeDirectory(path.join(bare, '.maocode'), { recursive: true })
-    yield* fs.writeFileString(path.join(bare, '.maocode', 'workspace.json'), JSON.stringify({ setup: recipe.setup }))
+    yield* fs.makeDirectory(path.join(bare, '.notrecode'), { recursive: true })
+    yield* fs.writeFileString(path.join(bare, '.notrecode', 'workspace.json'), JSON.stringify({ setup: recipe.setup }))
     const baseline: Array<{ createMs: number; dstAllocBytes: number }> = []
     for (let index = 0; index < Math.min(5, options.runs); index++) {
       const sample = yield* create(bare, `bare-${index}`)

@@ -28,7 +28,7 @@ describe('mao serve: a home that already serves', () => {
         const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-serve-once-' })
         const home = path.join(root, 'home')
         const other = path.join(root, 'other')
-        // HOME is the scratch root: the default `~/.maocode` is never the developer's own installation.
+        // HOME is the scratch root: the default `~/.notrecode` is never the developer's own installation.
         const envOf = (installation: string, extra: Readonly<Record<string, string>> = {}) => ({
           HOME: root,
           NOTRECODE_HOME: installation,

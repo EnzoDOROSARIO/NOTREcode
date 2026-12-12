@@ -35,7 +35,7 @@ describe('cli presentation vocabulary', () => {
 
     // A value wider than the column it has wraps under itself: a path or an id is never cut, and the block never
     // crosses the terminal width it was given.
-    const path = '/home/me/.maocode/plugins/@acme/plugin-with-a-long-name/dist/index.mjs'
+    const path = '/home/me/.notrecode/plugins/@acme/plugin-with-a-long-name/dist/index.mjs'
     const wrapped = presentation.keyValues([{ key: 'file', value: path }], { width: 40 })
     assert.isAbove(wrapped.length, 1)
     for (const line of wrapped) assert.isAtMost(line.length, 40)

@@ -638,7 +638,7 @@ export const checkMentions = Effect.fn('agents-md check mentions')(function* (in
         }
         continue
       }
-      // `.maocode/` is a project's runtime home, and `.claude/` and `.codex/` are the other harnesses' homes in a person's
+      // `.notrecode/` is a project's runtime home, and `.claude/` and `.codex/` are the other harnesses' homes in a person's
       // project: their files are written by a person, not shipped, even when a checkout has a local one.
       if (/^\.(?:maocode|claude|codex)\//u.test(mention.target)) continue
       // Only a path under a directory the repository still has is a repo path: `docs/research/ideas/x.ts` names a

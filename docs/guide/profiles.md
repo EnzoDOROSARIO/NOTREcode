@@ -1,7 +1,7 @@
 # Compose profiles
 
-A user profile is one person's settings and plugin switches, saved under a name: `~/.maocode/profiles/<name>.json` for
-you, `<project>/.maocode/profiles/<name>.json` for everyone who clones the repository (shared settings only, never
+A user profile is one person's settings and plugin switches, saved under a name: `~/.notrecode/profiles/<name>.json` for
+you, `<project>/.notrecode/profiles/<name>.json` for everyone who clones the repository (shared settings only, never
 accounts). `mao --profile <name> <command>` uses one for that invocation; `mao profile use <name>` makes it the default.
 What a profile holds, where it sits in `defaults → installation → profile → project → thread`, and how a home and a
 project profile of the same name stack are in the [config README](../../plugins/config/README.md).
@@ -17,7 +17,7 @@ it sets. Write it by hand or let `mao profiles create <name>` write the envelope
 
 ```json
 {
-  "format": "maocode.profile",
+  "format": "notrecode.profile",
   "version": 1,
   "name": "web",
   "description": "The plugins I keep on while working on the web app, and edits without asking.",
@@ -28,7 +28,7 @@ it sets. Write it by hand or let `mao profiles create <name>` write the envelope
 }
 ```
 
-`config` is the same `plugins` + `approvals` block a project's `.maocode/config.json` accepts, and nothing else: a
+`config` is the same `plugins` + `approvals` block a project's `.notrecode/config.json` accepts, and nothing else: a
 `builtin.<id>.enabled` switches that plugin on or off, `builtin.<id>.config` holds that plugin's own settings (the keys
 `mao config schema --plugin <id>` lists), and `approvals.mode` is `ask`, `auto-edit` or `full-access`. Any other key is
 refused where the file is read (`Expected no excess property at ["config"][…]`), never silently ignored. `mao profiles
@@ -54,7 +54,7 @@ of them, and it is the only entry you have to read to know what the profile is m
 
 ```json
 {
-  "format": "maocode.profile",
+  "format": "notrecode.profile",
   "version": 1,
   "name": "mine",
   "description": "Every first-party plugin, my web switches and edits without asking.",

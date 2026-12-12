@@ -23,7 +23,7 @@ import {
  * The process half of the any-plugin-off matrix: every row boots a fresh scratch home whose `config.json` turns the row's
  * closure off, then drives the real surfaces — `mao --help`, `mao doctor --json`, `mao serve --port 0` and the page it
  * serves in Chromium, `mao mcp serve` over stdio, `mao tui` in a pty — with a sealed environment (no provider key, no
- * `~/.maocode`, the scripted model). Nothing is mocked; nothing outlives the row's scope.
+ * `~/.notrecode`, the scripted model). Nothing is mocked; nothing outlives the row's scope.
  */
 
 /** Where the row's processes come from: the built bundle (`mao.mjs`, it carries the web UI) and the source entry the pty runs. */

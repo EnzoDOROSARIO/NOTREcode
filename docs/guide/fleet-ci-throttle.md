@@ -35,7 +35,7 @@ command line. A tick without it holds:
 ## 2. Load the plugin for this project
 
 The plugin lives in this checkout, so the project's own plugin directory is where it loads from, in-process, with the
-config below. With the project's `.maocode/` trusted (`mao trust`), add `.maocode/plugins/ci-throttle.plugin.ts`:
+config below. With the project's `.notrecode/` trusted (`mao trust`), add `.notrecode/plugins/ci-throttle.plugin.ts`:
 
 ```ts
 import { ciThrottlePlugin } from '../../../tooling/ci-circleci/mao-throttle.ts'

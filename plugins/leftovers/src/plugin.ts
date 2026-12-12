@@ -46,7 +46,7 @@ export interface LeftoversOptions {
   readonly autoScanIntervalMinutes?: number
   /**
    * Installation home the ownership ledger lives under (`<home>/leftovers/owners.json`). Default `NOTRECODE_HOME`, else
-   * `$HOME/.maocode`, the same rule `packages/runtime` and the processes supervisor resolve.
+   * `$HOME/.notrecode`, the same rule `packages/runtime` and the processes supervisor resolve.
    */
   readonly home?: string
 }
@@ -63,13 +63,13 @@ interface Gated {
 
 const defaultOlderThanDays = 7
 
-/** `NOTRECODE_HOME`, else `$HOME/.maocode`: where the ownership ledger of this installation lives. */
+/** `NOTRECODE_HOME`, else `$HOME/.notrecode`: where the ownership ledger of this installation lives. */
 const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: string | undefined) {
   if (configured !== undefined) return configured
   const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
   if (Option.isSome(explicit)) return explicit.value
   const userHome = yield* Config.option(Config.String('HOME'))
-  return Option.isSome(userHome) ? `${userHome.value}/.maocode` : undefined
+  return Option.isSome(userHome) ? `${userHome.value}/.notrecode` : undefined
 })
 
 /**

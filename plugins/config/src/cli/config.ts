@@ -653,13 +653,13 @@ const noFields = Schema.Struct({})
 const scopes = ['installation', 'project', 'thread'] as const
 const scope = Schema.optionalKey(
   Schema.Literals(scopes).annotate({
-    description: "installation (default) | project (this project's .maocode/config.json) | thread (needs --thread).",
+    description: "installation (default) | project (this project's .notrecode/config.json) | thread (needs --thread).",
   }),
 )
 const writeScope = Schema.optionalKey(
   Schema.Literals(['installation', 'profile', 'project', 'thread']).annotate({
     description:
-      "installation | profile (the active user profile's own file) | project (this project's .maocode/config.json) | thread (needs --thread). Default: where it wins, the layer that sets it, else your profile for what travels with you.",
+      "installation | profile (the active user profile's own file) | project (this project's .notrecode/config.json) | thread (needs --thread). Default: where it wins, the layer that sets it, else your profile for what travels with you.",
   }),
 )
 const thread = Schema.optionalKey(

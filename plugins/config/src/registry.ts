@@ -142,7 +142,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
   },
   {
     path: ['trust', 'default'],
-    description: "Whether a project's .maocode/ loads before a human grants trust: ask (default) or trusted.",
+    description: "Whether a project's .notrecode/ loads before a human grants trust: ask (default) or trusted.",
     default: 'ask',
     env: { name: 'NOTRECODE_TRUST_ALL', read: raw => (raw === '1' || raw === 'true' ? 'trusted' : undefined) },
   },
@@ -226,7 +226,7 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     default: 10_000,
   },
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
-  { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'maocode.sqlite' },
+  { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'notrecode.sqlite' },
   {
     path: ['planCacheCapacity'],
     description: 'Keyed plans (scoped or matched contributions) each kernel generation keeps before the least recently used is dropped.',

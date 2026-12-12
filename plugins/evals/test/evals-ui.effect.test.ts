@@ -22,7 +22,7 @@ const tasks: typeof evalsTasks.output.Type = {
         threshold: 1,
         tokenGuess: { input: 1, output: 1 },
       },
-      source: '/repo/.maocode/evals/fix-failing-test.eval.json',
+      source: '/repo/.notrecode/evals/fix-failing-test.eval.json',
       hash: 'a'.repeat(64),
     },
     {
@@ -37,7 +37,7 @@ const tasks: typeof evalsTasks.output.Type = {
       hash: 'b'.repeat(64),
     },
   ],
-  skipped: [{ file: '/repo/.maocode/evals/broken.eval.json', reason: 'not a valid eval task: Missing key' }],
+  skipped: [{ file: '/repo/.notrecode/evals/broken.eval.json', reason: 'not a valid eval task: Missing key' }],
 }
 
 const row = (config: string, passed: number): (typeof evalsHistory.output.Type)[number] => ({
@@ -74,7 +74,7 @@ describe('Evals on Effect UI', () => {
         .toHaveText(/fix-failing-test.*project · 1 scorer · pass at 1/)
         .expect(Locator.attr('data-eval-task', 'create-file'))
         .toHaveText(/built in/)
-        .expect(Locator.attr('data-eval-skipped', '/repo/.maocode/evals/broken.eval.json'))
+        .expect(Locator.attr('data-eval-skipped', '/repo/.notrecode/evals/broken.eval.json'))
         .toHaveText(/Missing key/)
         .expect(Locator.inside(Locator.attr('data-eval-result', 'e1/fix-failing-test/executor'), Locator.attr('data-eval-facts')))
         .toHaveText('score 1.00 · 1/1 passed · $0.0049 · 28 s · opencode-go/deepseek-v4.1-flash')
@@ -113,9 +113,9 @@ describe('Evals on Effect UI', () => {
         .type(HtmlLocator.label('Name'), 'usage-docs')
         .keydown(HtmlLocator.label('Name'), 'Enter')
         .expectExact(CreateEval.make({ name: 'usage-docs' }))
-        .resolve(CreateEval, EvalsMessage.Created({ file: '/repo/.maocode/evals/usage-docs.eval.json' }))
+        .resolve(CreateEval, EvalsMessage.Created({ file: '/repo/.notrecode/evals/usage-docs.eval.json' }))
         .expect(Locator.attr('data-eval-created'))
-        .toHaveText('Wrote /repo/.maocode/evals/usage-docs.eval.json. Edit it, then estimate it.')
+        .toHaveText('Wrote /repo/.notrecode/evals/usage-docs.eval.json. Edit it, then estimate it.')
         .expect(HtmlLocator.label('Name'))
         .toBeAbsent()
         .resolve(LoadEvals, loaded([]))

@@ -44,7 +44,7 @@ interface ClaimDescription {
 }
 
 /** A path segment no claim may own: the harness's own state lives there, and it is nobody's work file. */
-const reservedSegments = new Set(['.git', '.jj', '.maocode'])
+const reservedSegments = new Set(['.git', '.jj', '.notrecode'])
 
 const overlapHint = (nouns: ClaimNouns) =>
   `Give every path one owning ${nouns.one}: a file two executors write is a conflict the landing has to resolve by hand.`
@@ -134,7 +134,7 @@ export class PathClaims {
           case 'reserved':
             return {
               message: `${named} inside ${refusal.segment ?? ''}, which is reserved`,
-              hint: 'Leave `.git`, `.jj` and `.maocode` alone: a claim writes the project, never the harness’s or the repository’s own state.',
+              hint: 'Leave `.git`, `.jj` and `.notrecode` alone: a claim writes the project, never the harness’s or the repository’s own state.',
             }
         }
       }

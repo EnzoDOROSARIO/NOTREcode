@@ -30,7 +30,7 @@ node bench/recompute/catalog-sort.ts [plugins=120] [releases=200] [calls=200]
 | one collect and one onboarding read per call, plugins 4 at a time | `plugins-list.ts . 10`, this repository as the project          | Apple M4, macOS, Node 24, load 15-20, ×3      | plugins.list 105-839 ms, onboarding.status 116-345 ms | 85-123 ms, 71-111 ms         |
 | trust walk: one bigint lstat per entry, 8 at a time               | `trust-status.ts . 20 12` / `config-get.ts . 20 8`              | Apple M4, macOS, Node 24, load 21-24, ×3 / ×2 | 25-67 ms per trust check, 62-227 ms per config.get    | 13-16 ms, 11-17 ms           |
 
-After the memo a call still walks `.maocode/`, now with one stat per entry, eight at a time; the hashing is gone.
+After the memo a call still walks `.notrecode/`, now with one stat per entry, eight at a time; the hashing is gone.
 
 ## Measured, found to be noise
 

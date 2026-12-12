@@ -179,7 +179,7 @@ describe('mao lkg (built bundle, real processes)', () => {
           assert.include(hinted.stderr, 'mao-lkg ops --json')
 
           // 6. Data newer than the LKG: the launcher warns with a way out, rollback refuses, and the gate refuses.
-          const database = path.join(home, 'data', 'maocode.sqlite')
+          const database = path.join(home, 'data', 'notrecode.sqlite')
           yield* Effect.flatMap(
             Effect.service(SqlClient.SqlClient),
             sql => sql`INSERT INTO _migrations (plugin, id, applied_at) VALUES ('threads', '9999-from-a-newer-build', 0)`,

@@ -11,7 +11,7 @@ const fixture = Effect.gen(function* () {
   const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
-  const pluginDirectory = path.join(project, '.maocode', 'plugins')
+  const pluginDirectory = path.join(project, '.notrecode', 'plugins')
   const pluginFile = path.join(pluginDirectory, 'hello.plugin.ts')
   yield* fs.makeDirectory(pluginDirectory, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
@@ -33,7 +33,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], 
     pluginFile,
     plugin,
     installation: (value: Schema.Json) => writeJson(path.join(home, 'config.json'), value),
-    projectConfig: (value: Schema.Json) => writeJson(path.join(project, '.maocode', 'config.json'), value),
+    projectConfig: (value: Schema.Json) => writeJson(path.join(project, '.notrecode', 'config.json'), value),
   }
 })
 
@@ -82,7 +82,7 @@ describe('project trust', () => {
         use: Effect.gen(function* () {
           const kernel = yield* Kernel
           const info = yield* kernel.invoke(runtimeInfo, {})
-          assert.deepInclude(info.trust, { status: 'untrusted', source: 'none', hint: 'Run `mao trust` to load .maocode/ from this project.' })
+          assert.deepInclude(info.trust, { status: 'untrusted', source: 'none', hint: 'Run `mao trust` to load .notrecode/ from this project.' })
           assert.notInclude(yield* operationIds, 'hello.say')
           assert.notInclude(info.plugins.builtin, 'tracing', 'project config is skipped, not merged')
           assert.notInclude(
@@ -274,17 +274,17 @@ describe('project trust', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  // `mao` run in `$HOME`: `~/.maocode` is the installation home, with its database, caches and CLI profiles, and is not a
+  // `mao` run in `$HOME`: `~/.notrecode` is the installation home, with its database, caches and CLI profiles, and is not a
   // project. Reading all of it to fingerprint it exhausted the heap (6 symlinks to a 240 MB codex binary, 2026-11-26);
   // and on 2026-12-02 `ssh cachyos '~/fleet/bin/mao-live web login --remote-url …'` ran from `~` and died on the
   // 513-file trust limit, for a command that needs no project at all. Discovery stops at the installation home.
-  it.live('a .maocode/ that is the installation home is never the project, so a command run from HOME has none', () =>
+  it.live('a .notrecode/ that is the installation home is never the project, so a command run from HOME has none', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* fixture
       const userHome = path.join(dirs.project, 'astahmer')
-      const home = path.join(userHome, '.maocode')
+      const home = path.join(userHome, '.notrecode')
       const cache = path.join(home, 'cache')
       yield* fs.makeDirectory(cache, { recursive: true })
       yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ server: { port: 0 } }))
@@ -315,14 +315,14 @@ describe('project trust', () => {
   )
 
   // QA 2026-12-11 codex-b row F: with a scratch NOTRECODE_HOME, `mao accounts quota` run from `~` fingerprinted the default
-  // installation `~/.maocode` as a project and died on the 513-file trust limit.
+  // installation `~/.notrecode` as a project and died on the 513-file trust limit.
   it.live('HOME is never the project, even when NOTRECODE_HOME names another installation', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* fixture
       const userHome = path.join(dirs.project, 'astahmer')
-      const cache = path.join(userHome, '.maocode', 'cache')
+      const cache = path.join(userHome, '.notrecode', 'cache')
       yield* fs.makeDirectory(cache, { recursive: true })
       yield* Effect.forEach(
         Array.from({ length: 513 }, (_, index) => index),

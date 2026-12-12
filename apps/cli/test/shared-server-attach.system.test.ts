@@ -284,7 +284,7 @@ describe('the shared server a terminal attaches to', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const pa = path.join(dirs.root, 'pa')
-          yield* fs.makeDirectory(path.join(pa, '.maocode'), { recursive: true })
+          yield* fs.makeDirectory(path.join(pa, '.notrecode'), { recursive: true })
           // Tools run unasked, so the scripted turns reach their shell command instead of parking on an approval.
           yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ approvals: { mode: 'full-access' } }))
           const script = path.join(dirs.root, 'turns.json')

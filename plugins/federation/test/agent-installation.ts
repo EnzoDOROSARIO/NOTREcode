@@ -126,7 +126,7 @@ export const startAgentInstallation = Effect.fn('federation test agent installat
     url: server.url,
     kernel,
     workspace,
-    databasePath: path.join(home, 'data', 'maocode.sqlite'),
+    databasePath: path.join(home, 'data', 'notrecode.sqlite'),
     participant,
   }
 })

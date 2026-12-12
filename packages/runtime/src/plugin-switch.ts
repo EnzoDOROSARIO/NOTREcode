@@ -113,7 +113,7 @@ const scopeFile = (control: PluginControlShape, scope: SwitchScope | undefined) 
     if (control.files.project === null)
       return yield* ConfigFile.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
     if (!(yield* control.projectTrusted))
-      return yield* ConfigFile.failed('this project is not trusted, so its .maocode/config.json is not read', 'Trust it first: mao trust.')
+      return yield* ConfigFile.failed('this project is not trusted, so its .notrecode/config.json is not read', 'Trust it first: mao trust.')
     return control.files.project
   })
 

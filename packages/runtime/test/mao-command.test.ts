@@ -6,7 +6,7 @@ import { environment } from './harness.ts'
 /** The `mao` a hint prints (the waiting sign-in page, the serve log, the inbox) reaches the installation that printed it. */
 describe('maoCommandFor', () => {
   it.effect('the default home needs no NOTRECODE_HOME', () =>
-    maoCommandFor({ home: '/home/ada/.maocode' }).pipe(
+    maoCommandFor({ home: '/home/ada/.notrecode' }).pipe(
       Effect.map(command => assert.strictEqual(command, 'mao')),
       Effect.provide(environment({ HOME: '/home/ada' })),
     ),
@@ -20,8 +20,8 @@ describe('maoCommandFor', () => {
   )
 
   it.effect('without HOME, no home counts as the default', () =>
-    maoCommandFor({ home: '/home/ada/.maocode' }).pipe(
-      Effect.map(command => assert.strictEqual(command, 'NOTRECODE_HOME=/home/ada/.maocode mao')),
+    maoCommandFor({ home: '/home/ada/.notrecode' }).pipe(
+      Effect.map(command => assert.strictEqual(command, 'NOTRECODE_HOME=/home/ada/.notrecode mao')),
       Effect.provide(environment({})),
     ),
   )

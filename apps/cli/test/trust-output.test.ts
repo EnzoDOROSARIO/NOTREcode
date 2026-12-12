@@ -17,13 +17,13 @@ describe('trust output', () => {
       const dirs = yield* scratch
       const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'status'] })
       assert.isTrue(status.success, status.output)
-      // A project holding no `.maocode/` is trusted because there is nothing to load, and says so in the reader's words.
+      // A project holding no `.notrecode/` is trusted because there is nothing to load, and says so in the reader's words.
       const first = status.stdout.split('\n')[0]
       assert.match(first ?? '', /^✓ trusted {2}\S.*\/project · nothing to load$/u, status.stdout)
       assert.notInclude(status.stdout, '\t')
       assert.match(status.stdout, /^fingerprint [0-9a-f]{64}$/mu, status.stdout)
       // The paths the project would load sit in one column, the plugins directory last.
-      assert.include(status.stdout, `plugins ${dirs.project}/.maocode/plugins (missing)`)
+      assert.include(status.stdout, `plugins ${dirs.project}/.notrecode/plugins (missing)`)
     }),
   )
 
@@ -34,9 +34,9 @@ describe('trust output', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        // A `.maocode/` to load: the project is no longer trusted for free, so trust becomes a decision.
-        yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'config.json'), '{}')
+        // A `.notrecode/` to load: the project is no longer trusted for free, so trust becomes a decision.
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'config.json'), '{}')
 
         const untrusted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'status'] })
         assert.match(untrusted.stdout.split('\n')[0] ?? '', /^✗ untrusted {2}\S.*\/project · no grant recorded$/u, untrusted.stdout)
@@ -65,8 +65,8 @@ describe('trust output', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const dirs = yield* scratch
-      yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
-      yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'config.json'), '{}')
+      yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+      yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'config.json'), '{}')
       const revoked = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', 'revoke', '--yes'], env: { NOTRECODE_TRUST_ALL: '1' } })
       assert.isTrue(revoked.success, revoked.output)
       assert.match(revoked.stdout.split('\n')[0] ?? '', /^✓ trusted {2}\S.*\/project · NOTRECODE_TRUST_ALL=1$/u, revoked.stdout)

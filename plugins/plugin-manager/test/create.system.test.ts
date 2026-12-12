@@ -29,7 +29,7 @@ describe('plugins.create', () => {
             return { result, answer, permissions }
           }),
         })
-        const directory = path.join(dirs.project, '.maocode', 'plugins', 'notes-demo')
+        const directory = path.join(dirs.project, '.notrecode', 'plugins', 'notes-demo')
         assert.strictEqual(created.result.directory, directory)
         assert.strictEqual(created.result.operation, 'notes-demo.hello')
         assert.deepStrictEqual(created.result.files.map(file => path.relative(directory, file)).sort(), [

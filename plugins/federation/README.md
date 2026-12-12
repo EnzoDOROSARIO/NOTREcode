@@ -158,7 +158,7 @@ HTTP client and platform services once.
 { "server": { "port": 7340 }, "federation": { "enabled": true, "publicUrl": "http://192.168.1.10:7340" } }
 ```
 
-It ensures the installation key (created on first boot, in `data/maocode.sqlite`), loads `federationPlugin`, and in the
+It ensures the installation key (created on first boot, in `data/notrecode.sqlite`), loads `federationPlugin`, and in the
 server profile mounts `makeFederationApp` **on the transport's own address** — `/federation/call|watch|import|revoke`
 before the transport sees the request. `federation.publicUrl` is the URL peers dial; without it the address is
 `http://server.host:server.port`, so a dynamic port or a `0.0.0.0` bind is rejected at boot with that hint. A local

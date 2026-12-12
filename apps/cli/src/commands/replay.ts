@@ -41,7 +41,7 @@ const homeOf = Effect.gen(function* () {
   const explicit = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
   if (explicit !== undefined && explicit !== '') return path.resolve(explicit)
   const home = Option.getOrUndefined(yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>())))
-  return home === undefined || home === '' ? path.resolve('.maocode') : path.join(home, '.maocode')
+  return home === undefined || home === '' ? path.resolve('.notrecode') : path.join(home, '.notrecode')
 })
 
 export interface ReplayRecordOptions {

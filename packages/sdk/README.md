@@ -89,9 +89,9 @@ A plugin author types their own operations without touching the SDK:
 
 ```sh
 # against an installation that loads the plugin (or --url ws://… with the token in $NOTRECODE_TOKEN)
-pnpm run sdk:gen --home ~/.maocode --project . --augment --out src/maocode-operations.ts
+pnpm run sdk:gen --home ~/.notrecode --project . --augment --out src/maocode-operations.ts
 # narrower: only the plugin's own ids, when the installation exposes more than you want typed
-pnpm run sdk:gen --home ~/.maocode --project . --only 'notes.*' --augment --out src/maocode-operations.ts
+pnpm run sdk:gen --home ~/.notrecode --project . --only 'notes.*' --augment --out src/maocode-operations.ts
 ```
 
 The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project. Ids the SDK's own generated registry already declares are skipped — re-declaring one would fail the consumer compile with `TS2430` — and both the file's header and the command's output list them (`skipped N operation ids that @maocode/sdk already exposes: …`), so a stale SDK or an unexpected id is visible instead of silently missing.

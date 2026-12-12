@@ -255,7 +255,7 @@ export const prepareServe = (options: ServeOptions): Effect.Effect<{ readonly ho
  */
 const ownerPipeVariable = 'NOTRECODE_TEST_OWNER_PIPE'
 
-/** The `NOTRECODE_HOME` this process was given explicitly, or none when a command would fall back to `$HOME/.maocode`. */
+/** The `NOTRECODE_HOME` this process was given explicitly, or none when a command would fall back to `$HOME/.notrecode`. */
 const explicitHome = Config.option(Config.String('NOTRECODE_HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
 
 /**
@@ -284,7 +284,7 @@ const ownerPipeLoss: Effect.Effect<Option.Option<Effect.Effect<void>>, CliFailur
   if (Option.getOrElse(yield* explicitHome, () => '').trim() === '')
     return yield* cliErrors.failure(
       `${ownerPipeVariable}=1 needs NOTRECODE_HOME set to the scratch home it serves`,
-      `Set NOTRECODE_HOME to the test's own directory, so a pipe that closes can never stop the installation at $HOME/.maocode.`,
+      `Set NOTRECODE_HOME to the test's own directory, so a pipe that closes can never stop the installation at $HOME/.notrecode.`,
       'config_invalid',
     )
   // EOF ends the stream; a read that fails means no more terms can arrive on this pipe, which is the same news.

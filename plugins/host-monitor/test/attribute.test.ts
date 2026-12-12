@@ -18,7 +18,7 @@ const machine: ReadonlyArray<PsRow> = [
   row(950, 812, 'node /repo/node_modules/vitest/vitest.mjs run plugins/x'),
   row(951, 950, 'node /repo/node_modules/tinypool/dist/process.js'),
   row(960, 812, 'mao plugin codemode'),
-  row(700, 1, 'mao supervisor .maocode'),
+  row(700, 1, 'mao supervisor .notrecode'),
   row(701, 700, '/bin/sh -c pnpm run dev'),
   row(702, 701, 'node vite --port 5173'),
   row(800, 1, 'mao worker emi-1'),
@@ -68,7 +68,7 @@ describe('attributeOwners', () => {
   })
 
   it('names the supervisor and each supervised process with the thread that started it, down its tree', () => {
-    assert.deepStrictEqual(owners.get(700), { kind: 'supervisor', label: 'mao supervisor .maocode', thread: null })
+    assert.deepStrictEqual(owners.get(700), { kind: 'supervisor', label: 'mao supervisor .notrecode', thread: null })
     assert.deepStrictEqual(owners.get(701), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
     assert.deepStrictEqual(owners.get(702), { kind: 'supervised', label: 'dev', thread: 'thread-a' })
   })

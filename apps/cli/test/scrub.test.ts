@@ -72,10 +72,10 @@ describe('scrubbed recordings', () => {
 
   it('turns a temp root into <tmp> and the recorded HOME into <home>, without eating the files under them', () => {
     const text = scrub({
-      text: `stored under ${scratch('abc')}/home/lkg and /private/var/folders/q/T/maocode-x/data.db in /home/me/.maocode`,
+      text: `stored under ${scratch('abc')}/home/lkg and /private/var/folders/q/T/maocode-x/data.db in /home/me/.notrecode`,
       home: '/home/me',
     })
-    assert.strictEqual(text, 'stored under <tmp>/home/lkg and <tmp>/data.db in <home>/.maocode')
+    assert.strictEqual(text, 'stored under <tmp>/home/lkg and <tmp>/data.db in <home>/.notrecode')
   })
 
   it('an ISO timestamp and an epoch-millisecond count become <time> and <ms>', () => {

@@ -28,7 +28,7 @@ const skill = (name: string, origin: SkillSummary['origin'], over: Partial<Skill
   name,
   description: `${name} tells you how to do it`,
   origin,
-  path: `/home/me/.maocode/skills/${name}`,
+  path: `/home/me/.notrecode/skills/${name}`,
   files: ['SKILL.md'],
   pack: null,
   ...over,
@@ -92,7 +92,7 @@ describe('Skills on Effect UI', () => {
         .expect(inRow('repo-map', Locator.attr('data-origin', 'project')))
         .toHaveText('project')
         // The list is one line per skill: no folder path, file count or action button inline.
-        .expect(inRow('tdd', Locator.text('/home/me/.maocode/skills/tdd')))
+        .expect(inRow('tdd', Locator.text('/home/me/.notrecode/skills/tdd')))
         .toBeAbsent()
         .expect(inRow('tdd', button('Remove')))
         .toBeAbsent()
@@ -103,7 +103,7 @@ describe('Skills on Effect UI', () => {
         .resolve(LoadDetail, SkillsMessage.LoadedDetail({ detail: detail('tdd') }))
         .expect(drawer)
         .toHaveAttribute('role', 'dialog')
-        .expect(Locator.inside(drawer, Locator.text('/home/me/.maocode/skills/tdd')))
+        .expect(Locator.inside(drawer, Locator.text('/home/me/.notrecode/skills/tdd')))
         .toExist()
         .expect(Locator.inside(drawer, Locator.text('Run the failing test first, then make it pass.')))
         .toExist()

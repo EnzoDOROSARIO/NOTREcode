@@ -122,7 +122,7 @@ const account = (fields: {
       kind: fields.kind,
       displayName: fields.name,
       host: 'local',
-      profileDir: `/home/pat/.maocode/accounts/${fields.id}`,
+      profileDir: `/home/pat/.notrecode/accounts/${fields.id}`,
       secret: null,
       provider: null,
       enabled: true,

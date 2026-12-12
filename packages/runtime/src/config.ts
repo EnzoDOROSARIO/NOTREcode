@@ -220,7 +220,7 @@ export const ProfileConfig = Schema.Struct({
 })
 export type ProfileConfig = typeof ProfileConfig.Type
 
-/** `.maocode/config.json` in a project: settings a repository may carry. */
+/** `.notrecode/config.json` in a project: settings a repository may carry. */
 export const ProjectConfigFile = Schema.Struct({
   ...ProfileConfig.fields,
   /** The profile this repository suggests; anyone's own choice (`--profile`, `profile.default`) wins over it. */
@@ -262,7 +262,7 @@ const maxImports = 16
  * A snapshot has no parents and no imports of its own — pins, never references — and its `name` is the key's suffix.
  */
 export const ProfileSnapshot = Schema.Struct({
-  format: Schema.Literal('maocode.profile'),
+  format: Schema.Literal('notrecode.profile'),
   version: Schema.Literal(1),
   name: ProfileName,
   description: Schema.optionalKey(Schema.String),
@@ -286,11 +286,11 @@ const ProfileImports = Schema.Record(SnapshotKey, ProfileSnapshot).check(
 )
 
 /**
- * `<project>/.maocode/profiles/<name>.json` (committed: each collaborator adds theirs) or `<home>/profiles/<name>.json`:
+ * `<project>/.notrecode/profiles/<name>.json` (committed: each collaborator adds theirs) or `<home>/profiles/<name>.json`:
  * one person's settings and plugin switches, layered between the installation and the project.
  */
 export const UserProfileFile = Schema.Struct({
-  format: Schema.Literal('maocode.profile'),
+  format: Schema.Literal('notrecode.profile'),
   version: Schema.Literal(1),
   name: ProfileName,
   description: Schema.optionalKey(Schema.String),
@@ -323,17 +323,17 @@ export const UserProfileFile = Schema.Struct({
 export type UserProfileFile = typeof UserProfileFile.Type
 
 /**
- * The format envelope every `maocode.profile` document carries. Decoded before the document, so a version this build
+ * The format envelope every `notrecode.profile` document carries. Decoded before the document, so a version this build
  * cannot read fails with a named error and a recovery hint instead of a raw Schema message about unknown keys.
  */
 export const ProfileEnvelope = Schema.Struct({
-  format: Schema.Literal('maocode.profile'),
+  format: Schema.Literal('notrecode.profile'),
   version: Schema.Int,
 })
 export type ProfileEnvelope = typeof ProfileEnvelope.Type
 
 /**
- * The default profile this build ships, from `distribution.json`: a `maocode.profile` document like any other, decoded
+ * The default profile this build ships, from `distribution.json`: a `notrecode.profile` document like any other, decoded
  * with the Schema above. It is the base of the stack — beneath the installation, every user profile and the project —
  * and it names the built-in set a release loads (`builtins.ts` reads it too). Nobody selects it, so it is not one of
  * the names `profiles.list` offers.
@@ -360,9 +360,9 @@ export const ActiveProfile = Schema.Struct({
 })
 export type ActiveProfile = typeof ActiveProfile.Type
 
-/** `trust` in the installation file: whether a project's `.maocode/` loads before a human grant. */
+/** `trust` in the installation file: whether a project's `.notrecode/` loads before a human grant. */
 export const TrustSettings = Schema.Struct({
-  /** `ask` (default) waits for `trust.grant`; `trusted` loads every project's `.maocode/` without asking. */
+  /** `ask` (default) waits for `trust.grant`; `trusted` loads every project's `.notrecode/` without asking. */
   default: Schema.optionalKey(Schema.Literals(['ask', 'trusted'])),
   /** Ask again when the project's config, hooks or plugin files changed. Default true. */
   reaskOnChange: Schema.optionalKey(Schema.Boolean),
@@ -593,7 +593,7 @@ export const mergeConfig = (options: {
     (list ?? []).map(directory => options.resolve(base, directory)).map(directory => ({ name: PluginSourceName.of(directory), directory }))
   const directories = [
     { name: 'installation', directory: options.join(options.home, 'plugins') },
-    ...(root === null ? [] : [{ name: 'project', directory: options.join(root, '.maocode', 'plugins') }]),
+    ...(root === null ? [] : [{ name: 'project', directory: options.join(root, '.notrecode', 'plugins') }]),
     ...extra(options.home, installation.plugins?.directories),
     ...(root === null ? [] : extra(root, project.plugins?.directories)),
     ...Object.entries(installed)
@@ -623,7 +623,7 @@ export const mergeConfig = (options: {
     project: options.project,
     participant: installation.participant ?? localParticipant,
     dataDir,
-    sqlite: options.resolve(dataDir, installation.sqlite ?? 'maocode.sqlite'),
+    sqlite: options.resolve(dataDir, installation.sqlite ?? 'notrecode.sqlite'),
     planCacheCapacity: installation.planCacheCapacity ?? defaultPlanCacheCapacity,
     plugins: {
       load: project.plugins?.load ?? installation.plugins?.load ?? 'watch',
@@ -702,7 +702,7 @@ const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
 
 /**
  * Where this process keeps its installation data and which project it acts on. The home is `NOTRECODE_HOME`, else
- * `$HOME/.maocode`. A directory whose `.maocode/` is the installation home is not a project (`isInstallationHome`): the
+ * `$HOME/.notrecode`. A directory whose `.notrecode/` is the installation home is not a project (`isInstallationHome`): the
  * project layer would add nothing, so discovery stops and the command runs with no project.
  */
 export const runtimePaths = Effect.fn('runtime paths')(function* (options: { readonly project?: string | null | undefined } = {}) {
@@ -712,7 +712,7 @@ export const runtimePaths = Effect.fn('runtime paths')(function* (options: { rea
   const home = Option.isSome(explicit)
     ? path.resolve(explicit.value)
     : Option.isSome(userHome)
-      ? path.join(userHome.value, '.maocode')
+      ? path.join(userHome.value, '.notrecode')
       : yield* invalidConfig({
           file: null,
           problem: 'neither NOTRECODE_HOME nor HOME is set',
@@ -727,30 +727,30 @@ const shellWord = (word: string) => (/^[\w./:@%+=-]+$/u.test(word) ? word : `'${
 
 /**
  * What a shell on this machine types to run `mao` against `home`: `mao`, or `NOTRECODE_HOME=<home> mao` when the home is
- * not the default `$HOME/.maocode`, because a shell without it (a systemd unit's home is not the login shell's) asks
+ * not the default `$HOME/.notrecode`, because a shell without it (a systemd unit's home is not the login shell's) asks
  * another installation. A hint copied from a log or a waiting page must reach the installation that printed it.
  */
 export const maoCommandFor = Effect.fn('runtime mao command')(function* (options: { readonly home: string }) {
   const path = yield* Path.Path
   const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
-  const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.maocode') === path.resolve(options.home)
+  const isDefault = Option.isSome(userHome) && path.resolve(userHome.value, '.notrecode') === path.resolve(options.home)
   return isDefault ? 'mao' : `NOTRECODE_HOME=${shellWord(options.home)} mao`
 })
 
 /**
- * Whether the project's `.maocode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
+ * Whether the project's `.notrecode/` is the installation home itself (`mao` run in `$HOME`): its config, profiles and
  * plugins already load as the installation's, and the rest is data (the database, caches, CLI profiles), so the project
  * layer adds nothing and trust reads none of it. `runtimePaths` never returns such a directory as the project. `$HOME`
- * is never a project either, even under another `NOTRECODE_HOME`: its `.maocode/` is the default installation's data.
+ * is never a project either, even under another `NOTRECODE_HOME`: its `.notrecode/` is the default installation's data.
  */
 export const isInstallationHome = Effect.fn('runtime project is home')(function* (options: { readonly home: string; readonly project: string }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const userHome = yield* Config.option(Config.String('HOME')).pipe(Effect.orElseSucceed(() => Option.none<string>()))
   const canonical = (directory: string) => fs.realPath(directory).pipe(Effect.catchTag('PlatformError', () => Effect.succeed(path.resolve(directory))))
-  const own = yield* canonical(path.join(options.project, '.maocode'))
+  const own = yield* canonical(path.join(options.project, '.notrecode'))
   if (own === (yield* canonical(options.home))) return true
-  return Option.isSome(userHome) && own === (yield* canonical(path.join(userHome.value, '.maocode')))
+  return Option.isSome(userHome) && own === (yield* canonical(path.join(userHome.value, '.notrecode')))
 })
 
 /** The installation document: where it lives, what it holds (`{}` when absent) and its decoded value. */
@@ -837,15 +837,15 @@ const readProfile = (options: {
       return yield* new ProfileVersionUnsupported({
         file,
         version: String(envelope.version),
-        message: `${file} is a version ${envelope.version} maocode.profile; this maocode reads version 1`,
+        message: `${file} is a version ${envelope.version} notrecode.profile; this maocode reads version 1`,
         hint: 'Update maocode (`mao upgrade`), or ask whoever shared it for a version 1 `mao profiles export`.',
       })
-    if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'maocode.profile')
+    if (envelope === undefined && 'format' in raw.value && raw.value['format'] !== 'notrecode.profile')
       return yield* new ProfileVersionUnsupported({
         file,
         version: JSON.stringify(raw.value['format']),
-        message: `${file} is not a maocode.profile document`,
-        hint: 'Write `"format": "maocode.profile"` and `"version": 1`, or import the file with `mao profiles import`.',
+        message: `${file} is not a notrecode.profile document`,
+        hint: 'Write `"format": "notrecode.profile"` and `"version": 1`, or import the file with `mao profiles import`.',
       })
     const decoded = yield* decodeDocument({ file, raw: raw.value, schema: UserProfileFile, forbidden: [], hint: '' })
     if (decoded.name !== options.name)
@@ -906,7 +906,7 @@ const loadProfile = Effect.fn('runtime profile load')(function* (options: {
             hint:
               options.untrustedProject === undefined || options.untrustedProject === null
                 ? problem.hint
-                : `${options.untrustedProject} is not trusted, so its .maocode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
+                : `${options.untrustedProject} is not trusted, so its .notrecode/profiles are not read: \`mao trust\` loads them. ${problem.hint}`,
           }),
         ),
       // A composition problem already reads in a person's words: the boot keeps its message and hint, so a broken
@@ -932,14 +932,14 @@ export interface LoadedConfig {
 /**
  * Reads the installation and project documents through `store` (default: the files under the home and the project),
  * decodes each once and merges them (`mergeConfig`). A missing document means defaults. `includeProject: false` never
- * reads the project document (its `.maocode/` is untrusted); the config still names the project, with installation
+ * reads the project document (its `.notrecode/` is untrusted); the config still names the project, with installation
  * settings only. `safe: true` is the recovery boot: no user profile and no project document, so neither a broken profile
  * nor a broken project config can stop the process.
  */
 const loadConfigLayers = Effect.fn('runtime config load')(function* (
   options: {
     readonly project?: string | null | undefined
-    /** A preloaded installation document: the runtime decodes it once to resolve project trust before `.maocode/` may load. */
+    /** A preloaded installation document: the runtime decodes it once to resolve project trust before `.notrecode/` may load. */
     readonly installation?: InstallationDocument
     /** Default true. False skips the project document entirely. */
     readonly includeProject?: boolean

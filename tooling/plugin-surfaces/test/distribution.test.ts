@@ -69,7 +69,7 @@ const fixture = Effect.gen(function* () {
       format: 'maocode.distribution',
       version: 1,
       packages: ['@maocode/a'],
-      profile: { format: 'maocode.profile', version: 1, name: 'fixture', config: {} },
+      profile: { format: 'notrecode.profile', version: 1, name: 'fixture', config: {} },
     }),
   )
   return root

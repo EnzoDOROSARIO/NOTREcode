@@ -34,7 +34,7 @@ const skills: ReadonlyArray<SkillSummary> = [
     name: 'conventional-commits',
     description: 'Write a commit title and body the changelog can read.',
     origin: 'installed',
-    path: '~/.maocode/skills/conventional-commits',
+    path: '~/.notrecode/skills/conventional-commits',
     files: ['SKILL.md', 'references/examples.md'],
   }),
   summary({
@@ -48,7 +48,7 @@ const skills: ReadonlyArray<SkillSummary> = [
     name: 'unslop',
     description: 'Turn an AI-looking interface into a designed one.',
     origin: 'installed',
-    path: '~/.maocode/skills/unslop',
+    path: '~/.notrecode/skills/unslop',
     files: ['SKILL.md', 'references/checklist.md', 'references/type.md'],
     pack: 'ui-pack',
   }),
@@ -60,7 +60,7 @@ const detail: SkillDetail = {
     name: 'conventional-commits',
     description: 'Write a commit title and body the changelog can read.',
     origin: 'installed',
-    path: '~/.maocode/skills/conventional-commits',
+    path: '~/.notrecode/skills/conventional-commits',
     files: ['SKILL.md', 'references/examples.md'],
   }),
   instructions: [

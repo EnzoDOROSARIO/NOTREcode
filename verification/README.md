@@ -46,7 +46,7 @@ node --run test:remote -- typecheck
 `--changed` asks `checks.select` (the selector the landing's affected gate uses) which unit files the stack since
 `fork_point(@ | main@origin)` must run; a full-run answer sends the whole unit project, an empty one sends only the
 typecheck. `--typecheck` runs `node tooling/typecheck/main.ts --all` on the worker with the most `slots`, beside the
-shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.maocode/test-workers.json`,
+shards. Each worker host takes at most `slots` runs at once (`"slots": 2` per worker in `.notrecode/test-workers.json`,
 default 2), whichever machine sent them; the next run waits for a free slot. When no worker is configured, none answers
 or none takes the job, a `unit` or `typecheck` run says why and runs here instead. The worker keeps each run under
 `${XDG_CACHE_HOME:-$HOME/.cache}/maocode/test-remote/runs`, removes it when the run ends, stops its worker when the sending machine goes away (a crash or a dropped link closes
@@ -60,7 +60,7 @@ NOTRECODE_TEST_REMOTE_WORKERS='worker-a=you@worker-a,worker-b=you@worker-b' pnpm
 ```
 
 The workers come from configuration only; the repository names no machine. `NOTRECODE_TEST_REMOTE_WORKERS` carries
-`name=ssh-target` pairs, or write the same list to the untracked `.maocode/test-workers.json` (gitignored) so a repeated
+`name=ssh-target` pairs, or write the same list to the untracked `.notrecode/test-workers.json` (gitignored) so a repeated
 run need not retype it:
 
 ```json
@@ -324,7 +324,7 @@ plans/23 §3). The agent-facing instructions are [.agents/skills/verify-maocode/
 Decisions:
 
 1. **Scripted model, sealed environment.** Every scratch process gets only `PATH`, `TMPDIR`, `LANG`, `TERM` plus
-   `NOTRECODE_HOME`, `NOTRECODE_SCRIPTED_MODEL` and a `HOME` inside the scratch dir: no provider key, no `~/.maocode`, no
+   `NOTRECODE_HOME`, `NOTRECODE_SCRIPTED_MODEL` and a `HOME` inside the scratch dir: no provider key, no `~/.notrecode`, no
    signed-in CLI to adopt. The instance cannot spend a token, so the skill is safe to run on every change.
 2. **The CLI runs locally on the shared home**, not `--remote`: that is how a user runs `mao` beside the web app, and
    the smoke proves the two channels see one store (a thread made with `mao` shows in the web list).

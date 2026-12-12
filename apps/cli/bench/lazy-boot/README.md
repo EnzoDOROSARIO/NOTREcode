@@ -8,7 +8,7 @@ Machine: Apple M4, macOS, Node 24.11.1 (`fnm`, repo `.node-version`), hyperfine 
 agents, so wall time swings with the load: every row records `/usr/bin/uptime` next to it. **Compare instructions, CPU
 ms and module counts, never wall time.**
 
-Every run uses a **fresh `NOTRECODE_HOME`** (an empty directory; a copy of `~/.maocode` whose profile extends `full` is
+Every run uses a **fresh `NOTRECODE_HOME`** (an empty directory; a copy of `~/.notrecode` whose profile extends `full` is
 refused with `GenerationRejected` on this base commit, so the profile-layering numbers of the plan are not reproducible
 here) and an **empty project directory** as `NOTRECODE_PROJECT`, so no plugin file is loaded. Warm up first, or the first
 run refreshes the command manifest (key = build) and boots everything.
@@ -87,7 +87,7 @@ drops federation's tables and key before every run (fresh install, or state lost
 generates the Ed25519 key: −361 ms CPU. RSA/Ed25519 and SQLite are native code, so that work shows in CPU time, not in
 V8 instructions (−1.7 %).
 
-`--prepare` script for the second row (`HOME_SQLITE` points at `<home>/data/maocode.sqlite`):
+`--prepare` script for the second row (`HOME_SQLITE` points at `<home>/data/notrecode.sqlite`):
 
     import { DatabaseSync } from 'node:sqlite'
     const db = new DatabaseSync(process.env.HOME_SQLITE, { readOnly: false })

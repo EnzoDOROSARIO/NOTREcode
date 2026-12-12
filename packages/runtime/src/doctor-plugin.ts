@@ -305,7 +305,7 @@ export const doctorPlugin = definePlugin({
         .invoke(trustStatus, {})
         .pipe(Effect.catchTag('TrustError', error => Effect.succeed({ status: 'untrusted' as const, hint: error.hint })))
       if (report.status === 'trusted') return ok('trust', `${runtime.project} is trusted`)
-      return warn('trust', `${runtime.project} is ${report.status}, so its .maocode/ does not load`, report.hint ?? '`mao trust` in the project directory.')
+      return warn('trust', `${runtime.project} is ${report.status}, so its .notrecode/ does not load`, report.hint ?? '`mao trust` in the project directory.')
     })
 
     const lkgCheck = Effect.fn('doctor lkg')(function* () {

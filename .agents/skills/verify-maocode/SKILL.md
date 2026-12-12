@@ -6,10 +6,10 @@ description: Verify a maocode change on the real app through ONE scripted scratc
 # Verify maocode
 
 One command family, `node verification/src/scratch/main.ts` (from the repo root), owns the whole loop. Never start
-`apps/web/src/dev.ts` by hand, never reuse `~/.maocode`, never kill by pattern.
+`apps/web/src/dev.ts` by hand, never reuse `~/.notrecode`, never kill by pattern.
 
 **Cost: none.** The instance runs on the scripted model (`NOTRECODE_SCRIPTED_MODEL`, replies `Scratch reply N: …`) in a
-sealed environment: no provider key, no `~/.maocode`, `HOME` inside the scratch dir, so no signed-in CLI is adopted and
+sealed environment: no provider key, no `~/.notrecode`, `HOME` inside the scratch dir, so no signed-in CLI is adopted and
 no token or subscription can be spent. A change that needs a real model is a periodic check
 ([verification/README.md](../../../verification/README.md)), not this skill.
 

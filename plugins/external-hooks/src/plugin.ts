@@ -146,7 +146,7 @@ export const externalHooksPlugin = (options: ExternalHooksPluginOptions) => {
         for (const name of names) files.push({ path: path.join(directory, name), scope: 'installation', preapproved: false })
       }
       if (options.project !== null) {
-        if (kinds.has('maocode')) files.push({ path: path.join(options.project, '.maocode', 'hooks.json'), scope: 'project', preapproved: false })
+        if (kinds.has('maocode')) files.push({ path: path.join(options.project, '.notrecode', 'hooks.json'), scope: 'project', preapproved: false })
         if (kinds.has('claude'))
           for (const name of ['settings.json', 'settings.local.json'])
             files.push({ path: path.join(options.project, '.claude', name), scope: 'project', preapproved: false })

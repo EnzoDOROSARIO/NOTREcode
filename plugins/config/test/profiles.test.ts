@@ -13,7 +13,7 @@ const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
 
 const profile = (name: string, rest: Omit<UserProfileFile, 'format' | 'version' | 'name'> = {}): UserProfileFile => ({
-  format: 'maocode.profile',
+  format: 'notrecode.profile',
   version: 1,
   name,
   ...rest,
@@ -37,12 +37,12 @@ const setup = (fixture: Fixture = {}) =>
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-    yield* fs.makeDirectory(path.join(project, '.maocode', 'profiles'), { recursive: true })
+    yield* fs.makeDirectory(path.join(project, '.notrecode', 'profiles'), { recursive: true })
     if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.installation, null, 2))
-    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project, null, 2))
+    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), JSON.stringify(fixture.project, null, 2))
     for (const each of fixture.homeProfiles ?? []) yield* fs.writeFileString(path.join(home, 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
     for (const each of fixture.projectProfiles ?? [])
-      yield* fs.writeFileString(path.join(project, '.maocode', 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
+      yield* fs.writeFileString(path.join(project, '.notrecode', 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
     const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
     const options = {
       registry,
@@ -499,7 +499,7 @@ describe('user profiles: operations', () => {
       const edited = yield* fixture.profiles.update({ name: 'alex', description: 'Alex at work', use: ['full'], enable: ['budgets'], inherit: ['backlog'] })
       assert.strictEqual(edited.place, 'home')
       assert.deepStrictEqual(edited.document, {
-        format: 'maocode.profile',
+        format: 'notrecode.profile',
         version: 1,
         name: 'alex',
         description: 'Alex at work',
@@ -541,7 +541,7 @@ describe('user profiles: operations', () => {
       const flat = yield* fixture.profiles.export({ name: 'alex', resolved: true })
       assert.isUndefined(flat.document.extends)
       assert.deepStrictEqual(flat.document.config, original.effective)
-      const garbled = yield* Effect.flip(fixture.profiles.import({ document: { format: 'maocode.profile', version: 2, name: 'x' } }))
+      const garbled = yield* Effect.flip(fixture.profiles.import({ document: { format: 'notrecode.profile', version: 2, name: 'x' } }))
       assert.strictEqual(garbled._tag, 'ConfigImportInvalid')
     }),
   )

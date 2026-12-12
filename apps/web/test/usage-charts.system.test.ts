@@ -99,7 +99,7 @@ const monthOf = (threads: ReadonlyArray<{ readonly id: string; readonly project:
 const seedMonth = (options: { readonly home: string; readonly rows: ReadonlyArray<ReadonlyArray<string | number | null>> }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const filename = path.join(options.home, 'data', 'maocode.sqlite')
+    const filename = path.join(options.home, 'data', 'notrecode.sqlite')
     yield* Effect.scoped(
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient

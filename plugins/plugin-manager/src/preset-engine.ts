@@ -45,8 +45,8 @@ interface DocumentLocation {
 
 /**
  * Where a person declares presets of their own: one document per layer, beside the config they already edit —
- * `<home>/presets.json`, and `.maocode/presets.json` in a project. A project that is not trusted contributes nothing:
- * its `.maocode/` is only read once a human grants it (`mao trust`).
+ * `<home>/presets.json`, and `.notrecode/presets.json` in a project. A project that is not trusted contributes nothing:
+ * its `.notrecode/` is only read once a human grants it (`mao trust`).
  */
 const documentLocations = Effect.gen(function* () {
   const control = yield* PluginControl
@@ -111,7 +111,7 @@ const presetOrFail = (name: string) =>
     const known = [...Presets.all.map(preset => preset.name), ...declared.map(entry => entry.preset.name)]
     return yield* failed(
       `no preset named ${name}: the presets are ${known.join(', ')}`,
-      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .maocode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and mao presets catalog lists it once it reads.',
+      'For any other pack use `mao packs preview <name>` then `mao packs install <name>`, a built-in pack such as coding-default included. A preset of your own is listed from <home>/presets.json, or .notrecode/presets.json in a trusted project: each preset there has an id, a one-line sentence and its plugin switches, and mao presets catalog lists it once it reads.',
     )
   })
 

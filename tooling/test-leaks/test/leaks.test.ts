@@ -20,7 +20,7 @@ const recordedRun = {
   snapshot: [
     '  601 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp/mao-test-abcd/home',
     '  602 node /repo/plugins/processes/src/supervisor/daemon.ts --home /tmp-old/mao-test-abcd/home',
-    '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.maocode',
+    '  603 node /repo/plugins/processes/src/supervisor/daemon.ts --home /Users/someone/.notrecode',
     '  604 node /repo/node_modules/.bin/vitest run tooling/test-leaks',
   ].join('\n'),
   created: new Set(['/tmp/mao-test-abcd']),
@@ -72,7 +72,7 @@ describe('test-leak scan', () => {
     assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/maocode-verify-abc/deep/home', roots, prefixes }))
     assert.isTrue(TestLeaks.isTestTemporaryHome({ home: '/tmp/random/maocode-verify-abc', roots, prefixes }))
     // A real installation lives in the home directory, not under the temp root the harnesses use.
-    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/Users/someone/.maocode', roots, prefixes }))
+    assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/Users/someone/.notrecode', roots, prefixes }))
     // A temp directory whose name merely contains a prefix is not one the harnesses named with it.
     assert.isFalse(TestLeaks.isTestTemporaryHome({ home: '/tmp/xmaocode-cli-JehgtG/home', roots, prefixes }))
     // The temporary root itself is not a home.

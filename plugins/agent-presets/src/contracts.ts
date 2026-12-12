@@ -61,7 +61,7 @@ export const PresetBudget = Schema.Struct({
 })
 export type PresetBudget = typeof PresetBudget.Type
 
-/** A preset as data: what `.maocode/agents/<id>.json`, `<home>/agents/<id>.json` and the plugin config hold. */
+/** A preset as data: what `.notrecode/agents/<id>.json`, `<home>/agents/<id>.json` and the plugin config hold. */
 export const AgentPreset = Schema.Struct({
   id: PresetId,
   name: Schema.NonEmptyString,
@@ -123,7 +123,7 @@ export class PresetWriteFailed extends Schema.TaggedError<PresetWriteFailed>()('
   hint: Schema.String,
 }) {}
 
-/** Where `create` and `update` write: the person's home (default) or the project's `.maocode/agents/`. */
+/** Where `create` and `update` write: the person's home (default) or the project's `.notrecode/agents/`. */
 const WriteTarget = Schema.Literals(['home', 'project'])
 
 const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])

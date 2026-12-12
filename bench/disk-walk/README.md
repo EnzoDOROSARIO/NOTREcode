@@ -1,7 +1,7 @@
 # disk walk
 
 How long one pass over this Mac's real thread workspaces takes, measured in its own process: no kernel, no SQLite, no
-server, no `~/.maocode`. Roots come from `NOTRECODE_BENCH_ROOTS`; a missing variable is an error, so nothing reads a home
+server, no `~/.notrecode`. Roots come from `NOTRECODE_BENCH_ROOTS`; a missing variable is an error, so nothing reads a home
 directory by accident. The walk is the same `walkRoots` the plugin serves (`plugins/disk/src/walk.ts`).
 
 ## Run

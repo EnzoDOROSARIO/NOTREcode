@@ -32,12 +32,12 @@ const program = Effect.gen(function* () {
     kernel,
     base: [basePlugin],
     sources: [
-      { name: 'installation', directory: '/home/me/.maocode/plugins' },
-      { name: 'project', directory: '/work/app/.maocode/plugins' },
+      { name: 'installation', directory: '/home/me/.notrecode/plugins' },
+      { name: 'project', directory: '/work/app/.notrecode/plugins' },
     ],
     // Wire this to the runtime's trust.status: the project source loads only after a human granted trust.
     sourceTrust: source => (source.name === 'project' ? Effect.succeed(false) : Effect.succeed(true)),
-    historyDirectory: '/home/me/.maocode/plugin-history',
+    historyDirectory: '/home/me/.notrecode/plugin-history',
     probation: { window: '2 minutes', maxDefects: 3 },
   })
   yield* host.reload

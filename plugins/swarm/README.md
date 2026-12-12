@@ -34,7 +34,7 @@ The refusals, each naming the fix:
 
 1. a cycle or a task that depends on one outside the packet;
 2. two tasks sharing a key, an empty `own`, or ownership that is not exact and disjoint (a glob, a directory, a
-   traversal, a reserved `.git`/`.jj`/`.maocode` segment, two tasks on one file, a file inside a directory another task
+   traversal, a reserved `.git`/`.jj`/`.notrecode` segment, two tasks on one file, a file inside a directory another task
    owns, two paths that differ only by case);
 3. more tasks than `plugins.builtin.swarm.config.maxAgents` (default 5, ceiling 15);
 4. a **stale packet**: the landing bookmark no longer points at `base`, so the digest would name a tree nobody planned;

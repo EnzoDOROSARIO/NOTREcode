@@ -23,7 +23,7 @@ const configService = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-corrupt-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
-  yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+  yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.makeDirectory(home, { recursive: true })
   const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
   return yield* makeConfigService({

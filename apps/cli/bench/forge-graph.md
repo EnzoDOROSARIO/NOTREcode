@@ -17,7 +17,7 @@ the forge (change `suttqqzm`). Each was installed with `pnpm install --frozen-lo
       'env NOTRECODE_HOME=<scratch home> node <side>/mao.mjs threads list --json'
     time -f %M node <side>/mao.mjs <args>      # GNU time from nixpkgs#time, 5 runs each
 
-The scratch homes were new directories under `~/fleet/tmp-ci`, never `~/.maocode`. `forge.json` itself (480 KiB) is not
+The scratch homes were new directories under `~/fleet/tmp-ci`, never `~/.notrecode`. `forge.json` itself (480 KiB) is not
 committed: rerun the build to get it.
 
 ## Graph

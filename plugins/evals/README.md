@@ -67,7 +67,7 @@ one. `subagents` counts the threads other than the turn's own that spent tokens 
 | `bump-version` | Bump `package.json` from 1.0.0 to 1.1.0, nothing else. |
 | `fix-typo`     | Fix the first word of `README.md`, nothing else.       |
 
-This repository's own tasks, the ones that compare maocode's roles, live in [`.maocode/evals/`](../../.maocode/evals):
+This repository's own tasks, the ones that compare maocode's roles, live in [`.notrecode/evals/`](../../.notrecode/evals):
 `refactor-split-module` (a multi-file refactor its tests guard), `fix-failing-test` (a bug a failing test shows, plus
 a held-out check), `plan-lockout` (a plan judged by rubric, no file may change) and `ui-copy` (copy rules checked by
 JSON Schema and greps, then judged by rubric). Five more compare code mode with plain tools: `rename-across-files`,
@@ -77,7 +77,7 @@ checks and its scripted solution passes them.
 
 ## Task files
 
-A task is a data file, `<name>.eval.json`, in a project's `.maocode/evals/` (versioned with the roles and skills it
+A task is a data file, `<name>.eval.json`, in a project's `.notrecode/evals/` (versioned with the roles and skills it
 tests; loaded once the project is trusted, `mao trust`) or in `<home>/evals/`. A project's file replaces an
 installation's or a built-in task of the same id. `mao evals new <name>` writes one that runs dry at once:
 

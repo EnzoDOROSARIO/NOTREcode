@@ -162,7 +162,7 @@
     "@maocode/web-auth"
   ],
   "profile": {
-    "format": "maocode.profile",
+    "format": "notrecode.profile",
     "version": 1,
     "name": "release",
     "description": "The built-in set a release ships, each from the standard pack. Each entry keeps its own default; this profile switches nothing.",

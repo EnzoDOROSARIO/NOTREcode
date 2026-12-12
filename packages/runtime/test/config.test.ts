@@ -52,7 +52,7 @@ describe('config merge', () => {
     })
     assert.deepStrictEqual(
       merged.plugins.sources.map(source => source.directory),
-      ['/h/plugins', '/p/.maocode/plugins', '/shared/plugins', '/p/tools/plugins'],
+      ['/h/plugins', '/p/.notrecode/plugins', '/shared/plugins', '/p/tools/plugins'],
     )
     assert.strictEqual(merged.approvals.mode, 'auto-edit', 'a project cannot loosen approvals')
     assert.deepStrictEqual(merged.participant, { id: 'me', kind: 'human' }, 'the installation decides who local calls run as')
@@ -61,20 +61,23 @@ describe('config merge', () => {
         .approvals.mode,
       'ask',
     )
-    assert.deepStrictEqual([merged.dataDir, merged.sqlite, merged.server.port, merged.server.host], ['/h/state', '/h/state/maocode.sqlite', 9000, '127.0.0.1'])
+    assert.deepStrictEqual(
+      [merged.dataDir, merged.sqlite, merged.server.port, merged.server.host],
+      ['/h/state', '/h/state/notrecode.sqlite', 9000, '127.0.0.1'],
+    )
   })
 
-  it.effect('defaults with no files: home from NOTRECODE_HOME, else $HOME/.maocode', () =>
+  it.effect('defaults with no files: home from NOTRECODE_HOME, else $HOME/.notrecode', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch
       const explicit = yield* loadConfig({ project: dirs.project }).pipe(Effect.provide(environment({ NOTRECODE_HOME: dirs.home })))
-      assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/maocode.sqlite` })
+      assert.deepInclude(explicit, { home: dirs.home, project: dirs.project, dataDir: `${dirs.home}/data`, sqlite: `${dirs.home}/data/notrecode.sqlite` })
       // `server.restartReadyMs` says how long `mao serve --restart` waits for the next server: 2 minutes by default.
       assert.deepStrictEqual(explicit.server, { host: '127.0.0.1', port: 7340, tokens: [], expose: ['@default'], restartReadyMs: 120_000 })
       assert.deepStrictEqual(explicit.participant, { id: 'local', kind: 'human' }, 'the default identity of local calls')
       assert.deepStrictEqual([explicit.plugins.load, explicit.approvals.mode], ['watch', 'ask'])
       const fallback = yield* loadConfig({ project: null }).pipe(Effect.provide(environment({ HOME: dirs.project })))
-      assert.strictEqual(fallback.home, `${dirs.project}/.maocode`)
+      assert.strictEqual(fallback.home, `${dirs.project}/.notrecode`)
       const error = expectInvalid(failure(yield* Effect.exit(loadConfig({ project: null }).pipe(Effect.provide(environment({}))))))
       assert.include(error.message, 'Set NOTRECODE_HOME')
     }).pipe(Effect.provide(platform)),

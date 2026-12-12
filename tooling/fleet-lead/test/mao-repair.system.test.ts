@@ -119,7 +119,7 @@ const installation = Effect.gen(function* () {
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-repair-home-' })
   const dataDir = path.join(home, 'data')
   yield* fs.makeDirectory(dataDir, { recursive: true })
-  return { home, dataDir, filename: path.join(dataDir, 'maocode.sqlite') }
+  return { home, dataDir, filename: path.join(dataDir, 'notrecode.sqlite') }
 })
 
 /** One process lifetime: the products a refused landing and its repair need, and the scripted model that counts rounds. */

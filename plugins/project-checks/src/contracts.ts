@@ -56,7 +56,7 @@ export type CheckDefinition = typeof CheckDefinition.Type
 export const AfterTurn = Schema.Literals(['off', 'report', 'verify'])
 export type AfterTurn = typeof AfterTurn.Type
 
-/** `plugins.builtin.project-checks.config`; a trusted project's `.maocode/config.json` declares its own checks. */
+/** `plugins.builtin.project-checks.config`; a trusted project's `.notrecode/config.json` declares its own checks. */
 export const ProjectChecksOptions = Schema.Struct({
   checks: Schema.optionalKey(
     Schema.Array(CheckDefinition)

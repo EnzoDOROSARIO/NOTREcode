@@ -37,7 +37,7 @@ describe('the REPL prompt', () => {
           open => open.handle.kill({ killSignal: 'SIGKILL' }).pipe(Effect.ignore, Effect.timeoutOption('10 seconds')),
         )
         yield* session.waitFor('mao › ', 'the REPL never drew its prompt, so there is no prompt to order')
-        const database = path.join(dirs.home, 'data', 'maocode.sqlite')
+        const database = path.join(dirs.home, 'data', 'notrecode.sqlite')
         assert.isFalse(
           yield* fs.exists(database),
           'the prompt waited for the boot: the database it opens on this installation was already there when the prompt was drawn',

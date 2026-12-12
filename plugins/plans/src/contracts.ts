@@ -311,7 +311,7 @@ export const plansPreviewOrders = defineOperation({
   id: 'plans.previewOrders',
   kind: 'query',
   description:
-    'Reads a batch of executor orders as inspectable data: one versioned request of 1–32 orders, each naming its backlog item, the exact POSIX files it may write, its instructions, its agent and optionally its model and host hint. Refuses ownership that is not exact and disjoint — an absolute, Windows, glob, traversal, control or non-NFC path, a reserved `.git`/`.jj`/`.maocode` segment, an empty Own, two orders overlapping on a file or a directory, two paths that differ only by case, a repeated order key or backlog item — naming the recovery for each. Returns the canonical packet with each order’s ownership sorted, the caller’s order kept, the count and one stable digest. It starts nothing, writes nothing and reads no inventory. Read-only.',
+    'Reads a batch of executor orders as inspectable data: one versioned request of 1–32 orders, each naming its backlog item, the exact POSIX files it may write, its instructions, its agent and optionally its model and host hint. Refuses ownership that is not exact and disjoint — an absolute, Windows, glob, traversal, control or non-NFC path, a reserved `.git`/`.jj`/`.notrecode` segment, an empty Own, two orders overlapping on a file or a directory, two paths that differ only by case, a repeated order key or backlog item — naming the recovery for each. Returns the canonical packet with each order’s ownership sorted, the caller’s order kept, the count and one stable digest. It starts nothing, writes nothing and reads no inventory. Read-only.',
   input: OrdersRequest,
   output: OrdersPreview,
   error: PlansError,

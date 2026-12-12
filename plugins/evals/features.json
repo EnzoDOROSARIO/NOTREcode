@@ -4,7 +4,7 @@
     {
       "id": "run",
       "title": "Run eval tasks under several agent configurations, isolated, cost-gated and scored",
-      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.maocode/evals/<name>.eval.json`) that runs dry at once. Dry runs replay scripted transcripts at zero tokens.",
+      "summary": "evals.estimate shows one estimate per run and the total before anything starts; evals.run refuses a plan above the accepted total or a run above its hard budget, runs each task under each configuration in its own scratch home and workspace (removed afterwards, the budget held in that home), grades what it left with weighted scorers (file, command and JSON Schema checks, a judge model on its own budget) and stores score, pass, cost, tokens, time and the task, role and skill hashes; evals.results and evals.history read them back. evals.new writes a task file (`.notrecode/evals/<name>.eval.json`) that runs dry at once. Dry runs replay scripted transcripts at zero tokens.",
       "surfaces": ["cli", "agent", "mcp", "web"],
       "evidence": {
         "web": {

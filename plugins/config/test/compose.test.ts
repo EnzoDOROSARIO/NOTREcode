@@ -13,7 +13,7 @@ const registry = SettingsCatalog.make({ builtins })
 /** One profile as a test writes it: JSON the store reads back, so the real decode runs, and what `profiles.import` takes. */
 type TestDocument = {
   readonly name: string
-  readonly format: 'maocode.profile'
+  readonly format: 'notrecode.profile'
   readonly version: number
   readonly description?: string
   readonly extends?: string
@@ -24,7 +24,7 @@ type TestDocument = {
 
 /** A profile document as a person writes it: the fields the composition reads, plus the format envelope. */
 const doc = (name: string, fields: Partial<Omit<TestDocument, 'name'>> = {}): TestDocument => ({
-  format: 'maocode.profile',
+  format: 'notrecode.profile',
   version: 1,
   name,
   ...fields,

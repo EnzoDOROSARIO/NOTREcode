@@ -46,7 +46,7 @@ export interface JoinWorkerInput {
 
 /**
  * The directory a worker keeps its blob cache, its materialized snapshots and its pid file in:
- * `<maocode home>/workers/<workerId>`, where the maocode home is `NOTRECODE_HOME`, else `$HOME/.maocode` — the same
+ * `<maocode home>/workers/<workerId>`, where the maocode home is `NOTRECODE_HOME`, else `$HOME/.notrecode` — the same
  * resolution a snapshot refuses to carry (`snapshot.ts` `maocodeHomeOf`). A cache under the installation home sits
  * beside the runs that filled it, so an operator finds it where they look for what this machine costs and
  * `mao worker cache clear` empties it in place; the 2026-11-30 dogfood found 126 MB left in `$TMPDIR` long after the
@@ -65,7 +65,7 @@ export const homeFor = (workerId: string) =>
     const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
     if (Option.isSome(explicit)) return workers(path.resolve(explicit.value))
     const userHome = yield* Config.option(Config.String('HOME'))
-    if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.maocode'))
+    if (Option.isSome(userHome)) return workers(path.join(path.resolve(userHome.value), '.notrecode'))
     const temporaryRoot = yield* Config.String('TMPDIR').pipe(Config.withDefault('/tmp'))
     return path.join(temporaryRoot, `maocode-worker-${workerId}`)
   })

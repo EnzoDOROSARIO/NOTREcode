@@ -7,7 +7,7 @@ import { makeScorers } from '../src/scorers.ts'
 import { loadTaskFiles } from '../src/task-files.ts'
 
 /** This repository's own eval tasks: the ones that compare maocode's roles. */
-const directory = new URL('../../../.maocode/evals', import.meta.url).pathname
+const directory = new URL('../../../.notrecode/evals', import.meta.url).pathname
 
 const ShellCall = Schema.Struct({
   toolCalls: Schema.Array(Schema.Struct({ name: Schema.Literal('shell_run'), params: Schema.Struct({ command: Schema.String }) })),

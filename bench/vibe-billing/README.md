@@ -75,7 +75,7 @@ So the work the owner did with Vibe over those two days billed Vibe & Studio, ~ 
    would otherwise find — is still open. Wanted: **one consented maocode Vibe turn**:
 
    ```sh
-   NOTRECODE_HOME=$(mktemp -d) mao setup --yes            # scratch home, never ~/.maocode
+   NOTRECODE_HOME=$(mktemp -d) mao setup --yes            # scratch home, never ~/.notrecode
    mao accounts add --id vibe-me --kind vibe            # adopts the default ~/.vibe profile
    curl … /v1/billing/budget                            # read 1
    mao threads new --agent vibe "say ok"                # the one short turn
@@ -123,7 +123,7 @@ and the read prints percentages, never the key.
 ### The steps
 
 ```sh
-# A scratch installation, never ~/.maocode, and a clean throwaway repository: the turn is one text-only prompt.
+# A scratch installation, never ~/.notrecode, and a clean throwaway repository: the turn is one text-only prompt.
 export NOTRECODE_HOME=$(mktemp -d)
 WORK=$(mktemp -d)/turn && mkdir -p "$WORK" && cd "$WORK" && git init -q .
 mao setup --yes                                        # a model account, then the isolated Vibe profile below

@@ -287,7 +287,7 @@ describe('render specs', () => {
       kind: 'file' as const,
       state: 'ready' as const,
       writable: true,
-      location: `/home/me/.maocode/secrets/${id}.json`,
+      location: `/home/me/.notrecode/secrets/${id}.json`,
       next,
       order: 1,
     })

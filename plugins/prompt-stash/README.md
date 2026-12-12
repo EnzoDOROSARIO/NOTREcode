@@ -36,7 +36,7 @@ const program = Effect.gen(function* () {
   return yield* kernel.invoke(promptsList, { search: 'diff' })
 })
 
-program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'maocode.sqlite' })), Effect.scoped)
+program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'notrecode.sqlite' })), Effect.scoped)
 ```
 
 ## Design

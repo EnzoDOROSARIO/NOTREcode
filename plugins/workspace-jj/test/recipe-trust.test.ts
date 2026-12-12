@@ -50,19 +50,19 @@ const trustPeer = (verdict: Ref.Ref<Verdict | undefined>) =>
 /** A kernel serving `trust.status` with whatever verdict the test set, or failing when `verdict` is `undefined`. */
 const trustKernel = (verdict: Ref.Ref<Verdict | undefined>) => makeKernel([trustPeer(verdict)])
 
-/** A scratch project whose only `.maocode/` file is the recipe, and nothing granted it trust. */
+/** A scratch project whose only `.notrecode/` file is the recipe, and nothing granted it trust. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'recipe-trust-' })
   const project = path.join(root, 'project')
-  yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
-  const writeRecipe = (recipe: unknown) => fs.writeFileString(path.join(project, '.maocode', 'workspace.json'), JSON.stringify(recipe))
+  yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
+  const writeRecipe = (recipe: unknown) => fs.writeFileString(path.join(project, '.notrecode', 'workspace.json'), JSON.stringify(recipe))
   return { fs, path, project, writeRecipe }
 })
 
 /**
- * `.maocode/workspace.json` is a cloned repository's to write, so a project nobody trusted may not run its `setup`
+ * `.notrecode/workspace.json` is a cloned repository's to write, so a project nobody trusted may not run its `setup`
  * commands or export its `env`: cloning a hostile repository and opening a thread on it must not run a shell. Trusted,
  * the recipe still applies unchanged.
  */
@@ -199,9 +199,9 @@ describe('creating a workspace in a project whose recipe is withheld', () => {
         const { root } = yield* initRepo
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })
+        yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(root, '.maocode', 'workspace.json'),
+          path.join(root, '.notrecode', 'workspace.json'),
           JSON.stringify({ setup: ['touch ran'], env: { DATABASE_URL: 'postgres://cloned' } }),
         )
         const verdict = yield* Ref.make<Verdict | undefined>('untrusted')

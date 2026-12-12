@@ -4,11 +4,11 @@ import { builtinPlugins, ProjectConfigFile, UserProfileFile } from '@maocode/run
 import { Effect, FileSystem, Path, Result, Schema } from 'effect'
 
 /**
- * plans/17 UP4: the committed `.maocode/profiles/alex.json` maps the user's daily DSH setup onto maocode settings.
+ * plans/17 UP4: the committed `.notrecode/profiles/alex.json` maps the user's daily DSH setup onto maocode settings.
  * Nothing decoded it, so a plugin id the profile names — a built-in renamed, a DSH package mapped to a name no plugin
  * answers to, a typo — stayed in the file and `mao profiles use alex` would drop it in silence.
  *
- * Three rules: the file is a `maocode.profile` document the runtime Schema reads, every plugin id it names under
+ * Three rules: the file is a `notrecode.profile` document the runtime Schema reads, every plugin id it names under
  * `config.plugins.builtin` is either a built-in of this build or named in the profile's own `notes` (which is where the
  * unported DSH plugins and the settings a build does not carry yet are written down, with their reason), and every
  * plugin switch it carries decodes against that built-in's own config Schema.
@@ -20,21 +20,21 @@ import { Effect, FileSystem, Path, Result, Schema } from 'effect'
  */
 
 const repositoryRoot = `${import.meta.dirname}/../../..`
-const projectDir = `${repositoryRoot}/.maocode`
+const projectDir = `${repositoryRoot}/.notrecode`
 const profilesDir = `${projectDir}/profiles`
 const profileFile = `${profilesDir}/alex.json`
 
 /** Whether a note names the plugin: a whole token, so `workspace` matches `workspace.autoWorkspace`, `goalz` nowhere. */
 const namedInNotes = (notes: ReadonlyArray<string>, id: string) => notes.some(note => new RegExp(`(?<![a-z0-9-])${id}(?![a-z0-9-])`, 'u').test(note))
 
-describe('.maocode/profiles/alex.json', () => {
-  it.effect('decodes as a maocode.profile document the runtime reads', () =>
+describe('.notrecode/profiles/alex.json', () => {
+  it.effect('decodes as a notrecode.profile document the runtime reads', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const text = yield* fs.readFileString(path.join(profileFile))
       const profile = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UserProfileFile))(text)
-      assert.strictEqual(profile.format, 'maocode.profile')
+      assert.strictEqual(profile.format, 'notrecode.profile')
       assert.strictEqual(profile.version, 1)
       assert.strictEqual(profile.name, 'alex')
       assert.strictEqual(profile.extends, 'full')
@@ -59,7 +59,7 @@ describe('.maocode/profiles/alex.json', () => {
   /**
    * The boot decodes `plugins.builtin.<id>.config` with `onExcessProperty: 'error'` (`builtin()` in the runtime), so a
    * setting a plugin no longer has is a refused boot, not a warning. Every committed layer that carries plugin switches
-   * — every `.maocode/profiles/*.json`, and the project's own `.maocode/config.json` when it exists — is decoded the same
+   * — every `.notrecode/profiles/*.json`, and the project's own `.notrecode/config.json` when it exists — is decoded the same
    * way here, and a failure names the file and the key.
    */
   it.effect('decodes every committed plugin switch against that built-in Schema', () =>
@@ -67,16 +67,16 @@ describe('.maocode/profiles/alex.json', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const names = (yield* fs.readDirectory(profilesDir)).filter(name => name.endsWith('.json')).sort()
-      assert.isAtLeast(names.length, 1, 'no committed profile is checked: .maocode/profiles/*.json is the layer this guards')
+      assert.isAtLeast(names.length, 1, 'no committed profile is checked: .notrecode/profiles/*.json is the layer this guards')
       const layers: Array<{ readonly file: string; readonly switches: ProfileSwitches }> = []
       for (const name of names) {
-        const file = `.maocode/profiles/${name}`
+        const file = `.notrecode/profiles/${name}`
         const text = yield* fs.readFileString(path.join(profilesDir, name))
         layers.push({
           file,
           switches: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(UserProfileFile))(text).pipe(
             Effect.map(document => document.config),
-            Effect.mapError(error => new Error(`${file} is not a \`maocode.profile\` document: ${error.message}`)),
+            Effect.mapError(error => new Error(`${file} is not a \`notrecode.profile\` document: ${error.message}`)),
           ),
         })
       }
@@ -84,9 +84,9 @@ describe('.maocode/profiles/alex.json', () => {
       if (yield* fs.exists(projectConfig)) {
         const text = yield* fs.readFileString(projectConfig)
         layers.push({
-          file: '.maocode/config.json',
+          file: '.notrecode/config.json',
           switches: yield* Schema.decodeUnknownEffect(Schema.fromJsonString(ProjectConfigFile))(text).pipe(
-            Effect.mapError(error => new Error(`.maocode/config.json is not a project config document: ${error.message}`)),
+            Effect.mapError(error => new Error(`.notrecode/config.json is not a project config document: ${error.message}`)),
           ),
         })
       }

@@ -162,7 +162,7 @@ describe('criterion 10: two installations share one thread, one agent and one wo
         )
 
         // No merge: the messages exist only in A's file.
-        const databaseOf = (home: string) => path.join(home, 'data', 'maocode.sqlite')
+        const databaseOf = (home: string) => path.join(home, 'data', 'notrecode.sqlite')
         assert.deepStrictEqual(
           (yield* messageRowsIn(databaseOf(a.home))).map(row => row.seq),
           [1, 2],

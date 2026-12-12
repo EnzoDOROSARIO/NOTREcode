@@ -13,7 +13,7 @@
  * - the driver (the test, or a person) runs the move: `park` → `checkpoint` → `restore` on the target → `release` on
  *   the source → `open` on the target.
  *
- * The home state is one SQLite database (`data/maocode.sqlite`: events and both cursors, threads, runs and approvals,
+ * The home state is one SQLite database (`data/notrecode.sqlite`: events and both cursors, threads, runs and approvals,
  * placement, artifacts, ACLs, worker sessions, pins) plus the files the rows point at (`artifacts/`, `staging/`). A
  * checkpoint is a `VACUUM INTO` snapshot of that database — consistent while the home writes, no `-wal` copied — with
  * every file it references and a SHA-256 manifest, exactly the seam `installation.backup` uses. The identity key is
@@ -316,7 +316,7 @@ const openDatabase = (home: Home, scope: Scope.Scope) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fs = yield* FileSystem.FileSystem
-    const file = path.join(home.dir, 'data', 'maocode.sqlite')
+    const file = path.join(home.dir, 'data', 'notrecode.sqlite')
     yield* fs.makeDirectory(path.join(home.dir, 'data'), { recursive: true })
     yield* Effect.forEach([`${file}-wal`, `${file}-shm`], stale => fs.remove(stale, { force: true }), { discard: true })
     const client = yield* SqliteModule.SqliteClient.make({ filename: file }).pipe(Effect.provideService(Scope.Scope, scope))
@@ -513,7 +513,7 @@ const restore = (home: Home, input: { readonly checkpoint: string }) =>
     const staged = path.join(home.dir, '.handoff', 'staged')
     yield* fs.remove(staged, { recursive: true, force: true })
     yield* fs.makeDirectory(path.join(staged, 'data'), { recursive: true, mode: 0o700 })
-    yield* fs.writeFile(path.join(staged, 'data', 'maocode.sqlite'), snapshot, { mode: 0o600 })
+    yield* fs.writeFile(path.join(staged, 'data', 'notrecode.sqlite'), snapshot, { mode: 0o600 })
     for (const file of manifest.files) {
       const target = path.join(staged, 'files', file.path)
       yield* fs.makeDirectory(path.dirname(target), { recursive: true, mode: 0o700 })
@@ -565,10 +565,10 @@ const openRestored = (home: Home, scope: Scope.Scope) =>
       )
     if (!acquire.value.granted) return yield* remember(home, refusalOf('acquire-refused', acquire.value.reason, acquire.value.hint))
     const staged = path.join(home.dir, '.handoff', 'staged')
-    const database = path.join(home.dir, 'data', 'maocode.sqlite')
+    const database = path.join(home.dir, 'data', 'notrecode.sqlite')
     yield* fs.makeDirectory(path.dirname(database), { recursive: true })
     for (const stale of [`${database}-wal`, `${database}-shm`]) yield* fs.remove(stale, { force: true })
-    yield* fs.copy(path.join(staged, 'data', 'maocode.sqlite'), database)
+    yield* fs.copy(path.join(staged, 'data', 'notrecode.sqlite'), database)
     yield* Effect.forEach(['artifacts', 'staging'], root => fs.remove(path.join(home.dir, root), { recursive: true, force: true }), { discard: true })
     if (yield* fs.exists(path.join(staged, 'files'))) yield* fs.copy(path.join(staged, 'files'), home.dir)
     yield* Ref.set(home.generation, acquire.value.authority.generation)

@@ -3,7 +3,7 @@ maocode local · boot <n> ms
 home    <scratch>/home
 who     web-dev (human)
 project <scratch>/project
-sqlite  <scratch>/home/data/maocode.sqlite
+sqlite  <scratch>/home/data/notrecode.sqlite
 plugins off · builtins threads, runs, inbox, mcp, usage, decisions, health, triggers, delegation, goals, handoff, reviews, agent-mail, skills, web-tools, artifacts, backup, presence, docklayout, webmcp, web, compositions, agent-plan, self-improve, agent-presets, plugin-manager
 approvals ask
 trust   trusted (nothing-to-load)

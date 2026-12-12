@@ -165,7 +165,7 @@ The idle child, the whole cost of `on` while code mode is loaded (no CPU while i
 
 ## Does code mode help an agent finish tasks? (eval 2026-12-05)
 
-Five tasks in [`.maocode/evals/`](../../.maocode/evals): four that take many tool calls (`rename-across-files`: rename a
+Five tasks in [`.notrecode/evals/`](../../.notrecode/evals): four that take many tool calls (`rename-across-files`: rename a
 function in 14 files; `orders-summary`: sum 12 order files into a JSON report; `todo-report`: list the TODO comments of
 11 files; `license-headers`: add a header to 12 files) and a one-file control (`fix-pagination`). Each runs under four
 configurations, twice, on DeepSeek 4.1 Flash (`opencode-go/deepseek-v4.1-flash`, account `opencode-go-alex` by

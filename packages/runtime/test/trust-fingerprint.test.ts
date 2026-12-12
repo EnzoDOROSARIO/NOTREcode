@@ -20,12 +20,12 @@ const scratch = Effect.gen(function* () {
   const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-trust-fingerprint-' })
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
-  const maocode = path.join(project, '.maocode')
+  const maocode = path.join(project, '.notrecode')
   yield* fs.makeDirectory(path.join(maocode, 'plugins'), { recursive: true })
   return { root, home, project, maocode }
 })
 
-/** The fixture boots the trust store alone under the heap cap: a `.maocode/` a cloned repo controls. */
+/** The fixture boots the trust store alone under the heap cap: a `.notrecode/` a cloned repo controls. */
 const fixture = new URL('./fixtures/trust-heap-boot.ts', import.meta.url).pathname
 
 const TrustBoot = Schema.Struct({
@@ -201,7 +201,7 @@ describe('project trust fingerprint', () => {
   })
 
   describe('one stat per entry', () => {
-    /** Nested folders, links, a file above the hash cap and a declared plugin folder outside `.maocode/`. */
+    /** Nested folders, links, a file above the hash cap and a declared plugin folder outside `.notrecode/`. */
     const project = Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -259,7 +259,7 @@ describe('project trust fingerprint', () => {
           Effect.provideService(FileStamp, countingStamps),
         )
         yield* trust.status(dirs.project)
-        // The walk: 3 folders and 7 files and links in .maocode/, 1 plugin file in outside/, and one probe of the root for
+        // The walk: 3 folders and 7 files and links in .notrecode/, 1 plugin file in outside/, and one probe of the root for
         // stamps. Outside it, as before: config.json, the outside/ folder and the three hook files.
         assert.strictEqual(stats.count, 3 + 7 + 1 + 1 + 5)
       }).pipe(Effect.provide(environment({}))),
@@ -267,7 +267,7 @@ describe('project trust fingerprint', () => {
   })
 
   it.effect(
-    'refuses a .maocode/ holding more files than the walk accepts, with a count and a recovery hint',
+    'refuses a .notrecode/ holding more files than the walk accepts, with a count and a recovery hint',
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
@@ -280,7 +280,7 @@ describe('project trust fingerprint', () => {
         assert.instanceOf(error, TrustError)
         assert.include(error.reason, '513', 'the refusal names the count it saw')
         assert.include(error.reason, '512', 'and the cap it accepts')
-        assert.include(error.hint, '.maocode/', 'the hint says where to clean up')
+        assert.include(error.hint, '.notrecode/', 'the hint says where to clean up')
       }).pipe(Effect.provide(environment({}))),
     15_000,
   )
@@ -302,7 +302,7 @@ describe('project trust fingerprint', () => {
         assert.instanceOf(error, TrustError)
         assert.include(error.reason, '514', 'the refusal counts the config file and the declared plugin files')
         assert.include(error.reason, '512')
-        assert.include(error.hint, '.maocode/', 'the hint says where to clean up')
+        assert.include(error.hint, '.notrecode/', 'the hint says where to clean up')
       }).pipe(Effect.provide(environment({}))),
     15_000,
   )

@@ -169,7 +169,7 @@ const contained = (path: Pick<Path.Path, 'relative' | 'sep' | 'isAbsolute'>, par
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
 }
 
-/** Where the restored config puts the data directory and the database: the runtime's own defaults (`data/maocode.sqlite`). */
+/** Where the restored config puts the data directory and the database: the runtime's own defaults (`data/notrecode.sqlite`). */
 const locationsOf = (options: { readonly home: string; readonly config: Uint8Array | undefined }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
@@ -180,7 +180,7 @@ const locationsOf = (options: { readonly home: string; readonly config: Uint8Arr
             Effect.orElseSucceed(() => ({})),
           )
     const dataDir = path.resolve(options.home, parsed.dataDir ?? 'data')
-    return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'maocode.sqlite') }
+    return { dataDir, sqlite: path.resolve(dataDir, parsed.sqlite ?? 'notrecode.sqlite') }
   })
 
 /**

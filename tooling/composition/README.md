@@ -59,7 +59,7 @@ A distribution is not a new format. It is two things, and the file keeps them se
 
 1. `packages`: the plugin packages this build ships or makes installable, a minimal list of names. The inventory compares
    it with the bundle's own plugin packages, so the list cannot claim a set the binary does not contain or leave one out.
-2. `profile`: the default profile, a `maocode.profile` document — the format `mao --profile` reads and
+2. `profile`: the default profile, a `notrecode.profile` document — the format `mao --profile` reads and
    `packages/runtime/src/config.ts` defines. Its `plugins.builtin` record names the built-in set (a profile already
    treats that record's keys as the built-in ids it switches), each entry keeping its own default.
 

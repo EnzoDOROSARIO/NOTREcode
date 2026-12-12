@@ -13,9 +13,9 @@ const CliOverride = Schema.Struct({
 const Millis = Schema.Int.check(Schema.isGreaterThan(0))
 
 export const AiAccountsOptions = Schema.Struct({
-  /** Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`. */
+  /** Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`. */
   profilesRoot: Schema.optionalKey(Schema.String).annotate({
-    description: 'Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.maocode/…`.',
+    description: 'Where new private profiles go (`<root>/<kind>/<id>`). Default: `$NOTRECODE_HOME/ai-accounts/profiles`, else `~/.notrecode/…`.',
   }),
   /** The default `accounts.select` strategy: priority (default), most-remaining, round-robin, sticky, or a contributed one. */
   strategy: Schema.optionalKey(Schema.String).annotate({

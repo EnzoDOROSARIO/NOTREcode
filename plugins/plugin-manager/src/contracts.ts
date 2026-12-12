@@ -863,7 +863,7 @@ export const packsExport = defineOperation({
 
 /**
  * Where a preset is declared: a recipe this build ships (`<home>/presets.json` and a trusted project's
- * `.maocode/presets.json` hold the other two).
+ * `.notrecode/presets.json` hold the other two).
  */
 export const PresetSource = Schema.Literals(['builtin', 'installation', 'project'])
 export type PresetSource = typeof PresetSource.Type
@@ -1098,7 +1098,7 @@ export const CreateInput = Schema.Struct({
   operation: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]*\.[a-z][A-Za-z0-9]*$/, { message: 'an operation id is <plugin>.<verb>, like notes.create' })),
   ),
-  /** Where to write it. Default `<project>/.maocode/plugins/<id>` (a subdirectory: the plugin host loads only top-level plugin files), else `<home>/plugin-src/<id>`. Must be empty or missing. */
+  /** Where to write it. Default `<project>/.notrecode/plugins/<id>` (a subdirectory: the plugin host loads only top-level plugin files), else `<home>/plugin-src/<id>`. Must be empty or missing. */
   directory: Schema.optionalKey(Schema.NonEmptyString),
   /** Run the scaffold's tests after writing it. Default true. */
   test: Schema.optionalKey(Schema.Boolean),

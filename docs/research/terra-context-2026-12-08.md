@@ -29,7 +29,7 @@ limit.**
    (`plugins/agent-loop/src/plugin.ts`); the runtime passes the model as `--model` and effort as
    `-c model_reasoning_effort` (`plugins/agent-runtimes/src/plugin.ts`, read from `agent-loop.reasoningEffort`).
 
-Scratch instance used here: `NOTRECODE_HOME=.tmp/terra-home` (plus scratch XDG dirs), no `~/.maocode`, no server.
+Scratch instance used here: `NOTRECODE_HOME=.tmp/terra-home` (plus scratch XDG dirs), no `~/.notrecode`, no server.
 maocode itself writes nothing into the profile; only the Codex CLI writes its own session/state files there (the
 shadow home's `sessions` symlink lands them in `~/.codex/sessions`). Account:
 `mao accounts import-from dsh --apply --only codex-emialex` → `codex-emialex`, profile `~/.codex-dshx/primary`,

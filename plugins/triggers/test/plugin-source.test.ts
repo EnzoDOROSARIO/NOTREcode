@@ -8,7 +8,7 @@ import { triggersCheck, triggersCreate, triggersFire, triggersPlugin, triggersSo
 import { as } from './harness.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /**
  * `plugins.outcomes` and `plugins.history` in `@maocode/plugin-host`'s shape, so the source is proven against the

@@ -84,7 +84,7 @@ const program = Effect.gen(function* () {
   yield* Effect.forkChild(recoverRuns())
   const run = yield* invoke(runsStart, { kind: 'deploy', input: { ref: 'main' } }) // → waitingApproval
 })
-program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provide(SqlitePlatform.node({ filename: 'maocode.sqlite' })))))
+program.pipe(Effect.provide(layer([runsPlugin(), deployPlugin]).pipe(Layer.provide(SqlitePlatform.node({ filename: 'notrecode.sqlite' })))))
 ```
 
 ## Design (carried from the retired spike)

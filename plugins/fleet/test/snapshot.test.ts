@@ -47,7 +47,7 @@ it.live('a snapshot skips databases, .env files, credentials and VCS internals',
     yield* fs.writeFileString(path.join(root, 'notes.txt'), 'kept\n')
     yield* fs.writeFileString(path.join(root, 'src', 'app.mjs'), 'export const app = 1\n')
     for (const [file, content] of [
-      ['maocode.sqlite', 'identity seeds'],
+      ['notrecode.sqlite', 'identity seeds'],
       ['data/app.sqlite', 'rows'],
       ['data/app.sqlite-wal', 'wal'],
       ['app.db', 'rows'],

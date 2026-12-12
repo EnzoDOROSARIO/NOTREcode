@@ -35,7 +35,7 @@ describe('the profiles screen', () => {
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'alex.json'),
           JSON.stringify({
-            format: 'maocode.profile',
+            format: 'notrecode.profile',
             version: 1,
             name: 'alex',
             description: "Alex's setup",

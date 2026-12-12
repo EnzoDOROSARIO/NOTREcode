@@ -76,7 +76,7 @@ chain) as the location; `config.resolve` (runtime) reports the same `profile` so
 
 A home profile and a project profile of the same name **stack** instead of one hiding the other: the committed one is
 the shared base, the home one is the person's layer over it. A collaborator clones a repository and gets its `alex`;
-their `~/.maocode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
+their `~/.notrecode/profiles/alex.json` adds their accounts, theme and overrides, and every setting the home file is
 silent about still comes from the committed one. `profiles.get` reports the layers base-first (`layers`, one `{ source, file }`
 per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
 committed copy: the runtime refuses a project profile that carries one, with the home path as the fix ([what a shared
@@ -94,7 +94,7 @@ Strongest first:
 2. The installation's choice for this project: `profile.projects[<absolute path>]` (`mao profiles use <name> --this-project`),
    stored in the installation file, never in the repository.
 3. The installation default: `profile.default` (`mao profiles use <name>`).
-4. The project's suggestion: `profile.default` in `.maocode/config.json` (committed). Anyone's own choice beats it.
+4. The project's suggestion: `profile.default` in `.notrecode/config.json` (committed). Anyone's own choice beats it.
 5. None: the defaults (`minimal`).
 
 A name nobody has fails the command when it was asked for (1), with the available names; a stale default (2–4) is
@@ -102,18 +102,18 @@ reported as `source: missing` and nothing is layered, so one deleted file never 
 
 ### Where profiles live
 
-| Place    | File                                      | Who                                                                                    |
-| -------- | ----------------------------------------- | -------------------------------------------------------------------------------------- |
-| built-in | —                                         | `minimal` (the defaults) and `full` (below); reserved names                            |
-| project  | `<project>/.maocode/profiles/<name>.json` | committed: shared settings only, never accounts; read only once the project is trusted |
-| home     | `<home>/profiles/<name>.json`             | personal; layers over the project profile of the same name (accounts belong here)      |
+| Place    | File                                        | Who                                                                                    |
+| -------- | ------------------------------------------- | -------------------------------------------------------------------------------------- |
+| built-in | —                                           | `minimal` (the defaults) and `full` (below); reserved names                            |
+| project  | `<project>/.notrecode/profiles/<name>.json` | committed: shared settings only, never accounts; read only once the project is trusted |
+| home     | `<home>/profiles/<name>.json`               | personal; layers over the project profile of the same name (accounts belong here)      |
 
 They go through the `ConfigStore` (target `{ scope: 'profile', name, project }`), so the SQLite and memory stores keep
 them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocode/runtime`):
 
 ```json
 {
-  "format": "maocode.profile",
+  "format": "notrecode.profile",
   "version": 1,
   "name": "alex",
   "description": "…",
@@ -130,7 +130,7 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
 
 ### What a shared profile may carry
 
-A profile committed at `<project>/.maocode/profiles/<name>.json` is shared with everyone who clones the repository, so it
+A profile committed at `<project>/.notrecode/profiles/<name>.json` is shared with everyone who clones the repository, so it
 holds plugins and general settings and nothing that belongs to one person or one machine. The runtime checks it at boot
 and `profiles.import` checks it again before writing, with one rule (`sharedProfileProblem` in `@maocode/runtime`); the
 first offending setting is named, and the hint points at the same-named `<home>/profiles/<name>.json`, which layers over
@@ -189,7 +189,7 @@ provider's official CLI; an API key only as `secret:ALIAS`), and only a home pro
 is shared, the personal copy is not. A built-in id the running entry point does not ship is skipped at boot, so one
 profile serves the CLI, the web app and a worker.
 
-A hand-edited profile file applies live: the file store watches `<home>/profiles` and `<project>/.maocode/profiles` next
+A hand-edited profile file applies live: the file store watches `<home>/profiles` and `<project>/.notrecode/profiles` next
 to `config.json`, so a save reaches the running runtime without a write through maocode (the next generation keeps the
 previous one serving if the edit is rejected). Recorded: [`apps/cli/artifacts/profile-live.txt`](../../apps/cli/artifacts/profile-live.txt).
 
@@ -235,18 +235,18 @@ refusal: a plugin that cannot be rebuilt is reported, never silently half-applie
 
 ### This repository's `alex` profile
 
-[`.maocode/profiles/alex.json`](../../.maocode/profiles/alex.json) maps the user's DSH web profile (`~/.dsh/profiles/web`,
+[`.notrecode/profiles/alex.json`](../../.notrecode/profiles/alex.json) maps the user's DSH web profile (`~/.dsh/profiles/web`,
 read for names and non-secret settings only) onto maocode: extends `full`, approvals `full-access` (DSH preset
 `danger-full-access`), backlog, reviews, budgets, goals, self-improve, policies, references, agent-plan, prompt-stash and
 tracing on, `workspace.autoWorkspace` (DSH `isolateByDefault`), inbox desktop notifications, theme `light`. The accounts
-(Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.maocode/profiles/alex.json`, which layers over this
+(Claude, Codex, OpenCode Go, Copilot) stay in the personal `~/.notrecode/profiles/alex.json`, which layers over this
 committed profile by name. Its `notes` list what did not map (unported DSH plugins, installation-level fleet/relay, the
 default model, the workbench layout). The DSH profile configures no `@dshfiles/policies` rules, so there was nothing to
 convert (`mao dsh policies ~/.dsh/profiles/web` previews any added later).
 
 ## Storage (golden rule 6)
 
-`ConfigStore` (now in `@maocode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.maocode/config.json`, `<dataDir>/config/threads/<thread>.json`, `<home>/profiles/<name>.json` and `<project>/.maocode/profiles/<name>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories and both profile directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
+`ConfigStore` (now in `@maocode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.notrecode/config.json`, `<dataDir>/config/threads/<thread>.json`, `<home>/profiles/<name>.json` and `<project>/.notrecode/profiles/<name>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories and both profile directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
 
 ## Wiring
 

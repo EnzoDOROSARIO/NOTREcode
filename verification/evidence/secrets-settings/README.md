@@ -1,11 +1,11 @@
 # Settings › Secrets — evidence
 
 Captured 2026-12-05 on one scripted scratch instance (`node verification/src/scratch/main.ts up --evidence
-verification/evidence/secrets-settings`); no provider, no tokens, no `~/.maocode`. The earlier list shots
+verification/evidence/secrets-settings`); no provider, no tokens, no `~/.notrecode`. The earlier list shots
 (`secrets-settings-*`, `secrets-times-*`) drew the list this table replaced and were removed with it.
 
 Fixture: `secret-stores.writeTo` = `file`; four demo keys stored with `printf %s <demo> | mao secrets set <ALIAS>`
-(`BRAVE_API_KEY`, `GH_APPROVE_TOKEN`, `OPENCODE_GO_MANU`, `VAPID`); the scratch project's `.maocode/config.json`
+(`BRAVE_API_KEY`, `GH_APPROVE_TOKEN`, `OPENCODE_GO_MANU`, `VAPID`); the scratch project's `.notrecode/config.json`
 references `secret:GH_APPROVE_TOKEN`, a home profile `work` references `secret:OPENCODE_GO_MANU`; the folder is
 registered with `mao projects add`. For the reveal shot the scratch token was made the installation's owner token
 (`server.tokens[0].token` = `secret:SERVER_OWNER`, mapped to the scratch token's variable): the scratch's own

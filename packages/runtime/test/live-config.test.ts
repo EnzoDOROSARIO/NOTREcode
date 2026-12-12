@@ -76,8 +76,8 @@ describe('live configuration', () => {
           ['sqlite'],
           'the database file only changes at a restart, and says so',
         )
-        assert.strictEqual(info.sqlite, `${dirs.home}/data/maocode.sqlite`, 'the running database is untouched')
-        assert.strictEqual((yield* live.current).sqlite, `${dirs.home}/data/maocode.sqlite`)
+        assert.strictEqual(info.sqlite, `${dirs.home}/data/notrecode.sqlite`, 'the running database is untouched')
+        assert.strictEqual((yield* live.current).sqlite, `${dirs.home}/data/notrecode.sqlite`)
 
         const again = yield* live.apply()
         assert.isNull(again.generation, 'unchanged documents build no generation')

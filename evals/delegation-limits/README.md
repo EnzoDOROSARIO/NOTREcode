@@ -6,7 +6,7 @@ and workflow settings, to set their defaults from measurements. Results and the 
 
 ## Tasks
 
-The task files live with the repository's other eval tasks, in [`.maocode/evals/`](../../.maocode/evals) (`dl-*`), each
+The task files live with the repository's other eval tasks, in [`.notrecode/evals/`](../../.notrecode/evals) (`dl-*`), each
 with a fixture and deterministic scorers; `plugins/evals/test/project-tasks.test.ts` proves each fixture fails its
 scorers and its scripted solution passes them.
 

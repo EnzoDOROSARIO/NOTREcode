@@ -37,7 +37,7 @@ export interface PluginControlShape {
   readonly home: string
   readonly project: string | null
   readonly files: { readonly installation: string; readonly project: string | null }
-  /** Whether the project's `.maocode/` may load (true without a project). */
+  /** Whether the project's `.notrecode/` may load (true without a project). */
   readonly projectTrusted: Effect.Effect<boolean>
   /** The effective configuration as the files say now (the project file only while trusted). */
   readonly read: Effect.Effect<MaocodeConfig, PluginApplyFailed>

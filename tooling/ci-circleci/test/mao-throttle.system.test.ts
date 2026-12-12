@@ -133,7 +133,7 @@ const scratch = () =>
     yield* git({ cwd: work, args: ['remote', 'add', 'origin', origin], env })
     yield* git({ cwd: work, args: ['push', '--quiet', 'origin', 'HEAD:main'], env })
     const main = (yield* git({ cwd: work, args: ['rev-parse', 'HEAD'], env })).trim()
-    return { dir, home, work, main, env, stateFile: path.join(dir, 'ci-throttle.json'), db: path.join(dir, 'maocode.sqlite') }
+    return { dir, home, work, main, env, stateFile: path.join(dir, 'ci-throttle.json'), db: path.join(dir, 'notrecode.sqlite') }
   })
 
 /** A landing on `main`: the tip moves, so the next tick's rule is the dispatch interval rather than "nothing new". */

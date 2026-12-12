@@ -8,7 +8,7 @@ import { runScriptCommand, scriptsMenu } from './ui-metadata.ts'
 
 /**
  * `project-scripts`: the run actions a project declares, run under the process supervisor. The scripts are the plugin's
- * settings for the project the server runs in (a trusted project's `.maocode/` settings replace the installation's), so
+ * settings for the project the server runs in (a trusted project's `.notrecode/` settings replace the installation's), so
  * a change applies as a new generation and the list is always what the settings say. Nothing runs on its own.
  */
 

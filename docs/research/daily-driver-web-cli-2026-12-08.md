@@ -6,7 +6,7 @@ A real-user day on `main@origin` `84acee08cbc6`, built once as the bundled CLI (
 - **Host**: this Mac (M4), macOS, Node 24.11.1. Surface: CLI and web, same day, same repo.
 - **Isolation**: every CLI call ran with `NOTRECODE_HOME=<ws>/.tmp/qa-r105/home`, `HOME=<ws>/.tmp/qa-r105/user`, a scratch
   project in `.tmp/qa-r105/proj`; the web side ran on the scratch runner (`node verification/src/scratch/main.ts up`,
-  `--port 0`, evidence in `.tmp/qa-r105/web-evidence`). `~/.maocode` was never read or written, `:7340` was never
+  `--port 0`, evidence in `.tmp/qa-r105/web-evidence`). `~/.notrecode` was never read or written, `:7340` was never
   contacted, and every process this session started is stopped by PID (see Clean up).
 - **Model**: a few real DeepSeek 4.1 Flash turns through `opencode-go/deepseek-v4.1-flash` (API account
   `opencode-go_mathias`, `secret:OPENCODE_GO_MATHIAS` resolved from this machine's secret store — never printed), well
@@ -91,7 +91,7 @@ dev server, not the production bundle: treat them as an upper bound for the shel
    desktop shot), so the bubble is not stuck on the light token. No contrast bug found in the thread timeline, composer
    or Settings.
 2. **Phone touch targets** at 390×844: composer `356×44`, Menu `44×44`, Send `44×44` — at the 44 px bar.
-3. **`mao serve` on a project with no `.maocode`**: no warning, `GET /` → 200, `GET /nobody-built-this` → 404.
+3. **`mao serve` on a project with no `.notrecode`**: no warning, `GET /` → 200, `GET /nobody-built-this` → 404.
 4. **Plugin lifecycle** on an untrusted home: install `docs/guide/hello-plugin` → `installed hello 1.0.0 (sha256-…)`,
    disable → `-hello`, enable → `+hello`, `mao plugins info hello` → id, status, source, integrity, operations.
 5. **First-run pointers**: `mao status` opens with `! needs an account — nothing answers yet: run mao accounts adopt, or
@@ -150,4 +150,4 @@ Screenshots and transcripts stay in the session workspace (gitignored): `.tmp/qa
 `05-palette-desktop`, `07-palette-work-desktop`, `10-phone-home`, `11-phone-thread`, `13-thread-dark-desktop`,
 `14-thread-dark-phone`, `15-phone-menu`, `16-setup-desktop`, `17-setup-phone`; transcripts in `.tmp/qa-r105/logs/`
 (`14-turn.err` H1, `18-approve.txt` M2, `20-messages.json` B1, `25–30-serve*.log` keeper, `34-repro-approval.txt`).
-`~/.maocode` untouched; `:7340` never contacted.
+`~/.notrecode` untouched; `:7340` never contacted.

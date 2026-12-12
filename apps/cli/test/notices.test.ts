@@ -9,13 +9,13 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 /** A log record as a logger writes it: `[18:13:50.664] WARN (#107): …` (golden rule 11 keeps these off a person's terminal). */
 const logLine = /^\[[^\]]+\] (WARN|ERROR|INFO|DEBUG|TRACE) \(#\d+\)/mu
 
-/** A project with a `.maocode/` this installation has not trusted: its triggers are not loaded, and it says so once. */
+/** A project with a `.notrecode/` this installation has not trusted: its triggers are not loaded, and it says so once. */
 const untrusted = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dirs = yield* scratch
-  yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
-  yield* dirs.writeFile(path.join(dirs.project, '.maocode', 'config.json'), JSON.stringify({ plugins: { load: 'once' } }))
+  yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+  yield* dirs.writeFile(path.join(dirs.project, '.notrecode', 'config.json'), JSON.stringify({ plugins: { load: 'once' } }))
   return dirs
 })
 
@@ -68,7 +68,7 @@ describe('a notice a plugin raises', () => {
         // Golden rule 9: the proof of the one line, recorded beside the command that prints it.
         yield* recordOutput({
           name: 'notices',
-          command: 'mao threads list  # in a project with an untrusted .maocode/',
+          command: 'mao threads list  # in a project with an untrusted .notrecode/',
           text: first.output,
           replace: [
             [dirs.home, '<home>'],

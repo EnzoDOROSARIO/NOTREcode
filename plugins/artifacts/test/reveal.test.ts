@@ -46,7 +46,7 @@ describe('artifacts.reveal', () => {
   )
 
   it('selects the file in Finder and Explorer, and opens its folder on Linux', () => {
-    const at = { file: '/home/me/.maocode/artifacts/sha256/ab/abcd', folder: '/home/me/.maocode/artifacts/sha256/ab' }
+    const at = { file: '/home/me/.notrecode/artifacts/sha256/ab/abcd', folder: '/home/me/.notrecode/artifacts/sha256/ab' }
     assert.deepStrictEqual(Reveal.command({ platform: 'darwin', ...at }), { command: '/usr/bin/open', args: ['-R', at.file] })
     assert.deepStrictEqual(Reveal.command({ platform: 'win32', ...at }), { command: 'C:\\Windows\\explorer.exe', args: [`/select,${at.file}`] })
     assert.deepStrictEqual(Reveal.command({ platform: 'linux', ...at }), { command: '/usr/bin/xdg-open', args: [at.folder] })

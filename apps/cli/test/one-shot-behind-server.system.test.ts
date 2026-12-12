@@ -76,7 +76,7 @@ describe('one-shot commands behind a starting server, from the bundle', () => {
 
           const held = yield* Deferred.make<void>()
           const release = yield* Deferred.make<void>()
-          const writer = Context.get(yield* Layer.build(SqlitePlatform.open({ filename: path.join(home, 'data', 'maocode.sqlite') })), SqlClient.SqlClient)
+          const writer = Context.get(yield* Layer.build(SqlitePlatform.open({ filename: path.join(home, 'data', 'notrecode.sqlite') })), SqlClient.SqlClient)
           yield* writer
             .withTransaction(
               Effect.gen(function* () {

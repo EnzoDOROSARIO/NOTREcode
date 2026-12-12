@@ -29,7 +29,7 @@ the server. Answers the cloud-VM part of `MUST` L8 ([plans/14-gap-audit.md](../.
 
 ## Configuration
 
-`fleet.compute.hetzner` in `~/.maocode/config.json` (schema in `src/options.ts`), loaded by the runtime's server profile
+`fleet.compute.hetzner` in `~/.notrecode/config.json` (schema in `src/options.ts`), loaded by the runtime's server profile
 with its Secrets (`packages/runtime/src/compute-hosted.ts`):
 
 ```json

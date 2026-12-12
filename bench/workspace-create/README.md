@@ -9,7 +9,7 @@ node bench/workspace-create/run.ts [--runs 15] [--mb 200] [--files 400] [--keep]
 ```
 
 The fixture is a real jj repository in the box's temp directory: a tracked `README.md` with `main` set as its bookmark, a
-`.gitignore` naming `vendor/`, a `.maocode/workspace.json` holding `copy: ["vendor/**"]` and one `setup` command
+`.gitignore` naming `vendor/`, a `.notrecode/workspace.json` holding `copy: ["vendor/**"]` and one `setup` command
 (`printf ready > setup.txt`), and `vendor/` holding `--files` files of `--mb` MiB in total (400 × 512 KiB at the default).
 Every sample makes a brand-new workspace, records how long the call took and `du -sk` of the directory it produced, then
 removes it again, so the disk never holds more than one extra copy.

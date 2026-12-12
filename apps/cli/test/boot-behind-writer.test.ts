@@ -67,7 +67,7 @@ describe('a one-shot boot behind a writer', () => {
 
         const held = yield* Deferred.make<void>()
         const release = yield* Deferred.make<void>()
-        const writer = Context.get(yield* Layer.build(SqlitePlatform.open({ filename: `${dirs.home}/data/maocode.sqlite` })), SqlClient.SqlClient)
+        const writer = Context.get(yield* Layer.build(SqlitePlatform.open({ filename: `${dirs.home}/data/notrecode.sqlite` })), SqlClient.SqlClient)
         yield* writer
           .withTransaction(
             Effect.gen(function* () {

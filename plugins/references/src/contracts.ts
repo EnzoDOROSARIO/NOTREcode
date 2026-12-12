@@ -113,9 +113,9 @@ export const operations = [referencesList, referencesSave, referencesRemove, ref
 
 /** `plugins.builtin.references.config`. */
 export const ReferencesOptions = Schema.Struct({
-  /** Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`. */
+  /** Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`. */
   clonesDirectory: Schema.optionalKey(Schema.NonEmptyString).annotate({
-    description: 'Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.maocode/references`.',
+    description: 'Where git references are cloned. The runtime passes `<home>/references`; standalone default `~/.notrecode/references`.',
   }),
   /** The directory `~/` expands to. Default `$HOME`. */
   home: Schema.optionalKey(Schema.NonEmptyString).annotate({ description: 'The directory `~/` expands to. Default `$HOME`.' }),

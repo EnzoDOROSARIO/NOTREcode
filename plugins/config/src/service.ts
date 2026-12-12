@@ -43,7 +43,7 @@ export interface ConfigServiceOptions {
   readonly store: ConfigStoreShape
   /** The runtime's project; `null` when it runs without one. */
   readonly project: string | null
-  /** Whether the runtime loads this project's `.maocode/` (trust); an inactive project layer is shown, never applied. */
+  /** Whether the runtime loads this project's `.notrecode/` (trust); an inactive project layer is shown, never applied. */
   readonly projectActive: (project: string) => Effect.Effect<boolean>
   readonly env: (name: string) => string | undefined
   /** Whether a `secret:ALIAS` resolves here (its value is never read out). */

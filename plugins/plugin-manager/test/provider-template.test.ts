@@ -43,7 +43,7 @@ describe('the provider template', () => {
             kernel.invoke(pluginsCreate, { id: 'acme-cli', description: 'An adapter for the acme CLI.', template: 'provider' }),
           ),
         })
-        const directory = path.join(dirs.project, '.maocode', 'plugins', 'acme-cli')
+        const directory = path.join(dirs.project, '.notrecode', 'plugins', 'acme-cli')
         assert.strictEqual(created.directory, directory)
         assert.strictEqual(created.operation, providerTemplateOperation('acme-cli'))
         assert.deepStrictEqual(created.files.map(file => path.relative(directory, file)).sort(), [

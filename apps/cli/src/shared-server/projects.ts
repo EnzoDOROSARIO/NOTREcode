@@ -79,7 +79,7 @@ const configStamps = (options: { readonly home: string; readonly project: string
     const path = yield* Path.Path
     const files = [
       path.join(options.home, 'config.json'),
-      path.join(options.project, '.maocode', 'config.json'),
+      path.join(options.project, '.notrecode', 'config.json'),
       ...(options.scriptedModelFile === undefined ? [] : [options.scriptedModelFile]),
     ]
     const stamps = yield* Effect.forEach(files, file => Effect.map(stampOf(file), stamp => ({ file, stamp })), { concurrency: 4 })

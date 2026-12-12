@@ -12,7 +12,7 @@ export const distributionFile = 'packages/runtime/distribution.json'
 
 /**
  * A distribution is an envelope, not a format of its own: the plugin packages the build ships, and the default profile
- * (`maocode.profile`) every boot starts from.
+ * (`notrecode.profile`) every boot starts from.
  */
 const DistributionFile = Schema.Struct({
   format: Schema.Literal('maocode.distribution'),

@@ -64,15 +64,15 @@ The eight built-ins are defaults, not the list. `list` marks each preset `active
 Strongest first; the first layer that defines an id wins **whole** (no field merge: half a role from each layer is a role
 nobody wrote), and `list`/`show` report the layers it shadows:
 
-1. **Home**: `<home>/agents/<id>.json` (`NOTRECODE_HOME`, `~/.maocode` by default).
-2. **Project**: `<project>/.maocode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
+1. **Home**: `<home>/agents/<id>.json` (`NOTRECODE_HOME`, `~/.notrecode` by default).
+2. **Project**: `<project>/.notrecode/agents/<id>.json`, only while the project is trusted (`mao trust grant`). An untrusted
    project's directory is listed under `skipped` with how to load it.
 3. **Config**: `plugins.builtin.agent-presets.config.presets` (installation, profile or trusted project config).
 4. **Built-in**: `reviewer`, `planner`, `coordinator`, `designer`, `drawer`, `executor`, `qa-tester`, `researcher`.
 
 Why this order: it is the order user profiles already use (`packages/runtime/src/user-profiles.ts`): a person's home
 comes before what a repository suggests, so a cloned repository cannot redefine a role the person relies on, and a
-project's files load only under the same trust rule as the rest of its `.maocode/`. Files beat config because a file is
+project's files load only under the same trust rule as the rest of its `.notrecode/`. Files beat config because a file is
 what `create`/`update` write and what a person edits by hand; config is for presets shipped with a profile or pack. A
 file whose `id` does not match its name, or that does not decode, is skipped with the reason.
 

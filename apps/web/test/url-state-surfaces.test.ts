@@ -391,7 +391,7 @@ const skills = (): Surface => {
     name: 'alpha-writer',
     description: 'How to write the alpha notes.',
     origin: 'installed' as const,
-    path: '/home/me/.maocode/skills/alpha-writer',
+    path: '/home/me/.notrecode/skills/alpha-writer',
     files: ['SKILL.md'],
     pack: null,
   }

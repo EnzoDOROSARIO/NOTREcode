@@ -47,9 +47,9 @@ import { compositionsPanel } from './ui-metadata.ts'
 export interface CompositionsPluginOptions<R = never> {
   /** The installation directory: `<home>/compositions/*.{json,yaml,yml}` are installation layers. */
   readonly home: string
-  /** The project whose `.maocode/compositions/` files are project layers while it is trusted. `null`: none. */
+  /** The project whose `.notrecode/compositions/` files are project layers while it is trusted. `null`: none. */
   readonly project: string | null
-  /** Whether the project's `.maocode/` may load (plan 08 floor 4). Default: trusted. */
+  /** Whether the project's `.notrecode/` may load (plan 08 floor 4). Default: trusted. */
   readonly projectTrusted?: Effect.Effect<boolean>
   /** Building blocks other plugins offer (`use` entries). `compositions/deny` and `compositions/ask` are always there. */
   readonly blocks?: ReadonlyArray<CompositionBlock<R>>
@@ -237,7 +237,7 @@ const exposures = exposeTools({
 /**
  * Compositions (plan 01 §Configuration merge, §Product consequences 3): configuring an operation is an operation
  * (`operations.configure`); the installation's composition is versioned in SQLite (history, diff, rollback); JSON/YAML
- * files under `<home>/compositions` and a trusted project's `.maocode/compositions` layer on top; agents propose and a
+ * files under `<home>/compositions` and a trusted project's `.notrecode/compositions` layer on top; agents propose and a
  * person approves. Each generation build reads the layers and hands the kernel one arrangement (this plugin is the
  * runtime's only `arrangers` entry), so a change is a make-before-break refresh and `operations.explain` shows it.
  */
@@ -300,7 +300,7 @@ export const compositionsPlugin = <R = never>(options: CompositionsPluginOptions
           }
           collect(yield* readDirectory(path.join(options.home, 'compositions'), 'installation'))
           if (options.project !== null) {
-            const directory = path.join(options.project, '.maocode', 'compositions')
+            const directory = path.join(options.project, '.notrecode', 'compositions')
             const trusted = yield* options.projectTrusted ?? Effect.succeed(true)
             if (trusted) collect(yield* readDirectory(directory, 'project'))
             else if (yield* fs.exists(directory).pipe(Effect.orElseSucceed(() => false)))

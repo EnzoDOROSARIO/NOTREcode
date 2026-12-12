@@ -60,7 +60,7 @@ setups (operation map, contribution lists, validation, plugin hashes, identity f
 migrations ~15 ms. Turn (`-p hi`, 471 ms): 70 setups in 65 ms (sum 183), pure registry 12.5 ms, `run start` 147 ms.
 
 `secret store namespace` (24–28 ms) is a WebCrypto SHA-256 of a non-standard home path, so most of it is the first
-WebCrypto initialisation and only scratch homes pay it; `~/.maocode` returns the constant name.
+WebCrypto initialisation and only scratch homes pay it; `~/.notrecode` returns the constant name.
 
 ## Limits
 

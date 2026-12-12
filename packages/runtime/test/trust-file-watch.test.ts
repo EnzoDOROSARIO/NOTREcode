@@ -12,7 +12,7 @@ const fixture = Effect.gen(function* () {
   const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
-  const pluginDirectory = path.join(project, '.maocode', 'plugins')
+  const pluginDirectory = path.join(project, '.notrecode', 'plugins')
   yield* fs.makeDirectory(pluginDirectory, { recursive: true })
   yield* fs.makeDirectory(home, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
@@ -31,7 +31,7 @@ export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], 
     project,
     trustFile: path.join(home, 'trust.json'),
     installation: (value: Schema.Json) => writeJson(path.join(home, 'config.json'), value),
-    projectConfig: (value: Schema.Json) => writeJson(path.join(project, '.maocode', 'config.json'), value),
+    projectConfig: (value: Schema.Json) => writeJson(path.join(project, '.notrecode', 'config.json'), value),
   }
 })
 

@@ -513,14 +513,14 @@ describe('claude code arguments', () => {
 })
 
 describe('the MCP gateway a CLI turn is handed', () => {
-  const gateway = McpGatewayServers.for({ home: '/tmp/a home/.maocode', host: { execPath: '/opt/mao/bin/mao', script: undefined } })
+  const gateway = McpGatewayServers.for({ home: '/tmp/a home/.notrecode', host: { execPath: '/opt/mao/bin/mao', script: undefined } })
 
   it('is maocode on stdio against this installation, serving a native agent’s catalog without the administration', () => {
     assert.deepStrictEqual(gateway, {
       name: 'maocode',
       command: '/opt/mao/bin/mao',
       args: ['mcp', 'serve', '--expose', 'mcp.*', '--exclude', 'mcp.servers.*', '--exclude', 'mcp.approvals.*'],
-      env: { NOTRECODE_HOME: '/tmp/a home/.maocode' },
+      env: { NOTRECODE_HOME: '/tmp/a home/.notrecode' },
     })
   })
 
@@ -549,7 +549,7 @@ describe('the MCP gateway a CLI turn is handed', () => {
       '-c',
       'mcp_servers.maocode.args=["mcp","serve","--expose","mcp.*","--exclude","mcp.servers.*","--exclude","mcp.approvals.*"]',
       '-c',
-      'mcp_servers.maocode.env={ NOTRECODE_HOME = "/tmp/a home/.maocode" }',
+      'mcp_servers.maocode.env={ NOTRECODE_HOME = "/tmp/a home/.notrecode" }',
     ])
     assert.deepStrictEqual(args.slice(-3), ['--model', 'gpt-5-codex', 'hi'])
   })

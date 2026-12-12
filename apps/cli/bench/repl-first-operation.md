@@ -23,7 +23,7 @@ NOTRECODE_HOME=/tmp/rfo/home node apps/cli/bench/repl-first-operation.ts \
 ```
 
 `--modes local|ready`, `--marker <title>` and `--runs <n>` are the other knobs; a refusal names the flag it wanted.
-Nothing here touches the owner's `~/.maocode` or its daemon: the home is always a scratch one.
+Nothing here touches the owner's `~/.notrecode` or its daemon: the home is always a scratch one.
 
 ## The numbers
 

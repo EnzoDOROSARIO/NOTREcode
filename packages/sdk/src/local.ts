@@ -28,9 +28,9 @@ type LocalCapability = (typeof localCapabilities)[number]
 type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
 
 export interface LocalOptions {
-  /** The installation directory (`NOTRECODE_HOME`). Default: `NOTRECODE_HOME`, else `~/.maocode`. */
+  /** The installation directory (`NOTRECODE_HOME`). Default: `NOTRECODE_HOME`, else `~/.notrecode`. */
   readonly home?: string
-  /** The project whose `.maocode/` is read (once trusted). Default: the current directory; `null` for none. */
+  /** The project whose `.notrecode/` is read (once trusted). Default: the current directory; `null` for none. */
   readonly project?: string | null
   /** Configuration variables (`NOTRECODE_SECRET_<ALIAS>`, …) layered over the process environment. */
   readonly env?: Readonly<Record<string, string>>

@@ -56,7 +56,7 @@ describe('mao upgrade (built bundle)', () => {
           assert.isTrue((yield* mao('threads', 'new', 'kept across the upgrade')).success)
           const sql = <A>(use: (client: SqlClient.SqlClient) => Effect.Effect<A, unknown>) =>
             Effect.flatMap(Effect.service(SqlClient.SqlClient), use).pipe(
-              Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'maocode.sqlite') })),
+              Effect.provide(SqlitePlatform.node({ filename: path.join(home, 'data', 'notrecode.sqlite') })),
             )
 
           // 1. The data misses one migration the build has: the check lists it as pending and changes nothing.

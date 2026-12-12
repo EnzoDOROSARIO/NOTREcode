@@ -388,7 +388,7 @@ describe('plugin manager', () => {
         const source = path.join(dirs.sources, 'greeter')
         yield* writeGreeter({ directory: source })
         yield* session({ home: dirs.home, use: installFixture(source) })
-        // A project with nothing under .maocode/ is trusted (nothing to load), so its config file may be written.
+        // A project with nothing under .notrecode/ is trusted (nothing to load), so its config file may be written.
         yield* session({
           home: dirs.home,
           profile: { project: dirs.project },
@@ -396,7 +396,7 @@ describe('plugin manager', () => {
             const kernel = yield* Kernel
             const result = yield* kernel.invoke(pluginsDisable, { id: 'greeter', scope: 'project' })
             assert.deepStrictEqual(result.files, [
-              { file: path.join(dirs.project, '.maocode', 'config.json'), change: 'plugins.installed.greeter.enabled = false' },
+              { file: path.join(dirs.project, '.notrecode', 'config.json'), change: 'plugins.installed.greeter.enabled = false' },
             ])
             assert.notInclude(yield* registered, 'greet.say')
             const info = yield* kernel.invoke(pluginsInfo, { id: 'greeter' })

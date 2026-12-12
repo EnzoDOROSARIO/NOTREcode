@@ -107,7 +107,7 @@ export const makePlaceWriter = () => {
   }
 }
 
-const presetKey = 'maocode.profile-layout'
+const presetKey = 'notrecode.profile-layout'
 
 /** Whether this browser has not applied the profile's preset yet; marks it applied. */
 const presetDue = (profile: string, layout: string): boolean => {

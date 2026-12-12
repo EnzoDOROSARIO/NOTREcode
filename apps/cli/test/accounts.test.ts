@@ -6,13 +6,16 @@ import { type Scratch, runCliIn, scratch } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** A home profile that declares the accounts a person expects, the shape `~/.maocode/profiles/alex.json` uses. */
+/** A home profile that declares the accounts a person expects, the shape `~/.notrecode/profiles/alex.json` uses. */
 const declareInProfile = (dirs: Scratch, accounts: ReadonlyArray<{ provider: string; name: string }>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
-    yield* fs.writeFileString(path.join(dirs.home, 'profiles', 'alex.json'), JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', accounts }))
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'profiles', 'alex.json'),
+      JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', accounts }),
+    )
     // What `mao profiles use alex` writes: the profile has to be the active one for its declarations to apply.
     yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
   })

@@ -33,7 +33,7 @@ Recorded CLI output: [checks-list](../../apps/cli/artifacts/checks-list.txt), [c
 | `historyLimit` | `200`   | Receipts kept per thread.                                                                                                                                        |
 | `requireFor`   | `[]`    | Operations an agent or automation may call only with a passing, current receipt for its thread (`backlog.done`, `reviews.accept`, `goals.complete`…).            |
 
-Checks are declared per project: a trusted project's `.maocode/config.json` replaces the installation's plugin config (`mao trust grant` first), so a cloned repository cannot run commands before the user trusts it. `mao config set project-checks.checks '[…]'` declares them for the installation.
+Checks are declared per project: a trusted project's `.notrecode/config.json` replaces the installation's plugin config (`mao trust grant` first), so a cloned repository cannot run commands before the user trusts it. `mao config set project-checks.checks '[…]'` declares them for the installation.
 
 `paths` narrows a run: with a `changedPaths` set, a check runs only when one of its paths is a changed file or a directory above it (`pkg` covers `pkg/src/a.ts`, never `pkg-other/a.ts`; no globs). A check without `paths` — or with an empty list — always runs, so every project keeps today's behaviour and nothing has to be migrated; so does a run with no `changedPaths` at all, because a caller that does not know what moved must not narrow anything. The checks a run leaves out are recorded on the receipt as `skipped: [{ checkId, reason: 'path' }]`, and `checks.done` says so: a silent skip is indistinguishable from a check that never existed.
 

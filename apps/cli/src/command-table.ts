@@ -414,7 +414,7 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'trust',
-    summary: 'Trust this project so its .maocode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
+    summary: 'Trust this project so its .notrecode/ config, plugins and hooks load: shows what would load and asks once (--yes skips).',
     target: ops('trust.status', 'trust.grant'),
     json: 'TrustReport {project, status, source, fingerprint, trustedFingerprint, reaskOnChange, loads, hint}',
     remote: { via: 'remote' },

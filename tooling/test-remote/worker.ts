@@ -4,7 +4,7 @@ import { Schema } from 'effect'
 /**
  * The workers a run fans its shards out to. No machine is named here: which hosts a person has is theirs, so the list
  * comes from `NOTRECODE_TEST_REMOTE_WORKERS` (`name=ssh-target` pairs), from `NOTRECODE_TEST_REMOTE_WORKER` plus
- * `NOTRECODE_TEST_REMOTE_SSH` for one, or from the untracked `.maocode/test-workers.json`. With none of the three the run
+ * `NOTRECODE_TEST_REMOTE_SSH` for one, or from the untracked `.notrecode/test-workers.json`. With none of the three the run
  * refuses and says where to configure one — never a fall back to a host this harness was once built against.
  */
 
@@ -28,7 +28,7 @@ const sshTargetPattern = /^(?:[\w.-]+@)?[a-z0-9][\w.-]*$/iu
 
 /** One line to copy: it writes the untracked file every later run reads, or names the variable for this run alone. */
 const workersHint =
-  `To send runs to a fleet host: mkdir -p .maocode && echo '{"workers":[{"name":"<host>","ssh":"<user@host>"}]}' > .maocode/test-workers.json` +
+  `To send runs to a fleet host: mkdir -p .notrecode && echo '{"workers":[{"name":"<host>","ssh":"<user@host>"}]}' > .notrecode/test-workers.json` +
   ' (untracked; or NOTRECODE_TEST_REMOTE_WORKERS=<host>=<user@host> for one run)'
 
 /** The untracked file that carries the same list as the environment variable, so a repeated run need not retype it. */
@@ -99,7 +99,7 @@ export const parseWorkerList = (raw: string, source = 'NOTRECODE_TEST_REMOTE_WOR
 }
 
 /** The workers file's own contents, decoded once. A file that is not that JSON is a refusal that names itself. */
-export const parseWorkersFile = (text: string, source = '.maocode/test-workers.json'): RemoteWorkers => {
+export const parseWorkersFile = (text: string, source = '.notrecode/test-workers.json'): RemoteWorkers => {
   const decoded = Schema.decodeUnknownResult(workersFileSchema)(text)
   if (decoded._tag === 'Failure')
     return {
@@ -112,7 +112,7 @@ export const parseWorkersFile = (text: string, source = '.maocode/test-workers.j
 
 /**
  * The workers this run enrolls, from configuration only. `NOTRECODE_TEST_REMOTE_WORKERS` wins, then the one-worker pair
- * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of `.maocode/test-workers.json` when that
+ * `NOTRECODE_TEST_REMOTE_WORKER` + `NOTRECODE_TEST_REMOTE_SSH`, then the contents of `.notrecode/test-workers.json` when that
  * file exists (the entry point reads it). Nothing configured is `Unconfigured`, with the hint saying where to put one.
  */
 export const parseRemoteWorkers = (input: {
@@ -131,7 +131,7 @@ export const parseRemoteWorkers = (input: {
       return {
         _tag: 'Invalid',
         message: 'NOTRECODE_TEST_REMOTE_SSH is set but NOTRECODE_TEST_REMOTE_WORKER is not',
-        hint: 'Name the worker this ssh target enrolls as, or put both in .maocode/test-workers.json.',
+        hint: 'Name the worker this ssh target enrolls as, or put both in .notrecode/test-workers.json.',
       }
     if (sshTarget === '')
       return {

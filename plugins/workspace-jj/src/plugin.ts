@@ -119,7 +119,7 @@ const cloneDependencies = (input: {
 /**
  * One JJ workspace per thread, beside the project, with integrate and remove as operations and a `workspace.root`
  * implementation that scopes the file and shell tools to the calling thread's workspace. A project's
- * `.maocode/workspace.json` recipe provisions each new workspace: untracked files copied from the project, setup
+ * `.notrecode/workspace.json` recipe provisions each new workspace: untracked files copied from the project, setup
  * commands, and a per-workspace port offset exported as `NOTRECODE_PORT_<NAME>`.
  *
  * Setup needs the `SqlClient` the entry point provides (the workspace records), plus `FileSystem`, `Path` and

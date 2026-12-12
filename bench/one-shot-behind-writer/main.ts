@@ -74,7 +74,7 @@ const program = Effect.gen(function* () {
   yield* fs.writeFileString(path.join(home, 'servers', 'serve.lock'), String(process.pid))
   const held = yield* Deferred.make<void>()
   const release = yield* Deferred.make<void>()
-  const writer = Context.get(yield* Layer.build(SqliteClient.layer({ filename: path.join(home, 'data', 'maocode.sqlite') })), SqlClient.SqlClient)
+  const writer = Context.get(yield* Layer.build(SqliteClient.layer({ filename: path.join(home, 'data', 'notrecode.sqlite') })), SqlClient.SqlClient)
   yield* writer
     .withTransaction(
       Effect.andThen(writer`CREATE TABLE IF NOT EXISTS bench_hold (x INTEGER)`, Effect.andThen(Deferred.succeed(held, undefined), Deferred.await(release))),

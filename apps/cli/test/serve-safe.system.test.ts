@@ -37,18 +37,18 @@ const servedRecord = (home: string) =>
   })
 
 /**
- * A home whose project would break a normal boot: the project is trusted, so its `.maocode/config.json` is decoded and its
- * `.maocode/plugins` are loaded, and both are broken on purpose. Under `--safe` neither is read, so the same home boots.
+ * A home whose project would break a normal boot: the project is trusted, so its `.notrecode/config.json` is decoded and its
+ * `.notrecode/plugins` are loaded, and both are broken on purpose. Under `--safe` neither is read, so the same home boots.
  */
 const brokenProject = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dirs = yield* scratch
   yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ trust: { default: 'trusted' }, server: { host: '127.0.0.1', port: 0 } }))
-  yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'plugins'), { recursive: true })
-  yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'config.json'), '{ "server": ')
+  yield* fs.makeDirectory(path.join(dirs.project, '.notrecode', 'plugins'), { recursive: true })
+  yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'config.json'), '{ "server": ')
   yield* fs.writeFileString(
-    path.join(dirs.project, '.maocode', 'plugins', 'never.plugin.ts'),
+    path.join(dirs.project, '.notrecode', 'plugins', 'never.plugin.ts'),
     "throw new Error('a project plugin must never load under --safe')\n",
   )
   return dirs
@@ -100,7 +100,7 @@ describe('mao serve --safe', () => {
       const dirs = yield* brokenProject
       const result = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['serve', '--port', '0'] })
       assert.strictEqual(result.exitCode, 1)
-      assert.include(result.stderr, '.maocode/config.json')
+      assert.include(result.stderr, '.notrecode/config.json')
     }),
   )
 })

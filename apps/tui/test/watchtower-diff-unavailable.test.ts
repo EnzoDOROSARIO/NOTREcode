@@ -106,7 +106,7 @@ const seed = (home: string, at: number) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const file = path.join(home, 'data', 'maocode.sqlite')
+    const file = path.join(home, 'data', 'notrecode.sqlite')
     yield* fs.makeDirectory(path.join(home, 'data'), { recursive: true })
     const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: file }))
     yield* Effect.gen(function* () {

@@ -720,7 +720,7 @@ describe('Settings › Config on Effect UI', () => {
         jsonSchema: jsonOf(Schema.Struct({ claude: Schema.optionalKey(override), codex: Schema.optionalKey(override), vibe: Schema.optionalKey(override) })),
       })
       const value = { claude: { binary: '/opt/claude' } }
-      const layers = [{ source: 'project' as const, active: true, value, location: '/repo/.maocode/config.json' }]
+      const layers = [{ source: 'project' as const, active: true, value, location: '/repo/.notrecode/config.json' }]
       const s = yield* HtmlScene.make(ConfigNoDeps, every)
       s.resolve(LoadConfig, loaded({ infos: [cli], values: [setting({ key: 'x.cli', value, modified: true, source: 'project', layers })] }))
         .click(Locator.attr('id', 'config-group-x'))

@@ -205,7 +205,7 @@ const program = Effect.gen(function* () {
     minFreeDiskMb: Config.Number('NOTRECODE_TEST_REMOTE_MIN_FREE_DISK_MB').pipe(Config.withDefault(4096)),
   })
   // The one file that carries the same list: untracked, so which machines a run reaches never lands in the repository.
-  const workersFile = path.join(root, '.maocode/test-workers.json')
+  const workersFile = path.join(root, '.notrecode/test-workers.json')
   const file = (yield* fs.exists(workersFile)) ? yield* fs.readFileString(workersFile) : undefined
   const parsed = parseRemoteWorkers({ workers: configured.workers, worker: configured.worker, ssh: configured.ssh, file })
   if (parsed._tag === 'Unconfigured') {

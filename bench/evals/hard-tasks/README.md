@@ -1,7 +1,7 @@
 # Hard eval tasks (bench, not a project's set)
 
 Eight tasks for measuring whether a reasoning-effort setting pays, for round 2 of
-[`../flash-effort-2026-12-07.md`](../flash-effort-2026-12-07.md). They live here, not in `.maocode/evals`, because they
+[`../flash-effort-2026-12-07.md`](../flash-effort-2026-12-07.md). They live here, not in `.notrecode/evals`, because they
 are a bench instrument: a task set that a run calibrates and replaces, not the repository's own role comparison (which
 `plugins/evals/test/project-tasks.test.ts` gates).
 

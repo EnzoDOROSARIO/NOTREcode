@@ -26,7 +26,7 @@ const skill = (name: string, origin: SkillSummary['origin'] = 'installed'): Skil
   name,
   description: `${name} tells you how to do it`,
   origin,
-  path: `/home/me/.maocode/skills/${name}`,
+  path: `/home/me/.notrecode/skills/${name}`,
   files: ['SKILL.md'],
   pack: null,
 })

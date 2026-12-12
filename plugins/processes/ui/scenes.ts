@@ -26,7 +26,7 @@ const process = (name: string, over: Partial<Process>): Process => ({
   restarts: 0,
   startedAt: at - 40 * minute,
   updatedAt: at - 40 * minute,
-  log: `/Users/me/.maocode/processes/${name}.log`,
+  log: `/Users/me/.notrecode/processes/${name}.log`,
   note: null,
   terminal: false,
   ...over,

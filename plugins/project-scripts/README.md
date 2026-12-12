@@ -16,7 +16,7 @@ twice keeps one dev server, its output is in `mao processes logs script:dev`, an
 ## Settings
 
 `plugins.builtin.project-scripts.config.scripts`: up to twenty `{ id, name, command, previewUrl? }`. Set them for the
-installation, or for one project in its `.maocode/` settings (`mao config set --project`): a project's list replaces the
+installation, or for one project in its `.notrecode/` settings (`mao config set --project`): a project's list replaces the
 installation's, and only a trusted project's loads, so a cloned repository cannot run anything on its own. A script with a
 `previewUrl` opens the thread's preview on it once it runs.
 

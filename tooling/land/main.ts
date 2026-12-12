@@ -84,7 +84,7 @@ const scriptOf = (fs: FileSystem.FileSystem, path: Path.Path, cwd: string, name:
 
 /**
  * Whether a remote worker is configured: `NOTRECODE_TEST_REMOTE_WORKERS` names one or several, or the untracked
- * `.maocode/test-workers.json` does. Read before the gates so the land knows which half of the suite it may run here.
+ * `.notrecode/test-workers.json` does. Read before the gates so the land knows which half of the suite it may run here.
  */
 const remoteWorkersConfigured = (context: Context) =>
   Effect.gen(function* () {
@@ -92,7 +92,7 @@ const remoteWorkersConfigured = (context: Context) =>
     const path = yield* Path.Path
     const listed = yield* Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault(''))
     if (listed.trim() !== '') return true
-    return yield* fs.exists(path.join(context.cwd, '.maocode/test-workers.json'))
+    return yield* fs.exists(path.join(context.cwd, '.notrecode/test-workers.json'))
   })
 
 /**

@@ -74,7 +74,7 @@ type FileSettings = typeof FileSettings.Type
 const decodeFileSettings = Schema.decodeUnknownOption(Schema.fromJsonString(FileSettings))
 
 /**
- * The installation home every pre-boot reader resolves: the `--home` flag, else `NOTRECODE_HOME`, else `$HOME/.maocode`,
+ * The installation home every pre-boot reader resolves: the `--home` flag, else `NOTRECODE_HOME`, else `$HOME/.notrecode`,
  * always absolute. `undefined` only when none of the three is set.
  */
 export const installationHomeOf = (options: {
@@ -85,7 +85,7 @@ export const installationHomeOf = (options: {
   const explicit = [options.home, options.env['NOTRECODE_HOME']].find(value => value !== undefined && value !== '')
   if (explicit !== undefined) return options.path.resolve(explicit)
   const userHome = options.env['HOME']
-  return userHome === undefined || userHome === '' ? undefined : options.path.join(userHome, '.maocode')
+  return userHome === undefined || userHome === '' ? undefined : options.path.join(userHome, '.notrecode')
 }
 
 /** What a fast read found: the settings (empty when absent or malformed), and the file when it did not decode. */

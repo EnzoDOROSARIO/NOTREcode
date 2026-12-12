@@ -133,7 +133,7 @@ describe('plans.previewOrders', () => {
         { name: 'a decomposed path', orders: [order('nfc', ['plugins/plans/src/cafe\u0301.ts'])], says: 'NFC' },
         { name: 'a control character', orders: [order('ctl', ['plugins/plans/src/orders\u0000.ts'])], says: 'control' },
         { name: 'a reserved segment', orders: [order('git', ['plugins/plans/.git/config'])], says: '.git' },
-        { name: 'a reserved store', orders: [order('mao', ['plugins/plans/.maocode/state.db'])], says: '.maocode' },
+        { name: 'a reserved store', orders: [order('mao', ['plugins/plans/.notrecode/state.db'])], says: '.notrecode' },
         {
           name: 'two orders on one key',
           orders: [order('same', ['plugins/plans/src/orders.ts']), order('same', ['plugins/fleet/src/worker.ts'])],

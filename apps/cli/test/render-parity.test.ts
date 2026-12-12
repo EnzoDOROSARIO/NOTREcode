@@ -257,8 +257,8 @@ describe('the second wave of retired commands prints what the hand-written ones 
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const dirs = yield* scratch
-        yield* fs.makeDirectory(`${dirs.project}/.maocode`, { recursive: true })
-        yield* dirs.write('.maocode/config.json', '{}')
+        yield* fs.makeDirectory(`${dirs.project}/.notrecode`, { recursive: true })
+        yield* dirs.write('.notrecode/config.json', '{}')
         const parity = yield* parityRecorder(dirs)
         const check = parity.check
 

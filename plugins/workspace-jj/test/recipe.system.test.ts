@@ -3,7 +3,7 @@ import { Effect, FileSystem, Path } from 'effect'
 import { workspacesCreate, workspacesGet, workspacesList, workspacesRecipe, workspacesRemove } from '../src/contracts.ts'
 import { initGitRepo, initRepo, services, workspaceKernel } from './harness.ts'
 
-const recipeFile = '.maocode/workspace.json'
+const recipeFile = '.notrecode/workspace.json'
 const ignoreEnv = '.env\n'
 
 /** The marker a bounded command output leads with once it printed more than its bound: a truncated list must not read as "untracked". */
@@ -63,7 +63,7 @@ const largeListingGitRepo = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => fs.remove(`${root}-threads`, { recursive: true, force: true }).pipe(Effect.ignore))
   const { git } = yield* initGitRepo(root)
   yield* Effect.forEach(longTrackedPaths, file => fs.writeFileString(path.join(root, file), `${file}\n`), { concurrency: 8, discard: true })
-  yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })
+  yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(root, recipeFile), JSON.stringify({ setup: [], copy: ['README.md'] }))
   yield* git.text(['add', '-A'], { cwd: root })
   yield* git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '-m', 'large listing fixture'], { cwd: root })

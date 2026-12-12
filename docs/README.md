@@ -51,7 +51,7 @@ empty environment) and read files.
 2. **Build your profile** (`/builder/`) runs in the browser: start from the defaults, a built-in profile (`full`) or
    everything on; toggle plugins; set their key settings (explained, validated against their schema); see the diff
    against the defaults; copy a `mao config import 'mao1.…'` string, a `mao profiles import 'maoprofile1.…'` string, the
-   `.maocode/profiles/<name>.json` file or plain `mao config set` lines. The choice lives in the URL fragment, so a setup
+   `.notrecode/profiles/<name>.json` file or plain `mao config set` lines. The choice lives in the URL fragment, so a setup
    is a link.
 3. **`mao setup --web`** applies nothing from this site: it opens the web UI's own setup page (`<server>/?setup`) on
    this installation's `mao serve`, starting one when none runs, with a one-use login link

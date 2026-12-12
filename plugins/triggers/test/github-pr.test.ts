@@ -6,7 +6,7 @@ import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /** One `statusCheckRollup` entry: a CheckRun (`status`/`conclusion`) or a legacy StatusContext (`state`). */
 type RollupEntry = Readonly<Record<string, string>>

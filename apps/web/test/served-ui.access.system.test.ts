@@ -169,7 +169,7 @@ describe('web: requesting access from the sign-in page', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-access-' })
-          // Not `$HOME/.maocode`: the waiting page must hint at the other home without naming it.
+          // Not `$HOME/.notrecode`: the waiting page must hint at the other home without naming it.
           const home = path.join(scratch, 'server-home')
           yield* fs.makeDirectory(home, { recursive: true })
           yield* fs.writeFileString(

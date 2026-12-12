@@ -234,9 +234,9 @@ describe('declarative composition files', () => {
           '    with: { reason: "nobody leaves" }',
         ].join('\n'),
       )
-      yield* fs.makeDirectory(path.join(project, '.maocode', 'compositions'), { recursive: true })
+      yield* fs.makeDirectory(path.join(project, '.notrecode', 'compositions'), { recursive: true })
       yield* fs.writeFileString(
-        path.join(project, '.maocode', 'compositions', 'project.json'),
+        path.join(project, '.notrecode', 'compositions', 'project.json'),
         JSON.stringify({
           format: 'maocode.composition',
           version: 1,
@@ -259,7 +259,7 @@ describe('declarative composition files', () => {
       // Guards accumulate: the project layer cannot disable an installation guard.
       assert.strictEqual((yield* Effect.flip(kernel.invoke(greet, { name: 'mallory' })))._tag, 'OperationDenied')
       const resolved = yield* kernel.invoke(compositionsResolve, {})
-      const projectFile = path.join(project, '.maocode', 'compositions', 'project.json')
+      const projectFile = path.join(project, '.notrecode', 'compositions', 'project.json')
       assert.deepStrictEqual(resolved.rules.find(rule => rule.contribution === 'greeter/tag-a')?.fields['enabled'], { value: false, source: projectFile })
       assert.deepStrictEqual(resolved.rules.find(rule => rule.contribution === 'greeter/tag-b')?.fields['band'], {
         value: 'innermost',

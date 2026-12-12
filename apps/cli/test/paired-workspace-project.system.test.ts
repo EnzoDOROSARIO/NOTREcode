@@ -50,9 +50,9 @@ const initRepo = (root: string, marker: string) =>
     yield* jj(['bookmark', 'create', 'main', '-r', '@'], root)
     yield* jj(['new'], root)
     yield* fs.writeFileString(path.join(root, `${marker}-marker.txt`), `${marker} marker\n`)
-    yield* fs.makeDirectory(path.join(root, '.maocode'), { recursive: true })
+    yield* fs.makeDirectory(path.join(root, '.notrecode'), { recursive: true })
     yield* fs.writeFileString(
-      path.join(root, '.maocode', 'workspace.json'),
+      path.join(root, '.notrecode', 'workspace.json'),
       JSON.stringify({ setup: [`echo ${marker}-setup`], copy: [`${marker}-marker.txt`] }),
     )
   })

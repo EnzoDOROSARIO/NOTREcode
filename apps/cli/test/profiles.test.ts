@@ -25,15 +25,15 @@ describe('mao profiles', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const repoProfile = path.resolve(import.meta.dirname, '..', '..', '..', '.maocode', 'profiles', 'alex.json')
+        const repoProfile = path.resolve(import.meta.dirname, '..', '..', '..', '.notrecode', 'profiles', 'alex.json')
         const alexText = yield* fs.readFileString(repoProfile)
         // The committed profile is a valid profile document (unknown keys refused, as boot decodes it).
         const alex = Schema.decodeUnknownSync(Schema.fromJsonString(UserProfileFile))(alexText, { onExcessProperty: 'error' })
         assert.strictEqual(alex.name, 'alex')
         // A profile committed in a repository is shared: accounts live in the personal home profile.
         assert.isUndefined(alex.accounts)
-        yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'profiles'), { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'profiles', 'alex.json'), alexText)
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode', 'profiles'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'profiles', 'alex.json'), alexText)
 
         const transcript: Array<string> = []
         const env = { NOTRECODE_TRUST_ALL: '1' }
@@ -220,15 +220,15 @@ describe('mao profiles', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        yield* fs.makeDirectory(path.join(dirs.project, '.maocode', 'profiles'), { recursive: true })
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode', 'profiles'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(dirs.project, '.maocode', 'config.json'),
+          path.join(dirs.project, '.notrecode', 'config.json'),
           JSON.stringify({ profile: { default: 'alex' }, plugins: { builtin: { backlog: { enabled: true } } } }),
         )
         yield* fs.writeFileString(
-          path.join(dirs.project, '.maocode', 'profiles', 'alex.json'),
+          path.join(dirs.project, '.notrecode', 'profiles', 'alex.json'),
           JSON.stringify({
-            format: 'maocode.profile',
+            format: 'notrecode.profile',
             version: 1,
             name: 'alex',
             config: { plugins: { builtin: { budgets: { enabled: true } } } },
@@ -254,7 +254,7 @@ describe('mao profiles', () => {
 
         // A broken project config (an unknown approval mode) fails the normal boot; safe mode never reads it.
         yield* fs.writeFileString(
-          path.join(dirs.project, '.maocode', 'config.json'),
+          path.join(dirs.project, '.notrecode', 'config.json'),
           JSON.stringify({ profile: { default: 'alex' }, approvals: { mode: 'nope' } }),
         )
         const broken = yield* mao(['config', 'get', 'backlog.enabled'])

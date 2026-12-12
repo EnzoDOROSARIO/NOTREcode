@@ -10,7 +10,7 @@ const builtins = withConfigBuiltin(builtinPlugins)
 const registry = SettingsCatalog.make({ builtins })
 
 const profile = (name: string, rest: Omit<UserProfileFile, 'format' | 'version' | 'name'> = {}): UserProfileFile => ({
-  format: 'maocode.profile',
+  format: 'notrecode.profile',
   version: 1,
   name,
   ...rest,
@@ -34,12 +34,12 @@ const setup = (fixture: Fixture = {}) =>
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
-    yield* fs.makeDirectory(path.join(project, '.maocode', 'profiles'), { recursive: true })
+    yield* fs.makeDirectory(path.join(project, '.notrecode', 'profiles'), { recursive: true })
     if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.installation, null, 2))
-    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project, null, 2))
+    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), JSON.stringify(fixture.project, null, 2))
     for (const each of fixture.homeProfiles ?? []) yield* fs.writeFileString(path.join(home, 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
     for (const each of fixture.projectProfiles ?? [])
-      yield* fs.writeFileString(path.join(project, '.maocode', 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
+      yield* fs.writeFileString(path.join(project, '.notrecode', 'profiles', `${each.name}.json`), JSON.stringify(each, null, 2))
     const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
     const options = {
       registry,
@@ -98,7 +98,7 @@ describe('a shared profile never chooses a model or names a machine path', () =>
       const inside = yield* setup({})
       const shared = path.join(inside.project, 'build')
       yield* fs.writeFileString(
-        path.join(inside.project, '.maocode', 'profiles', 'alex.json'),
+        path.join(inside.project, '.notrecode', 'profiles', 'alex.json'),
         JSON.stringify(profile('alex', { config: sandbox([shared]) }), null, 2),
       )
       const booted = (yield* inside.boot({ NOTRECODE_PROFILE: 'alex' })).config
@@ -127,7 +127,7 @@ describe('a shared profile never chooses a model or names a machine path', () =>
       )
       assert.strictEqual(refused._tag, 'ProfileRefused')
       assert.include(refused.message, 'cannot choose a model (config.plugins.builtin.agent-loop.config.agents.0.model)')
-      assert.isFalse(yield* fs.exists(path.join(fixture.project, '.maocode', 'profiles', 'shared.json')))
+      assert.isFalse(yield* fs.exists(path.join(fixture.project, '.notrecode', 'profiles', 'shared.json')))
     }),
   )
 

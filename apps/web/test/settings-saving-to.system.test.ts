@@ -27,7 +27,7 @@ describe('Settings > General > Saving to', () => {
           yield* fs.writeFileString(
             path.join(home, 'profiles', 'alex.json'),
             JSON.stringify({
-              format: 'maocode.profile',
+              format: 'notrecode.profile',
               version: 1,
               name: 'alex',
               config: { plugins: { builtin: { runs: { config: { pollIntervalMillis: 500 } } } } },

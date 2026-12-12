@@ -53,7 +53,7 @@ value to exist it is written `<not-a-real-key>`. Nothing here may leak a credent
 
 ## Scratch homes, always
 
-Every recording runs on a fresh scratch `NOTRECODE_HOME` (and `NOTRECODE_PROJECT`), never `~/.maocode`: `mao` boots, applies
+Every recording runs on a fresh scratch `NOTRECODE_HOME` (and `NOTRECODE_PROJECT`), never `~/.notrecode`: `mao` boots, applies
 its migrations and may write runs, threads and settings. Tests get theirs from `scratch` in
 [`test/harness.ts`](../test/harness.ts); a by-hand recording uses `mktemp -d`.
 

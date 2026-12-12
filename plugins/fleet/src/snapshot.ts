@@ -22,7 +22,7 @@ export interface Snapshot {
 /** How a snapshot decides what not to carry; the installation home is refused, every sensitive name is skipped. */
 export interface SnapshotOptions {
   /**
-   * The installation home a snapshot must never carry: `NOTRECODE_HOME`, else `$HOME/.maocode`. Defaults to the current
+   * The installation home a snapshot must never carry: `NOTRECODE_HOME`, else `$HOME/.notrecode`. Defaults to the current
    * process's home; a test passes the home it built.
    */
   readonly maocodeHome?: string | undefined
@@ -100,13 +100,13 @@ const homeVariable = (name: string) =>
     ),
   )
 
-/** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.maocode`), when it is knowable. */
+/** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.notrecode`), when it is knowable. */
 const maocodeHomeOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
   const userHome = yield* homeVariable('HOME')
-  return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.maocode') : undefined
+  return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.notrecode') : undefined
 })
 
 /** True when `target` is `base` or a descendant of it. */
@@ -117,7 +117,7 @@ const related = (path: Path.Path, base: string, target: string) => {
 
 /**
  * Refuses a snapshot whose root is the installation home, sits inside it, or contains it. It fails closed: the guard
- * would rather stop a run than copy `data/maocode.sqlite` to another machine (the 2026-11-26 Linux trial did exactly
+ * would rather stop a run than copy `data/notrecode.sqlite` to another machine (the 2026-11-26 Linux trial did exactly
  * that). A root outside the home is normal; both sides are compared on their real path so a symlink cannot slip past.
  */
 const refuseSharedHome = Effect.fn('snapshot home guard')(function* (root: string, options: SnapshotOptions) {

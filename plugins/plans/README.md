@@ -70,7 +70,7 @@ because the Nth order of a batch is part of what was agreed. Two calls that diff
 path's list digest the same; two calls with the orders in another order do not.
 
 Refusals, each with the recovery: a path that is absolute, Windows (`C:` or `\`), a glob, a directory, a `.`/`..`
-traversal, a control character, non-NFC, or inside `.git`, `.jj` or `.maocode`; an order that owns no file; two orders on
+traversal, a control character, non-NFC, or inside `.git`, `.jj` or `.notrecode`; an order that owns no file; two orders on
 one key or one backlog item; two orders on one file, one order on both a file and the directory holding it, or two paths
 that differ only by case — the collision a case-insensitive filesystem would make real.
 

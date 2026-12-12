@@ -56,7 +56,7 @@ export interface TriggersOptions {
   /** Resolves `secret:ALIAS` for webhook signatures, server-side. The runtime built-in passes its `Secrets` service. */
   readonly resolveSecret?: (ref: string) => Effect.Effect<string, string>
   /**
-   * Config-as-data: `<directory>/.maocode/triggers/*.json` and `.maocode/triggers.json`, loaded at each generation's start
+   * Config-as-data: `<directory>/.notrecode/triggers/*.json` and `.notrecode/triggers.json`, loaded at each generation's start
    * only when `trusted`. Read lazily, so a runtime entry can fill it from services its setup receives.
    */
   readonly project?: Effect.Effect<{ readonly directory: string; readonly trusted: boolean } | undefined>
@@ -116,9 +116,9 @@ const webhookStatus = {
  */
 const noticedUntrusted = new Set<string>()
 
-/** What a person reads when this project's `.maocode/` is not trusted yet: the fact, then the one command that loads it. */
+/** What a person reads when this project's `.notrecode/` is not trusted yet: the fact, then the one command that loads it. */
 const untrustedLine = (project: { readonly directory: string }) =>
-  `project triggers in ${project.directory}/.maocode are not loaded: the project is not trusted. Run \`mao trust\` to load them; this shows once.`
+  `project triggers in ${project.directory}/.notrecode are not loaded: the project is not trusted. Run \`mao trust\` to load them; this shows once.`
 
 interface Channels {
   readonly fires: PubSub.PubSub<Fire>
@@ -461,7 +461,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       }).pipe(Effect.scoped, Effect.withSpan('triggers supervise'))
 
       // ── Config-as-data ───────────────────────────────────────────────────────────────────────────────
-      /** Says once per process that this project's `.maocode/` is not loaded, with the command that loads it. */
+      /** Says once per process that this project's `.notrecode/` is not loaded, with the command that loads it. */
       const noticeUntrusted = Effect.gen(function* () {
         const project = options.project === undefined ? undefined : yield* options.project
         if (project === undefined || project.trusted) return
@@ -483,11 +483,11 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
           yield* noticeUntrusted
           return
         }
-        const directory = path.join(project.directory, '.maocode', 'triggers')
+        const directory = path.join(project.directory, '.notrecode', 'triggers')
         const listed = (yield* fs.exists(directory))
           ? (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.json')).map(name => path.join(directory, name))
           : []
-        const single = path.join(project.directory, '.maocode', 'triggers.json')
+        const single = path.join(project.directory, '.notrecode', 'triggers.json')
         const files = [...listed.toSorted(), ...((yield* fs.exists(single)) ? [single] : [])]
         const seen = new Set<string>()
         for (const file of files) {
@@ -519,7 +519,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
       yield* noticeUntrusted
       yield* Effect.forkIn(
         Effect.flatMap(handle.ready, kernel => Effect.provideService(syncFiles, Kernel, kernel)).pipe(
-          Effect.catchCause(cause => Effect.logWarning('project triggers could not be loaded; fix the files under .maocode/triggers', cause)),
+          Effect.catchCause(cause => Effect.logWarning('project triggers could not be loaded; fix the files under .notrecode/triggers', cause)),
         ),
         scope,
       )

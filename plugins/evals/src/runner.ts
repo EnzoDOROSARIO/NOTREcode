@@ -188,15 +188,15 @@ export const makeRunner = (services: RunnerServices) => {
     })
   })
 
-  /** The task set: built in (or the `tasks` setting), then `<home>/evals`, then a trusted project's `.maocode/evals`. */
+  /** The task set: built in (or the `tasks` setting), then `<home>/evals`, then a trusted project's `.notrecode/evals`. */
   const loadTasks = Effect.gen(function* () {
     const at = yield* where
     const directories = [
       ...(at.home === null ? [] : [path.join(at.home, 'evals')]),
-      ...(at.project === null || !at.trusted ? [] : [path.join(at.project, '.maocode', 'evals')]),
+      ...(at.project === null || !at.trusted ? [] : [path.join(at.project, '.notrecode', 'evals')]),
     ]
     const loaded = yield* loadTaskFiles({ fs, path, directories, builtin: options.tasks ?? builtinTasks })
-    const projectEvals = at.project === null ? null : path.join(at.project, '.maocode', 'evals')
+    const projectEvals = at.project === null ? null : path.join(at.project, '.notrecode', 'evals')
     // A task runs commands in its scorers, so a project's tasks wait for trust; say so rather than list nothing.
     if (projectEvals === null || at.trusted || !(yield* fs.exists(projectEvals).pipe(Effect.orElseSucceed(() => false)))) return loaded
     return {
@@ -210,13 +210,13 @@ export const makeRunner = (services: RunnerServices) => {
     const place = input.where ?? (at.project === null ? 'installation' : 'project')
     if (place === 'project' && at.project === null)
       return yield* new EvalRefused({
-        message: 'no project is open, so there is no .maocode/evals to write to',
+        message: 'no project is open, so there is no .notrecode/evals to write to',
         hint: 'Run it inside the project, or write it to the installation: `mao evals new <name> --where installation`.',
       })
     const root = place === 'project' ? at.project : at.home
     if (root === null)
       return yield* new EvalRefused({ message: 'this installation has no home directory', hint: 'Set NOTRECODE_HOME, or write it to the project.' })
-    const directory = place === 'project' ? path.join(root, '.maocode', 'evals') : path.join(root, 'evals')
+    const directory = place === 'project' ? path.join(root, '.notrecode', 'evals') : path.join(root, 'evals')
     const file = path.join(directory, `${input.name}.eval.json`)
     if (yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))
       return yield* new EvalRefused({ message: `${file} exists already`, hint: 'Edit that file, or pick another name.' })

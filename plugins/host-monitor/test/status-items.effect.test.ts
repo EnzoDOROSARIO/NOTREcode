@@ -20,7 +20,7 @@ const metrics: HostMetrics = {
   cpuPercent: 34.5,
   load: { one: 3.2, five: 2.8, fifteen: 2.1 },
   memory: { totalBytes: 32 * gib, usedBytes: 21.4 * gib },
-  disk: { path: '/Users/me/.maocode', totalBytes: 994 * gib, availableBytes: 24 * gib },
+  disk: { path: '/Users/me/.notrecode', totalBytes: 994 * gib, availableBytes: 24 * gib },
   network: null,
   history: [],
   maocode: [],
@@ -45,7 +45,7 @@ describe('the host status items', () => {
     assert.deepInclude(HostStatus.readingOf('cpu', metrics), { label: 'CPU', value: '35%', fill: 34.5 })
     assert.deepInclude(HostStatus.readingOf('memory', metrics), { label: 'RAM', value: '21 GB' })
     assert.deepInclude(HostStatus.readingOf('disk', metrics), { label: 'Disk', value: '24 GB free' })
-    assert.match(HostStatus.readingOf('disk', metrics)?.detail ?? '', /^Disk 24 GB free of 994 GB · \/Users\/me\/\.maocode$/u)
+    assert.match(HostStatus.readingOf('disk', metrics)?.detail ?? '', /^Disk 24 GB free of 994 GB · \/Users\/me\/\.notrecode$/u)
     assert.isNull(HostStatus.readingOf('cpu', { ...metrics, cpuPercent: null }))
     assert.isNull(HostStatus.readingOf('disk', { ...metrics, disk: null }))
   })

@@ -93,7 +93,7 @@ const signature = (where: { readonly home: string; readonly project: string }) =
         path.join(where.home, 'config.json'),
         path.join(where.home, 'trust.json'),
         path.join(where.home, 'plugins.lock.json'),
-        path.join(where.project, '.maocode', 'config.json'),
+        path.join(where.project, '.notrecode', 'config.json'),
       ],
       stamp,
       { concurrency: 'unbounded' },
@@ -102,9 +102,9 @@ const signature = (where: { readonly home: string; readonly project: string }) =
     const directories = yield* Effect.forEach(
       [
         path.join(where.home, 'plugins'),
-        path.join(where.project, '.maocode', 'plugins'),
+        path.join(where.project, '.notrecode', 'plugins'),
         path.join(where.home, 'profiles'),
-        path.join(where.project, '.maocode', 'profiles'),
+        path.join(where.project, '.notrecode', 'profiles'),
       ],
       listing,
       { concurrency: 'unbounded' },
@@ -325,7 +325,7 @@ const snapshotIsTheTable: Effect.Effect<boolean, never, FileSystem.FileSystem | 
   const path = yield* Path.Path
   const where = yield* locate
   const holdings = yield* Effect.forEach(
-    [path.join(where.home, 'plugins'), path.join(where.project, '.maocode', 'plugins')],
+    [path.join(where.home, 'plugins'), path.join(where.project, '.notrecode', 'plugins')],
     directory =>
       fs.readDirectory(directory).pipe(
         Effect.map(names => names.some(name => !name.startsWith('.'))),

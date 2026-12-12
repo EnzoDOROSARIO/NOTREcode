@@ -45,8 +45,8 @@ const forge = (overrides: { readonly chunks?: ReadonlyArray<ForgeChunk>; readonl
       file: 'packages/runtime/distribution.json',
       text: overrides.distributionText ?? '{"packages":["@maocode/acp","@maocode/budgets","@maocode/threads"]}',
       packages: ['@maocode/acp', '@maocode/budgets', '@maocode/threads'],
-      // The shape packages/runtime/distribution.json ships: a maocode.profile whose config names the built-in set.
-      profile: { format: 'maocode.profile', version: 1, name: 'release', config: { plugins: { builtin: { threads: {}, budgets: {} } } } },
+      // The shape packages/runtime/distribution.json ships: a notrecode.profile whose config names the built-in set.
+      profile: { format: 'notrecode.profile', version: 1, name: 'release', config: { plugins: { builtin: { threads: {}, budgets: {} } } } },
     },
     plugins: [
       { directory: 'plugins/acp', name: '@maocode/acp' },

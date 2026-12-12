@@ -16,13 +16,13 @@ Plus one `finalize` on `instructions.resolve`: when the call is scoped to a thre
 
 ## Configuration (`plugins.builtin.references.config`)
 
-| Key               | Default             | Meaning                                                                       |
-| ----------------- | ------------------- | ----------------------------------------------------------------------------- |
-| `clonesDirectory` | `<home>/references` | Where git references are cloned (standalone default `~/.maocode/references`). |
-| `home`            | `$HOME`             | What `~/` expands to.                                                         |
-| `git`             | `git`               | The git executable; an absolute path avoids a `PATH` lookup.                  |
-| `cloneTimeoutMs`  | `300000`            | How long a clone may take (upstream's 5 minutes).                             |
-| `instructions`    | `true`              | Add attached references to the thread's instructions.                         |
+| Key               | Default             | Meaning                                                                         |
+| ----------------- | ------------------- | ------------------------------------------------------------------------------- |
+| `clonesDirectory` | `<home>/references` | Where git references are cloned (standalone default `~/.notrecode/references`). |
+| `home`            | `$HOME`             | What `~/` expands to.                                                           |
+| `git`             | `git`               | The git executable; an absolute path avoids a `PATH` lookup.                    |
+| `cloneTimeoutMs`  | `300000`            | How long a clone may take (upstream's 5 minutes).                               |
+| `instructions`    | `true`              | Add attached references to the thread's instructions.                           |
 
 Off by default (`mao plugins enable references`): it migrates a table and adds five tools to every agent.
 

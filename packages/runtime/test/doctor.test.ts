@@ -386,7 +386,7 @@ describe('installation.doctor', () => {
         yield* fs.writeFileString(
           path.join(dirs.home, 'profiles', 'alex.json'),
           JSON.stringify({
-            format: 'maocode.profile',
+            format: 'notrecode.profile',
             version: 1,
             name: 'alex',
             accounts: [

@@ -13,7 +13,7 @@ it.live(
       yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
       yield* fs.writeFileString(
         path.join(dirs.home, 'profiles', 'alex.json'),
-        JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+        JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
       )
       yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ profile: { default: 'alex' } }))
       const mao = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })

@@ -6,7 +6,7 @@ import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * Turning federation on, and sharing a thread once it is: the refusals must name this installation's own home (not a
- * hardcoded `~/.maocode`), the command that turns the switch on, and how the other person gets the id `--with` wants.
+ * hardcoded `~/.notrecode`), the command that turns the switch on, and how the other person gets the id `--with` wants.
  * Likewise a thread shared with no organization has to name the next step (QA 2026-11-26, C4).
  */
 
@@ -43,8 +43,8 @@ describe('the federation refusal guides instead of naming a JSON edit', () => {
           const refused = yield* run(dirs, args)
           assert.isFalse(refused.success, `mao ${args.join(' ')} is refused while federation is off`)
           assert.include(refused.text, 'mao config set federation.enabled true', refused.text)
-          assert.include(refused.text, dirs.home, 'the real home is named, not ~/.maocode')
-          assert.notInclude(refused.text, '~/.maocode/config.json', refused.text)
+          assert.include(refused.text, dirs.home, 'the real home is named, not ~/.notrecode')
+          assert.notInclude(refused.text, '~/.notrecode/config.json', refused.text)
           assert.include(refused.text, 'mao federation id', 'the teammate gets their id from this command')
         }
       }),

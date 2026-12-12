@@ -548,7 +548,7 @@ export const makePluginManagerPlugin = (options: {
               Effect.gen(function* () {
                 const directory =
                   input.directory ??
-                  (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.maocode', 'plugins', input.id))
+                  (control.project === null ? path.join(control.home, 'plugin-src', input.id) : path.join(control.project, '.notrecode', 'plugins', input.id))
                 const created = yield* scaffold({ input, directory, testTimeout: '120 seconds' })
                 // Isolated with what the manifest declares unless the caller explicitly passes `trusted`.
                 const grant = input.grant ?? Grants.requestedOf(yield* Sources.readManifest(created.directory))

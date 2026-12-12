@@ -97,8 +97,8 @@ caller runs follows that installation's approval policy (plugins.builtin.mcp.con
 
 A client discovers tools with \`tools/list\`; when the surface is progressive some tools are deferred and reached through
 \`tools.search\`, \`tools.describe\` and \`tools.call\`, so one \`tools/list\` answer need not list every exposed tool.`,
-  config: `Configuration lives in $NOTRECODE_HOME/config.json (installation, default ~/.maocode) and
-<project>/.maocode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
+  config: `Configuration lives in $NOTRECODE_HOME/config.json (installation, default ~/.notrecode) and
+<project>/.notrecode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
 resolved from NOTRECODE_SECRET_<ALIAS> at boot and never printed.`,
   serve: `\`mao serve [--host] [--port]\` binds the transport (WebSocket + HTTP) with the runtime's server profile. With
 no server.tokens, a loopback or tailnet bind mints the owner token itself (secret:SERVER_OWNER in NOTRECODE_HOME/secrets,

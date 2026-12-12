@@ -24,7 +24,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 | `workspaces.forgeInspection` | query    | What a forge would publish from the workspace: its GitHub origin split into owner and repository, its single current bookmark, whether the working copy is empty, and the base it branched from. No remote URL and no credential, so the result is safe to show or log. A multi-repository workspace reports `supported: false`.                                                                                                                                                                                                                                                         |
 | `thread.pullRequest.open`    | mutation | Publishes the workspace branch as a GitHub pull request: `{ thread, title, body?, head?, base?, confirm: true }`. Off unless `workspace.pullRequests.secret` names a token. Refuses uncommitted changes, a missing origin, an unpushed branch and a branch that already has an open pull request. Never pushes, never opens a second one.                                                                                                                                                                                                                                                |
 | `thread.pullRequest.list`    | query    | The repository pull requests, optionally one branch one and filtered by state. Read-only; needs the same configured token.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `workspaces.recipe`          | query    | The effective workspace recipe: `.maocode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                                                                                                                                                                                                |
+| `workspaces.recipe`          | query    | The effective workspace recipe: `.notrecode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                                                                                                                                                                                              |
 
 It also contributes an `impl` of `@maocode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
 tool that asks for the workspace root run inside the calling thread's workspace. A `finalize` on `workspace.readRoots`
@@ -249,7 +249,7 @@ another thread's conflict never parks this one.
 
 ## Workspace recipes
 
-A project can describe how a fresh workspace becomes usable in `.maocode/workspace.json`:
+A project can describe how a fresh workspace becomes usable in `.notrecode/workspace.json`:
 
 ```json
 {
@@ -289,7 +289,7 @@ is dropped, so create either returns a ready workspace or fails with `WorkspaceS
 tail of its output) and nothing half provisioned. `WorkspaceRecipeInvalid` (bad JSON, unknown key, wrong type) is
 reported before JJ runs. The setup timeout is 10 minutes per command (`setupTimeoutMs`).
 
-**Trust.** `.maocode/workspace.json` is a cloned repository's to write, so `setup` and `env` apply only where the
+**Trust.** `.notrecode/workspace.json` is a cloned repository's to write, so `setup` and `env` apply only where the
 runtime trusts the project: the recipe asks the runtime's `trust.status` through the kernel, and a project that is
 `untrusted`, `changed` since it was granted, or whose verdict cannot be read keeps its `copy` and `ports` but not its
 commands. The workspace is still created, its `setup` reads empty in `workspaces.recipe`, and a warning row says what
@@ -483,7 +483,7 @@ program.pipe(
 4. `workspaces.remove` trusts the recorded path and does not re-check that it is outside the project; rows are only
    written by this plugin, so a corrupted database is the only way that matters.
 5. There is no cross-process lock around create/integrate; JJ's own repository lock serializes the commands themselves.
-6. A recipe is read from `.maocode/workspace.json` only. A `recipe` key inside `.maocode/config.json` is not read:
+6. A recipe is read from `.notrecode/workspace.json` only. A `recipe` key inside `.notrecode/config.json` is not read:
    `packages/runtime` validates that file strictly and rejects unknown keys, so adding one there would break config load.
 7. A workspace whose provisioning never ran (for example a crash between `jj workspace add` and the record insert) can
    leave an unrecorded JJ workspace and folder behind; `jj workspace list` is the recovery path. `workspaces.remove`

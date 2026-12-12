@@ -169,7 +169,7 @@ describe('web: the owner’s browser on `mao serve`', () => {
           yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
           yield* fs.writeFileString(
             path.join(home, 'profiles', 'alex.json'),
-            `${JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', description: 'The owner’s profile', extends: 'full' }, null, 2)}\n`,
+            `${JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', description: 'The owner’s profile', extends: 'full' }, null, 2)}\n`,
           )
           const env = { NOTRECODE_PROFILE: 'alex' }
 

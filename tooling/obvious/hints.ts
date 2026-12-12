@@ -6,7 +6,7 @@ import { parseSync, Visitor } from 'oxc-parser'
  * string and template literals of the plugin, package and CLI sources (comments are skipped: nobody sees them) and finds
  * the two shapes that send a person to open a JSON file:
  *
- * 1. `… in config.json`, `… into ~/.maocode/config.json`, `… under the installation config.json`.
+ * 1. `… in config.json`, `… into ~/.notrecode/config.json`, `… under the installation config.json`.
  * 2. a JSON object example inside prose: `"federation": {`, `{ "token": "secret:ALIAS", "participant": {`.
  *
  * It is pure and takes the sources it reads, so the test that runs it boots no runtime.
@@ -26,8 +26,8 @@ interface HintViolation {
   readonly text: string
 }
 
-/** `… in config.json`, `… into ~/.maocode/config.json`, `… under the installation config.json`. */
-const configFileEdit = /\b(?:in|into|to|under|inside)\s+(?:the\s+)?(?:installation'?s?\s+)?(?:~\/\.maocode\/|\.maocode\/)?config\.json\b/
+/** `… in config.json`, `… into ~/.notrecode/config.json`, `… under the installation config.json`. */
+const configFileEdit = /\b(?:in|into|to|under|inside)\s+(?:the\s+)?(?:installation'?s?\s+)?(?:~\/\.notrecode\/|\.notrecode\/)?config\.json\b/
 
 /** A JSON object example inside prose: `"federation": {`, `{ "token": "secret:ALIAS", "participant": {`. */
 const jsonEdit = /["'][A-Za-z_$][\w$.-]*["']\s*:\s*\{/

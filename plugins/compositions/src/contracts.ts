@@ -89,7 +89,7 @@ export const compositionsResolve = defineOperation({
   id: 'compositions.resolve',
   kind: 'query',
   description:
-    'The active composition: every layer read (the stored version, installation files under <home>/compositions, the trusted project’s .maocode/compositions) with whether it loaded, and every resolved rule, option and block with the layer that set each value.',
+    'The active composition: every layer read (the stored version, installation files under <home>/compositions, the trusted project’s .notrecode/compositions) with whether it loaded, and every resolved rule, option and block with the layer that set each value.',
   input: Schema.Struct({}),
   output: Schema.Struct({
     version: Schema.NullOr(Schema.Int),

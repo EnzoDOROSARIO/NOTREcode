@@ -7,7 +7,7 @@ describe('the workers a run enrolls', () => {
     assert.equal(parsed._tag, 'Unconfigured')
     const hint = parsed._tag === 'Unconfigured' ? parsed.hint : ''
     assert.include(hint, 'NOTRECODE_TEST_REMOTE_WORKERS')
-    assert.include(hint, 'mkdir -p .maocode && echo \'{"workers":[{"name":"<host>","ssh":"<user@host>"}]}\' > .maocode/test-workers.json')
+    assert.include(hint, 'mkdir -p .notrecode && echo \'{"workers":[{"name":"<host>","ssh":"<user@host>"}]}\' > .notrecode/test-workers.json')
     assert.notInclude(hint, '\n', 'one line to copy')
   })
 
@@ -57,7 +57,7 @@ describe('the workers a run enrolls', () => {
 
     const notJson = parseWorkersFile('worker-a=you@worker-a')
     assert.equal(notJson._tag, 'Invalid')
-    assert.include(notJson._tag === 'Invalid' ? notJson.message : '', '.maocode/test-workers.json is not a list of workers')
+    assert.include(notJson._tag === 'Invalid' ? notJson.message : '', '.notrecode/test-workers.json is not a list of workers')
 
     const empty = parseWorkersFile('{"workers":[]}')
     assert.equal(empty._tag, 'Invalid')

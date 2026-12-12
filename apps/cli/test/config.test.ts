@@ -154,9 +154,9 @@ describe('mao config', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         // A value the project really applies, so the listing has to say where its answer comes from.
-        yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
+        yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
         yield* fs.writeFileString(
-          path.join(dirs.project, '.maocode', 'config.json'),
+          path.join(dirs.project, '.notrecode', 'config.json'),
           JSON.stringify({ plugins: { builtin: { threads: { config: { autoArchive: false } } } } }),
         )
         const env = { NOTRECODE_TRUST_ALL: '1' }
@@ -208,7 +208,7 @@ describe('mao config', () => {
         const lines = (text: string) => text.trimEnd().split('\n')
         /**
          * No line takes more cells than the 80 a pipe, a CI log and a phone terminal give it. A line the machine writes
-         * is exempt: `~/.maocode/config.json` fits, but the scratch home a test runs in is a `/var/folders/…` path of its
+         * is exempt: `~/.notrecode/config.json` fits, but the scratch home a test runs in is a `/var/folders/…` path of its
          * own, and cutting a path to fit loses the one thing a reader copies out of it. `table.ts` draws an id column the
          * same way.
          */

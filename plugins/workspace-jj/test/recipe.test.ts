@@ -79,10 +79,10 @@ describe('recipe file', () => {
   it.live('reads the recipe and merges `.worktreeinclude` copy patterns into it', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
-      yield* write('.maocode/workspace.json', JSON.stringify({ setup: ['pnpm install'], copy: ['.env'], ports: { app: 3000 }, env: { NODE_ENV: 'test' } }))
+      yield* write('.notrecode/workspace.json', JSON.stringify({ setup: ['pnpm install'], copy: ['.env'], ports: { app: 3000 }, env: { NODE_ENV: 'test' } }))
       yield* write('.worktreeinclude', '# credentials\n.env\n*.pem\n.env\n')
       const loaded = yield* load({ fs, path, project: root })
-      assert.strictEqual(loaded.source, path.join(root, '.maocode', 'workspace.json'))
+      assert.strictEqual(loaded.source, path.join(root, '.notrecode', 'workspace.json'))
       assert.deepStrictEqual(loaded.definition, {
         setup: ['pnpm install'],
         copy: ['.env', '*.pem'],
@@ -96,12 +96,12 @@ describe('recipe file', () => {
   it.live('rejects invalid JSON and keys the recipe does not define, naming the file and the way to fix it', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
-      yield* write('.maocode/workspace.json', '{ nope')
+      yield* write('.notrecode/workspace.json', '{ nope')
       const broken = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(broken._tag, 'WorkspaceRecipeInvalid')
-      assert.strictEqual(broken.file, path.join(root, '.maocode', 'workspace.json'))
-      assert.include(broken.hint, '.maocode/workspace.json')
-      yield* write('.maocode/workspace.json', JSON.stringify({ setUp: ['pnpm install'] }))
+      assert.strictEqual(broken.file, path.join(root, '.notrecode', 'workspace.json'))
+      assert.include(broken.hint, '.notrecode/workspace.json')
+      yield* write('.notrecode/workspace.json', JSON.stringify({ setUp: ['pnpm install'] }))
       const excess = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(excess._tag, 'WorkspaceRecipeInvalid')
       assert.include(excess.problem.toLowerCase(), 'setup')
@@ -113,7 +113,7 @@ describe('recipe file', () => {
       const { fs, path } = yield* withPath
       const repository = path.resolve(import.meta.dirname, '..', '..', '..')
       const loaded = yield* load({ fs, path, project: repository })
-      assert.strictEqual(loaded.source, path.join(repository, '.maocode', 'workspace.json'))
+      assert.strictEqual(loaded.source, path.join(repository, '.notrecode', 'workspace.json'))
       assert.deepStrictEqual(loaded.definition.setup, ['pnpm install --frozen-lockfile --prefer-offline'])
     }),
   )
@@ -121,11 +121,11 @@ describe('recipe file', () => {
   it.live('withholds secrets unless the recipe opts in, and reads that opt-in from the file', () =>
     Effect.gen(function* () {
       const { fs, path, root, write } = yield* withPath
-      yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'] }))
+      yield* write('.notrecode/workspace.json', JSON.stringify({ copy: ['.env'] }))
       assert.isFalse((yield* load({ fs, path, project: root })).definition.allowSecrets)
-      yield* write('.maocode/workspace.json', JSON.stringify({ copy: ['.env'], allowSecrets: true }))
+      yield* write('.notrecode/workspace.json', JSON.stringify({ copy: ['.env'], allowSecrets: true }))
       assert.isTrue((yield* load({ fs, path, project: root })).definition.allowSecrets)
-      yield* write('.maocode/workspace.json', JSON.stringify({ allowSecrets: 'yes' }))
+      yield* write('.notrecode/workspace.json', JSON.stringify({ allowSecrets: 'yes' }))
       const wrong = yield* Effect.flip(load({ fs, path, project: root }))
       assert.strictEqual(wrong._tag, 'WorkspaceRecipeInvalid')
       assert.include(wrong.hint, 'allowSecrets')

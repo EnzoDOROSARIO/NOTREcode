@@ -67,7 +67,7 @@ gets, and cwd is the workspace. These variables change what it serves:
 
 | variable                   | effect                                                                                              |
 | -------------------------- | --------------------------------------------------------------------------------------------------- |
-| `NOTRECODE_HOME`           | the installation it reads and writes (default `~/.maocode`): plugins, config, threads, accounts     |
+| `NOTRECODE_HOME`           | the installation it reads and writes (default `~/.notrecode`): plugins, config, threads, accounts   |
 | `NOTRECODE_PROJECT`        | the project `session/new` accepts, when the editor's cwd is not the one you want served             |
 | `NOTRECODE_PROFILE`        | the user profile for that process (a shell alias per editor or per project is a small profile file) |
 | `NOTRECODE_SCRIPTED_MODEL` | a JSON script of turns instead of a model: a demo or a test that spends no tokens                   |

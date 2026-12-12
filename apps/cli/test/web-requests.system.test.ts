@@ -49,7 +49,7 @@ describe('mao web requests across processes', () => {
         const elsewhere = path.join(root, 'elsewhere')
         yield* fs.makeDirectory(home, { recursive: true })
         yield* fs.makeDirectory(elsewhere, { recursive: true })
-        // HOME is the scratch root: the default `~/.maocode` is `elsewhere`'s sibling, never the developer's own installation.
+        // HOME is the scratch root: the default `~/.notrecode` is `elsewhere`'s sibling, never the developer's own installation.
         const envOf = (installation: string) => ({
           HOME: root,
           NOTRECODE_HOME: installation,

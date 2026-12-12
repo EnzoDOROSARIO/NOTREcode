@@ -16,7 +16,7 @@ node tooling/fleet-lead/measure-scratch-memory.ts
 ```
 
 One run boots the CLI from sources (`apps/cli/src/main.ts serve --port 0`) in a sealed environment (no provider key, no
-`~/.maocode`, no signed-in profile), waits for the `ws://` line the server prints once its transport is bound, samples,
+`~/.notrecode`, no signed-in profile), waits for the `ws://` line the server prints once its transport is bound, samples,
 creates a thread and posts one message over the transport, runs `agent.run` on the scripted model (no tokens spent),
 samples again, kills that process group and samples once more.
 

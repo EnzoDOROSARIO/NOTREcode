@@ -129,7 +129,7 @@ export const UserPreset = Schema.Struct({
 })
 export type UserPreset = typeof UserPreset.Type
 
-/** What a profile file holds: `<home>/presets.json`, or `<project>/.maocode/presets.json` in a trusted project. */
+/** What a profile file holds: `<home>/presets.json`, or `<project>/.notrecode/presets.json` in a trusted project. */
 export const PresetDocument = Schema.Struct({ presets: Schema.Array(UserPreset) })
 export type PresetDocument = typeof PresetDocument.Type
 

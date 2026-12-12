@@ -9,14 +9,14 @@ import type { RemoteTarget } from '../remote-flags.ts'
 /** Trust needs no capability: the runtime plugin serves its operations in every profile. */
 const core = { capabilities: [] } as const
 
-/** What trusting the project would load: the config keys, the `.maocode/` files and the plugin directories. */
+/** What trusting the project would load: the config keys, the `.notrecode/` files and the plugin directories. */
 const describeLoads = (report: TrustReport) =>
   Effect.gen(function* () {
     const out = yield* Output
     const loads = report.loads
     if (loads.config !== null) yield* out.line(`config  ${loads.config.path} (${loads.config.keys.length === 0 ? 'no keys' : loads.config.keys.join(', ')})`)
-    for (const file of loads.files) yield* out.line(`file    .maocode/${file}`)
-    for (const file of loads.large) yield* out.line(`large   .maocode/${file} (fingerprinted by size, mtime and its first and last 64 KiB)`)
+    for (const file of loads.files) yield* out.line(`file    .notrecode/${file}`)
+    for (const file of loads.large) yield* out.line(`large   .notrecode/${file} (fingerprinted by size, mtime and its first and last 64 KiB)`)
     for (const plugin of loads.plugins) yield* out.line(`plugin  ${plugin}`)
     for (const file of loads.hooks) yield* out.line(`hooks   ${file} (each still needs mao hooks approve)`)
     for (const directory of loads.directories) yield* out.line(`plugins ${directory.directory}${directory.exists ? '' : ' (missing)'}`)
@@ -41,15 +41,15 @@ const grant = (target: RemoteTarget, options: { readonly yes: boolean }) =>
       }
       const accepted = yield* confirm({
         yes: options.yes,
-        question: `Trust ${before.project}? Its .maocode/ plugins and hooks will run as you.`,
+        question: `Trust ${before.project}? Its .notrecode/ plugins and hooks will run as you.`,
         unattended: {
           message: `${before.project} is ${before.status} and nobody can be asked (stdin is not a terminal, or --json)`,
           hint: 'Re-run `mao trust --yes` to trust it, or `mao trust status` to see what it would load first.',
         },
       })
-      if (!accepted) return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `mao trust` again when you want its .maocode/ to load.')
+      if (!accepted) return yield* cliErrors.failure(`${before.project} stays ${before.status}`, 'Run `mao trust` again when you want its .notrecode/ to load.')
       const granted = yield* caller.invoke(trustGrant, { confirm: true }).pipe(Effect.mapError(cliErrors.renderError))
-      yield* render(granted, out.line(`${summary(granted)}\ttrusted; its .maocode/ loads from the next command`))
+      yield* render(granted, out.line(`${summary(granted)}\ttrusted; its .notrecode/ loads from the next command`))
     }),
   )
 

@@ -76,7 +76,7 @@ a local shell.
 
 ## Configuration
 
-`fleet.compute` in `~/.maocode/config.json`, read by the runtime's server profile next to the fleet coordinator
+`fleet.compute` in `~/.notrecode/config.json`, read by the runtime's server profile next to the fleet coordinator
 (`packages/runtime/src/compute-hosted.ts`; nothing is imported unless `fleet.compute.enabled`):
 
 ```json

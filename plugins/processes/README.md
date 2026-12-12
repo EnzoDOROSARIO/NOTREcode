@@ -35,7 +35,7 @@ and the supervisor backs off 1 s between attempts. The decision is the pure `dec
 
 `processesPlugin(options?)`:
 
-- `home`: where `<home>/processes` lives. Default `NOTRECODE_HOME`, else `$HOME/.maocode` (the same rule
+- `home`: where `<home>/processes` lives. Default `NOTRECODE_HOME`, else `$HOME/.notrecode` (the same rule
   `packages/runtime` uses). Tests and other installations pass it explicitly.
 - `requestTimeoutMs` (10 s), `spawnTimeoutMs` (15 s): bounds on one control request and on a freshly spawned supervisor.
 - `followPollMs` (100 ms): how often `processes.follow` asks the supervisor and the log for changes.
@@ -67,7 +67,7 @@ import { processesFollow, processesLogs, processesStart, processesStop } from '@
 import { Effect, Stream } from 'effect'
 
 const program = Effect.gen(function* () {
-  const kernel = yield* makeKernel([processesPlugin({ home: '/Users/me/.maocode' })])
+  const kernel = yield* makeKernel([processesPlugin({ home: '/Users/me/.notrecode' })])
   const server = yield* kernel.invoke(processesStart, { name: 'web', command: 'pnpm dev', env: { NODE_ENV: 'development' } })
   // server.status is 'running' and server.pid names the shell; killing it takes the whole group with it.
   const logs = yield* kernel.invoke(processesLogs, { name: 'web', tail: 50 })

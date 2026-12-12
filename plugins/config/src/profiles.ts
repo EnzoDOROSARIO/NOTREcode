@@ -75,7 +75,7 @@ interface DiffSide {
 
 const emptyLayer = (location: string): FileLayer => ({ document: {}, location, active: true })
 
-/** One reason a `maocode.profile` may not be committed in a project, as `UserProfiles.sharedProblem` reports it. */
+/** One reason a `notrecode.profile` may not be committed in a project, as `UserProfiles.sharedProblem` reports it. */
 type SharedProblem = NonNullable<ReturnType<typeof UserProfiles.sharedProblem>>
 
 /** What `profiles.import` says about a profile it may not store in the project, by the setting it names. */
@@ -96,7 +96,7 @@ const sharedRefusalMessage = (problem: SharedProblem) => {
 const importInvalid = (message: string) =>
   new ConfigImportInvalid({
     message,
-    hint: 'Pass the JSON `mao profiles export` printed (a maocode.profile document), or its whole maoprofile1. share string.',
+    hint: 'Pass the JSON `mao profiles export` printed (a notrecode.profile document), or its whole maoprofile1. share string.',
   })
 
 /**
@@ -111,7 +111,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
   const store = options.store
   const registry = options.registry
   const projectOf = (input: { readonly project?: string | null | undefined }) => (input.project === undefined ? options.project : input.project)
-  /** The project whose profiles may be read: an untrusted project's `.maocode/` never loads. */
+  /** The project whose profiles may be read: an untrusted project's `.notrecode/` never loads. */
   const loadedProject = (project: string | null) =>
     project === null ? Effect.succeed(null) : Effect.map(options.projectActive(project), active => (active ? project : null))
 
@@ -432,7 +432,9 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
           hint: 'An origin is a local alias for where the snapshot came from: lower-case letters, digits and dashes, such as `team`.',
         })
       const raw = yield* ConfigShare.unpack(sharePrefix, share).pipe(Effect.mapError(error => importInvalid(error.message)))
-      const decoded = yield* decodeProfile(raw, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)))
+      const decoded = yield* decodeProfile(raw, decodeOptions).pipe(
+        Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)),
+      )
       // A snapshot is flattened data: a share that still composes has parents this installation cannot look up.
       if (decoded.extends !== undefined || decoded.use !== undefined || decoded.imports !== undefined)
         return yield* new ProfileRefused({
@@ -563,7 +565,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     // composition of nothing at all.
     const use = input.use === undefined || input.use.length === 0 ? undefined : [...input.use]
     const withoutUse: UserProfileFile = {
-      format: 'maocode.profile',
+      format: 'notrecode.profile',
       version: 1,
       name: input.name,
       ...(input.description === undefined ? {} : { description: input.description }),
@@ -579,7 +581,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       return Object.keys(embedded).length === 0 ? withUse : ConfigDocument.setAt(withUse, ['imports'], embedded)
     }
     const document = yield* Schema.decodeUnknownEffect(UserProfileFile)(yield* toJson(composed(yield* toJson(withoutUse))), decodeOptions).pipe(
-      Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)),
+      Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)),
     )
     // The whole candidate is resolved before the file exists: its entries, the parts they narrow to and the snapshots
     // they pin all apply here, so a refused `create` writes nothing.
@@ -711,7 +713,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       input.share !== undefined
         ? yield* ConfigShare.unpack(sharePrefix, input.share).pipe(Effect.mapError(error => importInvalid(error.message)))
         : input.document
-    const decoded = yield* decodeProfile(raw, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)))
+    const decoded = yield* decodeProfile(raw, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)))
     if (input.apply === true && input.confirm !== true)
       return yield* new ConfigConfirmationRequired({
         message: 'saving an imported profile writes a file and needs confirm: true',
@@ -859,7 +861,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       })
     const stored = Option.getOrElse(yield* store.read(from), (): JsonObject => ({}))
     // The stored file decodes first: an edit never builds on a document this build cannot read.
-    yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)))
+    yield* decodeProfile(stored, decodeOptions).pipe(Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)))
     if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
     const switchAt = (id: string) => ['config', 'plugins', 'builtin', id, 'enabled']
     // Each asked-for change is one write into the stored document; an unset drops the parents it leaves empty.
@@ -876,7 +878,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     if (input.approvals === null) edited = ConfigDocument.unsetAt(edited, ['config', 'approvals'])
     if (input.approvals !== undefined && input.approvals !== null) edited = ConfigDocument.setAt(edited, ['config', 'approvals', 'mode'], input.approvals)
     const document = yield* decodeProfile(edited, decodeOptions).pipe(
-      Effect.mapError(error => importInvalid(`not a maocode.profile document: ${error.message}`)),
+      Effect.mapError(error => importInvalid(`not a notrecode.profile document: ${error.message}`)),
     )
     yield* validateConfig(document.config ?? {})
     // The edited document resolves before anything is written: a typo in the composition writes nothing.

@@ -158,15 +158,15 @@ const withFleetChannel = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effec
 const grantGate = (check: Effect.Effect<void, MaintenanceRefused | MaintenanceStoreFailure>) =>
   check.pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
 
-/** The installation home this process serves (`NOTRECODE_HOME`, else `$HOME/.maocode`): a rename has files to follow there. */
+/** The installation home this process serves (`NOTRECODE_HOME`, else `$HOME/.notrecode`): a rename has files to follow there. */
 const installationHome = Effect.gen(function* () {
   const path = yield* Path.Path
   const home = yield* Config.option(Config.String('NOTRECODE_HOME'))
   if (Option.isSome(home) && home.value.trim() !== '') return Option.some(path.resolve(home.value))
-  return Option.map(yield* Config.option(Config.String('HOME')), found => path.join(found, '.maocode'))
+  return Option.map(yield* Config.option(Config.String('HOME')), found => path.join(found, '.notrecode'))
 })
 
-/** The project whose `.maocode` config may name an account (`NOTRECODE_PROJECT`, else the turn's `MAO_PROJECT`). */
+/** The project whose `.notrecode` config may name an account (`NOTRECODE_PROJECT`, else the turn's `MAO_PROJECT`). */
 const projectOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const configured = yield* Config.option(Config.String('NOTRECODE_PROJECT'))
@@ -182,7 +182,7 @@ const defaultProfilesRoot = Effect.gen(function* () {
   const home = yield* installationHome
   if (Option.isSome(home)) return path.join(home.value, 'ai-accounts', 'profiles')
   const user = yield* Config.String('HOME')
-  return path.join(user, '.maocode', 'ai-accounts', 'profiles')
+  return path.join(user, '.notrecode', 'ai-accounts', 'profiles')
 })
 
 /**

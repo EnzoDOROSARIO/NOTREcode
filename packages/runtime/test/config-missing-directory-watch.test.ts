@@ -7,7 +7,7 @@ import { platform, scratch } from './harness.ts'
  * A store whose directory is not there yet follows that directory's parent, and the parent reports one thing only: an
  * entry with the directory's own name appeared. The document inside it is a file the parent never reports, because
  * watching a directory is not recursive — so unless the store re-arms at the directory itself, the first
- * `.maocode/config.json` a person or another process writes is never applied: a fresh installation's first
+ * `.notrecode/config.json` a person or another process writes is never applied: a fresh installation's first
  * configuration waited for a restart.
  */
 
@@ -37,14 +37,14 @@ const settle = (events: Queue.Queue<ConfigTarget>): Effect.Effect<void> =>
 describe('a config store whose watched directory is not there yet', () => {
   // Live clock: the watchers are real file-system ones, and the watchdog is a real deadline, not a test-clock one.
   it.live(
-    're-arms at the project .maocode directory and reports the config file that appeared with it, then its next edit',
+    're-arms at the project .notrecode directory and reports the config file that appeared with it, then its next edit',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.maocode')
+          const maocode = path.join(dirs.project, '.notrecode')
           const configFile = path.join(maocode, 'config.json')
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
           const events = yield* Queue.unbounded<ConfigTarget>()
@@ -52,8 +52,8 @@ describe('a config store whose watched directory is not there yet', () => {
           // The parent is what exists, so it is the watcher that arms; the store buffers outside edits from here.
           yield* store.armed
 
-          // A project that never had `.maocode` is the normal case: an unrelated file and directory in the same parent
-          // are not a configuration change, and the parent event for them names neither `.maocode` nor `config.json`.
+          // A project that never had `.notrecode` is the normal case: an unrelated file and directory in the same parent
+          // are not a configuration change, and the parent event for them names neither `.notrecode` nor `config.json`.
           yield* fs.writeFileString(path.join(dirs.project, 'README.md'), '# project\n')
           yield* fs.makeDirectory(path.join(dirs.project, 'notes'))
           assert.isTrue(yield* nothingArrived(events), 'a sibling file and directory published no config change')
@@ -61,12 +61,12 @@ describe('a config store whose watched directory is not there yet', () => {
           // The first configuration of this project, written from outside in one go: the directory and its document.
           yield* fs.makeDirectory(maocode, { recursive: true })
           yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
-          assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the first .maocode/config.json'), {
+          assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the first .notrecode/config.json'), {
             scope: 'project',
             project: dirs.project,
           })
 
-          // A second save: only a watcher on `.maocode` itself sees an edit of a file inside it.
+          // A second save: only a watcher on `.notrecode` itself sees an edit of a file inside it.
           yield* settle(events)
           yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'plan' } }))
           assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the second edit'), {
@@ -107,8 +107,8 @@ describe('a config store whose watched directory is not there yet', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.maocode')
-          // This project already has its `.maocode`, so the store watches it directly: no parent phase at all.
+          const maocode = path.join(dirs.project, '.notrecode')
+          // This project already has its `.notrecode`, so the store watches it directly: no parent phase at all.
           yield* dirs.writeJson(dirs.projectFile, { approvals: { mode: 'auto-edit' } })
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
           const events = yield* Queue.unbounded<ConfigTarget>()
@@ -122,7 +122,7 @@ describe('a config store whose watched directory is not there yet', () => {
           assert.isTrue(yield* nothingArrived(events), 'a file next to config.json published no config change')
 
           yield* fs.writeFileString(dirs.projectFile, JSON.stringify({ approvals: { mode: 'plan' } }))
-          assert.deepStrictEqual(yield* nextTarget(events, 'the project target for an edit of an existing .maocode'), {
+          assert.deepStrictEqual(yield* nextTarget(events, 'the project target for an edit of an existing .notrecode'), {
             scope: 'project',
             project: dirs.project,
           })
@@ -139,7 +139,7 @@ describe('a config store whose watched directory is not there yet', () => {
           const dirs = yield* scratch
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const maocode = path.join(dirs.project, '.maocode')
+          const maocode = path.join(dirs.project, '.notrecode')
           const configFile = path.join(maocode, 'config.json')
           const store = yield* ConfigStores.file({ home: dirs.home, watchProject: dirs.project })
           const events = yield* Queue.unbounded<ConfigTarget>()
@@ -151,7 +151,7 @@ describe('a config store whose watched directory is not there yet', () => {
               yield* store.armed
               yield* fs.makeDirectory(maocode, { recursive: true })
               yield* fs.writeFileString(configFile, JSON.stringify({ approvals: { mode: 'auto-edit' } }))
-              assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the file that created .maocode'), {
+              assert.deepStrictEqual(yield* nextTarget(events, 'the project target for the file that created .notrecode'), {
                 scope: 'project',
                 project: dirs.project,
               })

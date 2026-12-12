@@ -1,7 +1,17 @@
 // oxlint-disable-next-line no-restricted-imports -- `module.enableCompileCache` has no Effect equivalent: it is the runtime's own V8 compile cache, and no Effect service compiles a module.
 import { enableCompileCache as enableNodeCompileCache } from 'node:module'
 // oxlint-disable-next-line no-restricted-imports -- the cache's own directory, listed and pruned at boot: no Effect service runs before the first chunk of a CLI start.
-import { readdirSync, rmSync } from 'node:fs'
+import { lstatSync, readdirSync, rmSync } from 'node:fs'
+
+/** Probe before enabling the cache: creating the default home would hide a pending migration. Never follow a link. */
+export const bootEntry = (path: string) => {
+  const entry = lstatSync(path, { throwIfNoEntry: false })
+  if (entry === undefined) return 'missing'
+  if (entry.isDirectory()) return 'directory'
+  if (entry.isFile()) return 'file'
+  if (entry.isSymbolicLink()) return 'link'
+  return 'special'
+}
 
 /** A source checkout's key: no build id, and a bundle's run must never delete it. */
 const sourceKey = 'source'

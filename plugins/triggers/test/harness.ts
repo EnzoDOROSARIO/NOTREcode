@@ -75,7 +75,7 @@ export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-triggers-' })
-  return { dir, db: path.join(dir, 'maocode.sqlite'), file: (name: string) => path.join(dir, name) }
+  return { dir, db: path.join(dir, 'notrecode.sqlite'), file: (name: string) => path.join(dir, name) }
 })
 
 /** One process lifetime on `db`: threads, runs, the MCP event hub, triggers and the fixtures. */

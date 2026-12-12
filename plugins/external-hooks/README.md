@@ -39,7 +39,7 @@ Others (`PermissionRequest`, `Notification`, `SubagentStop`, `PreCompact`) and `
 | -------------------------------------------------------------------- | --------------------------------- | ------------------------------------ |
 | `<home>/hooks.json`                                                  | `sources` has `maocode` (default) | at once: the installation's own file |
 | `<home>/hooks/*.json`, `plugins.builtin.external-hooks.config.hooks` | `maocode`; the setting always     | after `mao hooks approve <id>`       |
-| `<project>/.maocode/hooks.json`                                      | `maocode`, project trusted        | after approval                       |
+| `<project>/.notrecode/hooks.json`                                    | `maocode`, project trusted        | after approval                       |
 | `<project>/.claude/settings.json`, `.claude/settings.local.json`     | `claude`, project trusted         | after approval                       |
 | `<project>/.codex/hooks.json`                                        | `codex`, project trusted          | after approval                       |
 

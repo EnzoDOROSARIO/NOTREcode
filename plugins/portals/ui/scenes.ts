@@ -80,7 +80,7 @@ const running = (name: string, thread: string | null, ports: Record<string, numb
   restarts: 0,
   startedAt: now - hour,
   updatedAt: now - hour,
-  log: `/home/pat/.maocode/processes/${name}.log`,
+  log: `/home/pat/.notrecode/processes/${name}.log`,
   note: null,
   terminal: false,
 })

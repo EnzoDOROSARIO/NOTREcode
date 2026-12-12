@@ -734,7 +734,7 @@ export const makeManager = (options: ManagerOptions) =>
           return yield* Store.failed('this runtime has no project', 'Run the command from the project directory, or use the installation scope.')
         if (!(yield* control.projectTrusted))
           return yield* Store.failed(
-            'this project is not trusted, so its .maocode/config.json is not read',
+            'this project is not trusted, so its .notrecode/config.json is not read',
             'Trust it first: mao trust (or the trust.grant operation).',
           )
         return control.files.project

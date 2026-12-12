@@ -2,7 +2,7 @@ import type { Schema } from 'effect'
 import type { UserProfileFile } from './config.ts'
 
 /**
- * What one shared profile may not carry. A profile committed at `<project>/.maocode/profiles/<name>.json` is shared
+ * What one shared profile may not carry. A profile committed at `<project>/.notrecode/profiles/<name>.json` is shared
  * with every collaborator, so it holds plugins and general settings: never a person's accounts, the alias of one of
  * their secrets, a model choice, or the path of a file that exists on one machine. The home profile of the same name
  * layers those over it.

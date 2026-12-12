@@ -51,7 +51,7 @@ const migrations: ReadonlyArray<Migration> = [
 const storageFailure = (cause: { readonly message: string }) =>
   new ParticipantsStorageFailure({
     message: `participant profiles could not be read or written: ${cause.message}`,
-    hint: 'Check that the SQLite file at dataDir/maocode.sqlite is writable and not locked by another process, then retry.',
+    hint: 'Check that the SQLite file at dataDir/notrecode.sqlite is writable and not locked by another process, then retry.',
   })
 
 const ProfileRow = Schema.Struct({

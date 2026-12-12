@@ -195,7 +195,7 @@ export interface DevOptions {
   readonly serverPort: number
   /** The installation home: its config, SQLite file and plugin directory. */
   readonly home: string
-  /** The project `.maocode/` is read from; omitted means no project. */
+  /** The project `.notrecode/` is read from; omitted means no project. */
   readonly project: string | undefined
   /** Overrides the generated token; the page gets either one through its meta tags. */
   readonly token: string | undefined

@@ -10,8 +10,8 @@ dry=${2:-}
 # EVAL_HOME keeps the home (and its evals.results store) after the run; otherwise a temporary one is removed.
 if [ -n "${EVAL_HOME:-}" ]; then home=$EVAL_HOME; mkdir -p "$home"; else home=$(mktemp -d "${TMPDIR:-/tmp}/mao-dl-evals.XXXXXX"); trap 'rm -rf "$home"' EXIT; fi
 mao() { NOTRECODE_HOME="$home" node "$repo/apps/cli/src/main.ts" "$@"; }
-# The tasks live in the repository's .maocode/evals; a home's evals directory loads them without trusting the project.
-ln -sfn "$repo/.maocode/evals" "$home/evals"
+# The tasks live in the repository's .notrecode/evals; a home's evals directory loads them without trusting the project.
+ln -sfn "$repo/.notrecode/evals" "$home/evals"
 # Run from the home, not the repository: a project cwd would be fingerprinted for trust on every command.
 cd "$home"
 mao plugins enable evals --json >/dev/null

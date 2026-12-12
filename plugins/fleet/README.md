@@ -29,7 +29,7 @@ floor, delta workspace sync, and rescheduling after `kill -9`).
 `workspace` is not passed, so a per-thread JJ workspace (or any workspace plugin) is what gets snapshotted and run in.
 `fleet.run` and `fleet.exec` are the exception: a command with no `workspace` sends **no snapshot** and runs in an empty
 run directory on the worker, because the coordinator's cwd can be the installation home itself (the 2026-11-26 Linux
-trial shipped `data/maocode.sqlite` that way). Pass `workspace` to send a project explicitly.
+trial shipped `data/notrecode.sqlite` that way). Pass `workspace` to send a project explicitly.
 Path-taking mutations say they run only when the user asked, as the kernel contract requires.
 
 ## Exports (`src/index.ts`)
@@ -97,7 +97,7 @@ It is a runtime built-in (`hostedFleetPlugin`), appears in `runtime.info.plugins
    join line with `--id worker-b` on it.
 2. On the other machine: `mao worker join <url> --token <token> --id worker-b --slots 2`; it opens no port and needs no
    kernel or database. Its cache, its materialized snapshots and its pid file live in one directory,
-   `<maocode home>/workers/<id>` (`NOTRECODE_HOME`, else `$HOME/.maocode`; `$TMPDIR/maocode-worker-<id>` only when neither is
+   `<maocode home>/workers/<id>` (`NOTRECODE_HOME`, else `$HOME/.notrecode`; `$TMPDIR/maocode-worker-<id>` only when neither is
    set), which `--home` overrides. Status lines (`joined`, `lease …`, `command …`) go to stderr.
 3. `mao fleet workers` lists who is connected; `mao tests run <files…> [--remote] [--workspace <dir>]` plans and runs them
    (`--remote` forces workers instead of letting the planner choose), printing the placement and results as JSON.
@@ -236,7 +236,7 @@ exist any more. It is `localOnly` for the same reason: no other installation can
 - `test/rejoin-persisted.test.ts` — a coordinator closed and replaced on its port with the same rejoin file (what `mao serve`
   restarting looks like to a worker): the daemon rejoins it and prints `lost the coordinator` then `rejoined`, the file
   never holds a token in clear, the spent one leaves it, and only its owner can read it (mode 0600).
-- `test/worker-cache-clear.test.ts` — the worker home default (`NOTRECODE_HOME`, then `$HOME/.maocode`, then `$TMPDIR`), the
+- `test/worker-cache-clear.test.ts` — the worker home default (`NOTRECODE_HOME`, then `$HOME/.notrecode`, then `$TMPDIR`), the
   pid a joined daemon records in the home it serves and removes when it ends, `mao worker cache clear` refusing that live
   home, its `--confirm` refusal touching nothing, and a confirmed run removing `blobs/` and `runs/` and reporting the bytes.
 - `test/snapshot.test.ts` — snapshots skip `node_modules`, VCS internals, SQLite databases, `.env*` and key/credential
@@ -277,7 +277,7 @@ them once.
 | Enrollment tokens, request ids           | `SecureRandom`                                               | `NodeCrypto.layerSecureRandom`                                                                                  |
 
 Gaps, as in the spike: Effect exposes no CPU count (the worker reports `navigator.hardwareConcurrency`) and no OS temporary
-directory (`homeFor`: `<maocode home>/workers/<id>` from `NOTRECODE_HOME`, else `$HOME/.maocode`; `$TMPDIR` falling back to
+directory (`homeFor`: `<maocode home>/workers/<id>` from `NOTRECODE_HOME`, else `$HOME/.notrecode`; `$TMPDIR` falling back to
 `/tmp` only when neither is set). The worker reports `process.platform` for its advertised platform.
 
 ## Measured

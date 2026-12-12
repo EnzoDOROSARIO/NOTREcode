@@ -10,7 +10,7 @@ const viewports: ReadonlyArray<Viewport> = [
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)
 
-const profile = (name: string, config: Schema.Json) => JSON.stringify({ format: 'maocode.profile', version: 1, name, config })
+const profile = (name: string, config: Schema.Json) => JSON.stringify({ format: 'notrecode.profile', version: 1, name, config })
 
 /** Settings › Profiles › Compare (portability R4): what switching to a profile changes, plugins and settings apart. */
 describe('Settings > Profiles > Compare', () => {

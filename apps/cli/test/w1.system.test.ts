@@ -87,8 +87,8 @@ describe('W1 commands against real processes', () => {
         yield* dirs.write('.gitignore', '.env\nlocal-settings.json\n')
         yield* dirs.write('.env', 'SECRET_NAME=value\n')
         yield* dirs.write('local-settings.json', '{"offline":true}\n')
-        yield* (yield* FileSystem.FileSystem).makeDirectory(`${dirs.project}/.maocode`)
-        yield* dirs.write('.maocode/workspace.json', JSON.stringify({ setup: ['true'], copy: ['.env', 'local-settings.json'], ports: { app: 3000 } }))
+        yield* (yield* FileSystem.FileSystem).makeDirectory(`${dirs.project}/.notrecode`)
+        yield* dirs.write('.notrecode/workspace.json', JSON.stringify({ setup: ['true'], copy: ['.env', 'local-settings.json'], ports: { app: 3000 } }))
         // An untrusted project's recipe withholds its setup and env (08b04a62b): trust it, as its owner would.
         const trusted = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['trust', '--yes'] })
         assert.isTrue(trusted.success, trusted.output)

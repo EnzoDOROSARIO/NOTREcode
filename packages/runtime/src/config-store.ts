@@ -68,7 +68,7 @@ const keyOf = (target: ConfigTarget) => {
  * The directory one watcher watches for `directory`, or `none` when there is nothing to watch yet. A directory that does
  * not exist is picked up through its parent (a fresh installation's home appears later); a directory whose parent does
  * not exist either has nothing to watch, and watching a path that is not there only produces a warning: a project
- * without `.maocode` is the normal case, and `.maocode/profiles` sits under a parent nobody created.
+ * without `.notrecode` is the normal case, and `.notrecode/profiles` sits under a parent nobody created.
  */
 export const watchTargetOf = (options: {
   readonly directory: string
@@ -91,13 +91,13 @@ export interface FileConfigStoreOptions {
   readonly home: string
   /** Where thread documents live (`<dataDir>/config/threads`). Default `<home>/data`. */
   readonly dataDir?: string
-  /** The project whose `.maocode/config.json` is watched for outside edits; `null` or omitted watches the installation only. */
+  /** The project whose `.notrecode/config.json` is watched for outside edits; `null` or omitted watches the installation only. */
   readonly watchProject?: string | null
 }
 
 /**
- * The default store: installation `<home>/config.json`, project `<project>/.maocode/config.json`, thread
- * `<dataDir>/config/threads/<thread>.json`, profiles under `<home>/profiles` and `<project>/.maocode/profiles`. Writes go
+ * The default store: installation `<home>/config.json`, project `<project>/.notrecode/config.json`, thread
+ * `<dataDir>/config/threads/<thread>.json`, profiles under `<home>/profiles` and `<project>/.notrecode/profiles`. Writes go
  * through a temporary file and a rename, so a reader never sees half a document; `changes` watches the installation and
  * project directories and both profile directories for edits made with any editor.
  */
@@ -108,13 +108,13 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
     // audit-justified unbounded-queue: one notification per config write, at human speed; a dropped one would leave a scope unreloaded
     const written = yield* PubSub.unbounded<ConfigTarget>()
     const dataDir = options.dataDir ?? path.join(options.home, 'data')
-    const profileDirectory = (project: string | null) => (project === null ? path.join(options.home, 'profiles') : path.join(project, '.maocode', 'profiles'))
+    const profileDirectory = (project: string | null) => (project === null ? path.join(options.home, 'profiles') : path.join(project, '.notrecode', 'profiles'))
     const location = (target: ConfigTarget) => {
       switch (target.scope) {
         case 'installation':
           return path.join(options.home, 'config.json')
         case 'project':
-          return path.join(target.project, '.maocode', 'config.json')
+          return path.join(target.project, '.notrecode', 'config.json')
         case 'thread':
           return path.join(dataDir, 'config', 'threads', `${target.thread.replace(/[^A-Za-z0-9_-]/g, '_')}.json`)
         case 'profile':
@@ -134,7 +134,7 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
      * fresh installation has no home until the first write creates it, and a file inside a directory is not an event in
      * its parent, so a directory only ever "appearing" would leave that first edit waiting for a restart.
      *
-     * The parent has to exist too: a project without a `.maocode` is the normal case, and its `.maocode/profiles`
+     * The parent has to exist too: a project without a `.notrecode` is the normal case, and its `.notrecode/profiles`
      * directory has a parent that is not there yet, so watching it failed and warned about a directory the user now has
      * to wonder about. A directory with nothing to watch stays unwatched and quiet.
      */
@@ -211,8 +211,8 @@ const makeFileConfigStore = (options: FileConfigStoreOptions) =>
         : [
             watchConfig(options.home, { scope: 'installation' }),
             watchProfiles(path.join(options.home, 'profiles'), null),
-            watchConfig(path.join(options.watchProject, '.maocode'), { scope: 'project', project: options.watchProject }),
-            watchProfiles(path.join(options.watchProject, '.maocode', 'profiles'), options.watchProject),
+            watchConfig(path.join(options.watchProject, '.notrecode'), { scope: 'project', project: options.watchProject }),
+            watchProfiles(path.join(options.watchProject, '.notrecode', 'profiles'), options.watchProject),
           ]
     const watched = yield* Effect.all(watches)
     const store: ConfigStoreShape = {

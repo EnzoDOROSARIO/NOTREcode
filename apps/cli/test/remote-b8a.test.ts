@@ -42,15 +42,15 @@ interface Seeded {
 }
 
 /**
- * The state every case reads: an untrusted project with its own `.maocode/` config, one review waiting for a decision,
+ * The state every case reads: an untrusted project with its own `.notrecode/` config, one review waiting for a decision,
  * a thread to wake, and one unread inbox row. Every `mao` call is its own process, so the scripted model is passed per call.
  */
 const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.makeDirectory(path.join(dirs.project, '.maocode'), { recursive: true })
-    yield* fs.writeFileString(path.join(dirs.project, '.maocode', 'config.json'), '{}')
+    yield* fs.makeDirectory(path.join(dirs.project, '.notrecode'), { recursive: true })
+    yield* fs.writeFileString(path.join(dirs.project, '.notrecode', 'config.json'), '{}')
     // The inbox is per participant, and a `--remote-url` call runs as the server token's participant (`me`, see
     // `parity.ts`): this home is the same person, so both sides read the same rows.
     yield* fs.writeFileString(

@@ -48,7 +48,7 @@ default when a `workflows.run` call names none). It was not committed: the pendi
 
 ## Eval set
 
-Six tasks with deterministic checkers (`.maocode/evals/dl-*.eval.json`; each fixture fails its scorers and the scripted
+Six tasks with deterministic checkers (`.notrecode/evals/dl-*.eval.json`; each fixture fails its scorers and the scripted
 solution passes them, `plugins/evals/test/project-tasks.test.ts`):
 
 | Task                   | Shape                                  |

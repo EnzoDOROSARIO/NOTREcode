@@ -5,7 +5,7 @@ import { makeProjectTrust } from '../../src/trust.ts'
 
 /**
  * Boots the project trust store alone and prints its report, for a test that runs it under a heap cap. argv: <home>
- * <project>. A hostile `.maocode/` (a 300 MB file, a symlink to /usr/bin) is a cloned repository's to write, so the walk
+ * <project>. A hostile `.notrecode/` (a 300 MB file, a symlink to /usr/bin) is a cloned repository's to write, so the walk
  * has to stay bounded; an unbounded read dies here as a heap out-of-memory exit instead of a report.
  */
 const [home, project] = process.argv.slice(2)

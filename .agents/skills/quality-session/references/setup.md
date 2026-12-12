@@ -4,7 +4,7 @@ Nothing here may read or write the real installation. Verify that at the start a
 
 ```sh
 # live state, before and after
-ls -la ~/.maocode | head -3; pgrep -af 'mao.mjs serve' | head
+ls -la ~/.notrecode | head -3; pgrep -af 'mao.mjs serve' | head
 ```
 
 ## Every session
@@ -60,5 +60,5 @@ security delete-generic-password -s <the scratch home's service>   # `mao doctor
 git -C ~/dev/maocode worktree remove --force ~/qa-wt # Linux side
 ```
 
-Then confirm the live installation again: `mao status` on `~/.maocode` unchanged, `pgrep -af 'mao.mjs serve'` still only
+Then confirm the live installation again: `mao status` on `~/.notrecode` unchanged, `pgrep -af 'mao.mjs serve'` still only
 the 7340 one. A cleanup that guessed is worse than a scratch dir left behind.

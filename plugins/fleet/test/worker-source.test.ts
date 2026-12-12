@@ -8,7 +8,7 @@ import { fleetWorkers, type WorkerSummary } from '../src/contracts.ts'
 import { fleetWorkerSource } from '../src/worker-source.ts'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /** One worker as `fleet.workers` answers it; a test varies only what the source reads (its id, labels, draining). */
 const worker = (id: string, overrides: Partial<WorkerSummary> = {}): WorkerSummary => ({

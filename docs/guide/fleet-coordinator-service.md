@@ -208,7 +208,7 @@ rule, and a `launchctl kickstart -k` on a drained agent fights the person who dr
   the integration queue, the agent accounts). A profile nothing declares fails the boot, which is why the generator
   refuses an unknown `--profile` instead of writing it.
 - `--project` is the directory the server treats as its project. Pass it in the unit: the default is the installation
-  home, and a home directory is a poor project (it reads every `~/.maocode` below it).
+  home, and a home directory is a poor project (it reads every `~/.notrecode` below it).
 - `--host` is the address the coordinator binds. `127.0.0.1` keeps it on the machine; a tailnet address is what a worker
   on another host dials. A bind that is neither loopback nor a tailnet refuses to mint the owner token, and then nothing
   else can reach it either.

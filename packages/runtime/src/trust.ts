@@ -5,7 +5,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { isInstallationHome, PluginSourceName } from './config.ts'
 
 /**
- * Project trust (plan 08 floor 4, plan 11 G9): a repository's `.maocode/` — its config, its plugin directory and the
+ * Project trust (plan 08 floor 4, plan 11 G9): a repository's `.notrecode/` — its config, its plugin directory and the
  * plugin directories the config declares — may only load after a human trusts that directory. A project whose `.claude/` or
  * `.codex/` declares hooks needs trust too (each hook still needs its own approval). A grant is pinned to a
  * fingerprint of those files, so a trusted project that changes asks again.
@@ -28,11 +28,11 @@ export type TrustConfigFile = typeof TrustConfigFile.Type
 export const TrustLoadDirectory = Schema.Struct({ name: Schema.String, directory: Schema.String, exists: Schema.Boolean })
 export type TrustLoadDirectory = typeof TrustLoadDirectory.Type
 
-/** What a trusted project would load. Paths are absolute; `.maocode` files are relative to it. */
+/** What a trusted project would load. Paths are absolute; `.notrecode` files are relative to it. */
 export const TrustLoads = Schema.Struct({
   config: Schema.NullOr(TrustConfigFile),
   files: Schema.Array(Schema.String),
-  /** `.maocode/` files above the per-file cap: fingerprinted by size, mtime and their first and last 64 KiB. */
+  /** `.notrecode/` files above the per-file cap: fingerprinted by size, mtime and their first and last 64 KiB. */
   large: Schema.Array(Schema.String),
   plugins: Schema.Array(Schema.String),
   directories: Schema.Array(TrustLoadDirectory),
@@ -116,7 +116,7 @@ export const trustStatus = defineOperation({
   id: 'trust.status',
   kind: 'query',
   description:
-    'Reports whether a project directory is trusted, untrusted or changed since it was trusted, and what would load from its .maocode/ (config keys, plugin files, plugin directories). Read-only.',
+    'Reports whether a project directory is trusted, untrusted or changed since it was trusted, and what would load from its .notrecode/ (config keys, plugin files, plugin directories). Read-only.',
   input: TrustStatusInput,
   output: TrustReport,
   error: TrustError,
@@ -126,7 +126,7 @@ export const trustGrant = defineOperation({
   id: 'trust.grant',
   kind: 'mutation',
   description:
-    'Trusts a project directory so its .maocode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
+    'Trusts a project directory so its .notrecode/ config, plugins and hooks load, pinned to a content fingerprint. Runs only when the user asked: needs an explicit `confirm: true` and only a human participant may grant. Takes effect in this runtime without a restart: its plugins, profiles and config keys are re-applied on the new generation.',
   input: TrustGrantInput,
   output: TrustReport,
   error: TrustError,
@@ -136,7 +136,7 @@ export const trustRevoke = defineOperation({
   id: 'trust.revoke',
   kind: 'mutation',
   description:
-    'Forgets a project directory’s trust grant, so its .maocode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or NOTRECODE_TRUST_ALL keeps applying.',
+    'Forgets a project directory’s trust grant, so its .notrecode/ no longer loads; the running runtime drops its project plugins. Runs only when the user asked: needs an explicit `confirm: true`; `trust.grant` reverses it. Trust granted by `trust.default: "trusted"` or NOTRECODE_TRUST_ALL keeps applying.',
   input: TrustRevokeInput,
   output: TrustReport,
   error: TrustError,
@@ -210,7 +210,7 @@ const singleFlight = <A, E>(run: (key: string) => Effect.Effect<A, E>) => {
 }
 
 /**
- * Fingerprinting bounds. A project's `.maocode/` is a cloned repository's to write, so trust may not read it all: a
+ * Fingerprinting bounds. A project's `.notrecode/` is a cloned repository's to write, so trust may not read it all: a
  * project in `$HOME` read the installation home and a 300 MB binary exhausted the heap (2026-11-26).
  */
 const maxFingerprintFiles = 512
@@ -269,7 +269,7 @@ const writeStore = (options: {
 
 /**
  * The trust store of one installation. Keyed by canonical project path; each grant pins a fingerprint of the project
- * config, the `.maocode/` files (hooks and plugins included) and the plugin files of the directories the config declares.
+ * config, the `.notrecode/` files (hooks and plugins included) and the plugin files of the directories the config declares.
  */
 export const makeProjectTrust = Effect.fn('project trust store')(function* (options: {
   readonly home: string
@@ -296,7 +296,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
 
   /**
    * A file's hash, reused while its change stamp holds (bench/recompute/trust-status.ts: every `config.get` hashed all of
-   * `.maocode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
+   * `.notrecode/`). A stamp within the racy window of the moment it was hashed is never reused: a second write in the same
    * timestamp tick would leave it unchanged. A host without stamps hashes every time.
    */
   const hashFile = (absolute: string, stamp: Option.Option<FileChangeStamp>, hashed: Hashed) =>
@@ -339,7 +339,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     })
 
   /**
-   * Walks `.maocode/` without following a link, refusing past the file cap instead of growing without bound. With change
+   * Walks `.notrecode/` without following a link, refusing past the file cap instead of growing without bound. With change
    * stamps the entries of a directory are read eight at a time (the walk was two sequential lstats per file, most of a
    * `config.get`); without, one at a time as before. The entries are sorted by key either way, and a count past the cap
    * is checked as it is taken, so the refusal names the same count.
@@ -369,7 +369,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
                 if (seen > maxFingerprintFiles)
                   return yield* new TrustError({
                     reason: `${options.root} holds ${seen} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
-                    hint: `Remove generated files and caches from the project's .maocode/, or move them outside it, then trust the project again.`,
+                    hint: `Remove generated files and caches from the project's .notrecode/, or move them outside it, then trust the project again.`,
                   })
                 const entry = yield* classify({ absolute, key, stat })
                 if (Option.isSome(entry)) entries.push(entry.value)
@@ -427,12 +427,12 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
     })
 
   /**
-   * What a project would load, and the content hash that names it. The `.maocode/` walk includes hooks and plugin
-   * files; plugin files in directories the config declares outside `.maocode/` are hashed too.
+   * What a project would load, and the content hash that names it. The `.notrecode/` walk includes hooks and plugin
+   * files; plugin files in directories the config declares outside `.notrecode/` are hashed too.
    */
   const inspect = (project: string) =>
     Effect.gen(function* () {
-      const maocode = path.join(project, '.maocode')
+      const maocode = path.join(project, '.notrecode')
       const configPath = path.join(maocode, 'config.json')
       const ownMaocode = !(yield* isInstallationHome({ home: options.home, project }).pipe(
         Effect.provideService(FileSystem.FileSystem, fs),
@@ -496,7 +496,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       if (totalFiles > maxFingerprintFiles)
         return yield* new TrustError({
           reason: `${maocode} and the plugin directories its config declares hold ${totalFiles} files, above the ${maxFingerprintFiles}-file limit the trust fingerprint reads`,
-          hint: `Remove generated files and caches from the project's .maocode/ and from those plugin directories, or move them outside the project, then trust it again.`,
+          hint: `Remove generated files and caches from the project's .notrecode/ and from those plugin directories, or move them outside the project, then trust it again.`,
         })
       const hashed: Hashed = { previous: hashes.get(project) ?? new Map(), next: new Map() }
       const externalParts = yield* Effect.forEach(externalEntries, entry => fingerprintOf(entry, hashed), { concurrency: fingerprintConcurrency })
@@ -566,14 +566,14 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         .pipe(
           Effect.catchCause(cause =>
             Effect.logWarning(
-              `project trust changed but the runtime could not apply it (${Cause.pretty(cause)}). Restart the runtime to load or drop .maocode/ sources.`,
+              `project trust changed but the runtime could not apply it (${Cause.pretty(cause)}). Restart the runtime to load or drop .notrecode/ sources.`,
             ),
           ),
         )
     })
 
   // Opening the web page asks `config.get` and `profiles.list` about two dozen times at once, each walking and hashing
-  // `.maocode/` again (bench/recompute/trust-status.ts).
+  // `.notrecode/` again (bench/recompute/trust-status.ts).
   const inspectShared = singleFlight(inspect)
 
   const statusOf = (project: string) =>
@@ -587,9 +587,9 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
       const { status, source } = trustOf({ trustAll, policy: current, empty, stored, fingerprint: inspected.fingerprint })
       const hint =
         status === 'untrusted'
-          ? 'Run `mao trust` to load .maocode/ from this project.'
+          ? 'Run `mao trust` to load .notrecode/ from this project.'
           : status === 'changed'
-            ? 'This project’s .maocode/ changed since you trusted it. Run `mao trust` to review it and trust it again.'
+            ? 'This project’s .notrecode/ changed since you trusted it. Run `mao trust` to review it and trust it again.'
             : null
       return {
         project,
@@ -623,7 +623,7 @@ export const makeProjectTrust = Effect.fn('project trust store')(function* (opti
         if (input.confirm !== true)
           return yield* new TrustError({
             reason: 'trust.grant needs an explicit confirm: true',
-            hint: 'Read what would load with `mao trust status`, then run `mao trust` (or pass confirm: true) to load .maocode/ from this project.',
+            hint: 'Read what would load with `mao trust status`, then run `mao trust` (or pass confirm: true) to load .notrecode/ from this project.',
           })
         const project = yield* canonical(input.project)
         const before = yield* statusOf(project)

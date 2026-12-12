@@ -25,7 +25,7 @@ const preset = (options: { readonly id: string; readonly sentence: string; reado
   plugins: options.plugins,
 })
 
-/** A preset document written where a layer reads it: `<home>/presets.json`, or `<project>/.maocode/presets.json`. */
+/** A preset document written where a layer reads it: `<home>/presets.json`, or `<project>/.notrecode/presets.json`. */
 const writeDocument = (options: { readonly file: string; readonly document: unknown }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -43,10 +43,10 @@ describe('user presets', () => {
         const path = yield* Path.Path
         const fs = yield* FileSystem.FileSystem
         yield* writeDocument({
-          file: path.join(dirs.project, '.maocode', 'presets.json'),
+          file: path.join(dirs.project, '.notrecode', 'presets.json'),
           document: { presets: [preset({ id: 'quiet', sentence: 'Reviews on, web search off.', plugins: { 'agent-loop': true, 'web-tools': false } })] },
         })
-        // A project with a file under .maocode/ is not trusted until a human grants it: the test grants it once.
+        // A project with a file under .notrecode/ is not trusted until a human grants it: the test grants it once.
         yield* writeDocument({ file: path.join(dirs.home, 'config.json'), document: { trust: { default: 'trusted' } } })
         yield* session({
           home: dirs.home,

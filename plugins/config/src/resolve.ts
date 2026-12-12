@@ -14,7 +14,7 @@ export interface FileLayer {
 /** The selected user profile's settings (its `extends` chain applied), as one more file layer. */
 export interface ProfileLayer extends FileLayer {
   readonly name: string
-  /** A repository suggested it (`.maocode/config.json` `profile.default`): its approval mode may only tighten. */
+  /** A repository suggested it (`.notrecode/config.json` `profile.default`): its approval mode may only tighten. */
   readonly suggested: boolean
 }
 

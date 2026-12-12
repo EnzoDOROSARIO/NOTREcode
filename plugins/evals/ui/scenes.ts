@@ -21,7 +21,7 @@ const tasks = {
           threshold: 1,
           tokenGuess: { input: 50_000, output: 3_000 },
         },
-        source: '/repo/.maocode/evals/fix-failing-test.eval.json',
+        source: '/repo/.notrecode/evals/fix-failing-test.eval.json',
         hash: 'a'.repeat(64),
       },
       {
@@ -33,7 +33,7 @@ const tasks = {
           threshold: 0.7,
           tokenGuess: { input: 40_000, output: 3_000 },
         },
-        source: '/repo/.maocode/evals/plan-lockout.eval.json',
+        source: '/repo/.notrecode/evals/plan-lockout.eval.json',
         hash: 'b'.repeat(64),
       },
     ],

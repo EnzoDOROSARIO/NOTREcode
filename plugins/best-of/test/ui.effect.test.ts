@@ -77,7 +77,7 @@ const candidate = (index: number, over: Partial<BestOfCandidate> = {}): BestOfCa
   runId: `r-${index}`,
   agent: 'worker',
   model: index === 1 ? 'scripted/alt' : null,
-  workspace: `/repo/.maocode/workspaces/t-attempt-${index}`,
+  workspace: `/repo/.notrecode/workspaces/t-attempt-${index}`,
   base: 'abc12345e',
   createdAt: 1_767_225_600_000,
   ...over,
@@ -197,7 +197,7 @@ describe('Best-of on Effect UI', () => {
         .expect(inCandidate(2, Locator.attr('data-candidate-diffstat', '')))
         .toHaveText('no diffstat yet')
         .expect(inCandidate(2, Locator.attr('data-candidate-workspace', '')))
-        .toHaveText('/repo/.maocode/workspaces/t-attempt-2')
+        .toHaveText('/repo/.notrecode/workspaces/t-attempt-2')
     }),
   )
 
@@ -256,7 +256,7 @@ describe('Best-of on Effect UI', () => {
             batch: 'b-0001',
             keep: 0,
             title: 'Keep candidate 1 and discard the others?',
-            body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.maocode/workspaces/t-attempt-1\n3. /repo/.maocode/workspaces/t-attempt-2',
+            body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.notrecode/workspaces/t-attempt-1\n3. /repo/.notrecode/workspaces/t-attempt-2',
             confirmLabel: 'Discard the others',
           }),
         )
@@ -267,8 +267,8 @@ describe('Best-of on Effect UI', () => {
           BestOfMessage.Discarded({
             batch: 'b-0001',
             discarded: [
-              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.maocode/workspaces/t-attempt-1', removed: true, reason: null },
-              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.maocode/workspaces/t-attempt-2', removed: true, reason: null },
+              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.notrecode/workspaces/t-attempt-1', removed: true, reason: null },
+              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.notrecode/workspaces/t-attempt-2', removed: true, reason: null },
             ],
             kept: [0],
           }),
@@ -294,8 +294,8 @@ describe('Best-of on Effect UI', () => {
           BestOfMessage.Discarded({
             batch: 'b-0001',
             discarded: [
-              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.maocode/workspaces/t-attempt-1', removed: true, reason: null },
-              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.maocode/workspaces/t-attempt-2', removed: false, reason },
+              { index: 1, threadId: 't-attempt-1', workspace: '/repo/.notrecode/workspaces/t-attempt-1', removed: true, reason: null },
+              { index: 2, threadId: 't-attempt-2', workspace: '/repo/.notrecode/workspaces/t-attempt-2', removed: false, reason },
             ],
             kept: [0],
           }),
@@ -346,7 +346,7 @@ describe('Best-of on Effect UI', () => {
           batch: 'b-0001',
           keep: 0,
           title: 'Keep candidate 1 and discard the others?',
-          body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.maocode/workspaces/t-attempt-1\n3. /repo/.maocode/workspaces/t-attempt-2',
+          body: '2 workspaces go, and cannot be recovered here:\n2. /repo/.notrecode/workspaces/t-attempt-1\n3. /repo/.notrecode/workspaces/t-attempt-2',
           confirmLabel: 'Discard the others',
         }),
       )
@@ -357,7 +357,7 @@ describe('Best-of on Effect UI', () => {
           batch: 'b-0001',
           keep: 2,
           title: 'Keep candidate 3 and discard the others?',
-          body: '2 workspaces go, and cannot be recovered here:\n1. /repo/.maocode/workspaces/t-attempt-0\n2. /repo/.maocode/workspaces/t-attempt-1',
+          body: '2 workspaces go, and cannot be recovered here:\n1. /repo/.notrecode/workspaces/t-attempt-0\n2. /repo/.notrecode/workspaces/t-attempt-1',
           confirmLabel: 'Discard the others',
         }),
       )

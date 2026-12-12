@@ -232,12 +232,12 @@ describe.concurrent('fleet', () => {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
           const cwd = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-cwd-' })
-          yield* fs.writeFileString(path.join(cwd, 'maocode.sqlite'), 'installation identity seeds')
+          yield* fs.writeFileString(path.join(cwd, 'notrecode.sqlite'), 'installation identity seeds')
           yield* fs.writeFileString(path.join(cwd, '.env'), 'REMOTE_TOKEN=secret')
           yield* fs.writeFileString(path.join(cwd, 'notes.md'), 'project notes')
           const cluster = yield* startCluster({ workers: 1, workspaceRoot: cwd })
 
-          const run = yield* cluster.kernel.invoke(fleetRun, { command: 'ls -A; cat maocode.sqlite .env notes.md 2>/dev/null; echo done' })
+          const run = yield* cluster.kernel.invoke(fleetRun, { command: 'ls -A; cat notrecode.sqlite .env notes.md 2>/dev/null; echo done' })
           assert.strictEqual(run.placement.chosen, 'remote')
           assert.strictEqual(run.result.ranOn, 'worker-1')
           // The worker got an empty workspace: no database, no .env, and no project file either.
@@ -260,7 +260,7 @@ describe.concurrent('fleet', () => {
           for (const directory of ['src', 'data', '.git']) yield* fs.makeDirectory(path.join(workspace, directory), { recursive: true })
           yield* fs.writeFileString(path.join(workspace, 'notes.txt'), 'shipped\n')
           yield* fs.writeFileString(path.join(workspace, 'src', 'app.mjs'), 'export const app = 1\n')
-          yield* fs.writeFileString(path.join(workspace, 'data', 'maocode.sqlite'), 'installation identity seeds')
+          yield* fs.writeFileString(path.join(workspace, 'data', 'notrecode.sqlite'), 'installation identity seeds')
           yield* fs.writeFileString(path.join(workspace, '.env'), 'REMOTE_TOKEN=secret')
           yield* fs.writeFileString(path.join(workspace, 'id_ed25519'), '-----BEGIN OPENSSH PRIVATE KEY-----')
           yield* fs.writeFileString(path.join(workspace, '.git', 'HEAD'), 'ref: refs/heads/main\n')

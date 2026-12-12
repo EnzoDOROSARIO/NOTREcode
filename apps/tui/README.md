@@ -3,7 +3,7 @@
 The full-screen terminal UI: sidebar threads with search, a timeline with Markdown and code blocks, compact tool rows that expand, inline approval and review cards, a composer that sends or steers, an agent/model picker, a palette listing every exposed operation, a `/review` screen listing a thread's changed files with its whole change set in the diff pager, an inbox badge and a status line with the run state and budget. It is one more channel: every read and write is a kernel operation through an SDK `Connection`, so the same TUI drives the local runtime or a remote server.
 
 ```sh
-node apps/tui/src/main.ts                                    # local runtime (this project, ~/.maocode)
+node apps/tui/src/main.ts                                    # local runtime (this project, ~/.notrecode)
 NOTRECODE_TOKEN=… node apps/tui/src/main.ts --url http://host:7340   # a server started with `mao serve`
 node apps/tui/src/main.ts --help
 ```

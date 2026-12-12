@@ -906,7 +906,7 @@ describe('a quota probe that cannot start', () => {
 
 describe('the accounts an active profile declares', () => {
   /**
-   * `~/.maocode/profiles/alex.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
+   * `~/.notrecode/profiles/alex.json` declares the accounts a person expects (`{provider: 'claude', name: 'claude-work'}`).
    * They were documentation only: nothing read the block into the store, so `mao accounts list` answered "no accounts"
    * and no route ever used the ids the profile names.
    */

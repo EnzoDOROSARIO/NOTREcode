@@ -88,7 +88,7 @@ const kernel = (answers: ReadonlyArray<ReadonlyArray<AccountView>>) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-quota-source-' })
-    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'maocode.sqlite') })))
+    const services = yield* Layer.build(Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filename: path.join(root, 'notrecode.sqlite') })))
     const answersPlugin = yield* fixture(answers)
     return yield* makeKernel([triggersPlugin({ reconcileInterval: '1 day', restartDelay: '1 day' }), answersPlugin]).pipe(Effect.provideContext(services))
   })

@@ -70,7 +70,7 @@ const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-fleet-completion-' })
-  return { dir, db: path.join(dir, 'maocode.sqlite') }
+  return { dir, db: path.join(dir, 'notrecode.sqlite') }
 })
 
 /** One process lifetime on `db`: threads, runs, the event hub, the inbox, the integration queue and the triggers. */

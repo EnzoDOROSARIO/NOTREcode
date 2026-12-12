@@ -27,7 +27,7 @@
  *
  *     node apps/cli/build.ts --no-web --out-dir /tmp/rfo
  *
- * then, on a scratch home and project (nothing here touches the owner's `~/.maocode` or its daemon):
+ * then, on a scratch home and project (nothing here touches the owner's `~/.notrecode` or its daemon):
  *
  *     NOTRECODE_HOME=/tmp/rfo/home node apps/cli/bench/repl-first-operation.ts \
  *       --mao /tmp/rfo/mao.mjs --project /tmp/rfo/project --runs 5

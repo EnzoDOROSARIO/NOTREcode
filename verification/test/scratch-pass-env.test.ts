@@ -35,7 +35,7 @@ describe('scratch up --pass-env', () => {
 
   it.effect('refuses a variable the seal owns, so a pass cannot point the instance at a real home', () =>
     Effect.gen(function* () {
-      const error = yield* Effect.flip(Scratch.passedEnvironment({ names: 'NOTRECODE_HOME', env: { NOTRECODE_HOME: '/Users/me/.maocode' } }))
+      const error = yield* Effect.flip(Scratch.passedEnvironment({ names: 'NOTRECODE_HOME', env: { NOTRECODE_HOME: '/Users/me/.notrecode' } }))
       expect(error.message).toContain('NOTRECODE_HOME')
       expect(error.hint).toContain('--pass-env')
     }),

@@ -27,7 +27,7 @@ config keeps `secret:ALIAS` and env var names.
 
 `installation.restorePreview` (query) and `installation.restore` verify every checksum before writing anything, then write
 each file through a sibling temp file and a rename; a restore never deletes files the archive does not hold. Data lands
-where the restored `config.json` puts it (`dataDir`/`sqlite`, defaults `data/maocode.sqlite`).
+where the restored `config.json` puts it (`dataDir`/`sqlite`, defaults `data/notrecode.sqlite`).
 
 `test/backup.test.ts` proves a backup restored into a fresh home boots there with the same threads and the secret
 reference (env var name), skips `node_modules`, `ai-accounts` and artifacts, and a second preview is all `unchanged`;

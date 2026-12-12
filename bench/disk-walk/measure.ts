@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * The disk walk measured on real roots, in its own process: no kernel, no SQLite, no server and no `~/.maocode`, so a
+ * The disk walk measured on real roots, in its own process: no kernel, no SQLite, no server and no `~/.notrecode`, so a
  * number here describes the walk and nothing else. Roots come from `NOTRECODE_BENCH_ROOTS` (colon-separated absolute
  * paths): a missing variable is an error, never a guessed home directory.
  *

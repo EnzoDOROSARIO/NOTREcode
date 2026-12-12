@@ -87,7 +87,7 @@ describe('local profile', () => {
             home: dirs.home,
             project: dirs.project,
             participant: { id: 'local', kind: 'human' },
-            sqlite: `${dirs.home}/data/maocode.sqlite`,
+            sqlite: `${dirs.home}/data/notrecode.sqlite`,
             approvals: 'ask',
             server: null,
           })

@@ -166,7 +166,7 @@ describe('the runtime on libSQL', () => {
           }),
         })
         assert.deepStrictEqual(onLibsql, ['written on libsql'])
-        assert.deepStrictEqual(opened, [path.join(home, 'data', 'maocode.sqlite')], 'storage.driver libsql opened the home database through libSQL')
+        assert.deepStrictEqual(opened, [path.join(home, 'data', 'notrecode.sqlite')], 'storage.driver libsql opened the home database through libSQL')
 
         yield* fs.writeFileString(installation, JSON.stringify({}))
         const onSqlite = yield* bootLocal({

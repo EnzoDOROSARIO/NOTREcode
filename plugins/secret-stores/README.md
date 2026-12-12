@@ -28,7 +28,7 @@ A value only ever reaches a store on stdin: `security add-generic-password -w` r
 carries its state and the one command that fixes it (`security unlock-keychain …`, `sudo apt install libsecret-tools`,
 `mao config set secret-stores.writeTo file`).
 
-The service name is `maocode` for `~/.maocode` and `maocode-<first 8 hex of sha256(home)>` for any other home, so a
+The service name is `maocode` for `~/.notrecode` and `maocode-<first 8 hex of sha256(home)>` for any other home, so a
 scratch home, a test (`maocode-test-<random>`, deleted after) or a second installation never reads this person's items.
 On a machine with no session bus (`DBUS_SESSION_BUS_ADDRESS` unset) or a locked keyring, the store reports why and
 `secrets.set` falls back to the file store, naming that file in its output.

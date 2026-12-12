@@ -12,8 +12,8 @@ import type { DiffEntry, EffectiveSetting } from '../src/contracts.ts'
  * `config.diff` fixture on purpose — its read never settles, which is what the loading state shows.
  */
 
-const installationFile = '~/.maocode/config.json'
-const projectFile = '<project>/.maocode/config.json'
+const installationFile = '~/.notrecode/config.json'
+const projectFile = '<project>/.notrecode/config.json'
 
 /** A layer at its default (inactive), then the file that sets the value: the order `config.diff` sends, weakest first. */
 const layers = (key: { readonly value: string; readonly default: string; readonly source: 'installation' | 'project' }) => [

@@ -9,7 +9,7 @@ by path from the skill, never as a link.
 # QA report — <surface>, <host> (<session name>)
 
 Date, build under test (`main@origin` short sha + how it was built), scratch home and port, how the surface was driven,
-and one line of isolation proof: `~/.maocode` untouched, the 7340 server not contacted.
+and one line of isolation proof: `~/.notrecode` untouched, the 7340 server not contacted.
 
 ## Blockers / ## Major / ## Minor
 

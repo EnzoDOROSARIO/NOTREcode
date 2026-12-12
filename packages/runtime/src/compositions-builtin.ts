@@ -9,7 +9,7 @@ const NoConfig = Schema.Struct({})
 
 /**
  * Compositions (`operations.configure`, `compositions.*`): the installation's versioned composition, JSON/YAML files under
- * `<home>/compositions` and a trusted project's `.maocode/compositions`, agent proposals a person approves. On by default:
+ * `<home>/compositions` and a trusted project's `.notrecode/compositions`, agent proposals a person approves. On by default:
  * configuring an operation is itself an operation. It is the runtime's only `arrangers` entry (`contributionArrangers`).
  */
 export const compositionsBuiltin = (): BuiltinPlugin =>

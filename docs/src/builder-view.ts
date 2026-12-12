@@ -223,9 +223,9 @@ export const mountBuilder = (root: HTMLElement, data: BuilderData) => {
       }),
       copyBlock({
         name: 'profile',
-        title: `Profile file .maocode/profiles/${name}.json`,
+        title: `Profile file .notrecode/profiles/${name}.json`,
         text: `${JSON.stringify(profile, null, 2)}\n`,
-        help: 'Commit it in a project (.maocode/profiles/) so each collaborator picks theirs, or keep it in ~/.maocode/profiles/.',
+        help: 'Commit it in a project (.notrecode/profiles/) so each collaborator picks theirs, or keep it in ~/.notrecode/profiles/.',
       }),
       copyBlock({
         name: 'commands',

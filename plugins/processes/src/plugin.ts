@@ -13,7 +13,7 @@ const processUi = contributeUi({ plugin: 'processes', entries: [processesPanel, 
 export interface ProcessesOptions {
   /**
    * Installation home the supervisor state lives under: `<home>/processes`. Default `NOTRECODE_HOME`, else
-   * `$HOME/.maocode` (the same resolution `packages/runtime` uses).
+   * `$HOME/.notrecode` (the same resolution `packages/runtime` uses).
    */
   readonly home?: string
   /** How long one control request may take. Default 10 s. */
@@ -39,14 +39,14 @@ class ProcessesHomeMissing extends Schema.TaggedError<ProcessesHomeMissing>()('P
   hint: Schema.String,
 }) {}
 
-/** `NOTRECODE_HOME`, else `$HOME/.maocode`; the same rule `packages/runtime` resolves the config directory with. */
+/** `NOTRECODE_HOME`, else `$HOME/.notrecode`; the same rule `packages/runtime` resolves the config directory with. */
 const resolveHome = (configured: string | undefined) =>
   Effect.gen(function* () {
     if (configured !== undefined) return configured
     const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
     if (Option.isSome(explicit)) return explicit.value
     const userHome = yield* Config.option(Config.String('HOME'))
-    if (Option.isSome(userHome)) return `${userHome.value}/.maocode`
+    if (Option.isSome(userHome)) return `${userHome.value}/.notrecode`
     return yield* Effect.fail(
       new ProcessesHomeMissing({
         message: 'neither NOTRECODE_HOME nor HOME is set',

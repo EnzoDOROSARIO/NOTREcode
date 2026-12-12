@@ -22,7 +22,7 @@ export const locate = Effect.gen(function* () {
     ? path.resolve(explicit.value)
     : path.join(
         Option.getOrElse(userHome, () => '.'),
-        '.maocode',
+        '.notrecode',
       )
   const project = yield* projectPath
   return {
@@ -66,8 +66,8 @@ const installedConfigs = (where: { readonly home: string; readonly project: stri
     const profile = Option.getOrElse(yield* Config.option(Config.String('NOTRECODE_PROFILE')).pipe(Effect.orElseSucceed(() => Option.none())), () => '')
     const layers = [
       path.join(where.home, 'config.json'),
-      path.join(where.project, '.maocode', 'config.json'),
-      ...(profile === '' ? [] : [path.join(where.home, 'profiles', `${profile}.json`), path.join(where.project, '.maocode', 'profiles', `${profile}.json`)]),
+      path.join(where.project, '.notrecode', 'config.json'),
+      ...(profile === '' ? [] : [path.join(where.home, 'profiles', `${profile}.json`), path.join(where.project, '.notrecode', 'profiles', `${profile}.json`)]),
     ]
     return yield* Effect.forEach(layers, file =>
       readJson(file).pipe(

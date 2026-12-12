@@ -27,7 +27,7 @@ const seeded = Effect.gen(function* () {
   yield* dirs.writeJson(path.join(dirs.home, 'plugins.lock.json'), { version: 1, plugins: {} })
   yield* dirs.writeJson(path.join(dirs.home, 'trust.json'), { projects: {} })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'plugin.json'), '{"id":"greeter"}')
-  yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'maocode.profile', version: 1, name: 'work' })
+  yield* dirs.writeJson(path.join(dirs.home, 'profiles', 'work.json'), { format: 'notrecode.profile', version: 1, name: 'work' })
   yield* dirs.writeText(path.join(dirs.home, 'plugins', 'greeter', 'node_modules', 'dep', 'index.js'), 'export {}')
   yield* dirs.writeText(path.join(dirs.home, 'artifacts', 'blob.txt'), 'large attachment')
   yield* dirs.writeText(path.join(dirs.home, 'ai-accounts', 'profiles', 'claude', '.credentials.json'), '{"token":"never copied"}')
@@ -60,7 +60,7 @@ const archiveFrom = (
       format: 'maocode-backup',
       version: 1,
       createdAt: 1_700_000_000_000,
-      source: { home: options.sourceHome, dataDir: `${options.sourceHome}/data`, sqlite: `${options.sourceHome}/data/maocode.sqlite` },
+      source: { home: options.sourceHome, dataDir: `${options.sourceHome}/data`, sqlite: `${options.sourceHome}/data/notrecode.sqlite` },
       database: { bytes: database.length, sha256: yield* BackupArchive.hash(Stream.make(database)), migrations: [] },
       files: [{ path: 'home/config.json', bytes: config.length, sha256: yield* BackupArchive.hash(Stream.make(config)) }],
       artifacts: false,
@@ -86,7 +86,7 @@ const absoluteHome = Effect.gen(function* () {
   const path = yield* Path.Path
   const dirs = yield* scratch
   const store = path.join(dirs.home, 'store')
-  const sqlite = path.join(store, 'maocode.sqlite')
+  const sqlite = path.join(store, 'notrecode.sqlite')
   yield* dirs.writeJson(dirs.installationFile, { secrets: { openai: 'MY_OPENAI_KEY' }, dataDir: store, sqlite })
   return { dirs, store, sqlite }
 })
@@ -139,7 +139,7 @@ describe('installation backup and restore', () => {
         })
         assert.deepInclude(preview, { fresh: true, verified: true, applied: false, home: fresh })
         assert.deepStrictEqual(preview.database, {
-          target: path.join(fresh, 'data', 'maocode.sqlite'),
+          target: path.join(fresh, 'data', 'notrecode.sqlite'),
           action: 'add',
           migrations: written.database.migrations,
           atRestart: false,
@@ -290,9 +290,9 @@ describe('installation backup and restore', () => {
         // A prefix sibling shares a string prefix with the home (`/tmp/x/other` and `/tmp/x/other-sibling`) without being
         // inside it, and `..` climbs out of it; both are refused, and so is the data directory that holds the database.
         const cases = [
-          { name: 'sibling.tar.gz', config: { sqlite: `${other}-sibling/maocode.sqlite` }, refused: `${other}-sibling/maocode.sqlite` },
+          { name: 'sibling.tar.gz', config: { sqlite: `${other}-sibling/notrecode.sqlite` }, refused: `${other}-sibling/notrecode.sqlite` },
           { name: 'climbing.tar.gz', config: { dataDir: `${other}/../elsewhere` }, refused: path.join(path.dirname(other), 'elsewhere') },
-          { name: 'data.tar.gz', config: { dataDir: `${other}-sibling/data`, sqlite: 'maocode.sqlite' }, refused: `${other}-sibling` },
+          { name: 'data.tar.gz', config: { dataDir: `${other}-sibling/data`, sqlite: 'notrecode.sqlite' }, refused: `${other}-sibling` },
         ]
         const archives = yield* Effect.forEach(cases, each =>
           Effect.map(archiveFrom({ fs, path }, { name: each.name, sourceHome: path.join(dirs.home, '..', 'source'), config: each.config }), archive => ({
@@ -359,7 +359,7 @@ describe('installation backup and restore', () => {
           use: Effect.flatMap(Kernel, kernel => kernel.invoke(installationRestorePreview, { archive, home: other })),
         })
         assert.deepInclude(preview, { fresh: true, verified: true, applied: false, home: other })
-        assert.deepInclude(preview.database, { target: path.join(other, 'data', 'maocode.sqlite'), action: 'add' })
+        assert.deepInclude(preview.database, { target: path.join(other, 'data', 'notrecode.sqlite'), action: 'add' })
         assert.isFalse(yield* fs.exists(other), 'a preview writes nothing')
       }).pipe(Effect.scoped, Effect.provide(platform)),
     // Several runtime boots on real SQLite files (backup, preview, restore, the restored home).

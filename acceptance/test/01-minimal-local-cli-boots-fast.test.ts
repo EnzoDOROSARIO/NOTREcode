@@ -37,7 +37,7 @@ describe('criterion 1: a minimal local CLI boots in under 200 ms with embedded s
         const path = yield* Path.Path
         const cli = yield* buildCli
         const where = yield* installation()
-        const database = path.join(where.home, 'data', 'maocode.sqlite')
+        const database = path.join(where.home, 'data', 'notrecode.sqlite')
 
         // Registry only: lists every contract (including capabilities it does not load) without opening storage.
         const ops = yield* maoOk(cli, where, ['ops', '--json'])

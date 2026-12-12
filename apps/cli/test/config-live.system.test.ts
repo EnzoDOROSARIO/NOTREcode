@@ -133,7 +133,7 @@ describe('mao config against a running mao serve', () => {
         const writeProfile = (builtins: Readonly<Record<string, { readonly enabled: boolean }>>) =>
           fs.writeFileString(
             profileFile,
-            JSON.stringify({ format: 'maocode.profile', version: 1, name: 'live', config: { plugins: { builtin: builtins } } }, null, 2),
+            JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'live', config: { plugins: { builtin: builtins } } }, null, 2),
           )
         yield* writeProfile({})
         yield* fs.writeFileString(
@@ -160,7 +160,7 @@ describe('mao config against a running mao serve', () => {
         )
         const client = yield* connect(yield* Deferred.await(wsUrl), { token: 'token' })
         const generationNow = Effect.map(Stream.runHead(client.generations), Option.getOrThrow)
-        const transcript: Array<string> = ['# mao serve boots with ~/.maocode/profiles/live.json: no backlog.']
+        const transcript: Array<string> = ['# mao serve boots with ~/.notrecode/profiles/live.json: no backlog.']
         const before = yield* client.invoke(runtimeInfo, {})
         const baseline = (yield* generationNow).id
         transcript.push(`server: builtins=[${before.plugins.builtin.join(',')}] (generation ${baseline})`)
@@ -168,7 +168,7 @@ describe('mao config against a running mao serve', () => {
 
         // The edit below is a plain file write, never a `config.set` or `profiles.*` call through maocode.
         yield* writeProfile({ backlog: { enabled: true } })
-        transcript.push("$ printf '…backlog.enabled=true…' > ~/.maocode/profiles/live.json  # an editor's save")
+        transcript.push("$ printf '…backlog.enabled=true…' > ~/.notrecode/profiles/live.json  # an editor's save")
         const applied = yield* client.generations.pipe(
           Stream.filter(info => info.id > baseline),
           Stream.runHead,
@@ -204,7 +204,7 @@ describe('mao config against a running mao serve', () => {
         yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'alex.json'),
-          JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
         )
         yield* fs.writeFileString(
           path.join(home, 'config.json'),

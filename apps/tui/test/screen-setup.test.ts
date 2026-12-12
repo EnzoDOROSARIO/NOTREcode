@@ -37,7 +37,7 @@ const Onboarding = Schema.Struct({ skipped: Schema.Array(Schema.String) })
 const readOnboarding = Schema.decodeUnknownSync(Schema.fromJsonString(Onboarding))
 
 /**
- * A fresh installation home and a project whose `.maocode/` something would load from, so trust is the first thing the
+ * A fresh installation home and a project whose `.notrecode/` something would load from, so trust is the first thing the
  * checklist asks for: an empty directory loads nothing, and is trusted without asking.
  */
 const scratch = Effect.gen(function* () {
@@ -47,9 +47,9 @@ const scratch = Effect.gen(function* () {
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(home, { recursive: true })
-  yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+  yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ plugins: { builtin: { inbox: { enabled: false } } } }))
-  yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), '{}')
+  yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), '{}')
   return { root, home, project }
 })
 

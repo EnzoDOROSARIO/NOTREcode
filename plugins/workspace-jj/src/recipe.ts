@@ -6,7 +6,7 @@ import { WorkspaceIoFailure, WorkspaceRecipeInvalid } from './contracts.ts'
 const Port = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65_535 }))
 
 /**
- * What `.maocode/workspace.json` holds. `setup` runs in every new workspace, in order; `copy` lists globs of the
+ * What `.notrecode/workspace.json` holds. `setup` runs in every new workspace, in order; `copy` lists globs of the
  * project's untracked files (local settings, certificates) that a fresh checkout would otherwise lack; `ports` are base
  * ports offset per workspace; `env` is extra environment for the setup commands and for processes started with this
  * recipe; `allowSecrets` is the explicit opt-in that lets a copy rule carry an env file or key material.
@@ -40,7 +40,7 @@ export interface RecipeDefinition {
 }
 
 /**
- * What a recipe withheld because its project is not trusted: `.maocode/workspace.json` is a cloned repository's to write,
+ * What a recipe withheld because its project is not trusted: `.notrecode/workspace.json` is a cloned repository's to write,
  * so the shell it asks for stays un-run until a person grants trust. A row rather than an error, because the workspace
  * itself is still created: only the commands and variables are withheld.
  */
@@ -72,7 +72,7 @@ const recipeFailure = (file: string | undefined, problem: string) =>
   new WorkspaceRecipeInvalid({
     file: file ?? null,
     problem,
-    hint: 'Fix `.maocode/workspace.json`: it is a JSON object with optional `setup` (strings), `copy` (globs), `ports` (name → port), `env` (name → value) and `allowSecrets` (boolean). Remove it to use the defaults.',
+    hint: 'Fix `.notrecode/workspace.json`: it is a JSON object with optional `setup` (strings), `copy` (globs), `ports` (name → port), `env` (name → value) and `allowSecrets` (boolean). Remove it to use the defaults.',
   })
 
 const readLines = (text: string): ReadonlyArray<string> =>
@@ -141,7 +141,7 @@ const gateRecipe = (options: { readonly project: string; readonly definition: Re
   })
 
 /**
- * Reads the project's recipe. `.maocode/workspace.json` is the source; `.worktreeinclude` next to it (the file Claude
+ * Reads the project's recipe. `.notrecode/workspace.json` is the source; `.worktreeinclude` next to it (the file Claude
  * Code uses) adds copy patterns. A missing recipe means the defaults: nothing to run, nothing to copy, no ports. The
  * commands and the environment are withheld in a project the runtime does not trust, with a row saying so.
  */
@@ -152,7 +152,7 @@ const loadRecipe = (options: {
 }): Effect.Effect<LoadedRecipe, WorkspaceRecipeInvalid, Kernel> =>
   Effect.gen(function* () {
     const { fs, path, project } = options
-    const recipeFile = path.join(project, '.maocode', 'workspace.json')
+    const recipeFile = path.join(project, '.notrecode', 'workspace.json')
     const includeFile = path.join(project, '.worktreeinclude')
     const decodeRecipe = Schema.decodeUnknownEffect(Schema.fromJsonString(WorkspaceRecipe))
     const parsed = yield* Effect.gen(function* () {

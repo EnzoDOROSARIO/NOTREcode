@@ -88,12 +88,12 @@ describe('mao server run: one daemon, one runtime per project', () => {
         const pb = path.join(dirs.root, 'pb')
         yield* fs.makeDirectory(pa, { recursive: true })
         yield* fs.makeDirectory(pb, { recursive: true })
-        // Both project configs exist before the daemon boots them: a `.maocode` directory created later is not watched.
-        yield* fs.makeDirectory(path.join(pa, '.maocode'), { recursive: true })
-        yield* fs.writeFileString(path.join(pa, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'auto-edit' } }))
+        // Both project configs exist before the daemon boots them: a `.notrecode` directory created later is not watched.
+        yield* fs.makeDirectory(path.join(pa, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(path.join(pa, '.notrecode', 'config.json'), JSON.stringify({ approvals: { mode: 'auto-edit' } }))
         // pb has a project config to load, so it is genuinely untrusted (a project with nothing to load reports trusted).
-        yield* fs.makeDirectory(path.join(pb, '.maocode'), { recursive: true })
-        yield* fs.writeFileString(path.join(pb, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'ask' } }))
+        yield* fs.makeDirectory(path.join(pb, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(path.join(pb, '.notrecode', 'config.json'), JSON.stringify({ approvals: { mode: 'ask' } }))
         const paReal = yield* fs.realPath(pa)
         const pbReal = yield* fs.realPath(pb)
         // A grant survives an edit of the trusted project's config, so the live-apply path is what this test observes
@@ -149,7 +149,7 @@ describe('mao server run: one daemon, one runtime per project', () => {
             // that runtime only. `approvals` itself keeps the stricter installation value (a project cannot loosen it).
             const projectLayer = (settings: typeof configGet.output.Type) => settings.settings[0]?.layers.find(layer => layer.source === 'project')
             assert.strictEqual(projectLayer(yield* pbClient.invoke(configGet, { key: 'approvals.mode' }))?.active, false, 'pb project config stays inert')
-            yield* fs.writeFileString(path.join(pa, '.maocode', 'config.json'), JSON.stringify({ approvals: { mode: 'full-auto' } }))
+            yield* fs.writeFileString(path.join(pa, '.notrecode', 'config.json'), JSON.stringify({ approvals: { mode: 'full-auto' } }))
             yield* eventually(
               paClient.invoke(configGet, { key: 'approvals.mode' }).pipe(
                 Effect.map(settings => {

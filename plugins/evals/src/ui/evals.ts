@@ -125,7 +125,7 @@ type HistoryRow = EvalsModel['history'][number]
 
 const EvalsDef = Html.component({ name: 'Evals', model: EvalsModel, message: EvalsMessage, events: IslandEvents })
 
-const sourceOf = (source: string) => (source === 'built-in' ? 'built in' : source.includes('/.maocode/evals/') ? 'project' : 'installation')
+const sourceOf = (source: string) => (source === 'built-in' ? 'built in' : source.includes('/.notrecode/evals/') ? 'project' : 'installation')
 
 const dollars = (micros: number) => `$${(micros / 1_000_000).toFixed(micros < 10_000 ? 4 : 2)}`
 

@@ -18,7 +18,7 @@ export type ProjectScript = typeof ProjectScript.Type
 
 /**
  * `project-scripts`' settings (`plugins.builtin.project-scripts.config`): the scripts, set for the installation or for a
- * project in its own `.maocode/` settings (a project's replaces the installation's, and only a trusted project's loads).
+ * project in its own `.notrecode/` settings (a project's replaces the installation's, and only a trusted project's loads).
  */
 export const ProjectScriptsOptions = Schema.Struct({
   // The description sits on the array, before the checks: on the custom filter it would vanish from the JSON Schema the

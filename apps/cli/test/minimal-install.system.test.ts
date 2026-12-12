@@ -106,7 +106,7 @@ describe('a minimal install: the bundle in an empty directory with no tools', ()
           path.join(profiles, 'optional-off.json'),
           `${JSON.stringify(
             {
-              format: 'maocode.profile',
+              format: 'notrecode.profile',
               version: 1,
               name: 'optional-off',
               description: 'What this test turns on: nothing optional.',

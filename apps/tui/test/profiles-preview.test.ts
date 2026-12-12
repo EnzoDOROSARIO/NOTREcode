@@ -47,7 +47,7 @@ describe('profiles: preview before switching', () => {
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'zed.json'),
           JSON.stringify({
-            format: 'maocode.profile',
+            format: 'notrecode.profile',
             version: 1,
             name: 'zed',
             description: 'Zed setup',
@@ -56,7 +56,7 @@ describe('profiles: preview before switching', () => {
         )
         yield* fs.writeFileString(
           path.join(home, 'profiles', 'nought.json'),
-          JSON.stringify({ format: 'maocode.profile', version: 1, name: 'nought', description: 'Nothing changed' }),
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'nought', description: 'Nothing changed' }),
         )
         const connection = localConnection({
           home,

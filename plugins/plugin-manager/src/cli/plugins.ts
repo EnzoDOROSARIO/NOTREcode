@@ -501,7 +501,7 @@ const toggle = (options: {
   )
 
 const projectScopeFlag = Schema.optionalKey(
-  Schema.Boolean.annotate({ description: "Write this project's .maocode/config.json instead of the installation's." }),
+  Schema.Boolean.annotate({ description: "Write this project's .notrecode/config.json instead of the installation's." }),
 )
 
 const inProfileFlag = Schema.optionalKey(

@@ -44,7 +44,7 @@ describe('mao pair, mao devices, mao relay', () => {
         assert.isTrue(Option.isSome(link), paired.stdout)
 
         // What `mao serve` does: the installation (same home, same SQLite file) holds the relay connection; the phone pairs.
-        const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: `${dirs.home}/data/maocode.sqlite` }))
+        const sqlite = yield* Layer.build(SqlitePlatform.node({ filename: `${dirs.home}/data/notrecode.sqlite` }))
         const kernel = yield* makeKernel([relayPlugin({ url: relay.wsUrl, appUrl: 'https://app.maocode.test/' })]).pipe(Effect.provide(sqlite))
         const connected = yield* Deferred.make<void>()
         yield* kernel.stream(relayServe, {}).pipe(

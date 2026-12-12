@@ -25,7 +25,7 @@ const decodeTrustVerdict = Schema.decodeUnknownOption(TrustVerdict)
 
 /**
  * The project-trust floor `externalImports: 'trusted'` consults, through the kernel: the runtime's own `trust.status`,
- * about its own project — the repository a human trusted, not `cwd`, which is usually a subdirectory whose `.maocode/`
+ * about its own project — the repository a human trusted, not `cwd`, which is usually a subdirectory whose `.notrecode/`
  * holds nothing and would therefore read as trusted. An unreadable verdict trusts nothing. A kernel with no
  * `trust.status` has no trust model at all (a plugin test, an embedding) and also trusts nothing: the import stays
  * skipped with the recovery path that opens it.

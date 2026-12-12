@@ -5,14 +5,14 @@ import { defaultBackends, namespaceOf } from '../src/backends.ts'
 
 const live = <A, E>(test: Effect.Effect<A, E, NodeServices.NodeServices | FileSystem.FileSystem | Path.Path>) => test.pipe(Effect.provide(NodeServices.layer))
 
-/** The standard home is `$HOME/.maocode`; every other home is a different namespace, so items never mix. */
+/** The standard home is `$HOME/.notrecode`; every other home is a different namespace, so items never mix. */
 const namespaceWith = (home: string, userHome: string) =>
   namespaceOf(home).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ HOME: userHome }))))
 
 describe('secret store namespaces', () => {
   it.effect('the standard home keeps `maocode`; any other home gets `maocode-<8 hex of sha256>`', () =>
     Effect.gen(function* () {
-      assert.strictEqual(yield* namespaceWith('/Users/alex/.maocode', '/Users/alex'), 'maocode')
+      assert.strictEqual(yield* namespaceWith('/Users/alex/.notrecode', '/Users/alex'), 'maocode')
       const scratch = yield* namespaceWith('/tmp/maocode-cli-1234/home', '/Users/alex')
       assert.match(scratch, /^maocode-[0-9a-f]{8}$/u)
       // The same home always names the same service: a restart reads its own items back.

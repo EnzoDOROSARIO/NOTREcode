@@ -117,7 +117,7 @@ describe('docs site', () => {
           share = (yield* Effect.promise(() => page.locator('[data-output="share"]').textContent())) ?? ''
           profileShare = (yield* Effect.promise(() => page.locator('[data-output="profile-share"]').textContent())) ?? ''
           const profile = (yield* Effect.promise(() => page.locator('[data-output="profile"]').textContent())) ?? ''
-          assert.include(profile, '"format": "maocode.profile"')
+          assert.include(profile, '"format": "notrecode.profile"')
           yield* shoot(page, `${each.name}-builder-02-changes`)
           const overflow = yield* Effect.promise(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
           assert.strictEqual(overflow, 0, 'the builder never scrolls sideways')

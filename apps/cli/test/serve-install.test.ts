@@ -21,20 +21,21 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const command: ServiceCommand = { executable: '/usr/bin/node', args: ['/opt/mao/mao.mjs', 'serve', '--host', '100.64.12.34', '--port', '7340'] }
 
-const unit = () => serveUnit.systemdUnit({ command, home: '/home/alice/.maocode', workingDirectory: '/home/alice/.maocode', host: '100.64.12.34', port: 7340 })
+const unit = () =>
+  serveUnit.systemdUnit({ command, home: '/home/alice/.notrecode', workingDirectory: '/home/alice/.notrecode', host: '100.64.12.34', port: 7340 })
 
 describe('mao serve install', () => {
   it('systemd: runs this binary on its address, survives a restart, and needs no SuccessExitStatus', () => {
     const text = unit()
     assert.include(text, 'ExecStart=/usr/bin/node /opt/mao/mao.mjs serve --host 100.64.12.34 --port 7340')
-    assert.include(text, 'Environment=NOTRECODE_HOME=/home/alice/.maocode')
+    assert.include(text, 'Environment=NOTRECODE_HOME=/home/alice/.notrecode')
     assert.include(text, 'Restart=on-failure')
     assert.include(text, 'KillMode=process')
     assert.include(text, 'WantedBy=default.target')
     assert.notInclude(text, 'SuccessExitStatus', 'mao serve exits 0 on SIGTERM/SIGINT, so the 130 workaround is gone')
-    // A home directory is a poor project: it reads the whole home and warns about an untrusted `~/.maocode` on every start.
-    assert.include(text, 'WorkingDirectory=/home/alice/.maocode')
-    assert.include(text, 'Environment=NOTRECODE_PROJECT=/home/alice/.maocode')
+    // A home directory is a poor project: it reads the whole home and warns about an untrusted `~/.notrecode` on every start.
+    assert.include(text, 'WorkingDirectory=/home/alice/.notrecode')
+    assert.include(text, 'Environment=NOTRECODE_PROJECT=/home/alice/.notrecode')
     assert.notInclude(text, 'WorkingDirectory=%h', 'the whole home is neither the project nor a safe working directory')
     // A user unit, not a system one: no User=, no root-owned state.
     assert.notInclude(text, 'User=')
@@ -51,8 +52,8 @@ describe('mao serve install', () => {
   it('launchd: runs the same command, restarts on failure and starts at login', () => {
     const text = serveUnit.launchdAgent({
       command,
-      home: '/Users/alice/.maocode',
-      workingDirectory: '/Users/alice/.maocode',
+      home: '/Users/alice/.notrecode',
+      workingDirectory: '/Users/alice/.notrecode',
       host: '127.0.0.1',
       port: 7340,
     })
@@ -73,8 +74,8 @@ describe('mao serve install', () => {
   it('quotes an argument that systemd would otherwise split', () => {
     const text = serveUnit.systemdUnit({
       command: { executable: '/opt/mao home/mao', args: ['serve', '--host', '127.0.0.1'] },
-      home: '/home/alice/.maocode',
-      workingDirectory: '/home/alice/.maocode',
+      home: '/home/alice/.notrecode',
+      workingDirectory: '/home/alice/.notrecode',
       host: '127.0.0.1',
       port: 7340,
     })
@@ -113,7 +114,7 @@ describe('mao serve install', () => {
     const inactive = serveUnit.notStartedFailure({
       flavor: 'systemd',
       url: 'http://127.0.0.1:7340/health',
-      logFile: '/home/alice/.maocode/logs/serve.log',
+      logFile: '/home/alice/.notrecode/logs/serve.log',
       problem: 'it is not active',
     })
     assert.strictEqual(inactive.code, 'not_applied')
@@ -123,7 +124,7 @@ describe('mao serve install', () => {
     const silent = serveUnit.notStartedFailure({
       flavor: 'systemd',
       url: 'http://127.0.0.1:7340/health',
-      logFile: '/home/alice/.maocode/logs/serve.log',
+      logFile: '/home/alice/.notrecode/logs/serve.log',
       problem: 'http://127.0.0.1:7340/health did not answer 200',
     })
     assert.strictEqual(silent.code, 'not_applied')
@@ -131,11 +132,11 @@ describe('mao serve install', () => {
     const agent = serveUnit.notStartedFailure({
       flavor: 'launchd',
       url: 'http://127.0.0.1:7340/health',
-      logFile: '/Users/alice/.maocode/logs/serve.log',
+      logFile: '/Users/alice/.notrecode/logs/serve.log',
       problem: 'it is not loaded',
     })
     assert.include(agent.hint, 'launchctl print gui/$(id -u)/com.maocode.serve')
-    assert.include(agent.hint, '/Users/alice/.maocode/logs/serve.log')
+    assert.include(agent.hint, '/Users/alice/.notrecode/logs/serve.log')
   })
 
   it('remove: a supervisor that survives is a failure, not a status line', () => {
@@ -194,7 +195,7 @@ describe('mao serve install', () => {
           runCliIn({ home: dirs.home, project: dirs.project, args: ['serve', 'install', '--dir', directory, '--host', '127.0.0.1', '--port', '9000', ...args] })
 
         // No --project: the installation home is the project. `WorkingDirectory=%h` made the whole home the project, so
-        // every remote thread recorded it and each start warned about the untrusted `~/.maocode` it found there.
+        // every remote thread recorded it and each start warned about the untrusted `~/.notrecode` it found there.
         const fallback = yield* install()
         assert.isTrue(fallback.success, fallback.output)
         const fallbackText = yield* read()
@@ -286,7 +287,7 @@ describe('mao serve install', () => {
         yield* fs.makeDirectory(path.join(dirs.home, 'profiles'), { recursive: true })
         yield* fs.writeFileString(
           path.join(dirs.home, 'profiles', 'alex.json'),
-          JSON.stringify({ format: 'maocode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
+          JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'alex', config: { plugins: { builtin: { backlog: { enabled: true } } } } }),
         )
 
         const written = yield* install('--profile', 'alex')

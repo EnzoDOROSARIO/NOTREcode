@@ -91,7 +91,7 @@ const cachedHome = (prefix: string) =>
 describe('the default worker home', () => {
   // 15 s: three temp directories and three ConfigProvider reads; no process, no socket.
   it.live(
-    'sits under NOTRECODE_HOME, then $HOME/.maocode, and TMPDIR only when neither is set',
+    'sits under NOTRECODE_HOME, then $HOME/.notrecode, and TMPDIR only when neither is set',
     () =>
       live(
         Effect.gen(function* () {
@@ -111,8 +111,8 @@ describe('the default worker home', () => {
           )
           assert.strictEqual(
             yield* under({ HOME: userHome, TMPDIR: temporary }),
-            path.join(userHome, '.maocode', 'workers', 'emi'),
-            'without NOTRECODE_HOME, the installation home is $HOME/.maocode',
+            path.join(userHome, '.notrecode', 'workers', 'emi'),
+            'without NOTRECODE_HOME, the installation home is $HOME/.notrecode',
           )
           assert.strictEqual(
             yield* under({ TMPDIR: temporary }),

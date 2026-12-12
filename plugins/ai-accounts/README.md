@@ -85,7 +85,7 @@ expects:
 
 ```json
 {
-  "format": "maocode.profile",
+  "format": "notrecode.profile",
   "version": 1,
   "name": "alex",
   "accounts": [
@@ -144,7 +144,7 @@ import { aiAccountsModelsPlugin, aiAccountsPlugin, accountsAdd, accountsLogin, a
 // plugins: [modelsPlugin(), claudeCodeRuntime(), aiAccountsPlugin({ strategy: 'most-remaining' }), aiAccountsModelsPlugin()]
 const work = yield * kernel.invoke(accountsAdd, { kind: 'claude', displayName: 'Claude Max (work)' })
 const login = yield * kernel.invoke(accountsLogin, { account: work.id })
-// login.shell: env -u ANTHROPIC_API_KEY … CLAUDE_CONFIG_DIR=~/.maocode/ai-accounts/profiles/claude/claude-1 claude auth login
+// login.shell: env -u ANTHROPIC_API_KEY … CLAUDE_CONFIG_DIR=~/.notrecode/ai-accounts/profiles/claude/claude-1 claude auth login
 yield * kernel.invoke(accountsQuota, { account: work.id }) // { windows: [Session 37%, Weekly 23%, …], remainingPercent: 63 }
 yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 'secret:DEEPSEEK_KEY' })
 // Now every `agent.run` with agent 'claude-code' runs as a selected Claude account, and deepseek/* model calls as a selected key.

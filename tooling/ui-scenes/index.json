@@ -796,7 +796,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -841,7 +841,7 @@
                     "kind": "codex",
                     "displayName": "Codex Pat",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-pat",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -886,7 +886,7 @@
                     "kind": "codex",
                     "displayName": "Codex Team",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-team",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -939,7 +939,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -984,7 +984,7 @@
                     "kind": "codex",
                     "displayName": "Codex Pat",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-pat",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1029,7 +1029,7 @@
                     "kind": "codex",
                     "displayName": "Codex Team",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-team",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1102,7 +1102,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1147,7 +1147,7 @@
                     "kind": "codex",
                     "displayName": "Codex Pat",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-pat",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1192,7 +1192,7 @@
                     "kind": "codex",
                     "displayName": "Codex Team",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-team",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1245,7 +1245,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1290,7 +1290,7 @@
                     "kind": "codex",
                     "displayName": "Codex Pat",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-pat",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-pat",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1335,7 +1335,7 @@
                     "kind": "codex",
                     "displayName": "Codex Team",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/codex-team",
+                    "profileDir": "/home/pat/.notrecode/accounts/codex-team",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1484,7 +1484,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -1565,7 +1565,7 @@
                     "kind": "claude",
                     "displayName": "Claude Work",
                     "host": "local",
-                    "profileDir": "/home/pat/.maocode/accounts/claude-work",
+                    "profileDir": "/home/pat/.notrecode/accounts/claude-work",
                     "secret": null,
                     "provider": null,
                     "enabled": true,
@@ -7574,7 +7574,7 @@
                             "source": "installation",
                             "active": true,
                             "value": "auto-edit",
-                            "location": "~/.maocode/config.json"
+                            "location": "~/.notrecode/config.json"
                           }
                         ],
                         "apply": "live"
@@ -7601,7 +7601,7 @@
                             "source": "project",
                             "active": true,
                             "value": "false",
-                            "location": "<project>/.maocode/config.json"
+                            "location": "<project>/.notrecode/config.json"
                           }
                         ],
                         "apply": "live"
@@ -7628,7 +7628,7 @@
                             "source": "project",
                             "active": true,
                             "value": "true",
-                            "location": "<project>/.maocode/config.json"
+                            "location": "<project>/.notrecode/config.json"
                           }
                         ],
                         "apply": "live"
@@ -7666,7 +7666,7 @@
                           "source": "installation",
                           "active": true,
                           "value": "auto-edit",
-                          "location": "~/.maocode/config.json"
+                          "location": "~/.notrecode/config.json"
                         }
                       ],
                       "apply": "live",
@@ -7697,7 +7697,7 @@
                           "source": "project",
                           "active": true,
                           "value": "false",
-                          "location": "<project>/.maocode/config.json"
+                          "location": "<project>/.notrecode/config.json"
                         }
                       ],
                       "apply": "live",
@@ -7728,7 +7728,7 @@
                           "source": "project",
                           "active": true,
                           "value": "true",
-                          "location": "<project>/.maocode/config.json"
+                          "location": "<project>/.notrecode/config.json"
                         }
                       ],
                       "apply": "live",
@@ -7982,7 +7982,7 @@
                   {
                     "id": "cache:node-compile",
                     "label": "Node compile cache",
-                    "path": "/Users/me/.maocode/cache/node-compile",
+                    "path": "/Users/me/.notrecode/cache/node-compile",
                     "kind": "compile-cache",
                     "sizeBytes": 429496729.6,
                     "reclaimableBytes": null,
@@ -8141,7 +8141,7 @@
                   {
                     "id": "cache:node-compile",
                     "label": "Node compile cache",
-                    "path": "/Users/me/.maocode/cache/node-compile",
+                    "path": "/Users/me/.notrecode/cache/node-compile",
                     "kind": "compile-cache",
                     "sizeBytes": 429496729.6,
                     "reclaimableBytes": null,
@@ -8752,7 +8752,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "source": "/repo/.notrecode/evals/fix-failing-test.eval.json",
                     "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   },
                   {
@@ -8780,7 +8780,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "source": "/repo/.notrecode/evals/plan-lockout.eval.json",
                     "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                   }
                 ],
@@ -8833,7 +8833,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "source": "/repo/.notrecode/evals/fix-failing-test.eval.json",
                     "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   },
                   {
@@ -8861,7 +8861,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "source": "/repo/.notrecode/evals/plan-lockout.eval.json",
                     "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                   }
                 ],
@@ -8907,7 +8907,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "source": "/repo/.notrecode/evals/fix-failing-test.eval.json",
                     "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   },
                   {
@@ -8935,7 +8935,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "source": "/repo/.notrecode/evals/plan-lockout.eval.json",
                     "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                   }
                 ],
@@ -9054,7 +9054,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/fix-failing-test.eval.json",
+                    "source": "/repo/.notrecode/evals/fix-failing-test.eval.json",
                     "hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                   },
                   {
@@ -9082,7 +9082,7 @@
                         "output": 3000
                       }
                     },
-                    "source": "/repo/.maocode/evals/plan-lockout.eval.json",
+                    "source": "/repo/.notrecode/evals/plan-lockout.eval.json",
                     "hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
                   }
                 ],
@@ -9670,7 +9670,7 @@
                   "usedBytes": 23085449216
                 },
                 "disk": {
-                  "path": "/Users/me/.maocode",
+                  "path": "/Users/me/.notrecode",
                   "totalBytes": 1067299373056,
                   "availableBytes": 317827579904
                 },
@@ -9838,7 +9838,7 @@
                   "usedBytes": 23085449216
                 },
                 "disk": {
-                  "path": "/Users/me/.maocode",
+                  "path": "/Users/me/.notrecode",
                   "totalBytes": 1067299373056,
                   "availableBytes": 317827579904
                 },
@@ -10115,7 +10115,7 @@
                   "usedBytes": 23085449216
                 },
                 "disk": {
-                  "path": "/Users/me/.maocode",
+                  "path": "/Users/me/.notrecode",
                   "totalBytes": 1067299373056,
                   "availableBytes": 317827579904
                 },
@@ -13632,7 +13632,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/dev-server.log",
+                  "log": "/home/pat/.notrecode/processes/dev-server.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13655,7 +13655,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/terminal:t1:p12.log",
+                  "log": "/home/pat/.notrecode/processes/terminal:t1:p12.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13678,7 +13678,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/api.log",
+                  "log": "/home/pat/.notrecode/processes/api.log",
                   "note": null,
                   "terminal": false
                 }
@@ -13759,7 +13759,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/dev-server.log",
+                  "log": "/home/pat/.notrecode/processes/dev-server.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13782,7 +13782,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/terminal:t1:p12.log",
+                  "log": "/home/pat/.notrecode/processes/terminal:t1:p12.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13805,7 +13805,7 @@
                   "restarts": 0,
                   "startedAt": 1765996400000,
                   "updatedAt": 1765996400000,
-                  "log": "/home/pat/.maocode/processes/api.log",
+                  "log": "/home/pat/.notrecode/processes/api.log",
                   "note": null,
                   "terminal": false
                 }
@@ -13887,7 +13887,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/web-dev.log",
+                  "log": "/Users/me/.notrecode/processes/web-dev.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13908,7 +13908,7 @@
                   "restarts": 2,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/typecheck-watch.log",
+                  "log": "/Users/me/.notrecode/processes/typecheck-watch.log",
                   "note": null,
                   "terminal": false
                 },
@@ -13929,7 +13929,7 @@
                   "restarts": 0,
                   "startedAt": 1796489280000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
                   "note": null,
                   "terminal": true
                 },
@@ -13950,7 +13950,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796488500000,
-                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
                   "note": "Exited with code 1.",
                   "terminal": true
                 },
@@ -13971,7 +13971,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796485800000,
-                  "log": "/Users/me/.maocode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
                   "note": "Exited with code 1.",
                   "terminal": true
                 },
@@ -13992,7 +13992,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796484600000,
-                  "log": "/Users/me/.maocode/processes/lint.log",
+                  "log": "/Users/me/.notrecode/processes/lint.log",
                   "note": "Exited with code 2.",
                   "terminal": false
                 },
@@ -14013,7 +14013,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796482800000,
-                  "log": "/Users/me/.maocode/processes/build.log",
+                  "log": "/Users/me/.notrecode/processes/build.log",
                   "note": "Exited with code 0.",
                   "terminal": false
                 }
@@ -14076,7 +14076,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/web-dev.log",
+                  "log": "/Users/me/.notrecode/processes/web-dev.log",
                   "note": null,
                   "terminal": false
                 },
@@ -14097,7 +14097,7 @@
                   "restarts": 2,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/typecheck-watch.log",
+                  "log": "/Users/me/.notrecode/processes/typecheck-watch.log",
                   "note": null,
                   "terminal": false
                 },
@@ -14118,7 +14118,7 @@
                   "restarts": 0,
                   "startedAt": 1796489280000,
                   "updatedAt": 1796487600000,
-                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p228.log",
                   "note": null,
                   "terminal": true
                 },
@@ -14139,7 +14139,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796488500000,
-                  "log": "/Users/me/.maocode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:0c8cd44f-c9f8-46d7-a17b-6a8fa95cd830:p9.log",
                   "note": "Exited with code 1.",
                   "terminal": true
                 },
@@ -14160,7 +14160,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796485800000,
-                  "log": "/Users/me/.maocode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
+                  "log": "/Users/me/.notrecode/processes/terminal:f10d4d36-c38d-4a53-a916-89fc1dea0f62:p9.log",
                   "note": "Exited with code 1.",
                   "terminal": true
                 },
@@ -14181,7 +14181,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796484600000,
-                  "log": "/Users/me/.maocode/processes/lint.log",
+                  "log": "/Users/me/.notrecode/processes/lint.log",
                   "note": "Exited with code 2.",
                   "terminal": false
                 },
@@ -14202,7 +14202,7 @@
                   "restarts": 0,
                   "startedAt": 1796487600000,
                   "updatedAt": 1796482800000,
-                  "log": "/Users/me/.maocode/processes/build.log",
+                  "log": "/Users/me/.notrecode/processes/build.log",
                   "note": "Exited with code 0.",
                   "terminal": false
                 }
@@ -14674,7 +14674,7 @@
                   "restarts": 0,
                   "startedAt": 1,
                   "updatedAt": 1,
-                  "log": "/srv/app/.maocode/script-dev.log",
+                  "log": "/srv/app/.notrecode/script-dev.log",
                   "note": null,
                   "terminal": false
                 }
@@ -17047,7 +17047,7 @@
                   "name": "conventional-commits",
                   "description": "Write a commit title and body the changelog can read.",
                   "origin": "installed",
-                  "path": "~/.maocode/skills/conventional-commits",
+                  "path": "~/.notrecode/skills/conventional-commits",
                   "files": ["SKILL.md", "references/examples.md"],
                   "pack": null
                 },
@@ -17063,7 +17063,7 @@
                   "name": "unslop",
                   "description": "Turn an AI-looking interface into a designed one.",
                   "origin": "installed",
-                  "path": "~/.maocode/skills/unslop",
+                  "path": "~/.notrecode/skills/unslop",
                   "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
                   "pack": "ui-pack"
                 }
@@ -17078,7 +17078,7 @@
                 "name": "conventional-commits",
                 "description": "Write a commit title and body the changelog can read.",
                 "origin": "installed",
-                "path": "~/.maocode/skills/conventional-commits",
+                "path": "~/.notrecode/skills/conventional-commits",
                 "files": ["SKILL.md", "references/examples.md"],
                 "pack": null,
                 "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
@@ -17103,7 +17103,7 @@
                   "name": "conventional-commits",
                   "description": "Write a commit title and body the changelog can read.",
                   "origin": "installed",
-                  "path": "~/.maocode/skills/conventional-commits",
+                  "path": "~/.notrecode/skills/conventional-commits",
                   "files": ["SKILL.md", "references/examples.md"],
                   "pack": null
                 },
@@ -17119,7 +17119,7 @@
                   "name": "unslop",
                   "description": "Turn an AI-looking interface into a designed one.",
                   "origin": "installed",
-                  "path": "~/.maocode/skills/unslop",
+                  "path": "~/.notrecode/skills/unslop",
                   "files": ["SKILL.md", "references/checklist.md", "references/type.md"],
                   "pack": "ui-pack"
                 }
@@ -17134,7 +17134,7 @@
                 "name": "conventional-commits",
                 "description": "Write a commit title and body the changelog can read.",
                 "origin": "installed",
-                "path": "~/.maocode/skills/conventional-commits",
+                "path": "~/.notrecode/skills/conventional-commits",
                 "files": ["SKILL.md", "references/examples.md"],
                 "pack": null,
                 "instructions": "Conventional Commit titles: `<type>(<scope>): <summary>` in the imperative, under 72 characters.\n\nThe body says why, then the red/green evidence: the test that failed before the change and the run that passed after it.",
@@ -19491,7 +19491,7 @@
                   "once": false,
                   "enabled": false,
                   "origin": "file",
-                  "file": "~/.maocode/triggers.json",
+                  "file": "~/.notrecode/triggers.json",
                   "createdBy": "local",
                   "createdAt": 1764000000000,
                   "updatedAt": 1764000000000,

@@ -32,7 +32,7 @@ const plan = (over: Partial<RestorePlan> = {}): RestorePlan => ({
   createdAt: 1_700_000_000_000,
   sourceHome: '/p/home',
   verified: true,
-  database: { target: '/p/home/data/maocode.sqlite', action: 'change', migrations: 84, atRestart: true },
+  database: { target: '/p/home/data/notrecode.sqlite', action: 'change', migrations: 84, atRestart: true },
   files: [
     { path: 'home/config.json', action: 'change' },
     { path: 'home/plugins/hello/plugin.ts', action: 'add' },

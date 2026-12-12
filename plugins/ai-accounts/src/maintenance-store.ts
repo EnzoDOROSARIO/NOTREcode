@@ -273,7 +273,7 @@ export const localMachineId = (deps: { readonly fs: FileSystem.FileSystem; reado
   Effect.gen(function* () {
     const home = yield* Config.option(Config.String('NOTRECODE_HOME'))
     const userHome = yield* Config.option(Config.String('HOME'))
-    const root = Option.isSome(home) ? home.value : deps.path.join(Option.getOrElse(() => '.')(userHome), '.maocode')
+    const root = Option.isSome(home) ? home.value : deps.path.join(Option.getOrElse(() => '.')(userHome), '.notrecode')
     const file = deps.path.join(root, 'harness-maintenance', 'machine-id')
     const existing = yield* deps.fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
     if (existing.trim().length > 0) return existing.trim()

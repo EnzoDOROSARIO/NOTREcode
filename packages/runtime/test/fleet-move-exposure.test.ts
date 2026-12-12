@@ -149,7 +149,7 @@ const record: MoveRecord = {
   next: 'resume on the target machine, then uncordon it',
   sourceWorkerId: 'worker-a',
   targetWorkerId: 'worker-b',
-  spoolPath: '/home/owner/.maocode/spool/drain-req-42.tar.zst',
+  spoolPath: '/home/owner/.notrecode/spool/drain-req-42.tar.zst',
   token: 'secret:COORDINATOR_TOKEN',
   threads: [
     { threadId: 'th-1', stage: 'parked' },
@@ -166,7 +166,7 @@ describe('what a status answer carries', () => {
     assert.include(joined, payload.phase)
     assert.include(joined, payload.next)
     assert.deepStrictEqual(Object.keys(payload).sort(), ['drainId', 'next', 'phase', 'reason', 'threads'], 'a status answer is these five fields')
-    for (const secret of ['/home/owner/.maocode/spool', 'secret:COORDINATOR_TOKEN', 'worker-a', 'worker-b']) {
+    for (const secret of ['/home/owner/.notrecode/spool', 'secret:COORDINATOR_TOKEN', 'worker-a', 'worker-b']) {
       assert.notInclude(JSON.stringify(payload), secret, `${secret} is machine internals`)
       assert.notInclude(joined, secret)
     }

@@ -90,7 +90,7 @@ export interface LkgPaths {
 }
 
 /**
- * The installation home (`NOTRECODE_HOME`, else `$HOME/.maocode`) and the store inside it (`NOTRECODE_LKG_ROOT` overrides).
+ * The installation home (`NOTRECODE_HOME`, else `$HOME/.notrecode`) and the store inside it (`NOTRECODE_LKG_ROOT` overrides).
  * Resolved without `@maocode/runtime`, so the boot-failure path loads as little of the possibly broken build as possible.
  */
 const lkgPaths = Effect.fn('lkg paths')(function* () {
@@ -107,7 +107,7 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
     ? path.resolve(explicit.value)
     : path.join(
         Option.getOrElse(userHome, () => '.'),
-        '.maocode',
+        '.notrecode',
       )
   const root = Option.getOrElse(Option.map(yield* variable('NOTRECODE_LKG_ROOT'), path.resolve), () => path.join(home, 'lkg'))
   return {

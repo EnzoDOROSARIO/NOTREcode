@@ -7,7 +7,7 @@ Build once (`pnpm install --frozen-lockfile` + `node apps/cli/build.ts --no-bina
 
 1. Start from the doc, not from `--help`: `docs/start/quick-start.md`, `docs/guide/plugin-author.md`, then
    `mao <command> --help` for each step. Paste the exact command the page prints.
-2. Reach the states a tutorial never does: fresh directory with no `.maocode`, empty home, second `mao serve`, archive
+2. Reach the states a tutorial never does: fresh directory with no `.notrecode`, empty home, second `mao serve`, archive
    the only thread, remove a built-in plugin, pipe `mao setup` (`</dev/null`), unknown command with `--help`.
 3. Read exit codes out loud (`cmd; echo EXIT=$?`): a message that contradicts its exit code is a finding.
 4. Times: `/usr/bin/time -p mao status` three times on macOS; on Linux, spawn-and-read-`/proc`. Report the median, never
@@ -54,7 +54,7 @@ Build once (`pnpm install --frozen-lockfile` + `node apps/cli/build.ts --no-bina
 ## Remote
 
 1. Both sides on one commit; the server binds its tailnet address and its own scratch home (see
-   [setup.md](setup.md)). Nothing else may write `~/.maocode` on either machine.
+   [setup.md](setup.md)). Nothing else may write `~/.notrecode` on either machine.
 2. Client CLI through the pairing: `mao threads list --server <name>`, `mao chat <thread> "<msg>" --attach <file>
    --server <name>`, `mao threads new ... --server <name>` (then `--json` to see which project recorded it),
    `mao servers list`, `mao web servers`, `mao web open <name>`.

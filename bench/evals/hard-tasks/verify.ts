@@ -2,7 +2,7 @@
 /**
  * Proves the hard task set is sound before an eval spends a token on it: every task's starting files fail at least one
  * scorer, and its reference solution under `solutions/` passes all of them. The same thing
- * `plugins/evals/test/project-tasks.test.ts` does for `.maocode/evals`, for a bench task set that is not a project's.
+ * `plugins/evals/test/project-tasks.test.ts` does for `.notrecode/evals`, for a bench task set that is not a project's.
  *
  * `node bench/evals/hard-tasks/verify.ts`
  */

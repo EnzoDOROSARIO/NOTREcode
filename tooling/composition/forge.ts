@@ -75,7 +75,7 @@ const Manifest = Schema.Struct({
 })
 type Manifest = typeof Manifest.Type
 
-/** What the forge reads of the distribution's `maocode.profile`: its name and the built-in ids its config names. */
+/** What the forge reads of the distribution's `notrecode.profile`: its name and the built-in ids its config names. */
 const DefaultProfile = Schema.Struct({
   name: Schema.String,
   config: Schema.optionalKey(

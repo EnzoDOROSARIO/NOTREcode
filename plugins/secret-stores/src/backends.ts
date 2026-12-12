@@ -13,7 +13,7 @@ const standardNamespace = 'maocode'
 
 /**
  * The keychain service (macOS) and Secret Service service/attribute (Linux) name: `maocode` for the standard home
- * (`~/.maocode`), `maocode-<first 8 hex of sha256(home)>` otherwise, so a scratch home, a test and another installation
+ * (`~/.notrecode`), `maocode-<first 8 hex of sha256(home)>` otherwise, so a scratch home, a test and another installation
  * never read this person's items.
  */
 export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Path> =>
@@ -21,7 +21,7 @@ export const namespaceOf = (home: string): Effect.Effect<string, never, Path.Pat
     const path = yield* Path.Path
     // An unreadable HOME is treated as non-standard: a hashed namespace never reads another home's items.
     const user = yield* Config.option(Config.String('HOME')).pipe(Effect.catchTag('ConfigError', () => Effect.succeed(Option.none<string>())))
-    const standard = Option.isSome(user) ? path.join(user.value, '.maocode') : undefined
+    const standard = Option.isSome(user) ? path.join(user.value, '.notrecode') : undefined
     if (standard !== undefined && path.resolve(home) === path.resolve(standard)) return standardNamespace
     const hex = yield* Effect.gen(function* () {
       const digest = yield* Digest.Digest

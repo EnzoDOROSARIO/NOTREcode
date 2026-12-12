@@ -109,7 +109,7 @@ const setAt = (target: MutableJson, path: ReadonlyArray<string>, value: JsonValu
 const profileNamePattern = /^[a-z0-9][a-z0-9-]{0,39}$/u
 
 /**
- * A named profile file (`.maocode/profiles/<name>.json`, format `maocode.profile`): the same changes written where a
+ * A named profile file (`.notrecode/profiles/<name>.json`, format `notrecode.profile`): the same changes written where a
  * config file keeps them (`plugins.builtin.<id>.enabled|config.<field>`). Settings a project file may not hold stay out.
  */
 const profileFile = (options: { readonly catalog: CatalogData; readonly state: BuilderState; readonly name: string; readonly description: string }) => {
@@ -123,7 +123,7 @@ const profileFile = (options: { readonly catalog: CatalogData; readonly state: B
     if (setting !== undefined && setting.scopes.includes('project')) setAt(config, setting.path, change.to)
   }
   return {
-    format: 'maocode.profile',
+    format: 'notrecode.profile',
     version: 1,
     name: options.name,
     ...(options.description.trim() === '' ? {} : { description: options.description.trim() }),

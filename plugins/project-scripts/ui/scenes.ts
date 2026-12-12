@@ -34,7 +34,7 @@ const running = {
       restarts: 0,
       startedAt: 1,
       updatedAt: 1,
-      log: '/srv/app/.maocode/script-dev.log',
+      log: '/srv/app/.notrecode/script-dev.log',
       note: null,
       terminal: false,
     },

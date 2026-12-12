@@ -185,7 +185,7 @@ export class WorkspaceIoFailure extends Schema.TaggedError<WorkspaceIoFailure>()
   hint: Schema.String,
 }) {}
 
-/** `.maocode/workspace.json` is unreadable, not JSON, or has a key the recipe does not define. */
+/** `.notrecode/workspace.json` is unreadable, not JSON, or has a key the recipe does not define. */
 export class WorkspaceRecipeInvalid extends Schema.TaggedError<WorkspaceRecipeInvalid>()('WorkspaceRecipeInvalid', {
   file: Schema.NullOr(Schema.String),
   problem: Schema.String,
@@ -239,7 +239,7 @@ export const workspacesProject = defineOperation({
 })
 
 /**
- * What a project's recipe withheld because the runtime does not trust that project: `.maocode/workspace.json` is a
+ * What a project's recipe withheld because the runtime does not trust that project: `.notrecode/workspace.json` is a
  * cloned repository's to write, so its `setup` commands and its `env` stay un-run until a person grants trust. The
  * workspace is still created — only the commands and the variables are held back — so this rides the create output
  * instead of failing the call.
@@ -679,7 +679,7 @@ const WorkspaceRecipeView = Schema.Struct({
   workspace: Schema.NullOr(Schema.String),
   /** The project's per-workspace offset; the same slot is reused for as long as the workspace exists. */
   slot: Schema.Int,
-  /** The `.maocode/workspace.json` that was read, or `null` when the defaults apply. */
+  /** The `.notrecode/workspace.json` that was read, or `null` when the defaults apply. */
   source: Schema.NullOr(Schema.String),
   setup: Schema.Array(Schema.String),
   /** Effective copy globs: the recipe's plus `.worktreeinclude` patterns. A match holding a secret is withheld. */
@@ -695,7 +695,7 @@ const WorkspaceRecipeView = Schema.Struct({
    * stores), the same way `files` is shaped. Empty once the recipe sets `allowSecrets: true`.
    */
   withheld: Schema.Array(Schema.String),
-  /** Whether the recipe carries those secrets: `allowSecrets` in `.maocode/workspace.json`, off unless set. */
+  /** Whether the recipe carries those secrets: `allowSecrets` in `.notrecode/workspace.json`, off unless set. */
   allowSecrets: Schema.Boolean,
   /** `true` when the workspace was created with this recipe (so `files` are what was copied). */
   applied: Schema.Boolean,
@@ -716,7 +716,7 @@ export const workspacesRecipe = defineOperation({
   id: 'workspaces.recipe',
   kind: 'query',
   description:
-    "The effective workspace recipe of a thread: the project's `.maocode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists, so a caller can inspect what creation will do: the project is the one it names, else the one the thread records, else the installation's own workspace root. Read-only.",
+    "The effective workspace recipe of a thread: the project's `.notrecode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists, so a caller can inspect what creation will do: the project is the one it names, else the one the thread records, else the installation's own workspace root. Read-only.",
   input: Schema.Struct({
     thread: ThreadId,
     /** Project repository: the one to preview, when the thread has no workspace yet and the caller names one. */

@@ -74,7 +74,7 @@ export type UserProfileFailure = typeof UserProfileFailure.Type
 
 /** Built-in profiles every installation has; their names are reserved. */
 const minimal: UserProfileFile = {
-  format: 'maocode.profile',
+  format: 'notrecode.profile',
   version: 1,
   name: 'minimal',
   description: 'The defaults: only what every installation runs (threads, runs, the inbox, MCP, goals, reviews…). Changes nothing.',
@@ -89,7 +89,7 @@ const minimal: UserProfileFile = {
 const fullBuiltins = ['tracing', 'budgets', 'backlog', 'task-collab', 'prompt-stash', 'policies', 'references', 'agent-plan'] as const
 
 const full: UserProfileFile = {
-  format: 'maocode.profile',
+  format: 'notrecode.profile',
   version: 1,
   name: 'full',
   description:
@@ -126,7 +126,7 @@ type BuiltProfileDocument = { -readonly [K in keyof UserProfileFile]: UserProfil
  * of its own, so it contributes exactly the settings it pinned and nothing else can be resolved through it.
  */
 const snapshotDocument = (snapshot: ProfileSnapshot): UserProfileFile => {
-  const document: BuiltProfileDocument = { format: 'maocode.profile', version: 1, name: snapshot.name }
+  const document: BuiltProfileDocument = { format: 'notrecode.profile', version: 1, name: snapshot.name }
   if (snapshot.description !== undefined) document.description = snapshot.description
   if (snapshot.config !== undefined) document.config = snapshot.config
   if (snapshot.accounts !== undefined) document.accounts = snapshot.accounts
@@ -286,7 +286,7 @@ const accountsOf = (options: { readonly document: UserProfileFile; readonly part
 
 /**
  * Which profile applies, strongest first: `--profile` (or `NOTRECODE_PROFILE`), the installation's choice for this
- * project, the installation default, then the project's suggestion (`.maocode/config.json` `profile.default`). A
+ * project, the installation default, then the project's suggestion (`.notrecode/config.json` `profile.default`). A
  * person's own choice always beats what a repository suggests.
  */
 const select = (options: {
@@ -341,7 +341,7 @@ const maxDepth = 8
 const resolve = <E, R>(options: {
   readonly name: string
   readonly selectedBy: ProfileSelectedBy
-  /** Reads `<home>/profiles/<name>.json` (`home`) or `<project>/.maocode/profiles/<name>.json` (`project`; none when the project does not load). */
+  /** Reads `<home>/profiles/<name>.json` (`home`) or `<project>/.notrecode/profiles/<name>.json` (`project`; none when the project does not load). */
   readonly read: (where: 'home' | 'project', name: string) => Effect.Effect<Option.Option<{ readonly document: UserProfileFile; readonly file: string }>, E, R>
   /** Names available, for the hint. */
   readonly available: Effect.Effect<ReadonlyArray<string>, E, R>
@@ -490,7 +490,7 @@ const resolve = <E, R>(options: {
       const missing: ResolvedProfile = {
         active: { name: options.name, selectedBy: options.selectedBy, source: 'missing', file: null, chain: [], builtinIds: [] },
         config: {},
-        document: { format: 'maocode.profile', version: 1, name: options.name },
+        document: { format: 'notrecode.profile', version: 1, name: options.name },
         // No profile was layered; the distribution's defaults still are, which is what a boot with a stale default runs.
         layers: [{ source: 'distribution', file: options.distributionFile }],
         accounts: [],

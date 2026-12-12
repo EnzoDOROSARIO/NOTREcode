@@ -8,7 +8,7 @@
  * it loads its first chunk: a source checkout pays the TypeScript strip on every run, and a bundle pays a chunk graph's
  * compile, and the cache drops most of either (`@maocode/host/compile-cache`).
  */
-import { enableCompileCache } from '@maocode/host/compile-cache'
+import { bootEntry, enableCompileCache } from '@maocode/host/compile-cache'
 import { claimProcessName, titleProcess } from '@maocode/host/process-name'
 import { versionLabel } from './version.ts'
 import { supervisorEntryOf } from './supervisor-entry.ts'
@@ -112,10 +112,29 @@ const compileCacheRoot = (): string | undefined => {
   if (explicit !== undefined && explicit !== '') return `${explicit}/cache/node-compile`
   const home = env.HOME
   if (home === undefined || home === '') return undefined
-  return `${home}/.maocode/cache/node-compile`
+  return `${home}/.notrecode/cache/node-compile`
 }
 
-const compileCache = bareVersion ? undefined : compileCacheRoot()
+// The checkout updater prints shell completions unattended; it must not create or migrate an installation.
+const printingCompletions = args[0] === 'completions'
+const user = globalThis.process?.env.HOME
+if (
+  !printingCompletions &&
+  !bareVersion &&
+  !args[0]?.startsWith('__') &&
+  user &&
+  !globalThis.process?.env.NOTRECODE_HOME &&
+  bootEntry(`${user}/.notrecode`) === 'missing' &&
+  (bootEntry(`${user}/.maocode`) !== 'missing' || bootEntry(`${user}/.notrecode-migrating`) !== 'missing')
+) {
+  // Moving the home is the owner's moment: a script or a service started without a terminal stops here instead of
+  // migrating under someone, or creating an empty ~/.notrecode that would hide the old one for good.
+  const interactive = Boolean(globalThis.process?.stdin?.isTTY && globalThis.process?.stderr?.isTTY)
+  const moved = await import('./migrate-home.ts').then(module => module.migrateHome({ user, interactive }))
+  if (!moved) globalThis.process?.exit(1)
+}
+
+const compileCache = bareVersion || printingCompletions ? undefined : compileCacheRoot()
 if (compileCache !== undefined) {
   // Before the first chunk loads: the cache only covers the modules compiled after this call.
   const directory = enableCompileCache({ root: compileCache, build: globalThis.MAO_BUILD_ID })

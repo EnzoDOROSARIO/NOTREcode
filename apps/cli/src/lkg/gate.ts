@@ -53,7 +53,7 @@ const prepareDataHome = (options: { readonly input: GateInput; readonly home: st
       const kept = Option.map(decoded, value => Object.fromEntries(Object.entries(value).filter(([key]) => !dataLocationKeys.has(key))))
       yield* fs.writeFileString(path.join(options.home, 'config.json'), Option.match(kept, { onNone: () => text, onSome: value => JSON.stringify(value) }))
     }
-    const database = path.join(options.home, 'data', 'maocode.sqlite')
+    const database = path.join(options.home, 'data', 'notrecode.sqlite')
     if (yield* fs.exists(options.input.liveDatabase)) yield* LkgData.snapshotDatabase({ from: options.input.liveDatabase, to: database })
     return database
   })
@@ -213,7 +213,7 @@ export const runGate = Effect.fn('lkg gate')(function* (input: GateInput) {
   }
 
   const fresh = yield* exec({ command: input.node, args: [path.join(input.dist, 'mao.mjs'), 'plugins', 'list', '--json'], home: freshHome })
-  const known = fresh.exitCode === 0 ? yield* LkgData.readMigrations(path.join(freshHome, 'data', 'maocode.sqlite')) : []
+  const known = fresh.exitCode === 0 ? yield* LkgData.readMigrations(path.join(freshHome, 'data', 'notrecode.sqlite')) : []
   const newer = LkgData.migrationsNewerThan({ data, known })
   const compatible = fresh.exitCode === 0 && known.length > 0 && newer.length === 0
   const migrationsDetail =

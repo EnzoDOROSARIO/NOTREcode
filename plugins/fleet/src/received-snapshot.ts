@@ -63,7 +63,7 @@ export interface StageReceivedSnapshotInput {
   /** Stated by the caller: `receivedSnapshotLimits` unless the run configures otherwise. Never optional. */
   readonly limits: ReceivedSnapshotLimits
   /**
-   * The installation home a stage must never sit inside: `NOTRECODE_HOME`, else `$HOME/.maocode`. Defaults to this
+   * The installation home a stage must never sit inside: `NOTRECODE_HOME`, else `$HOME/.notrecode`. Defaults to this
    * process's; a test passes the home it built.
    */
   readonly maocodeHome?: string | undefined
@@ -305,13 +305,13 @@ const homeVariable = (name: string) =>
     Effect.mapError(() => refusal(name, `${name} could not be read`, 'Check the environment the receiver runs in, then run the test again.')),
   )
 
-/** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.maocode`), when it is knowable. */
+/** The installation home this process belongs to (`NOTRECODE_HOME`, else `$HOME/.notrecode`), when it is knowable. */
 const maocodeHomeOf = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* homeVariable('NOTRECODE_HOME')
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
   const userHome = yield* homeVariable('HOME')
-  return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.maocode') : undefined
+  return Option.isSome(userHome) ? path.join(path.resolve(userHome.value), '.notrecode') : undefined
 })
 
 /** True when `target` is `base` or a descendant of it. */

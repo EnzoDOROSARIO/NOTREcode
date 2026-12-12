@@ -55,7 +55,7 @@ const migrationsNewerThan = (options: { readonly data: ReadonlyArray<MigrationRe
 const liveDatabase = (home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
-    const fallback = path.join(home, 'data', 'maocode.sqlite')
+    const fallback = path.join(home, 'data', 'notrecode.sqlite')
     const runtime = yield* Effect.promise(() => import('@maocode/runtime'))
     return yield* runtime.loadConfig({ project: null }).pipe(
       Effect.map(config => config.sqlite),

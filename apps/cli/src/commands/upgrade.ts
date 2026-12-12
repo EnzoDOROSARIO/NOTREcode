@@ -190,7 +190,7 @@ const previewCandidate = (options: { readonly dist: string; readonly node: strin
         'not_applied',
       )
     const opened = yield* capture({ command: options.node, args: [entry, 'plugins', 'list', '--json'], cwd: options.workdir, env, timeout: '60 seconds' })
-    const known = opened.exitCode === 0 ? yield* LkgData.readMigrations(path.join(fresh, 'data', 'maocode.sqlite')) : []
+    const known = opened.exitCode === 0 ? yield* LkgData.readMigrations(path.join(fresh, 'data', 'notrecode.sqlite')) : []
     const database = yield* LkgData.liveDatabase(options.home)
     const data = yield* LkgData.readMigrations(database)
     const applied = new Set(named(data))

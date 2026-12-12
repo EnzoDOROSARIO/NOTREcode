@@ -11,7 +11,7 @@ const harnessLead: ReadonlyArray<OnboardingStep> = [
   {
     id: 'trust',
     title: 'Trust this project',
-    hint: 'Trust the project so its .maocode/ config and plugins load; you see what would load first.',
+    hint: 'Trust the project so its .notrecode/ config and plugins load; you see what would load first.',
     check: { operation: 'runtime.info', path: 'trust.status', anyOf: ['trusted', null] },
     action: { operation: 'trust.grant', input: { confirm: true }, label: 'Trust project' },
     command: 'mao trust',

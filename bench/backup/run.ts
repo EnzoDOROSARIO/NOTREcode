@@ -26,7 +26,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { installationBackup, installationRestore, local, type ProfileOptions } from '../../packages/runtime/src/index.ts'
 import { messagesSend, threadsCreate } from '../../plugins/threads/src/contracts.ts'
 
-// No project: the bench measures one installation home, never this checkout's `.maocode/`.
+// No project: the bench measures one installation home, never this checkout's `.notrecode/`.
 const profile: ProfileOptions = { pluginLoad: 'off', project: null }
 
 const flag = (args: ReadonlyArray<string>, name: string) => {
@@ -209,7 +209,7 @@ const restoreHome = Effect.fn('bench backup restore')(function* (options: { read
     hashed: checked.length,
     mismatched: mismatched.length,
     ...(yield* memory),
-    databaseSha256: yield* sha(path.join(options.fresh, 'data', 'maocode.sqlite')).pipe(Effect.orElseSucceed(() => null)),
+    databaseSha256: yield* sha(path.join(options.fresh, 'data', 'notrecode.sqlite')).pipe(Effect.orElseSucceed(() => null)),
     mismatchOf: mismatched.slice(0, 5),
   })
 })

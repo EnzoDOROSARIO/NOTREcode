@@ -35,7 +35,7 @@ const archiveListing = (entry: string) =>
       format: 'maocode-backup',
       version: 1,
       createdAt: mtime * 1000,
-      source: { home: '/other/home', dataDir: '/other/data', sqlite: '/other/data/maocode.sqlite' },
+      source: { home: '/other/home', dataDir: '/other/data', sqlite: '/other/data/notrecode.sqlite' },
       database: {
         bytes: database.length,
         sha256: yield* BackupArchive.hash(Stream.make(database)),

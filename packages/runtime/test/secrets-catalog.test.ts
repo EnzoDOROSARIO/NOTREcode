@@ -163,7 +163,7 @@ describe('secrets.list', () => {
         yield* dirs.writeJson(dirs.installationFile, installation)
         yield* dirs.writeJson(`${dirs.home}/profiles/work.json`, { plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:WORK' } } } } } })
         const other = `${dirs.home}/other-project`
-        yield* dirs.writeJson(`${other}/.maocode/config.json`, { server: { tokens: [{ token: 'secret:PICKED', participant: { id: 'p', kind: 'human' } }] } })
+        yield* dirs.writeJson(`${other}/.notrecode/config.json`, { server: { tokens: [{ token: 'secret:PICKED', participant: { id: 'p', kind: 'human' } }] } })
         yield* dirs.writeJson(dirs.projectFile, { server: { tokens: [{ token: 'secret:VAPID', participant: { id: 'p', kind: 'human' } }] } })
         yield* session({
           home: dirs.home,

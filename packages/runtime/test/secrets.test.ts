@@ -104,7 +104,7 @@ describe('the backend chain after the environment', () => {
                 ref: 'secret:K',
                 variable: 'NOTRECODE_SECRET_K',
                 message: 'secret:K could not be read from file',
-                hint: 'Run `chmod 600 /home/x/.maocode/secrets/store.json`, then retry.',
+                hint: 'Run `chmod 600 /home/x/.notrecode/secrets/store.json`, then retry.',
               }),
             ),
           ),

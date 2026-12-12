@@ -21,7 +21,7 @@ describe('the pre-boot settings reader', () => {
       const viaEnv = installationHomeOf({ env: { HOME: '/users/ana', NOTRECODE_HOME: 'homes/a' }, path })
       assert.strictEqual(viaFlag, viaEnv)
       assert.isTrue(path.isAbsolute(viaFlag ?? ''))
-      assert.strictEqual(installationHomeOf({ env: { HOME: '/users/ana' }, path }), '/users/ana/.maocode')
+      assert.strictEqual(installationHomeOf({ env: { HOME: '/users/ana' }, path }), '/users/ana/.notrecode')
       assert.isUndefined(installationHomeOf({ env: {}, path }))
     }).pipe(Effect.provide(NodeServices.layer)),
   )

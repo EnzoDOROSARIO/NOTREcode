@@ -83,7 +83,7 @@ export const referencesPlugin = (options: ReferencesOptions = {}) =>
       const store = makeReferenceStore(sql)
       const home = settings.home ?? Option.getOrElse(yield* Config.option(Config.String('HOME')), () => '/')
       const prepareOptions = {
-        clonesDirectory: settings.clonesDirectory ?? path.join(home, '.maocode', 'references'),
+        clonesDirectory: settings.clonesDirectory ?? path.join(home, '.notrecode', 'references'),
         home,
         git: settings.git ?? 'git',
         cloneTimeout: Duration.millis(settings.cloneTimeoutMs ?? 300_000),

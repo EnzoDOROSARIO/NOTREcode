@@ -26,7 +26,7 @@ const metrics = {
     cpuPercent: 42.5,
     load: { one: 3.1, five: 2.8, fifteen: 2.2 },
     memory: { totalBytes: 32 * gib, usedBytes: 21.5 * gib },
-    disk: { path: '/Users/me/.maocode', totalBytes: 994 * gib, availableBytes: 296 * gib },
+    disk: { path: '/Users/me/.notrecode', totalBytes: 994 * gib, availableBytes: 296 * gib },
     network: { receivedPerSecond: 6 * 1024 ** 2, sentPerSecond: 300 * 1024 },
     history,
     maocode: [

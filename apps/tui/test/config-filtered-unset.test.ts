@@ -40,14 +40,14 @@ const errorOf = (seen: Seen) => screen(seen)?.error ?? ''
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** A scratch checkout whose `.maocode/config.json` holds `config`, with no grant in the trust store: it does not load. */
+/** A scratch checkout whose `.notrecode/config.json` holds `config`, with no grant in the trust store: it does not load. */
 const scratchProject = (config: Schema.Json) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const project = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-tui-project-' })
-    yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
-    yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(config))
+    yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
+    yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), JSON.stringify(config))
     return project
   })
 
@@ -61,7 +61,7 @@ const readJson = (file: string) =>
 interface Fixture {
   /** The installation's `config.json`. */
   readonly installation: Schema.Json
-  /** The project the TUI boots on, with its own `.maocode/config.json`. */
+  /** The project the TUI boots on, with its own `.notrecode/config.json`. */
   readonly project?: Schema.Json
   /** Variables the runtime boots with, the way `NOTRECODE_TRUST_ALL=1` reaches it in a shell. */
   readonly env?: Readonly<Record<string, string>>
@@ -209,7 +209,7 @@ describe('the config screen after a filter', () => {
         yield* record('refused-project-120x40', wide)
         assert.notMatch(errorOf(done), /environment/u, 'and never blames the environment for a project file')
         assert.deepStrictEqual(
-          yield* readJson(path.join(project ?? '', '.maocode', 'config.json')),
+          yield* readJson(path.join(project ?? '', '.notrecode', 'config.json')),
           { approvals: { mode: 'auto-edit' } },
           'the project file kept its setting',
         )

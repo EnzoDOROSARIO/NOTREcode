@@ -65,7 +65,7 @@ const populated = {
     {
       id: 'cache:node-compile',
       label: 'Node compile cache',
-      path: '/Users/me/.maocode/cache/node-compile',
+      path: '/Users/me/.notrecode/cache/node-compile',
       kind: 'compile-cache' as const,
       sizeBytes: g(0.4),
       reclaimableBytes: null,

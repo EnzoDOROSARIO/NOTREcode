@@ -220,7 +220,7 @@ describe('the shell as docklayout areas', () => {
           yield* fs.makeDirectory(`${home}/profiles`, { recursive: true })
           yield* fs.writeFileString(
             `${home}/profiles/tester.json`,
-            JSON.stringify({ format: 'maocode.profile', version: 1, name: 'tester', description: 'A test person', theme: 'dark warm' }),
+            JSON.stringify({ format: 'notrecode.profile', version: 1, name: 'tester', description: 'A test person', theme: 'dark warm' }),
           )
           for (const viewport of [desktop, { ...phone, colorScheme: 'light' as const }]) {
             const page = yield* open(viewport)

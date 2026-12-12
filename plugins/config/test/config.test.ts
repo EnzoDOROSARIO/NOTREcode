@@ -46,10 +46,10 @@ const setup = (fixture: Fixture = {}) =>
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'maocode-config-' })
     const home = path.join(root, 'home')
     const project = path.join(root, 'project')
-    yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+    yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
     yield* fs.makeDirectory(home, { recursive: true })
     if (fixture.installation !== undefined) yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify(fixture.installation))
-    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), JSON.stringify(fixture.project))
+    if (fixture.project !== undefined) yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), JSON.stringify(fixture.project))
     const store = yield* ConfigStores.file({ home, dataDir: path.join(home, 'data') })
     const service = yield* makeConfigService({
       registry: fixture.registry ?? registry,
@@ -69,7 +69,7 @@ const setup = (fixture: Fixture = {}) =>
       home,
       project,
       installationFile: path.join(home, 'config.json'),
-      projectFile: path.join(project, '.maocode', 'config.json'),
+      projectFile: path.join(project, '.notrecode', 'config.json'),
       readJson,
       exists: (file: string) => fs.exists(file),
     }

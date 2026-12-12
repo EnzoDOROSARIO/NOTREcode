@@ -23,7 +23,7 @@ const directoryOf = (path: Path.Path, locations: PresetLocations, where: 'home' 
       : path.join(locations.home, 'agents')
     : locations.project === null
       ? null
-      : path.join(locations.project, '.maocode', 'agents')
+      : path.join(locations.project, '.notrecode', 'agents')
 
 const readLayer = (options: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path; readonly directory: string }) =>
   Effect.gen(function* () {

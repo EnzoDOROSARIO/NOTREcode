@@ -66,7 +66,7 @@ const listed = [
     enabled: false,
     fires: 0,
     lastFiredAt: null,
-    file: '~/.maocode/triggers.json',
+    file: '~/.notrecode/triggers.json',
   }),
 ]
 

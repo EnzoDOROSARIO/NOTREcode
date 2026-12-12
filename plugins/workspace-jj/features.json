@@ -190,7 +190,7 @@
     {
       "id": "recipe",
       "title": "A recipe prepares every workspace the same way",
-      "summary": "`.maocode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `mao trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `mao workspaces recipe`.",
+      "summary": "`.notrecode/workspace.json` names the ports, environment and ignored files a new workspace gets: each workspace takes the next free port slot, copies only untracked glob matches, and discards itself when a setup command fails. A match holding a secret (`.env` with values in it, a private key) is withheld and listed, and only `\"allowSecrets\": true` carries it. A project the runtime does not trust keeps its workspace but not its commands: `setup` and `env` are withheld with the `mao trust grant` that loads them, so cloning a repository cannot run its shell. Preview it with `mao workspaces recipe`.",
       "surfaces": ["agent"],
       "operations": ["workspaces.recipe", "workspaces.create"],
       "proof": [

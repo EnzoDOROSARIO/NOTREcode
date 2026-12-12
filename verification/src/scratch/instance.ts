@@ -114,7 +114,7 @@ const platformError =
     fail(`${what}: ${error.message}`, hint)
 
 /**
- * The only environment a scratch process sees: no provider key, no `~/.maocode`, no signed-in CLI profile. `HOME` is a
+ * The only environment a scratch process sees: no provider key, no `~/.notrecode`, no signed-in CLI profile. `HOME` is a
  * directory inside the scratch dir, so a CLI login probe finds nothing to adopt.
  */
 const sealedEnvironment = (state: Pick<ScratchState, 'home' | 'user' | 'scriptFile'>) =>
@@ -260,13 +260,13 @@ const scratchOwnershipId = (dir: string) => `owned:scratch/${dir}`
 /** The marker inside a scratch home carrying that id: the ledger deletes a folder only while it holds one. */
 const scratchMarkerFile = (dir: string) => `${dir}/owner`
 
-/** The installation ledger a scratch home is recorded in: `NOTRECODE_HOME`, else `$HOME/.maocode`, else none. */
+/** The installation ledger a scratch home is recorded in: `NOTRECODE_HOME`, else `$HOME/.notrecode`, else none. */
 const ledgerHome = Effect.gen(function* () {
   const env = yield* (yield* Host).env
   const explicit = env['NOTRECODE_HOME']
   if (explicit !== undefined && explicit !== '') return Option.some(explicit)
   const home = env['HOME']
-  return home === undefined || home === '' ? Option.none<string>() : Option.some(`${home}/.maocode`)
+  return home === undefined || home === '' ? Option.none<string>() : Option.some(`${home}/.notrecode`)
 })
 
 /**

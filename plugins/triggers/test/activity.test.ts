@@ -10,7 +10,7 @@ import { hmacHex, macLayer, triggersCreate, triggersPlugin, triggersWebhook } fr
 import { human } from '@maocode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /** What a fire's action ran: the one side effect the harness needs, so `fired` means the action really succeeded. */
 const fixtureRecord = defineOperation({

@@ -53,7 +53,7 @@ compiled binary differs — points 3 and 4 below):
 | `mao tui`, `mao repl`, a bare `mao`            | `mao tui` / `mao repl` / `mao` | the same                |
 | any other one-shot command                     | `mao <command>`                | the same                |
 
-`<home>` is the basename of `NOTRECODE_HOME` (`.maocode` by default): one daemon and one supervisor serve every project of
+`<home>` is the basename of `NOTRECODE_HOME` (`.notrecode` by default): one daemon and one supervisor serve every project of
 one home, so the home is what tells two installations apart, and a terminal's own project is not the daemon's. A project
 runtime boots inside the daemon and shares its name; `mao ps` and `server.info` list which projects it hosts.
 
@@ -340,7 +340,7 @@ and reported while `processes.list` keeps it.
 exposed operations (id, kind, description, flags, input schema) are cached in
 `$NOTRECODE_HOME/cache/cli-commands/<project hash>.json`, keyed by a stat signature (path, mtime, size) of what decides
 exposure: `config.json`, `trust.json`, `plugins.lock.json`, the plugin directories of the home and the project, the
-project's `.maocode/config.json` and the CLI build itself. Each `mao` reads it (about 1 ms, `bench/generated-table.ts`).
+project's `.notrecode/config.json` and the CLI build itself. Each `mao` reads it (about 1 ms, `bench/generated-table.ts`).
 Help, completion and a path the hand-written tree does not know need it current: when the signature differs, the full
 runtime boots once, calls `tools.list` and rewrites it (about 0.4 s on this machine), then the command runs. Hand-written
 commands, `-p` and prompts use it as it is and never boot for it. `mao serve` and the REPL rewrite it on every kernel
@@ -375,12 +375,12 @@ Headless `--output-format json|stream-json` also selects the envelope. `--json` 
 
 ## Notices
 
-A plugin that decides not to do something a person must act on — this project's `.maocode/` is untrusted, so its
+A plugin that decides not to do something a person must act on — this project's `.notrecode/` is untrusted, so its
 triggers are not loaded — raises one `Notice` (`packages/kernel/src/notices.ts`, `raiseNotice`) instead of logging a
 warning, and the CLI renders it in its own voice ([`src/notices.ts`](src/notices.ts)):
 
 ```text
-project triggers in <project>/.maocode are not loaded: the project is not trusted. Run `mao trust` to load them; this shows once.
+project triggers in <project>/.notrecode are not loaded: the project is not trusted. Run `mao trust` to load them; this shows once.
 ```
 
 One line, on stderr, with no timestamp, fiber id or `WARN` tag, printed at most once per project per installation —
@@ -543,7 +543,7 @@ Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in en
 **Plugin files.** One-shot commands load the installation's and (trusted) project's `*.plugin.ts` files once (never watch), so a
 plugin that replaces or decorates an operation serves `mao threads list` exactly as it serves `mao serve`. When no source
 directory holds a plugin file (or `plugins.load` is `off`) the plugin host is never imported and the command keeps its
-profile; deciding this asks the trust store first, like the runtime, so an untrusted project's `.maocode/config.json` is
+profile; deciding this asks the trust store first, like the runtime, so an untrusted project's `.notrecode/config.json` is
 never read and its plugin directories never count. When plugin files exist, the command boots every capability, because a plugin may extend any of them
 (`agent.run`, `models.invoke`…) and a missing target would reject the whole plugin set. `mao serve` honours
 `plugins.load` (default `watch`): an edited plugin becomes a new generation without a restart. `mao runs approve|cancel`
@@ -767,7 +767,7 @@ stays). On this machine a `--from` promote takes ~1.7 s and a full build-and-gat
 
 **Launcher.** `mao lkg install-shim` writes a POSIX `sh` script (`src/lkg/shim.ts`). It reads `current`, sets
 `NOTRECODE_LKG_ID`, and `exec`s that version's Bun binary, else its bundle on the recorded Node (else `node` on PATH;
-`NOTRECODE_LKG_RUNTIME=node` forces the bundle). It imports nothing from the working tree, the package manager or `~/.maocode`
+`NOTRECODE_LKG_RUNTIME=node` forces the bundle). It imports nothing from the working tree, the package manager or `~/.notrecode`
 code, which is what makes it work when those are broken; `test/lkg.system.test.ts` deletes the builds it promoted and
 runs it with a PATH of only Node and `/bin`.
 
@@ -1016,7 +1016,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
    completion scripts; `--bogus --json` exits 2 with the envelope on stderr.
 7. `test/w1.test.ts` (scripted model): the full profile's built-in order and the default agent's new tools,
    `ops explain processes.start|stop` shows the approval guard, config switches capabilities off and `status` reports
-   no inbox; `mao trust` on a project with a broken `.maocode/config.json` (untrusted: never read; no terminal: exit 1
+   no inbox; `mao trust` on a project with a broken `.notrecode/config.json` (untrusted: never read; no terminal: exit 1
    with `--yes`; `--yes` grants; trusted: the file's error names it; a fixed file is `changed`; revoke); `mao inbox`,
    `status` counts, `inbox read <id…>` / `inbox read-all`, an unnamed id is exit 2; a `chat` turn records a checkpoint (`blobs`), its inbox
    row survives the command closing, `checkpoints diff` names the edit, `rewind` needs `--yes`, then restores the file
@@ -1187,7 +1187,7 @@ $ mao threads digest <thread>
     [`test/build-targets.system.test.ts`](test/build-targets.system.test.ts) does the same from a compiled `mao`. A copy
     that runs its script some other way (or a JS install shipping no `.mjs` entry) still passes
     `processesPlugin({ command })`.
-14. **A trusted project with a broken `.maocode/config.json` blocks every command**, `mao trust revoke` included: the
+14. **A trusted project with a broken `.notrecode/config.json` blocks every command**, `mao trust revoke` included: the
     runtime reads the file at boot and the error names it, so the recovery is fixing the file (which then reads as
     `changed` until it is trusted again).
 15. **No web inbox badge yet.** `inbox.*` is in the transport's `@default` exposure, so the web shell can add the badge

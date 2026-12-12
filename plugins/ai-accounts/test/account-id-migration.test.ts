@@ -57,13 +57,13 @@ const scratch = Effect.gen(function* () {
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(home, 'profiles'), { recursive: true })
   yield* fs.makeDirectory(path.join(home, 'agent-runtimes', 'keepers'), { recursive: true })
-  yield* fs.makeDirectory(path.join(project, '.maocode'), { recursive: true })
+  yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
   yield* fs.writeFileString(path.join(home, 'config.json'), config(`claude_work_${hexV}`))
   yield* fs.writeFileString(path.join(home, 'profiles', 'alex.json'), config(`claude_work_${hexR}`))
   yield* fs.writeFileString(path.join(home, 'profiles', 'untouched.json'), config('personal'))
   yield* fs.writeFileString(path.join(home, 'agent-runtimes', 'keepers', 'k1.json'), `{"runId":"r1","account":"claude_work_${hexA}"}`)
-  yield* fs.writeFileString(path.join(project, '.maocode', 'config.json'), config('opencode-go_mathias'))
-  return { root, home, project, database: path.join(root, 'maocode.sqlite') }
+  yield* fs.writeFileString(path.join(project, '.notrecode', 'config.json'), config('opencode-go_mathias'))
+  return { root, home, project, database: path.join(root, 'notrecode.sqlite') }
 })
 
 const ids = (sql: SqlClient.SqlClient) => sql<{ readonly id: string }>`SELECT id FROM ai_accounts ORDER BY id`.pipe(Effect.map(rows => rows.map(row => row.id)))
@@ -131,7 +131,7 @@ describe('the account id migration', () => {
             assert.notInclude(homeConfig, 'claude_work_')
             assert.include(yield* fs.readFileString(path.join(dirs.home, 'profiles', 'alex.json')), '"claude-r"')
             assert.include(yield* fs.readFileString(path.join(dirs.home, 'agent-runtimes', 'keepers', 'k1.json')), '"claude-a"')
-            assert.include(yield* fs.readFileString(path.join(dirs.project, '.maocode', 'config.json')), '"opencode-go-mathias"')
+            assert.include(yield* fs.readFileString(path.join(dirs.project, '.notrecode', 'config.json')), '"opencode-go-mathias"')
             assert.include(
               yield* fs.readFileString(path.join(dirs.home, 'profiles', 'untouched.json')),
               '"personal"',

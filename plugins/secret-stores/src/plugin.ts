@@ -24,7 +24,7 @@ import { orderBackends, registerSecretStores } from './register.ts'
 
 /** What the plugin factory takes. Tests pass a scratch home, a platform and backends; the builtin passes nothing. */
 export interface SecretStoresPluginOptions {
-  /** The installation home, `<home>/secrets`. Default: `NOTRECODE_HOME`, else `$HOME/.maocode`. */
+  /** The installation home, `<home>/secrets`. Default: `NOTRECODE_HOME`, else `$HOME/.notrecode`. */
   readonly home?: string | undefined
   /** `darwin`, `linux`, `win32`. Default: the running host's platform (backend modules probe with it). */
   readonly platform?: string | undefined
@@ -47,7 +47,7 @@ const homeOf = Effect.gen(function* () {
   const explicit = yield* Config.option(Config.String('NOTRECODE_HOME'))
   if (Option.isSome(explicit)) return path.resolve(explicit.value)
   const user = yield* Config.option(Config.String('HOME'))
-  if (Option.isSome(user)) return path.join(user.value, '.maocode')
+  if (Option.isSome(user)) return path.join(user.value, '.notrecode')
   return yield* Effect.fail(
     new SecretBackendFailure({
       backend: 'file',

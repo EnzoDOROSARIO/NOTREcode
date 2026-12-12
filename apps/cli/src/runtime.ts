@@ -59,7 +59,7 @@ const keptForSecrets: ReadonlyArray<string> = ['secret-stores']
  * A one-shot command loads plugin files once (never watches), so an installation or project plugin that replaces or
  * decorates an operation serves the CLI exactly as it serves the server. When no source directory holds a
  * `*.plugin.ts` file, or `plugins.load` is `off`, the plugin host is not imported at all, which keeps the fast path fast.
- * Trust is asked first, like the runtime does at boot: an untrusted project's `.maocode/config.json` is never read (a
+ * Trust is asked first, like the runtime does at boot: an untrusted project's `.notrecode/config.json` is never read (a
  * broken one cannot fail the command) and its plugin directories never count.
  */
 /**

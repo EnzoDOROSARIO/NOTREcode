@@ -140,9 +140,9 @@ describe.concurrent('W1 wiring', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const fs = yield* FileSystem.FileSystem
-        yield* fs.makeDirectory(`${dirs.project}/.maocode`, { recursive: true })
+        yield* fs.makeDirectory(`${dirs.project}/.notrecode`, { recursive: true })
         // Broken on purpose: reading it fails the command, so success proves it was skipped.
-        yield* dirs.write('.maocode/config.json', '{ not json')
+        yield* dirs.write('.notrecode/config.json', '{ not json')
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
 
         const listed = yield* run(['threads', 'list'])
@@ -154,7 +154,7 @@ describe.concurrent('W1 wiring', () => {
         const summary = yield* run(['status', '--json'])
         assert.strictEqual(parse<{ trust: { status: string } }>(summary.stdout).trust.status, 'untrusted')
         // Trust reads as the word and the command that settles it, in the block's own key column.
-        assert.match((yield* run(['status'])).stdout, /^ {2}trust +untrusted — Run `mao trust` to load \.maocode\/ from this project\.$/mu)
+        assert.match((yield* run(['status'])).stdout, /^ {2}trust +untrusted — Run `mao trust` to load \.notrecode\/ from this project\.$/mu)
 
         const unattended = yield* runMainIn({ home: dirs.home, project: dirs.project, args: ['trust'] })
         assert.strictEqual(unattended.exitCode, 1)
@@ -169,10 +169,10 @@ describe.concurrent('W1 wiring', () => {
         // Trusted now: the project file is read, so its breakage surfaces with the file named.
         const broken = yield* run(['threads', 'list'])
         assert.isFalse(broken.success)
-        assert.include(broken.failure?.message ?? '', '.maocode/config.json')
+        assert.include(broken.failure?.message ?? '', '.notrecode/config.json')
 
         // Fixing the file changes the fingerprint: the grant no longer covers it until a human grants again.
-        yield* dirs.write('.maocode/config.json', '{}')
+        yield* dirs.write('.notrecode/config.json', '{}')
         assert.strictEqual(parse<{ status: string }>((yield* run(['trust', 'status', '--json'])).stdout).status, 'changed')
         assert.isTrue((yield* run(['trust', '--yes'])).success)
         assert.include((yield* run(['trust'])).stdout, 'already trusted')

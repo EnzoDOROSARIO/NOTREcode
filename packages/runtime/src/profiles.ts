@@ -108,7 +108,7 @@ const trustInfoOf = (report: TrustReport): TrustInfo => ({
   hint: report.hint,
 })
 
-/** The plugin sources a project contributes: `.maocode/plugins` plus the directories its config declares, when they exist. */
+/** The plugin sources a project contributes: `.notrecode/plugins` plus the directories its config declares, when they exist. */
 const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
   report.loads.directories.filter(directory => directory.exists).map(directory => ({ name: directory.name, directory: directory.directory }))
 
@@ -223,7 +223,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
 })
 
 export interface ProfileOptions {
-  /** The project directory whose `.maocode/` is read. Default: the current directory. `null`: no project. */
+  /** The project directory whose `.notrecode/` is read. Default: the current directory. `null`: no project. */
   readonly project?: string | null
   /** The built-in list. Default `builtinPlugins`; extend it to add a built-in. */
   readonly builtins?: ReadonlyArray<BuiltinPlugin>

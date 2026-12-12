@@ -51,13 +51,13 @@ const recordFile = (home: string) =>
 
 const configOption = (name: string) => Config.option(Config.String(name)).pipe(Effect.orElseSucceed((): Option.Option<string> => Option.none()))
 
-/** The installation home every `mao` command resolves: `NOTRECODE_HOME`, else `$HOME/.maocode`. */
+/** The installation home every `mao` command resolves: `NOTRECODE_HOME`, else `$HOME/.notrecode`. */
 export const installationHome: Effect.Effect<string, CliFailure, Path.Path> = Effect.gen(function* () {
   const path = yield* Path.Path
   const explicit = yield* configOption('NOTRECODE_HOME')
   if (Option.isSome(explicit) && explicit.value.trim().length > 0) return path.resolve(explicit.value)
   const userHome = yield* configOption('HOME')
-  if (Option.isSome(userHome)) return path.join(userHome.value, '.maocode')
+  if (Option.isSome(userHome)) return path.join(userHome.value, '.notrecode')
   return yield* cliErrors.failure('no installation home', 'Set NOTRECODE_HOME to the directory maocode keeps its data in.', 'config_invalid')
 })
 

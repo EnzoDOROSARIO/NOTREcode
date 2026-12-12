@@ -354,9 +354,9 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         const listed = yield* maoOk(cli, home, ['fleet', 'workers', '--remote-url', served.url], secret)
         assert.include(listed.stdout, sourceId)
         assert.include(listed.stdout, targetId)
-        assert.isTrue(yield* fs.exists(path.join(home.home, 'data', 'maocode.sqlite')), 'the home holds the store')
+        assert.isTrue(yield* fs.exists(path.join(home.home, 'data', 'notrecode.sqlite')), 'the home holds the store')
         for (const workerId of [sourceId, targetId]) {
-          assert.isFalse(yield* fs.exists(path.join(home.root, workerId, 'data', 'maocode.sqlite')), `worker ${workerId} must not hold a store of its own`)
+          assert.isFalse(yield* fs.exists(path.join(home.root, workerId, 'data', 'notrecode.sqlite')), `worker ${workerId} must not hold a store of its own`)
         }
 
         // A dirty workspace on the case-sensitive machine: two names a case-insensitive one cannot hold, plus edits.

@@ -27,7 +27,7 @@ const projectFlag = Effect.fn('workspace project resolve')(function* (options: {
 })
 
 /**
- * The effective recipe of a thread's workspace (`.maocode/workspace.json` + `.worktreeinclude`): slot, ports, exported
+ * The effective recipe of a thread's workspace (`.notrecode/workspace.json` + `.worktreeinclude`): slot, ports, exported
  * environment and copied files. Without a thread (or for a thread with no workspace yet) it previews what creating one in
  * the project the call resolves would do.
  */
@@ -59,7 +59,7 @@ const recipe = (thread: string | undefined, project: string | undefined) =>
           // The deny-list keeps the secrets in the project, so the line names what it matched and the two ways out:
           // the recipe's explicit opt-in, or narrowing the copy globs. Plain text, because this is CLI output, not
           // markdown; the file and the command are both copyable as printed.
-          const recipeFile = view.source ?? 'a new .maocode/workspace.json'
+          const recipeFile = view.source ?? 'a new .notrecode/workspace.json'
           const kinds = 'an .env such as prod.env or .ENV, .envrc, .dev.vars, credentials, a private key'
           yield* out.status(
             `${view.withheld.length} copy matches hold a secret (${kinds}) and stayed in the project. Add "allowSecrets": true to ${recipeFile} to carry them into every new workspace, or drop the copy glob, then run mao workspaces recipe again.`,

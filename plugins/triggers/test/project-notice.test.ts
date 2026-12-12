@@ -19,8 +19,8 @@ describe('the untrusted-project trigger notice', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        yield* fs.makeDirectory(path.join(dirs.dir, '.maocode'), { recursive: true })
-        yield* fs.writeFileString(path.join(dirs.dir, '.maocode', 'config.json'), JSON.stringify({ plugins: { load: 'once' } }))
+        yield* fs.makeDirectory(path.join(dirs.dir, '.notrecode'), { recursive: true })
+        yield* fs.writeFileString(path.join(dirs.dir, '.notrecode', 'config.json'), JSON.stringify({ plugins: { load: 'once' } }))
         const raised = yield* Queue.unbounded<Notice>()
         const notices = Layer.succeed(Notices, { raise: notice => Queue.offer(raised, notice).pipe(Effect.asVoid) })
         const project = Effect.succeed({ directory: dirs.dir, trusted: false })
@@ -51,7 +51,7 @@ describe('the untrusted-project trigger notice', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const dirs = yield* scratch
-        const triggers = path.join(dirs.dir, '.maocode', 'triggers')
+        const triggers = path.join(dirs.dir, '.notrecode', 'triggers')
         yield* fs.makeDirectory(triggers, { recursive: true })
         yield* fs.writeFileString(path.join(triggers, 'broken.json'), JSON.stringify({ not: 'a trigger' }))
         const raised = yield* Queue.unbounded<Notice>()
@@ -66,7 +66,7 @@ describe('the untrusted-project trigger notice', () => {
         const first = yield* Queue.take(raised).pipe(Effect.timeoutOption('5 seconds'))
         assert.isTrue(Option.isSome(first), 'a file that is not a trigger is reported')
         const notice = Option.getOrThrow(first)
-        assert.include(notice.line, '.maocode/triggers/broken.json')
+        assert.include(notice.line, '.notrecode/triggers/broken.json')
         assert.include(notice.line, 'triggers.sources', 'the notice names where the shape is documented')
         assert.strictEqual(notice.line.split('\n').length, 1, 'one line, whatever the Schema said')
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer)), Effect.orDie),

@@ -405,7 +405,7 @@ runtime, isolated, then calls and configures it — and runs the `isolated-grant
 
 While developing, install the directory; the manager copies it into a content-addressed directory, locks its hash and
 loads it live. Re-run `mao plugins update hello` after an edit (or keep a `*.plugin.ts` file under
-`~/.maocode/plugins/` for hot reload on save).
+`~/.notrecode/plugins/` for hot reload on save).
 
 ```sh
 mao plugins install ./hello-plugin
@@ -417,7 +417,7 @@ mao tools                            # hello.* among the tools agents and MCP cl
 ```
 
 The same operations are MCP tools (`mao mcp serve`), palette actions in the web UI and calls in the SDK. Type them in
-your own project with `pnpm run sdk:gen --home ~/.maocode --only 'hello.*' --augment --out src/maocode-operations.ts`
+your own project with `pnpm run sdk:gen --home ~/.notrecode --only 'hello.*' --augment --out src/maocode-operations.ts`
 ([packages/sdk](../../packages/sdk/README.md#typed-access-to-every-exposed-operation-pnpm-run-sdkgen)).
 
 ## 9. Package and share

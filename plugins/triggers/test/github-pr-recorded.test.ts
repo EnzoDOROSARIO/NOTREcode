@@ -20,7 +20,7 @@ import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.t
  */
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
-const database = temporaryDatabase('maocode.sqlite')
+const database = temporaryDatabase('notrecode.sqlite')
 
 /** The `--json` field list the source asks for; a recording of any other list is not a recording of this code. */
 const fields = 'state,url,title,mergedAt,reviewDecision,headRefOid,comments,statusCheckRollup'
