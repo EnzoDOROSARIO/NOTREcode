@@ -103,6 +103,7 @@ const SubagentPart = Schema.Struct({
   activity: Schema.Union([
     Schema.TaggedStruct('Started', {
       background: Schema.Boolean,
+      outlivesTurn: Schema.optionalKey(Schema.Boolean),
       name: Schema.NullOr(Schema.String),
       task: Schema.NullOr(Schema.String),
       model: Schema.NullOr(Schema.String),
@@ -277,16 +278,19 @@ export const cliTurnChildren = (input: {
     const background = started?.background === true
     const lastAt = own.at(-1)?.at ?? call.at
     // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
-    const outlives = background && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
+    const turnBound = background && started.outlivesTurn === false
+    const outlives = background && !turnBound && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
+    const ranInBackground = turnBound && input.turnSettled && !parentRunning && ended === undefined && result === undefined
     // Claude Code reports a background subagent `completed` each time it stops for now: one still waiting on its own
     // background command, or started again after it reported, is still at work (owner 2026-12-11: four live forks read
     // "succeeded" while they waited on their checks).
     const restarted = result !== undefined && own.some(each => each.part.activity._tag === 'Started' && each.seq > result.seq)
     const waiting = own.some(each => each.part.activity._tag === 'ToolCall' && inBackground.has(each.part.activity.callId))
+    const settled = ranInBackground ? 'finished' : ended?.state
     const state =
-      ended === undefined
+      settled === undefined
         ? stateOf({ answered: result, running: !input.turnSettled || outlives || parentRunning, stillAtWork: (restarted || waiting) && outlives })
-        : ended.state === 'finished'
+        : settled === 'finished'
           ? 'finished'
           : 'failed'
     const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground, startsSubagent })
@@ -296,6 +300,7 @@ export const cliTurnChildren = (input: {
     // A CLI's failed subagent reports in words (`lychee is not installed…`), not an error tag: its row says them.
     const verdict = ChildOutcome.verdict({ cancelled: ended?.state === 'cancelled', error: answer })
     const failure = verdict === 'Failed' && answer !== null ? `Failed · ${oneLine(answer)}` : verdict
+    const summary = ranInBackground ? 'Ran in the background' : answer
     const name = started?.name == null ? asked.name : oneLine(started.name, 60) || asked.name
     return {
       source: 'cli',
@@ -303,7 +308,7 @@ export const cliTurnChildren = (input: {
       name,
       task: started?.task == null ? asked.task : oneLine(started.task) || asked.task,
       state,
-      result: state === 'failed' ? failure : answer === null ? null : oneLine(answer) || null,
+      result: state === 'failed' ? failure : summary === null ? null : oneLine(summary) || null,
       detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
       startedAt: call.at,
       finishedAt: ended?.at ?? result?.at ?? null,
@@ -319,7 +324,7 @@ export const cliTurnChildren = (input: {
       model: started?.model ?? asked.model ?? call.model,
       threadId: null,
       callId: call.callId,
-      retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,
+      retryBlockedBy: state === 'failed' ? 'The CLI ran this subagent inside its turn: ask the turn again to retry it.' : null,
       parent: call.parent,
       depth: Math.min(call.depth, maxDepth),
     }

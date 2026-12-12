@@ -1,5 +1,6 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Option, Schema } from 'effect'
+import { Effect, FileSystem, Option, Schema } from 'effect'
 import { opencodeProtocol } from '../src/index.ts'
 
 /** Recorded line shapes: `opencode run --format json` writes `{ type, timestamp, sessionID, part | error }`. */
@@ -24,6 +25,50 @@ const toolLine = (state: typeof Schema.Json.Type) => ({
 })
 
 describe('opencode run --format json', () => {
+  it.effect('records the real 2.4.2 background launch, not its receipt as an answer or its child as the session', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const lines = yield* fs.readFileString(`${import.meta.dirname}/fixtures/opencode/real-subagent.ndjson`)
+      const events = lines
+        .trim()
+        .split('\n')
+        .flatMap(line => Option.getOrElse(opencodeProtocol.parseLine(line), () => []))
+      assert.deepStrictEqual(
+        events.filter(event => event._tag === 'Subagent'),
+        [
+          {
+            _tag: 'Subagent',
+            parent: 'call_4',
+            activity: {
+              _tag: 'Started',
+              background: true,
+              outlivesTurn: false,
+              name: 'child',
+              task: 'Do not use any tools. Reply with exactly: child',
+              model: null,
+            },
+          },
+        ],
+      )
+      assert.isFalse(events.some(event => event._tag === 'ToolResult' || (event._tag === 'Session' && event.sessionId !== 'ses_0')))
+      assert.deepInclude(events, {
+        _tag: 'ToolCall',
+        callId: 'call_4',
+        tool: 'subagent',
+        input: { agent: 'general', description: 'child', prompt: 'Do not use any tools. Reply with exactly: child', sessionID: 'ses_5' },
+      })
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
+  it('recognizes task, but never invents a child on a failed launch', () => {
+    const task = (state: Schema.Json) => {
+      const line = toolLine(state)
+      return eventsOf({ ...line, part: { ...line.part, tool: 'task' } }).map(event => event._tag)
+    }
+    assert.deepStrictEqual(task({ status: 'completed', input: { description: 'scan', prompt: 'check files' } }), ['Session', 'ToolCall', 'Subagent'])
+    assert.deepStrictEqual(task({ status: 'error', error: 'launch refused' }), ['Session', 'ToolCall', 'ToolResult'])
+  })
+
   it('reads the session id every line carries', () => {
     assert.deepStrictEqual(eventsOf(textLine('hello')), [
       { _tag: 'Session', sessionId: 'ses-1' },

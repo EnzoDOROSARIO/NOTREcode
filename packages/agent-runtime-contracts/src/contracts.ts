@@ -130,6 +130,8 @@ const UsageFields = {
 const SubagentActivity = Schema.Union([
   Schema.TaggedStruct('Started', {
     background: Schema.Boolean,
+    /** False when the CLI waits for background work but never streams a separate wake result. */
+    outlivesTurn: Schema.optionalKey(Schema.Boolean),
     /** Its short label (Claude's `description`); null leaves the reader to the start call's input. */
     name: Schema.NullOr(Schema.String),
     /** What it was asked; null leaves the reader to the start call's input. */

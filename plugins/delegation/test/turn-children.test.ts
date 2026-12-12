@@ -238,6 +238,20 @@ describe('the CLI subagents of a turn', () => {
       }),
     )
 
+    it.effect('a background session with no wake stream settles with the parent, without inventing an answer', () =>
+      Effect.sync(() => {
+        const messages = [
+          step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 's', tool: 'subagent', input: {} }]),
+          sub('s', 2, 110, { ...started('child'), background: true, outlivesTurn: false }),
+        ]
+        assert.strictEqual(rowsOf(messages)[0]?.state, 'running')
+        const row = rowsOf(messages, true)[0]
+        assert.strictEqual(row?.state, 'finished')
+        assert.strictEqual(row?.result, 'Ran in the background')
+        assert.isNull(row?.detail)
+      }),
+    )
+
     it.effect('a call named Agent that its runtime posted no Started for is a plain step, not a row', () =>
       Effect.sync(() => {
         const rows = rowsOf([
@@ -357,7 +371,7 @@ describe('the CLI subagents of a turn', () => {
   it.effect('a failed CLI subagent cannot be retried from maocode, and says where it can', () =>
     Effect.sync(() => {
       const rows = cliTurnChildren({ messages, runId: 'run-1', turnSettled: true })
-      assert.match(rows.find(row => row.id === 'c')?.retryBlockedBy ?? '', /^Claude Code ran this subagent/u)
+      assert.match(rows.find(row => row.id === 'c')?.retryBlockedBy ?? '', /^The CLI ran this subagent/u)
       assert.strictEqual(rows.find(row => row.id === 'a')?.retryBlockedBy, null)
     }),
   )

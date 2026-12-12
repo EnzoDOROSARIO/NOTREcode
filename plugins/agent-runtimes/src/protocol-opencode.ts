@@ -15,6 +15,7 @@ const OpencodeTool = Schema.Struct({
       status: Schema.Literal('completed'),
       input: Schema.optionalKey(Schema.Json),
       output: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      metadata: Schema.optionalKey(Schema.Json),
     }),
     Schema.Struct({
       status: Schema.Literal('error'),
@@ -50,9 +51,36 @@ const costMicros = (cost: number | undefined) => (cost === undefined || !Number.
 
 const errorTextOf = (error: string | { readonly message: string }) => (typeof error === 'string' ? error : error.message)
 
+const decodeLaunch = Schema.decodeUnknownOption(
+  Schema.Struct({
+    description: Schema.String,
+    prompt: Schema.String,
+    agent: Schema.optionalKey(Schema.String),
+    model: Schema.optionalKey(Schema.String),
+    sessionID: Schema.optionalKey(Schema.String),
+  }),
+)
+const decodeSession = Schema.decodeUnknownOption(Schema.Struct({ metadata: Schema.Struct({ sessionID: Schema.String }) }))
+
 const toolEvents = (tool: typeof OpencodeTool.Type): ReadonlyArray<ExternalEvent> => {
   const state = tool.state
   const call: ExternalEvent = { _tag: 'ToolCall', callId: tool.id, tool: tool.tool, input: state.input ?? null }
+  if (state.status === 'completed' && (tool.tool === 'subagent' || tool.tool === 'task')) {
+    const launch = Option.getOrUndefined(decodeLaunch(state.input))
+    if (launch) {
+      // The completed part acknowledges the launch. The CLI waits for the child, but only prints the parent's reply.
+      const sessionID = Option.getOrUndefined(decodeSession(state.metadata))?.metadata.sessionID ?? launch.sessionID
+      const input = sessionID === undefined ? launch : { ...launch, sessionID }
+      return [
+        { ...call, input },
+        {
+          _tag: 'Subagent',
+          parent: tool.id,
+          activity: { _tag: 'Started', background: true, outlivesTurn: false, name: launch.description, task: launch.prompt, model: launch.model ?? null },
+        },
+      ]
+    }
+  }
   const result: ExternalEvent =
     state.status === 'completed'
       ? { _tag: 'ToolResult', callId: tool.id, output: { output: state.output ?? null, error: null }, isError: false }

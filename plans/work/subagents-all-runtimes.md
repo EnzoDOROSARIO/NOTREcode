@@ -1,10 +1,9 @@
 # Subagents for every runtime, nested
 
 VISION 33 (◐). Claude Code subagents already show live steps under their turn (`2a324037`, `410bffda`, `015725f9`,
-`8617392a`, `e50d2e52`). Still missing: Codex and OpenCode subagents, nested subagents (a subagent's own subagents) and
-a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
+`8617392a`, `e50d2e52`). Still missing: a maocode delegation's own delegations folded under it. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
-**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). R2 recorded (`real-nested-agent.ndjson`, haiku on Claude Work, 2026-12-12): the outer ran in the foreground this time, and every `Agent` result came wrapped in a hand-back frame for the model, which the Claude adapter now strips to the report. S5 built (nested rows fold under their parent as GitHub's sub-issues: count beside the name, children right under it with their rule at their indent, then its detail on one guide; council Opus 8) and S6 built (`turn-subagents-claude.system.test.ts` replays R2 through `fake-claude.mjs`, held on the inner Bash call). R3 recorded on cachyos with gpt-6.3-astra low (2026-12-12). S3 built: the session reader routes known child items under their spawn, including nested activity. Next: S4 (R4 first), S7.
+**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). R2 recorded (`real-nested-agent.ndjson`, haiku on Claude Work, 2026-12-12): the outer ran in the foreground this time, and every `Agent` result came wrapped in a hand-back frame for the model, which the Claude adapter now strips to the report. S5 built (nested rows fold under their parent as GitHub's sub-issues: count beside the name, children right under it with their rule at their indent, then its detail on one guide; council Opus 8) and S6 built (`turn-subagents-claude.system.test.ts` replays R2 through `fake-claude.mjs`, held on the inner Bash call). R3 recorded on cachyos with gpt-6.3-astra low (2026-12-12). S3 built: the session reader routes known child items under their spawn, including nested activity. R4 recorded on cachyos with OpenCode 2.4.2 (2026-12-12). S4 built: `Started.outlivesTurn` defaults to the existing wake behavior; false marks a background launch that settles with the turn. Next: S7.
 
 ## 1. What each CLI exposes (measured)
 
@@ -13,7 +12,7 @@ a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@o
 | Claude Code 2.1.314 | `Agent` (older `Task`) `tool_use`; `system task_started` `task_type: local_agent`, `is_backgrounded` | every line with `parent_tool_use_id` = the `Agent` call (fixture `real-background-agent.ndjson`) | the call's `tool_result`, or `task_notification` for a background one | depth 3 by default since 2.1.219; depth ≥ 2 lines only with `--forward-subagent-text`, keyed by the inner `Agent` id |
 | Codex 0.177.1 app-server | R3: `subAgentActivity started` with `agentThreadId`, `agentPath`, `model`, no prompt; schema also allows `collabAgentToolCall spawnAgent` with `receiverThreadIds[0]`, `prompt`, `model` | child's own `item/*` on the same connection | R3: child `agentMessage`, `subAgentActivity completed`, `wait` with empty `agentsStates`; schema also allows `agentsStates[thread] = {status, message}` | `SessionSource.subAgent.thread_spawn.depth`, `agent_path`; `Thread.parentThreadId` |
 | Codex exec `--json` | item `collab_tool_call` (string in the 0.177.1 binary; shape ⚠ unrecorded) | ⚠ | ⚠ | ⚠ |
-| OpenCode 2.4.2 | tool `subagent` (older `task`) `{agent, description, prompt, model?, sessionID?}` → `{sessionID, status: "running"}`, always background | none: `run --format json` drops other sessions' events | a `<background-result kind="subagent">` wake of the parent, each time the child goes idle | `experimental.subagent_depth`, default 1 |
+| OpenCode 2.4.2 | tool `subagent` (older `task`) `{agent, description, prompt, model?, sessionID?}` → `{sessionID, status: "running"}`, always background | none: `run --format json` drops other sessions' events | R4: the wake goes to the model, not stdout; only the parent's next text prints | `experimental.subagent_depth`, default 1 |
 
 Sources:
 
@@ -69,8 +68,7 @@ Code folds a nested agent inside its parent's transcript the same way.
       notification whose `threadId` is a known child → its item as that child's `Subagent` activity, never the
       agent's own row. `wait`, `sendInput`, `closeAgent` stay ordinary tool rows.
    3. OpenCode: `tool_use` with tool `subagent` or `task` → `Started` keyed by the part `id`, child session id from
-      the output; the wake's `<background-result>` → `Ended` when the fixture shows it on stdout (⚠ R4 decides);
-      steps from `opencode export <sessionID>` are deferred (plans/31) until a measurement says a row needs them.
+      the output; R4 has no wake on stdout, so no `Ended`. DECIDED: use `state.metadata.metadata.sessionID` on the call, never as the parent session. Follow-up: `opencode session export --standalone --sanitize <sessionID>` on R4's child returned a message with `finish: stop` and `time.completed`; reading a child's steps and verdict on demand remains deferred (plans/31).
 
 ## 3. Recordings first (lead-run; executors only read them)
 
@@ -79,7 +77,7 @@ Code folds a nested agent inside its parent's transcript the same way.
 | R1 ✓ | Claude loopback, nested | new scenario `nested-agent` in `poc/claude-live-capture/capture.mjs`: the scripted API answers the main turn with an `Agent` call, the subagent's request with an inner `Agent` call, the inner one with `echo inner`; run with `--forward-subagent-text` and `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2`; scratch `CLAUDE_CONFIG_DIR` and fake key (README "Use") | none |
 | R2 ✓ | Claude real turn, nested | `CLAUDE_CONFIG_DIR=<profile> node poc/claude-live-capture/capture.mjs real-nested-agent <out> --real` (`--model haiku`, `bypassPermissions`, cwd a `mktemp -d`, the two env/flags above); prompt: "Use the Agent tool once (description outer, model haiku); tell it to use the Agent tool once (description inner) to run `echo inner`; answer with inner's output only." Sanitize with `--sanitize` into `fixtures/claude-live/real-nested-agent.ndjson` | a few haiku calls |
 | R3 ✓ | Codex app-server spawn | `mao accounts adopt --kinds codex` in a scratch home, `codex app-server` in a scratch cwd with the adapter's handshake, read-only sandbox, ids aliased and only relevant notification fields retained, `-c model_reasoning_effort=low`, prompt "spawn one agent that runs `echo child`, wait for it, answer with its output"; fixture `fixtures/codex-app-server/real-spawn.ndjson`. Two runs agreed: child items on our connection | two small turns |
-| R4 | OpenCode subagent | `opencode run --format json` in a scratch cwd with a free model, prompt "start one subagent (description child) that answers 'child'; reply with its answer"; fixture `fixtures/opencode/real-subagent.ndjson` | free tier |
+| R4 ✓ | OpenCode subagent | `mao accounts adopt --kinds opencode` in a scratch home, `opencode run --standalone --format json --model opencode/deepseek-v4.1-flash-free` in a scratch cwd, ids aliased, prompt "start one subagent (description child) that answers 'child'; reply with its answer"; fixture `fixtures/opencode/real-subagent.ndjson` | free tier |
 
 Record R1 before S1, R2–R4 before S2–S4. A recording that disagrees with §1 is fixed in §1 first.
 
@@ -119,8 +117,8 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
    `notificationEvents`, which stays a pure line decoder.
 3. Codex exec `collab_tool_call`: deferred (plans/31) until an exec recording exists; exec is not the ask-mode path.
 
-**S4 — OpenCode** (after S1, R4). Files: `plugins/agent-runtimes/src/protocol-opencode.ts`,
-`plugins/agent-runtimes/test/protocols-opencode.test.ts`, `fixtures/fake-opencode.mjs`.
+**S4 — OpenCode** ✓ (after S1, R4). Files: `plugins/agent-runtimes/src/protocol-opencode.ts`,
+`plugins/agent-runtimes/test/protocols-opencode.test.ts`, `fixtures/opencode/real-subagent.ndjson`, the generic activity contract and delegation reader.
 
 1. Red: R4's lines give one `Started` (name = `description`, task = `prompt`, `background: true`) and no generic
    "completed" row for the launch; `Ended` only if R4 shows the wake on stdout, else the row stays running while the
