@@ -108,6 +108,8 @@ event() { printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$(now)" "$2" "$3" "${4:-}" >>"$L";
 # The last event of every entry, in seq order: `<seq>\t<time>\t<branch>\t<state>\t<detail>`.
 latest() { awk -F'\t' '{last[$1]=$0} END{for (s in last) print last[s]}' "$L" | sort -n; }
 state_of() { latest | awk -F'\t' -v s="$1" '$1==s{print $4}'; }
+# The lines still waiting for a consumer: what the consumer line counts, so `status` can say DEAD with a number.
+pending_count() { latest | awk -F'\t' '$4=="queued"' | wc -l | tr -d ' '; }
 
 # A short lock for writers of seq numbers (enqueue runs from many shells at once); never held across a landing.
 with_seq_lock() {
@@ -509,17 +511,44 @@ run() {
   done
 }
 
+# consumer_state <pending>: one sentence saying whether anything drains the queue, and the exact command when nothing
+# does. `consumer: none` read the same for an empty queue (nothing to do) and for lines waiting behind a consumer that
+# died (2026-12-12: lines sat for hours while status said "none"), so the line now names the state, how old the
+# consumer's lease is, and the recovery command with the count it would drain.
+consumer_state() {
+  local pending=$1 pid host started beat age=0 idle_stale="" dead_stale=""
+  if [ -f "$LOCK/owner" ]; then
+    read -r pid host started _ <"$LOCK/owner"
+    if owner_alive; then
+      beat=$(cat "$LOCK/heartbeat" 2>/dev/null || echo "$started")
+      case $beat in ''|*[!0-9]*) beat=$started ;; esac
+      case $beat in ''|*[!0-9]*) beat=$(date +%s) ;; esac
+      age=$(( $(date +%s) - beat )); [ "$age" -lt 0 ] && age=0
+      echo "alive (pid $pid on $host, lease ${age}s old, $pending lines pending)"
+      return
+    fi
+    idle_stale="; a stale lock is left by pid ${pid:-?} on ${host:-?} — bash landq.sh unlock clears it"
+    dead_stale=" (stale lock from pid ${pid:-?} on ${host:-?})"
+  fi
+  if [ "$pending" -eq 0 ]; then
+    echo "idle (no pending lines${idle_stale})"
+    return
+  fi
+  echo "DEAD — $pending lines pending${dead_stale}, run: LANDQ_MAX_FULL=3600 nohup bash landq.sh run >> landq/consumer.log 2>&1 &"
+}
+
 status() {
   local json=0 all=0
   for a in "$@"; do case $a in --json) json=1 ;; --all) all=1 ;; esac; done
-  local owner="none" lander="none" skipped=""
-  [ -f "$LOCK/owner" ] && owner=$(cat "$LOCK/owner") && { owner_alive || owner="$owner (stale)"; }
+  local pending consumer lander="none" skipped=""
+  pending=$(pending_count)
+  consumer=$(consumer_state "$pending")
   [ -f "$Q/lander" ] && lander=$(cat "$Q/lander")
   [ -s "$Q/lander.skipped" ] && skipped=$(cat "$Q/lander.skipped")
   if [ $json = 1 ]; then
     # A refusal's gate record is the one place its `repro{sha,run}` and kept `tail` live; splice the record's own JSON
     # fragment in, so the two fields are never re-escaped here (2026-12-08, land-parity #2).
-    latest | awk -F'\t' -v owner="$owner" -v all=$all -v lander="$lander" -v landers="$LANDERS" -v skipped="$skipped" -v gates="$Q/gates.jsonl" '
+    latest | awk -F'\t' -v consumer="$consumer" -v pending="$pending" -v all=$all -v lander="$lander" -v landers="$LANDERS" -v skipped="$skipped" -v gates="$Q/gates.jsonl" '
       BEGIN{while ((getline rec < gates) > 0) {
           frag = ""
           if (match(rec, /,"repro":/)) { frag = substr(rec, RSTART); sub(/}$/, "", frag) }
@@ -529,12 +558,12 @@ status() {
           }
         }
         close(gates)
-        printf "{\"consumer\":\"%s\",\"lander\":\"%s\",\"landers\":\"%s\",\"skipped\":\"%s\",\"entries\":[", owner, lander, landers, skipped; n = 0}
+        printf "{\"consumer\":\"%s\",\"pending\":%s,\"lander\":\"%s\",\"landers\":\"%s\",\"skipped\":\"%s\",\"entries\":[", consumer, pending, lander, landers, skipped; n = 0}
       {gsub(/"/,"\\\"",$5); body = sprintf("{\"seq\":%s,\"time\":\"%s\",\"branch\":\"%s\",\"state\":\"%s\",\"detail\":\"%s\"",$1,$2,$3,$4,$5); rows[NR] = body (($4 == "refused" && ($3 in F)) ? F[$3] : "") "}"; st[NR] = $4}
       END{for(i=1;i<=NR;i++) if(all==1 || st[i]=="queued" || st[i]=="running" || i>NR-10){printf "%s%s", (n++?",":""), rows[i]} print "]}"}'
     return
   fi
-  echo "consumer: $owner"
+  echo "consumer: $consumer"
   echo "lander: $lander (candidates: $LANDERS${skipped:+; skipped: $skipped})"
   latest | awk -F'\t' -v all=$all '{st[NR]=$4; row[NR]=sprintf("%5s  %-11s %-28s %s  %s",$1,$2,$3,$4,substr($5,1,110))}
     END{for(i=1;i<=NR;i++) if(all==1 || st[i]=="queued" || st[i]=="running" || i>NR-10) print row[i]}'

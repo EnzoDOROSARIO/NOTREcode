@@ -89,7 +89,7 @@ ok "the consumer verdicts reach land-queue.log" 'grep -q "VERDICT agent-imp-a PU
 # A consumer that died mid-landing: its lock is taken over and what it left running goes back to the queue.
 bash "$LQ" enqueue d >/dev/null; printf '%s\t%s\td\trunning\tx\n' 5 "$(date '+%F %T')" >>"$LANDQ_DIR/ledger.tsv"
 mkdir "$LANDQ_DIR/consumer.lock"; echo "999999 $(hostname -s) $(date +%s) landq run" >"$LANDQ_DIR/consumer.lock/owner"
-ok "status says the dead owner is stale" 'bash "$LQ" status | grep -q "(stale)"'
+ok "status says the dead owner is stale" 'bash "$LQ" status | grep -q "stale lock"'
 bash "$LQ" run >/dev/null 2>&1
 ok "a stale lock is taken over and its running entry lands" '[ "$(st d)" = pushed ] && grep -q "requeued: consumer 999999" "$LANDQ_DIR/ledger.tsv" && ! [ -d "$LANDQ_DIR/consumer.lock" ]'
 # A consumer that exited mid-batch released its lock on the way out: the next one takes it with a plain mkdir, and what
@@ -110,11 +110,11 @@ rm -rf "$LANDQ_DIR/consumer.lock"
 ok "full-lane line alone, batches of at most four around it" '[ "$(tr "\n" "|" <"$T/batches")" = "e n1 n2 n3|f4|n5 n6 n7 n8|n9|" ]'
 # Heartbeat: a live pid whose heartbeat is older than the stale limit is taken over; an unreachable host at once.
 mkdir "$LANDQ_DIR/consumer.lock"; echo "$$ $(hostname -s) $(date +%s) landq run" >"$LANDQ_DIR/consumer.lock/owner"; echo $(($(date +%s) - 1000)) >"$LANDQ_DIR/consumer.lock/heartbeat"
-ok "a live pid without a heartbeat for 5 min is stale" 'bash "$LQ" status | grep -q "(stale)"'
+ok "a live pid without a heartbeat for 5 min is stale" 'bash "$LQ" status | grep -q "stale lock"'
 date +%s >"$LANDQ_DIR/consumer.lock/heartbeat"
-ok "a live pid with a fresh heartbeat is not" '! bash "$LQ" status | grep -q "(stale)"'
+ok "a live pid with a fresh heartbeat is not" '! bash "$LQ" status | grep -q "stale lock"'
 echo "123 gonehost $(date +%s) landq run" >"$LANDQ_DIR/consumer.lock/owner"
-ok "an owner on a host that does not answer is stale at once" 'bash "$LQ" status | grep -q "(stale)"'
+ok "an owner on a host that does not answer is stale at once" 'bash "$LQ" status | grep -q "stale lock"'
 rm -rf "${LANDQ_DIR:?}/consumer.lock"
 # Budgets: a selection past its budget is ended and requeued; a batch the lander says runs FULL gets the full budget.
 echo 4 >"$T/slow/w1"; : >"$T/kills"; LANDQ_MAX_SELECTED=1 bash "$LQ" enqueue w1 >/dev/null; LANDQ_MAX_SELECTED=1 bash "$LQ" run >/dev/null 2>&1
@@ -259,5 +259,17 @@ echo "$$ $(hostname -s) $(date +%s) landq run" >"$LANDQ_DIR/consumer.lock/owner"
 bash "$LQ" enqueue tk2 >/dev/null; wait "$a_pid"
 ok "a consumer whose lock was taken over leaves the new owner's lock on exit" '[ "$(cut -d" " -f1 "$LANDQ_DIR/consumer.lock/owner" 2>/dev/null)" = "$$" ]'
 ok "a consumer that lost its lock starts no new batch" '[ "$(st tk2)" = queued ] && ! grep -q tk2 "$T/batches"'
+rm -rf "${LANDQ_DIR:?}/consumer.lock"
+# The consumer line names whether anything drains the queue (2026-12-12: `consumer: none` read the same for an empty queue
+# and for lines left behind a consumer that had died, so the queue looked empty and the recovery command had to be
+# remembered). The fixed sentences are the ones a person copies: idle, or DEAD with the count and the exact command.
+saved=$(cat "$LANDQ_DIR/ledger.tsv"); : >"$LANDQ_DIR/ledger.tsv"
+ok "status names an idle consumer" 'bash "$LQ" status | grep -qx "consumer: idle (no pending lines)"'
+printf '9001\t%s\tzz-guard-1\tqueued\ttest\n9002\t%s\tzz-guard-2\tqueued\ttest\n' "$(date '+%F %T')" "$(date '+%F %T')" >"$LANDQ_DIR/ledger.tsv"
+ok "status names a dead consumer, the pending count and the one recovery command" 'bash "$LQ" status | grep -qxF "consumer: DEAD — 2 lines pending, run: LANDQ_MAX_FULL=3600 nohup bash landq.sh run >> landq/consumer.log 2>&1 &"'
+ok "status --json carries the pending count" 'bash "$LQ" status --json | grep -q "\"pending\":2"'
+mkdir "$LANDQ_DIR/consumer.lock"; echo "$$ $(hostname -s) $(date +%s) landq run" >"$LANDQ_DIR/consumer.lock/owner"; date +%s >"$LANDQ_DIR/consumer.lock/heartbeat"
+ok "status names a live consumer and its lease age" 'bash "$LQ" status | grep -qE "^consumer: alive \(pid $$ on $(hostname -s), lease [0-9]+s old, 2 lines pending\)"'
+rm -rf "${LANDQ_DIR:?}/consumer.lock"; printf '%s\n' "$saved" >"$LANDQ_DIR/ledger.tsv"
 rm -rf "${LANDQ_DIR:?}/consumer.lock"
 echo "pass=$pass fail=$fail"; [ $fail = 0 ]
