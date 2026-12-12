@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { type NotificationAction, NotificationEvent, NotificationKinds, notifyPublish, PublishReceipt } from '../src/notifications.ts'
 

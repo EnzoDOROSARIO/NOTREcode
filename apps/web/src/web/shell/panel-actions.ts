@@ -1,7 +1,7 @@
-import type { Panel } from '@maocode/docklayout/tree'
-import type { PanelHeaderAction } from '@maocode/docklayout/ui/view'
-import type { PageCommand, PanelAction } from '@maocode/runtime-contracts/ui'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import type { Panel } from '@notrecode/docklayout/tree'
+import type { PanelHeaderAction } from '@notrecode/docklayout/ui/view'
+import type { PageCommand, PanelAction } from '@notrecode/runtime-contracts/ui'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import type { PaletteCommand } from '../ui-control/palette-command.ts'
 import type { ShellRegistry } from './shell-layout.ts'
 

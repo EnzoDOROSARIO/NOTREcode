@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
+import { InboxActions, type InboxItem } from '@notrecode/inbox/contracts'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'

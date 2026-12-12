@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, messagesWatch, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { buildCli, client, installation, platform, serve } from './support/installation.ts'
 

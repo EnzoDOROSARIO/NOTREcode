@@ -1,11 +1,11 @@
-# Worklog: migrating `@dshfiles/prompt-stash` to `@maocode/prompt-stash`
+# Worklog: migrating `@dshfiles/prompt-stash` to `@notrecode/prompt-stash`
 
 This is the migration this skill was written from. It is the concrete example to copy: source inventory, target shape,
 deltas, and what the skill did not cover at the time (now folded into `SKILL.md`).
 
 - Source: `~/dev/dshfiles/plugins/@dshfiles/prompt-stash`, package `@dshfiles/prompt-stash@0.1.0`, license MIT (no
   `LICENSE` file in that package; the repository carries the license for its packages).
-- Target: `plugins/prompt-stash/`, package `@maocode/prompt-stash`.
+- Target: `plugins/prompt-stash/`, package `@notrecode/prompt-stash`.
 - Date: 2026-11-24. notrecode kernel at `packages/kernel`, Effect 4.1.5, Foldkit not involved in this migration.
 
 ## Why this plugin

@@ -1,4 +1,4 @@
-import { definePlugin, type Plugin } from '@maocode/kernel'
+import { definePlugin, type Plugin } from '@notrecode/kernel'
 import { Effect, Layer } from 'effect'
 import type { HttpClient } from 'effect/http/HttpClient'
 import { anthropicProvider } from './anthropic.ts'

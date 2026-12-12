@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 // The Schema JIT the shipped CLI enables first thing (`apps/cli/src/start.ts`), so the encode and decode layers measured
 // here are the ones `notre` and `notre serve` pay. Without it the same decode costs 21 µs more per event on this machine.
 import 'effect/schema/SchemaJITCompiler/enable'

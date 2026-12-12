@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Option, Schema } from 'effect'
 import { Since } from './since.ts'
 

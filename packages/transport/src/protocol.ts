@@ -1,4 +1,4 @@
-import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@maocode/kernel'
+import { type GenerationInfo as GenerationInfoType, type Participant as ParticipantType, type PinRef as PinRefType, WireError } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 
 /**

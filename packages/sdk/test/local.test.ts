@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { threadsGet, ThreadNotFound } from '@maocode/threads/contracts'
+import { threadsGet, ThreadNotFound } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { type ChatEvent, connectLocal, errorHint, type NotrecodeClient, OperationFailed, ResolutionError } from '../src/index.ts'
 import { attempt, greeting, scoped, scratch } from './harness.ts'

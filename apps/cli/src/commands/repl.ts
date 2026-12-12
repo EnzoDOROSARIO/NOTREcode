@@ -1,6 +1,6 @@
-import { type Kernel } from '@maocode/kernel'
-import { titleProcess } from '@maocode/host'
-import type { Runtime, Secrets } from '@maocode/runtime'
+import { type Kernel } from '@notrecode/kernel'
+import { titleProcess } from '@notrecode/host'
+import type { Runtime, Secrets } from '@notrecode/runtime'
 import { Config, Deferred, Effect, Exit, Option, Path } from 'effect'
 import { commandTable } from '../command-table.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'
@@ -11,7 +11,7 @@ import { projectPath } from '../project.ts'
 import { type ReplOptions, replLoop, superviseTriggers } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { SharedRuntimeShape } from '../shared-runtime.ts'
-import { installationHomeOf } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { pendingCalls, type ReplCalls } from '../turn.ts'
 
 /** The REPL's input helpers live with the loop, so the thin REPL and this one parse the same way. */
@@ -127,7 +127,7 @@ export const inProcessRepl = Effect.gen(function* () {
               const { exposedManifest } = yield* Effect.promise(() => import('../exposed/manifest.ts'))
               yield* Effect.forkScoped(exposedManifest.follow(kernel))
               // Triggers fire while the REPL is open (`plugins.builtin.triggers.config.supervise`); one supervisor per process.
-              const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
+              const { TriggersRuntime } = yield* Effect.promise(() => import('@notrecode/runtime'))
               if (TriggersRuntime.supervise(bootedRuntime.config)) yield* Effect.forkScoped(superviseTriggers(kernel))
               const services = { kernel, runtime: bootedRuntime, project: bootedProject }
               yield* Deferred.succeed(booted, kernel)

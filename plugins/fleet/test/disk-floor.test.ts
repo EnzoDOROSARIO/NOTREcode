@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { makeKernel } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { makeCoordinator } from '../src/coordinator.ts'
 import type { HostReading } from '../src/host-reading.ts'

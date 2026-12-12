@@ -1,4 +1,4 @@
-# @maocode/agents
+# @notrecode/agents
 
 The agent directory, ported from `@dshfiles/agents` (MIT): saved agents as `@handles` with a name, a glyph, a colour, a
 brief, a model, a reasoning effort and a tool preset, and the record of what each one did.

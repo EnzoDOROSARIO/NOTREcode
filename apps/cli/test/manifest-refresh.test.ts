@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
-import { toolsList } from '@maocode/mcp/contracts'
-import { local } from '@maocode/runtime'
+import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, Ref, type Scope } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 

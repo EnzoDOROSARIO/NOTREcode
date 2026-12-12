@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 export class ForkSyncFailed extends Schema.TaggedError<ForkSyncFailed>()('ForkSyncFailed', { message: Schema.String, hint: Schema.String }) {}

@@ -1,4 +1,4 @@
-import { defineOperation, ParticipantSchema } from '@maocode/kernel'
+import { defineOperation, ParticipantSchema } from '@notrecode/kernel'
 import { Option, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -600,7 +600,7 @@ export const ExternalAccountLease = Schema.Struct({
 export type ExternalAccountLease = typeof ExternalAccountLease.Type
 
 /**
- * The seam an account plugin (`@maocode/ai-accounts`) fills: which account (CLI profile) an external turn runs as.
+ * The seam an account plugin (`@notrecode/ai-accounts`) fills: which account (CLI profile) an external turn runs as.
  * This package only defines the contract; the account plugin registers it. While nobody registers it, the CLI runs with
  * its own default login, as before.
  */

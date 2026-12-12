@@ -9,8 +9,8 @@ import {
   Quotes,
   RemoteStalls,
   remoteStallPartKind,
-} from '@maocode/threads/contracts'
-import { type CallerShape, type CliFailure, failure, isoTime } from '@maocode/cli-plugin'
+} from '@notrecode/threads/contracts'
+import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/cli-plugin'
 import { Effect, Result, Schema } from 'effect'
 
 /**

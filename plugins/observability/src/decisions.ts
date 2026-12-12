@@ -1,5 +1,5 @@
-import { type Decision, DecisionLog } from '@maocode/kernel'
-import { ContentHash } from '@maocode/kernel/hash'
+import { type Decision, DecisionLog } from '@notrecode/kernel'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { Clock, Context, Effect, Layer, type Scope } from 'effect'
 import type { DecisionEntry } from './contracts.ts'
 

@@ -2,8 +2,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { slotCatalog, uiContributions } from '@maocode/runtime-contracts/ui'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { slotCatalog, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { diagramsBuiltin } from '../src/builtin.ts'
 import { MermaidDiagram, MermaidDocument } from '../src/diagram-frame.ts'
@@ -34,7 +34,7 @@ describe('diagrams', () => {
       const entries = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry.plugin === 'diagrams')
       assert.deepStrictEqual(
         entries.map(entry => (entry._tag === 'SlotItem' ? [entry.slot, entry.source] : entry._tag)),
-        [['markdown.code:mermaid', { _tag: 'Island', module: '@maocode/diagrams/ui/mermaid' }]],
+        [['markdown.code:mermaid', { _tag: 'Island', module: '@notrecode/diagrams/ui/mermaid' }]],
       )
       assert.isTrue(slotCatalog.some(entry => entry.name === 'markdown.code:<language>'))
     }).pipe(Effect.scoped),

@@ -1,4 +1,4 @@
-import { NotificationAudienceUnsupported, type NotificationRecipient } from '@maocode/runtime-contracts/notifications'
+import { NotificationAudienceUnsupported, type NotificationRecipient } from '@notrecode/runtime-contracts/notifications'
 import type { SignedRoster, TeamRole } from './contracts.ts'
 
 /**

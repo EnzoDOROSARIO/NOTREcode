@@ -63,8 +63,21 @@ const mermaidDocument = source =>
 
 const figureStyle = { margin: '4px 0 8px', border: '1px solid var(--notre-color-border)', borderRadius: 'var(--notre-radius-lg, 6px)', overflow: 'hidden' }
 const headerStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', padding: '4px 8px' }
-const frameStyle = kind => ({ display: 'block', width: '100%', height: kind === 'html' ? '360px' : '320px', border: 'none', background: 'var(--notre-color-bg)' })
-const captionStyle = { padding: '0', fontSize: '12px', color: 'var(--notre-color-fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+const frameStyle = kind => ({
+  display: 'block',
+  width: '100%',
+  height: kind === 'html' ? '360px' : '320px',
+  border: 'none',
+  background: 'var(--notre-color-bg)',
+})
+const captionStyle = {
+  padding: '0',
+  fontSize: '12px',
+  color: 'var(--notre-color-fg-muted)',
+  overflow: 'hidden',
+  textOverflow: 'ellipsis',
+  whiteSpace: 'nowrap',
+}
 const controlStyle = {
   flex: 'none',
   minHeight: '44px',

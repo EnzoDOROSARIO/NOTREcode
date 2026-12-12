@@ -1,18 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { builtinPlugins, local } from '@maocode/runtime'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { Kernel } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { builtinPlugins, local } from '@notrecode/runtime'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Effect, Layer, Option } from 'effect'
 import { environment, platform, scratch } from './harness.ts'
 
 // How a real entry point loads plugin files in its own process (`apps/cli/src/start.ts`): a plugin file's imports
-// (`@maocode/kernel`, `@maocode/mcp`, `effect`) resolve to this process's copies.
-registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+// (`@notrecode/kernel`, `@notrecode/mcp`, `effect`) resolve to this process's copies.
+registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 /** What `plugins install` writes as `plugins/hello/hello.plugin.ts`: the guide's plugin, its tools exposed ungated. */
-const helloPluginFile = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
+const helloPluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 
 const helloGreet = defineOperation({
@@ -38,7 +38,7 @@ export default definePlugin({
  * A plugin file that contributes to an operation nobody defines: it declares `hello.greet` and contributes to
  * `ghost.greet` without declaring it. The kernel must keep rejecting that file, however permissive the base is.
  */
-const brokenPluginFile = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+const brokenPluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const Greet = Schema.Struct({ name: Schema.String })
@@ -163,13 +163,13 @@ describe('an installed plugin that exposes tools', () => {
  * missing one fails the import (the shim package exports only what the host registers), a second copy breaks service
  * identity (`Secrets` from the plugin would not be the `Secrets` the runtime provides).
  */
-const packagePluginFile = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+const packagePluginFile = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import { RedactedString } from '@maocode/runtime-contracts/redacted-string'
-import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { migrate } from '@maocode/storage'
-import { makeResolver } from '@maocode/tools-core/workspace'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import { RedactedString } from '@notrecode/runtime-contracts/redacted-string'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { migrate } from '@notrecode/storage'
+import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Effect, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { ChildProcessSpawner } from 'effect/process'

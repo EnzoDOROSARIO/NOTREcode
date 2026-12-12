@@ -1,4 +1,4 @@
-import { definePlugin, type Plugin } from '@maocode/kernel'
+import { definePlugin, type Plugin } from '@notrecode/kernel'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Effect, Option } from 'effect'
 import type { RuntimeServices } from './builtins.ts'
@@ -30,7 +30,7 @@ const optionalPackage = <A>(name: string, load: Effect.Effect<A, PluginPackageMi
 export const loadComputePlugins = Effect.fn('runtime compute plugins')(function* (settings: ComputeSettings) {
   const compute = yield* optionalPackage(
     'compute',
-    loadPluginEffect('@maocode/compute', () => loadPlugin('@maocode/compute')),
+    loadPluginEffect('@notrecode/compute', () => loadPlugin('@notrecode/compute')),
   )
   // Without the compute plugin there is nothing to host an adapter on: the whole `fleet.compute` block stays off.
   if (Option.isNone(compute)) return { plugins: [], ids: [], expose: [] }
@@ -46,28 +46,28 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
   if (settings.local?.enabled !== false) {
     const local = yield* optionalPackage(
       'compute-local',
-      loadPluginEffect('@maocode/compute-local', () => loadPlugin('@maocode/compute-local')),
+      loadPluginEffect('@notrecode/compute-local', () => loadPlugin('@notrecode/compute-local')),
     )
     if (Option.isSome(local)) plugins.push(local.value.localComputePlugin(without(settings.local ?? {})))
   }
   if (settings.ssh?.enabled === true) {
     const ssh = yield* optionalPackage(
       'compute-ssh',
-      loadPluginEffect('@maocode/compute-ssh', () => loadPlugin('@maocode/compute-ssh')),
+      loadPluginEffect('@notrecode/compute-ssh', () => loadPlugin('@notrecode/compute-ssh')),
     )
     if (Option.isSome(ssh)) plugins.push(ssh.value.sshComputePlugin(without(settings.ssh)))
   }
   if (settings.docker?.enabled === true) {
     const docker = yield* optionalPackage(
       'compute-docker',
-      loadPluginEffect('@maocode/compute-docker', () => loadPlugin('@maocode/compute-docker')),
+      loadPluginEffect('@notrecode/compute-docker', () => loadPlugin('@notrecode/compute-docker')),
     )
     if (Option.isSome(docker)) plugins.push(docker.value.dockerComputePlugin(without(settings.docker)))
   }
   if (settings.hetzner?.enabled === true) {
     const hetzner = yield* optionalPackage(
       'compute-hetzner',
-      loadPluginEffect('@maocode/compute-hetzner', () => loadPlugin('@maocode/compute-hetzner')),
+      loadPluginEffect('@notrecode/compute-hetzner', () => loadPlugin('@notrecode/compute-hetzner')),
     )
     if (Option.isSome(hetzner)) {
       const options = without(settings.hetzner)
@@ -89,7 +89,7 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
   if (settings.microvm?.enabled === true) {
     const microvm = yield* optionalPackage(
       'compute-microvm',
-      loadPluginEffect('@maocode/compute-microvm', () => loadPlugin('@maocode/compute-microvm')),
+      loadPluginEffect('@notrecode/compute-microvm', () => loadPlugin('@notrecode/compute-microvm')),
     )
     if (Option.isSome(microvm)) {
       plugins.push(microvm.value.microvmComputePlugin(without(settings.microvm)))
@@ -99,7 +99,7 @@ export const loadComputePlugins = Effect.fn('runtime compute plugins')(function*
   if (settings.microvmCloud?.enabled === true) {
     const cloud = yield* optionalPackage(
       'compute-microvm',
-      loadPluginEffect('@maocode/compute-microvm', () => loadPlugin('@maocode/compute-microvm')),
+      loadPluginEffect('@notrecode/compute-microvm', () => loadPlugin('@notrecode/compute-microvm')),
     )
     if (Option.isSome(cloud)) {
       const options = without(settings.microvmCloud)

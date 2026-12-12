@@ -6,7 +6,7 @@ import { openSession, platform, seeAttached, seeVisible, type Viewport } from '.
 
 /**
  * The check results card under a `checks.run` tool row, in the real app: the plugin's own Effect UI island
- * (`@maocode/project-checks/ui/results-card`) drawn from `timeline.card:checks.run`.
+ * (`@notrecode/project-checks/ui/results-card`) drawn from `timeline.card:checks.run`.
  *
  * The thread is one real agent turn in the CLI on this session's home (`NOTRECODE_SCRIPTED_MODEL`): the model calls
  * `checks_run`, the plugin runs the two checks the project declares — one that passes and one that fails with a Vitest

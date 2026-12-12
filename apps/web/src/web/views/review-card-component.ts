@@ -1,6 +1,6 @@
 import { Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { type DiffFile, type DiffLine, Review, type ReviewComment } from '@maocode/reviews/contracts'
+import { type DiffFile, type DiffLine, Review, type ReviewComment } from '@notrecode/reviews/contracts'
 import { Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'

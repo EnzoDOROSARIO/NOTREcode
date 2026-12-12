@@ -1,6 +1,6 @@
 import { type Cause, Deferred, Effect, Queue, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
+import { type AnyOperation, type Contribution, contribute, CurrentInvocation, definePlugin } from '@notrecode/kernel'
 
 /** JSON-RPC error code the plugin uses for the operation's own typed error; `data` carries the encoded error. */
 const domainErrorCode = -32001

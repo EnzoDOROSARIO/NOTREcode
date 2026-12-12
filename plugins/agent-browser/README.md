@@ -1,4 +1,4 @@
-# @maocode/agent-browser
+# @notrecode/agent-browser
 
 A browser per thread. One thread gets one Chromium, in a process this installation starts and a profile this
 installation made, that agents inspect (`browser.snapshot`, `browser.screenshot`, `browser.console`,

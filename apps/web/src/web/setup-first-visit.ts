@@ -1,5 +1,5 @@
-import { configGet, configSet } from '@maocode/config/contracts'
-import { threadsList } from '@maocode/threads/contracts'
+import { configGet, configSet } from '@notrecode/config/contracts'
+import { threadsList } from '@notrecode/threads/contracts'
 import { type Context, Effect, Option } from 'effect'
 import type { KernelClient } from './kernel-client.ts'
 

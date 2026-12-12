@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, Stream } from 'effect'
-import { FocusedThread } from '@maocode/web-plugin/focused-thread'
-import { focusedThreadAttribute } from '@maocode/web-plugin/page-focus'
+import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { focusedThreadAttribute } from '@notrecode/web-plugin/page-focus'
 
 const write = (threadId: string) => document.documentElement.setAttribute(focusedThreadAttribute, threadId)
 

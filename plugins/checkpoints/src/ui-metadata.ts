@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Checkpoints: one list per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
 export const checkpointsPanel = {
@@ -10,5 +10,5 @@ export const checkpointsPanel = {
   multiple: true,
   params: ['threadId'],
   description: 'The points this thread can rewind to, and what changed since each.',
-  source: { _tag: 'Island', module: '@maocode/checkpoints/ui/checkpoints' },
+  source: { _tag: 'Island', module: '@notrecode/checkpoints/ui/checkpoints' },
 } satisfies UiContribution

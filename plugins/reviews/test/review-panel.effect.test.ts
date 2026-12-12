@@ -2,9 +2,9 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
-import { IslandEvents } from '@maocode/web-plugin'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
-import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { ThreadDiff } from '../src/thread-diff.ts'
 import Island, {
@@ -34,7 +34,7 @@ describe('Review is the reviews plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(reviewPanel, { plugin: 'reviews', id: 'review', multiple: true })
     assert.deepStrictEqual(reviewPanel.params, ['threadId'])
-    assert.deepStrictEqual(reviewPanel.source, { _tag: 'Island', module: '@maocode/reviews/ui/review' })
+    assert.deepStrictEqual(reviewPanel.source, { _tag: 'Island', module: '@notrecode/reviews/ui/review' })
     assert.strictEqual(Island.component, Review)
   })
 

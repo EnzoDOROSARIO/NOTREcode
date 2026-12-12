@@ -84,7 +84,7 @@ const commitWith = (input: { readonly dir: string; readonly message: string }) =
       '-c',
       'user.name=notrecode CI',
       '-c',
-      'user.email=ci@maocode.invalid',
+      'user.email=ci@notrecode.invalid',
       '-c',
       'commit.gpgsign=false',
       'commit',

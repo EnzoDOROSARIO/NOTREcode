@@ -1,4 +1,4 @@
-import { DiscoverySettings } from '@maocode/discovery/settings'
+import { DiscoverySettings } from '@notrecode/discovery/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -15,5 +15,5 @@ export const discoveryBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: DiscoverySettings,
     manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'Discovery', capabilities: { operations: ['discovery.*'] } },
-    load: async config => [(await loadPlugin('@maocode/discovery')).makeDiscoveryPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/discovery')).makeDiscoveryPlugin(config)],
   })

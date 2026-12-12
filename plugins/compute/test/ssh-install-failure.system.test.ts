@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SshScripts, sshComputePlugin } from '@maocode/compute-ssh'
+import { SshScripts, sshComputePlugin } from '@notrecode/compute-ssh'
 import { Effect, FileSystem, Path, Redacted } from 'effect'
 import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computeProvision } from '../src/index.ts'
 import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))
 
-const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main'))))
 
 /** Writes an executable shell script; it uses builtins and absolute paths only. */
 const script = (dir: Scratch, name: string, body: string) =>

@@ -12,7 +12,7 @@
 // This is a bench, not a test: it never asserts on time, and the numbers are the machine's (see the README).
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
+import { Host, layerNode } from '@notrecode/host'
 import { Clock, Effect, Layer, Stdio } from 'effect'
 import type { CallReply } from '../../plugins/codemode/src/sandbox.ts'
 import { defaultLimits, makeSandbox } from '../../plugins/codemode/src/sandbox.ts'

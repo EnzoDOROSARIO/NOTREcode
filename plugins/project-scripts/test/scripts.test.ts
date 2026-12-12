@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { makeKernel } from '@notrecode/kernel'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { projectScriptsList, projectScriptsRun } from '../src/contracts.ts'
-import { makeProjectScriptsPlugin } from '@maocode/project-scripts'
+import { makeProjectScriptsPlugin } from '@notrecode/project-scripts'
 import { ProjectScriptsOptions } from '../src/settings.ts'
 import { runScriptCommand, scriptsMenu } from '../src/ui-metadata.ts'
 

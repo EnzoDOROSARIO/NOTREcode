@@ -1,8 +1,8 @@
-import { connect, ProtocolError, type TransportClient } from '@maocode/transport/client'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { connect, ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { type Effect as EffectType, Effect, Layer, type Option, Stream } from 'effect'
 
-export { KernelClient } from '@maocode/web-plugin/client'
+export { KernelClient } from '@notrecode/web-plugin/client'
 
 const contractDrift = (error: unknown): error is ProtocolError => error instanceof ProtocolError && error.kind === 'contract'
 

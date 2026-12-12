@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { healthList } from '@maocode/observability/health'
-import { installationDoctor } from '@maocode/runtime/doctor-contracts'
+import { healthList } from '@notrecode/observability/health'
+import { installationDoctor } from '@notrecode/runtime/doctor-contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/observability/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'

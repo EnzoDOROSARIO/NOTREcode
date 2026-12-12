@@ -1,4 +1,4 @@
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * The icons a rail folder may wear instead of the preview of its views (owner round 31, r31-img6): the shell declares

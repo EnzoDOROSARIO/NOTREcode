@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { inboxCounts, inboxList, notificationsSend } from '@maocode/inbox/contracts'
-import { pushPublicKey } from '@maocode/inbox/web-push'
-import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
-import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
-import { runsStart } from '@maocode/runs'
-import { threadsCreate } from '@maocode/threads/contracts'
+import { inboxCounts, inboxList, notificationsSend } from '@notrecode/inbox/contracts'
+import { pushPublicKey } from '@notrecode/inbox/web-push'
+import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
+import { runsStart } from '@notrecode/runs'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { builtin, builtinPlugins, local, operationsExplain, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch, shoutPlugin } from './harness.ts'
@@ -281,7 +281,7 @@ describe('built-in plugins', () => {
     Effect.gen(function* () {
       const dirs = yield* scratch
       yield* dirs.writeJson(dirs.installationFile, {
-        plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@maocode.test' } } } } },
+        plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@notrecode.test' } } } } },
       })
       yield* session({
         home: dirs.home,

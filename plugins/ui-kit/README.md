@@ -1,4 +1,4 @@
-# @maocode/ui-kit
+# @notrecode/ui-kit
 
 The UI kit panel: every shared component of the web UI in its variants and states, and every design token, searchable,
 without a Storybook build. Off by default (`notre plugins enable ui-kit`); once on, **UI kit** opens from the palette and the
@@ -7,15 +7,15 @@ rail's `+`, and `kit.catalog` joins the tool list.
 ## Declaring a component
 
 A component declares its examples as data beside itself (golden rule 16), in `<component>.kit.ts`, typed by
-`@maocode/web-plugin/kit`:
+`@notrecode/web-plugin/kit`:
 
 ```ts
 export const switchKit: KitEntry = {
   id: 'switch',
   title: 'Switch',
   group: 'Forms',
-  source: "import { switchControl } from '@maocode/web-plugin/switch'",
-  covers: ['@maocode/web-plugin/switch'],
+  source: "import { switchControl } from '@notrecode/web-plugin/switch'",
+  covers: ['@notrecode/web-plugin/switch'],
   description: '…',
   usage: 'switchControl(h, { … })',
   examples: [{ id: 'on-off', label: 'On and off', states: ['default'], code: '…', render: (h, act) => switchControl(h, { …, onToggle: act('Toggled') }) }],
@@ -28,7 +28,7 @@ components by exporting `./kit-entries` and depending on nothing here. `render` 
 is the message a control sends, logged at the foot of the panel.
 
 `test/coverage.test.ts` fails when a shared component has no example: every `@effect/ui-kit` component a view imports
-and every export of `@maocode/web-plugin` and `@maocode/docklayout`, unless the test lists it with the reason it draws
+and every export of `@notrecode/web-plugin` and `@notrecode/docklayout`, unless the test lists it with the reason it draws
 nothing of its own.
 
 ## The panel

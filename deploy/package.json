@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/deploy",
+  "name": "@notrecode/deploy",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,20 +14,20 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/relay": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/relay": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "alchemy": "catalog:",
     "effect": "catalog:",
     "rolldown": "catalog:",
     "wrangler": "catalog:"
   },
   "devDependencies": {
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/prompt-stash": "workspace:*"
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/prompt-stash": "workspace:*"
   }
 }

@@ -1,4 +1,4 @@
-import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
+import { presentation, type StatusRole } from '@notrecode/cli-plugin/presentation'
 import type { RunState } from './contracts.ts'
 
 /** What each run state means to a reader, so the CLI and the TUI draw a run with the same icon. */

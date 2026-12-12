@@ -1,7 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { AlertDialog, Combobox, Dialog, Menu, Popover, PreviewCard, Tooltip } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import { anchoredPanel } from './anchored-panel.ts'
 import { buttonClasses } from './button-classes.ts'
@@ -468,8 +468,8 @@ export const effectUiKitKit: ReadonlyArray<KitEntry> = [
   overlay({
     id: 'anchored-panel',
     title: 'Anchored panel',
-    source: "import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'",
-    covers: ['@maocode/web-plugin/anchored-panel'],
+    source: "import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'",
+    covers: ['@notrecode/web-plugin/anchored-panel'],
     description:
       'A small add-flow in a Popover: nothing dims a desktop page, a phone gets a bottom sheet over a scrim; a header with ✕, a scrolling body, a footer with the one action.',
     keywords: ['add flow', 'sheet', 'popover form'],

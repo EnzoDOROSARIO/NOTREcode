@@ -1,5 +1,5 @@
-import { contribute, Kernel, type Invocation, Verdict, withInvocation } from '@maocode/kernel'
-import type { Message } from '@maocode/threads/contracts'
+import { contribute, Kernel, type Invocation, Verdict, withInvocation } from '@notrecode/kernel'
+import type { Message } from '@notrecode/threads/contracts'
 import { Context, Effect, Option, Schema } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
 import { ContextReminder } from './context-reminder.ts'

@@ -1,4 +1,4 @@
-import { callerRootedAtOwner, contribute, CurrentInvocation, invoke, withInvocation } from '@maocode/kernel'
+import { callerRootedAtOwner, contribute, CurrentInvocation, invoke, withInvocation } from '@notrecode/kernel'
 import { Deferred, Effect, FileSystem, Glob, Option, Path, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {

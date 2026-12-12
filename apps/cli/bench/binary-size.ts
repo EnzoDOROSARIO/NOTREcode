@@ -24,24 +24,24 @@ import { readUiFolders, uiAssetsPlugin } from '../ui-assets.ts'
 import { prepareWebAssets, webAssetsPlugin } from '../web-assets.ts'
 
 /** S1: what boots, explains itself and installs the rest (the `packages/*` libraries are always in). */
-const bootstrap = ['@maocode/config', '@maocode/plugin-manager', '@maocode/storage-sqlite', '@maocode/mcp']
+const bootstrap = ['@notrecode/config', '@notrecode/plugin-manager', '@notrecode/storage-sqlite', '@notrecode/mcp']
 /** S15: what works offline from the binary alone: threads, models, the loop and its core tools, terminal, the web shell. */
 const offline = [
-  '@maocode/threads',
-  '@maocode/runs',
-  '@maocode/events-bus',
-  '@maocode/models',
-  '@maocode/agent-loop',
-  '@maocode/tools-core',
-  '@maocode/instructions',
-  '@maocode/memory',
-  '@maocode/observability',
-  '@maocode/inbox',
-  '@maocode/processes',
-  '@maocode/terminal',
-  '@maocode/web-app',
-  '@maocode/web-auth',
-  '@maocode/ui-kit',
+  '@notrecode/threads',
+  '@notrecode/runs',
+  '@notrecode/events-bus',
+  '@notrecode/models',
+  '@notrecode/agent-loop',
+  '@notrecode/tools-core',
+  '@notrecode/instructions',
+  '@notrecode/memory',
+  '@notrecode/observability',
+  '@notrecode/inbox',
+  '@notrecode/processes',
+  '@notrecode/terminal',
+  '@notrecode/web-app',
+  '@notrecode/web-auth',
+  '@notrecode/ui-kit',
 ]
 
 class BenchFailed extends Schema.TaggedError<BenchFailed>()('BenchFailed', { message: Schema.String }) {}
@@ -88,7 +88,7 @@ const benchBinarySize = Effect.fn('bench binary-size')(function* () {
   const webAssets = yield* prepareWebAssets({ root: repo }).pipe(Effect.mapError(error => new BenchFailed({ message: error.message })))
   const allUi = yield* readUiFolders({ root: repo }).pipe(Effect.mapError(error => new BenchFailed({ message: error.message })))
   // A plugin's `ui/` key starts with its served id; `web-push` lives in the inbox package and `secrets` in the runtime.
-  const coreUiIds = new Set([...coreDirectories, 'secrets', ...(coreSet.has('@maocode/inbox') ? ['web-push'] : [])])
+  const coreUiIds = new Set([...coreDirectories, 'secrets', ...(coreSet.has('@notrecode/inbox') ? ['web-push'] : [])])
   const uiFor = (set: 'core' | 'full') => {
     if (set === 'full') return allUi
     const files = Object.fromEntries(Object.entries(allUi.files).filter(([key]) => coreUiIds.has(key.split('/')[0] ?? '')))

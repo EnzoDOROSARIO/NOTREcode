@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/inspect-test",
+  "name": "@notrecode/inspect-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,12 +7,12 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/config": "workspace:*",
-    "@maocode/inspect": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/config": "workspace:*",
+    "@notrecode/inspect": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

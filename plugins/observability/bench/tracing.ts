@@ -1,4 +1,4 @@
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
 

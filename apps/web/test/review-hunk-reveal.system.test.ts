@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { invokeOperation, jj } from '@maocode/kernel-test/child'
+import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**

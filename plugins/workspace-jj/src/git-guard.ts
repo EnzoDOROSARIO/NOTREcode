@@ -1,5 +1,5 @@
-import { contribute, type InvokeError, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
-import { shellRun, workspaceRoot } from '@maocode/tools-core/contracts'
+import { contribute, type InvokeError, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
+import { shellRun, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, type FileSystem, type Path, type PlatformError } from 'effect'
 
 /**

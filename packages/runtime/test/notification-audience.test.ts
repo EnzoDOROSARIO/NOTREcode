@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel, whenLoaded } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { NotificationAudienceUnsupported, notificationsAudience, type RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { contribute, definePlugin, Kernel, makeKernel, whenLoaded } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { NotificationAudienceUnsupported, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { resolveNotificationAudience } from '../src/notification-audience.ts'
 

@@ -1,5 +1,5 @@
-import type { EventBus } from '@maocode/events-bus'
-import { layer, type Plugin } from '@maocode/kernel'
+import type { EventBus } from '@notrecode/events-bus'
+import { layer, type Plugin } from '@notrecode/kernel'
 import { Layer } from 'effect'
 import type { SqlClient } from 'effect/sql'
 

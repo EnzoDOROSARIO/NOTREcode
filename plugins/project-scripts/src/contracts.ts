@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { Process, ProcessesError } from '@maocode/processes/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { Process, ProcessesError } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
 import { ProjectScript } from './settings.ts'
 

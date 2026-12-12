@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Devices: the phones and laptops paired with this installation, and the owner's one choice — naming one of
@@ -16,5 +16,5 @@ export const devicesSettingsSection = {
   keywords: 'devices paired phone laptop owner trust revoke pairing',
   description: 'The phones and laptops paired with this installation, and which one is yours.',
   rank: 12,
-  source: { _tag: 'Island', module: '@maocode/relay/ui/devices' },
+  source: { _tag: 'Island', module: '@notrecode/relay/ui/devices' },
 } satisfies UiContribution

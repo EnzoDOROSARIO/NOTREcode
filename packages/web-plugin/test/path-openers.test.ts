@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { PathOpener } from '@maocode/runtime-contracts/ui'
+import type { PathOpener } from '@notrecode/runtime-contracts/ui'
 import { pathOpening } from '../src/path-openers.ts'
 
 /** Which opener a linked path runs: extensions claim it, the highest priority wins, the input is filled from the link. */

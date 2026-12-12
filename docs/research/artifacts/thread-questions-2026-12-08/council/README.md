@@ -2,7 +2,7 @@
 
 Taken 2026-12-08 from one scratch instance (`verify-notrecode`, scripted model, no tokens), one fixture:
 a thread titled "Questions check" with one person message, one scripted reply, and four questions — two open
-("Which mockup should the settings card use?", "Rename the package to @maocode/app?"), one answered with a typed answer
+("Which mockup should the settings card use?", "Rename the package to @notrecode/app?"), one answered with a typed answer
 ("No: keep it one more release.") linked to `commit 940b0ff3`, one withdrawn ("Ship the new composer on Friday?").
 
 | File                         | What                                                                     | Viewport | Scheme | Seed           | Actions                                              | Expect                               | Commit             | Instance |

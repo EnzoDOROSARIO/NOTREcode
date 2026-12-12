@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { type ProfileOptions, Runtime, server } from '@maocode/runtime'
+import { type ProfileOptions, Runtime, server } from '@notrecode/runtime'
 import { Effect, Layer } from 'effect'
 
 /** Logs what the installation is and where it listens, once the server is bound; the process then stays up. */

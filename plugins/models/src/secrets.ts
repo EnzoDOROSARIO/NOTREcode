@@ -1,4 +1,4 @@
-import { SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+import { SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { Config, Effect, Layer, Redacted } from 'effect'
 
 /** The credential contract lives in the runtime; one `Secrets` layer serves models, transport tokens and the tools. */

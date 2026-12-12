@@ -1,11 +1,11 @@
-import { threadsMark } from '@maocode/threads/facts'
-import { threadsRename } from '@maocode/threads/contracts'
+import { threadsMark } from '@notrecode/threads/facts'
+import { threadsRename } from '@notrecode/threads/contracts'
 import { Clock, Effect } from 'effect'
-import { copyText } from '@maocode/web-plugin/clipboard'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import { copyText } from '@notrecode/web-plugin/clipboard'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { describeError } from '../errors.ts'
 import type { KernelClient } from '../kernel-client.ts'
-import { toasts } from '@maocode/web-plugin/toast'
+import { toasts } from '@notrecode/web-plugin/toast'
 import type { ThreadAct } from './thread-tab-act.ts'
 
 /**
@@ -38,7 +38,7 @@ const copied = Effect.fn('thread copy')(function* (options: {
   const text =
     options.what === 'id'
       ? options.threadId
-      : yield* loadChunk(() => import('@maocode/web-plugin/page-address')).pipe(
+      : yield* loadChunk(() => import('@notrecode/web-plugin/page-address')).pipe(
           // The public URL a running tunnel opened, read now: a link copied here must open on a friend's machine.
           Effect.tap(address => address.PageAddress.refresh(options.client)),
           Effect.map(address => address.PageAddress.of(`/?view=thread&thread=${options.threadId}`)),

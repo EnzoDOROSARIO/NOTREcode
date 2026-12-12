@@ -1,5 +1,5 @@
-import { presentation, type KeyValue } from '@maocode/cli-plugin/presentation'
-import { Host } from '@maocode/host'
+import { presentation, type KeyValue } from '@notrecode/cli-plugin/presentation'
+import { Host } from '@notrecode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { cliErrors } from '../errors.ts'
@@ -9,7 +9,7 @@ import { shimScript } from '../lkg/shim.ts'
 import { Checkout } from '../lkg/source.ts'
 import { type LkgManifest, type LkgPaths, LkgStore } from '../lkg/store.ts'
 import { Output, render } from '../output.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const short = (value: string | null) => (value === null ? '—' : value.slice(0, 12))
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@maocode/kernel'
-import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } from '@maocode/runs'
+import { definePlugin } from '@notrecode/kernel'
+import { awaitEvent, runKind, runsPlugin, runsSignal, runsStart, WaitOutcome } from '@notrecode/runs'
 import { Effect, Schema } from 'effect'
 import { accountsAdd, accountsSelect, accountsWorking } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'

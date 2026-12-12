@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
-import { makeKernel } from '@maocode/kernel'
-import { memoryUsageStore, usagePlugin } from '@maocode/observability'
+import { makeKernel } from '@notrecode/kernel'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { HttpClient, HttpClientResponse, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { modelsConfig } from '../src/config.ts'
@@ -13,7 +13,7 @@ import { ask, collect, modelsKernel, textOf } from './harness.ts'
 
 /**
  * The Mistral API-credit lane, end to end inside this package: an account whose shape is exactly what `accounts.add`
- * stores for an API key (`{ id, provider, apiKey: 'secret:ALIAS' }`, see `@maocode/ai-accounts` `modelAccountOf`) selects
+ * stores for an API key (`{ id, provider, apiKey: 'secret:ALIAS' }`, see `@notrecode/ai-accounts` `modelAccountOf`) selects
  * the native model, the wire id the Chat Completions endpoint receives is the provider's own name, and text and tool
  * calls decode through the same path every OpenAI-compatible provider uses.
  *

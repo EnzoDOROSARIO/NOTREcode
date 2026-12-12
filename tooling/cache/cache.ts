@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { TestModule, TestSpecification } from 'vitest/node'
 import { createVitest } from 'vitest/node'

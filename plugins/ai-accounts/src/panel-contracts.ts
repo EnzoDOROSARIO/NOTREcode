@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { Account, AccountId, AccountKind, AccountRef, AccountsError, AccountView, Count, Millis } from './contracts.ts'
 

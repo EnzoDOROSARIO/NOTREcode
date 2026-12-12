@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { it } from '@effect/vitest'
-import type { ReplayMarker } from '@maocode/threads/contracts'
+import type { ReplayMarker } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { ScrubberEvents } from '../src/web/replay/scrub.ts'
 import { Scrubber } from '../src/web/replay/scrubber.ts'

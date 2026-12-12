@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withApproval, withInvocation } from '@maocode/kernel'
-import { fsApplyPatch, fsEdit, fsRead, fsWrite } from '@maocode/tools-core/contracts'
+import { withApproval, withInvocation } from '@notrecode/kernel'
+import { fsApplyPatch, fsEdit, fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
 import { codeActions, codeApplyAction, codeRename, codeRenamePreview } from '../src/contracts.ts'

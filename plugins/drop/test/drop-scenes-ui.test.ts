@@ -1,7 +1,7 @@
 import { HtmlPlay } from '@effect/ui/html/testing'
 import { Locator, TestHost } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { Drops } from '../src/ui/drop.ts'

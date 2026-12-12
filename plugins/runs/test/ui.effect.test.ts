@@ -2,10 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { IslandEvents } from '@maocode/web-plugin'
-import { explainError } from '@maocode/web-plugin/errors'
+import { makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { explainError } from '@notrecode/web-plugin/errors'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { runsList, type RunSummary, runsPlugin } from '../src/index.ts'
 import { runsPanel } from '../src/ui-metadata.ts'
@@ -70,7 +70,7 @@ describe('Runs on Effect UI', () => {
         icon: 'clock',
         multiple: true,
         actions: [{ id: 'elsewhere', title: 'Show runs elsewhere', icon: 'monitor', command: 'page.panel.open', input: { kind: 'elsewhere' }, primary: true }],
-        source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
+        source: { _tag: 'Island', module: '@notrecode/runs/ui/runs' },
       }),
     ),
   )

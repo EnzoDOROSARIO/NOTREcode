@@ -1,4 +1,4 @@
-import type { DraftEvent } from '@maocode/drafts/contracts'
+import type { DraftEvent } from '@notrecode/drafts/contracts'
 
 /**
  * When a thread's composer is shared, and where the other people's carets are (plan invite-collab C7).

@@ -1,5 +1,5 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { redactText } from '@maocode/memory/redaction'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { redactText } from '@notrecode/memory/redaction'
 import { Clock, Duration, Effect, Option } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CheckDefinition, CheckResult } from './contracts.ts'

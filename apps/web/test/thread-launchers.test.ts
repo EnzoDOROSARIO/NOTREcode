@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
-import { reviewPanel } from '@maocode/reviews/ui-metadata'
-import { vcsHistoryPanel } from '@maocode/workspace-jj/ui-metadata'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { reviewPanel } from '@notrecode/reviews/ui-metadata'
+import { vcsHistoryPanel } from '@notrecode/workspace-jj/ui-metadata'
 import { threadLaunchers } from '../src/web/shell/thread/thread-launchers.ts'
 
 /**

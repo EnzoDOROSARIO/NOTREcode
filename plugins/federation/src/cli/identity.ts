@@ -1,11 +1,11 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { type KeyValue, presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
+import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import { type KeyValue, presentation, type StatusRole } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { installationInfo } from '../contracts.ts'
 
 /**
  * What `notre identity` reads of `runtime.info`: the participant local calls run as, the project and its trust report. The
- * rest of that answer (paths, plugin sources, boot time) is not this command's; a plugin cannot import `@maocode/runtime`
+ * rest of that answer (paths, plugin sources, boot time) is not this command's; a plugin cannot import `@notrecode/runtime`
  * (the runtime depends on every built-in: a cycle), so it names the slice it decodes and nothing more.
  */
 const RuntimeIdentity = Schema.Struct({

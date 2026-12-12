@@ -1,4 +1,4 @@
-import { Did } from '@maocode/federation/contracts'
+import { Did } from '@notrecode/federation/contracts'
 import { Effect, Schema } from 'effect'
 import { type SignedRoster, type TeamAdminAction, type TeamInviteCode, type TeamMember, type TeamRoster, TeamFailure } from './contracts.ts'
 
@@ -24,14 +24,14 @@ const unreadable = (action: TeamAdminAction, error: Schema.SchemaError) =>
   new TeamFailure({
     reason: 'invalid',
     message: `the ${action} an admin asked for is unreadable: ${error.message}`,
-    hint: 'Both installations must run the same @maocode/team contract; update the lagging one, then send the request again.',
+    hint: 'Both installations must run the same @notrecode/team contract; update the lagging one, then send the request again.',
   })
 
 const skew = (asked: string, got: string) =>
   new TeamFailure({
     reason: 'invalid',
     message: `the owner answered a ${got} where this installation asked for a ${asked}`,
-    hint: 'Both installations must run the same @maocode/team contract; update the lagging one, then retry.',
+    hint: 'Both installations must run the same @notrecode/team contract; update the lagging one, then retry.',
   })
 
 /** The wire side of an admin action: what it carries, how the owner reads it back, and how the caller reads the answer. */

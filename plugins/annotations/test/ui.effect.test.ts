@@ -2,14 +2,14 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Annotation } from '@maocode/annotations/contracts'
+import type { Annotation } from '@notrecode/annotations/contracts'
 import { AnnotationsChipNoDeps } from '../src/ui/chip.ts'
 import { CallDrafts, Dismiss, DraftsMessage, FocusField } from '../src/ui/drafts-view.ts'
 import { AnnotationsLayerNoDeps, LayerMessage, WriteDraft } from '../src/ui/layer.ts'
 import { AnnotationsPanelNoDeps } from '../src/ui/panel.ts'
 import { Surface } from '../src/ui/surface.ts'
 import { composerChip, pageCommands, selectionLayer } from '../src/ui-metadata.ts'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 
 /**

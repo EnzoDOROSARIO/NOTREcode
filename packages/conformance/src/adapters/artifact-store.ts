@@ -1,4 +1,4 @@
-import type { ArtifactStore } from '@maocode/artifacts'
+import type { ArtifactStore } from '@notrecode/artifacts'
 import { Effect, Option } from 'effect'
 import { expect } from './expect.ts'
 import { type AdapterCase, type AdapterImplementation, runAdapterSuite } from './run.ts'

@@ -1,5 +1,5 @@
-import { type Contribution, Kernel } from '@maocode/kernel'
-import { type SourceEvent, triggerSource } from '@maocode/triggers'
+import { type Contribution, Kernel } from '@notrecode/kernel'
+import { type SourceEvent, triggerSource } from '@notrecode/triggers'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { fleetWorkers, type WorkerSummary } from './contracts.ts'
 

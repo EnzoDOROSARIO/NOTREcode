@@ -1,13 +1,13 @@
 import { Component, Subscription } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { runsWatch } from '@maocode/runs/contracts'
+import { runsWatch } from '@notrecode/runs/contracts'
 import { Effect, Stream } from 'effect'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { describeError } from '@maocode/web-plugin/errors'
-import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
 import {
   defaultFilters,
   LoadDashboard,

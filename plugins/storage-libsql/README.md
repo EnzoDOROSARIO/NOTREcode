@@ -1,6 +1,6 @@
-# @maocode/storage-libsql
+# @notrecode/storage-libsql
 
-A second driver for [`@maocode/storage`](../../packages/storage/README.md): libSQL (`@libsql/client` through
+A second driver for [`@notrecode/storage`](../../packages/storage/README.md): libSQL (`@libsql/client` through
 `@effect/sql-libsql`) opens the installation database instead of Node's or Bun's SQLite. It is the pilot adapter of
 [plans/work/composition.md](../../plans/work/composition.md) chunk 5: a provider written against the storage port alone,
 selected by config, with no edit to the runtime or to any plugin.
@@ -9,8 +9,8 @@ It is not shipped: `packages/runtime/distribution.json` does not list it, so the
 A distribution or an embedding host adds it beside SQLite and selects it with `storage.driver`:
 
 ```ts
-import { local } from '@maocode/runtime'
-import { libsqlDriver } from '@maocode/storage-libsql'
+import { local } from '@notrecode/runtime'
+import { libsqlDriver } from '@notrecode/storage-libsql'
 
 local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libsql" } }` in the installation config
 ```
@@ -22,7 +22,7 @@ local({ storageDrivers: [libsqlDriver] }) // and `{ "storage": { "driver": "libs
 2. The same pragmas as the SQLite driver (WAL, a 5 s busy timeout, foreign keys on, `storage.sqlite.synchronous`), on one
    connection, because libSQL pools connections and a pragma reaches only the connection that ran it.
 3. A BLOB reads back as the `Uint8Array` it was written as. libSQL itself returns an `ArrayBuffer`; the driver converts it,
-   because the port's suite (`@maocode/storage/testing`) requires what the SQLite clients return.
+   because the port's suite (`@notrecode/storage/testing`) requires what the SQLite clients return.
 4. A read-only open is refused with `LibsqlReadonlyUnsupported`, naming `storage.driver sqlite` as the fix: libSQL opens a
    local file read-write or not at all, so granting writes quietly would break the caller's promise.
 

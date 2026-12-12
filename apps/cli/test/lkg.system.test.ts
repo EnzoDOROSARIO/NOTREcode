@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

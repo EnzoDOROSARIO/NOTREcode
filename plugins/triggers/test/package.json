@@ -1,18 +1,18 @@
 {
-  "name": "@maocode/triggers-test",
+  "name": "@notrecode/triggers-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/triggers": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

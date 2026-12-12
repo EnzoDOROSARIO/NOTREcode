@@ -1,6 +1,6 @@
 import type { R2Bucket } from '@cloudflare/workers-types'
-import { isCacheKey } from '@maocode/runtime-contracts/cache-key'
-import { sameToken } from '@maocode/runtime-contracts/tokens'
+import { isCacheKey } from '@notrecode/runtime-contracts/cache-key'
+import { sameToken } from '@notrecode/runtime-contracts/tokens'
 
 /**
  * The result cache as a Worker: Turborepo's `/v8/artifacts/:hash` API (GET/HEAD/PUT) in front of one R2 bucket, under a

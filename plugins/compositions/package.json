@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compositions",
+  "name": "@notrecode/compositions",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -15,19 +15,19 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "yaml": "2.9.1"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*"
   }
 }

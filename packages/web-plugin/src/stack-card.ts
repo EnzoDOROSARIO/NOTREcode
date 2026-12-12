@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * DSH's stack above the composer (owner rounds 5 and 6, r6-img4/5), as YumCSS class strings: the thin bordered card each

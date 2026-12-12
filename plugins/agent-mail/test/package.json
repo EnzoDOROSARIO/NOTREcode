@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/agent-mail-test",
+  "name": "@notrecode/agent-mail-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/agent-mail": "workspace:*",
-    "@maocode/budgets": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agent-mail": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   }
 }

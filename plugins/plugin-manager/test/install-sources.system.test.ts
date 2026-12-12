@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { Kernel } from '@notrecode/kernel'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { PlatformError } from 'effect'
 import { pluginsInstall } from '../src/contracts.ts'
@@ -20,7 +20,7 @@ import { allowUnenforcedNetwork, session, writeGreeter } from './harness.ts'
 
 // The shims a host writes beside a plugin file, as `notre` and the local SDK register them (apps/cli/test/harness.ts
 // does the same): without them a plugin home outside this package resolves no import at all.
-registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 const fixtures = (path: Path.Path) => path.join(import.meta.dirname, 'fixtures', 'private-dep')
 

@@ -1,5 +1,5 @@
-import { Scrub, type ReplayManifest, type ReplayRecord, replayFormatVersion, startCapture } from '@maocode/replay'
-import type { ReplayLimitExceeded, ReplayWriteFailed } from '@maocode/replay'
+import { Scrub, type ReplayManifest, type ReplayRecord, replayFormatVersion, startCapture } from '@notrecode/replay'
+import type { ReplayLimitExceeded, ReplayWriteFailed } from '@notrecode/replay'
 import { Effect, Schema } from 'effect'
 
 /**

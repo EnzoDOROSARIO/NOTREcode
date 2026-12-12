@@ -1,4 +1,4 @@
-import { CurrentInvocation, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, type KernelShape } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'

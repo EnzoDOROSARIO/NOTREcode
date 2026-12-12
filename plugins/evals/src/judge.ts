@@ -1,5 +1,5 @@
-import type { KernelShape } from '@maocode/kernel'
-import { modelsInvoke } from '@maocode/models/contracts'
+import type { KernelShape } from '@notrecode/kernel'
+import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import type { Judge } from './scorers.ts'
 

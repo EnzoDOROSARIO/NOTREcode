@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { colorTokens } from '@maocode/design/tokens'
+import { colorTokens } from '@notrecode/design/tokens'
 
 /** A color literal: hex, or a functional notation. Both are values, and values live in the preset. */
 const rawColor = /#[0-9a-f]{3,8}\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|lab|lch|color)\(/gi
@@ -52,7 +52,7 @@ describe('theme color tokens', () => {
             if (literalsIn(line).length > 0) offenders.push(`${path.relative(views, file)}:${index + 1}: ${line.trim()}`)
           })
         }
-        assert.deepStrictEqual(offenders, [], 'a view names a semantic token: the value belongs to the preset (@maocode/design)')
+        assert.deepStrictEqual(offenders, [], 'a view names a semantic token: the value belongs to the preset (@notrecode/design)')
       }),
     ),
   )

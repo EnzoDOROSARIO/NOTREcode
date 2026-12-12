@@ -1,5 +1,5 @@
-import type { HostShape } from '@maocode/host'
-import { type InvokeError, Kernel } from '@maocode/kernel'
+import type { HostShape } from '@notrecode/host'
+import { type InvokeError, Kernel } from '@notrecode/kernel'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { type Leftover, leftoverFailure, type LeftoverOwner, type Outcome, type OwnedRecord, type OwnerState } from './contracts.ts'

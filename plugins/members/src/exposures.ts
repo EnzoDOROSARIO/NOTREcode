@@ -1,4 +1,4 @@
-import { exposeTools } from '@maocode/mcp/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   membersAccept,
   membersAdd,

@@ -1,4 +1,4 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { GitCommandFailed, type Revision } from './contracts.ts'

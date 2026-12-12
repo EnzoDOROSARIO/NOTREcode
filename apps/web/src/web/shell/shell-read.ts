@@ -1,4 +1,4 @@
-import type { Layout, Panel } from '@maocode/docklayout/tree'
+import type { Layout, Panel } from '@notrecode/docklayout/tree'
 import type { PageUrlState } from '../url-state.ts'
 import type { ContextColumnPlace, ContextColumnState } from './context-column-state.ts'
 import type { ThreadPanelModel } from './thread/thread-panel-part.ts'

@@ -1,4 +1,4 @@
-import { webLogin } from '@maocode/web-auth/contracts'
+import { webLogin } from '@notrecode/web-auth/contracts'
 import { Effect, Option } from 'effect'
 import { browserOpen } from '../browser-open.ts'
 import { Output } from '../output.ts'

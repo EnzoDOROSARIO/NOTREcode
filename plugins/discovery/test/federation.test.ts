@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { startInstallation } from '@maocode/federation/node'
+import { startInstallation } from '@notrecode/federation/node'
 import { Effect, FileSystem, Path } from 'effect'
 import { discoveryPublish, discoveryRevoke, discoverySearch } from '../src/contracts.ts'
 import { makeDiscoveryPlugin } from '../src/plugin.ts'

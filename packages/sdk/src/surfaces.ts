@@ -1,6 +1,6 @@
-import { agentContext } from '@maocode/agent-loop/context'
-import { agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, agentTools, contextCompact } from '@maocode/agent-loop/contracts'
-import { eventsPublish, eventsRecent, eventsWatch, toolsList, toolsSearch } from '@maocode/mcp/contracts'
+import { agentContext } from '@notrecode/agent-loop/context'
+import { agentEvents, agentInterrupt, agentRun, agentsGet, agentsList, agentSteer, agentTools, contextCompact } from '@notrecode/agent-loop/contracts'
+import { eventsPublish, eventsRecent, eventsWatch, toolsList, toolsSearch } from '@notrecode/mcp/contracts'
 import {
   runsApprove,
   runsCancel,
@@ -13,8 +13,8 @@ import {
   runsRetry,
   runsStart,
   runsWatch,
-} from '@maocode/runs/contracts'
-import { presenceLeave, presenceList, presenceWatch } from '@maocode/presence/contracts'
+} from '@notrecode/runs/contracts'
+import { presenceLeave, presenceList, presenceWatch } from '@notrecode/presence/contracts'
 import {
   messagesList,
   messagesSend,
@@ -30,7 +30,7 @@ import {
   threadsSearch,
   threadsUnarchive,
   threadsWatch,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 
 /**
  * The stable first-party surfaces the namespaced client binds (`client.threads.create(...)`), by contract object, so

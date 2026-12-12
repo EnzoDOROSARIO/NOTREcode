@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/fanout",
+  "name": "@notrecode/fanout",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,9 +9,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   }
 }

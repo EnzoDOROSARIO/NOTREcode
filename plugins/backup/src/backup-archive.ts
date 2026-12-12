@@ -1,4 +1,4 @@
-import { Sha256 } from '@maocode/transport/sha256'
+import { Sha256 } from '@notrecode/transport/sha256'
 import { Effect, FileSystem, Path, PlatformError, Stream } from 'effect'
 import { ArchiveInvalid } from './backup-archive-error.ts'
 

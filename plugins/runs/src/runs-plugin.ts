@@ -16,9 +16,9 @@ import {
   resolveIdPrefix,
   Verdict,
   withInvocation,
-} from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
-import { threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
@@ -1947,7 +1947,7 @@ export interface RunsOptions {
   readonly version?: string
 }
 
-/** The durable runs engine. Its setup needs a `SqlClient` (see `@maocode/storage-sqlite`) and migrates its own tables. */
+/** The durable runs engine. Its setup needs a `SqlClient` (see `@notrecode/storage-sqlite`) and migrates its own tables. */
 export const runsPlugin = (options: RunsOptions = {}) => {
   const parkedPins: ParkedPins = new Map()
   return definePlugin({
@@ -2290,7 +2290,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
         ...runActivity,
         // Its panels: the runs list, whose Enter opens a run's stored trace in Settings › Traces; running elsewhere,
         // which draws `runs.elsewhere`; and the other agents still live beside the thread you watch, which draws
-        // `runs.list` too. Selected by id rather than through `@maocode/docklayout/contracts`, which would close the
+        // `runs.list` too. Selected by id rather than through `@notrecode/docklayout/contracts`, which would close the
         // docklayout → mcp → tools-core → inbox → runs workspace cycle; a kernel without the layout plugin simply
         // keeps no entry.
         contributeEach({

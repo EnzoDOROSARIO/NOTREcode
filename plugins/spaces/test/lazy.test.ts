@@ -1,7 +1,7 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { DraftDocuments } from '@maocode/drafts'
+import { DraftDocuments } from '@notrecode/drafts'
 
 import { Effect, FileSystem, Path } from 'effect'
 import { SpaceDocuments } from '../src/index.ts'
@@ -62,7 +62,7 @@ describe('spaces: the CRDT loads lazily', () => {
       const dynamicImports = sources.flatMap(({ file, text }) => Array.from(text.matchAll(/(?<!typeof )import\(['"]yjs['"]\)/gu), () => file))
       assert.deepStrictEqual(dynamicImports, [], 'spaces evaluates no Yjs itself: drafts’ document backend owns that one lazy load')
       const deltaLayer = sources.find(({ file }) => file === 'apply.ts')?.text ?? ''
-      assert.include(deltaLayer, "from '@maocode/drafts/document'", 'the delta comes from the document backend drafts publishes')
+      assert.include(deltaLayer, "from '@notrecode/drafts/document'", 'the delta comes from the document backend drafts publishes')
       assert.include(deltaLayer, 'DraftDocuments.load', 'and it is drafts’ loader that evaluates Yjs')
     }).pipe(Effect.provide(NodeServices.layer)),
   )

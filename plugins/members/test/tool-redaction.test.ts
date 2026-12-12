@@ -1,8 +1,8 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { activity, runKind, runsPlugin, runsStart, runsTimeline } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
+import { definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { activity, runKind, runsPlugin, runsStart, runsTimeline } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
 import {
   type MessagePart,
   messagesList,
@@ -13,7 +13,7 @@ import {
   redactedResult,
   threadsExport,
   threadsFork,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Effect, Schema, Stream } from 'effect'
 import { membersAdd, orgsCreate, type Right, threadsShare } from '../src/contracts.ts'
 import { makeMembersPlugin } from '../src/plugin.ts'

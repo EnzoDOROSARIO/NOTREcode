@@ -1,4 +1,4 @@
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { toolkitDescribe } from './contracts.ts'
 import { describeToolkit } from './toolkit.ts'
@@ -15,7 +15,7 @@ export const agentToolkitPlugin = () =>
     operations: [toolkitDescribe],
     setup: Effect.succeed([
       contribute(toolkitDescribe).impl({ name: 'kernel', strength: 'default', run: input => describeToolkit(input) }),
-      // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+      // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
       // keeps this entry and the plugin never depends on the layout package.
       contributeEach({
         select: operation => operation.id === 'ui.contributions',

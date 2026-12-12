@@ -1,4 +1,4 @@
-import { defineOperation, type Kernel, OperationDenied, PlanDrift, idempotencyKeyField } from '@maocode/kernel'
+import { defineOperation, type Kernel, OperationDenied, PlanDrift, idempotencyKeyField } from '@notrecode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { ApprovalRemember } from './approval.ts'
 import {

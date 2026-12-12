@@ -37,9 +37,9 @@ Read [PRINCIPLES.md](../../PRINCIPLES.md) once: the rules below follow from it.
 
 The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect and the kernel are peers the installation
 provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
-the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@maocode/kernel`,
-`@maocode/runtime`, `@maocode/mcp`, `@maocode/mcp/contracts`, `@maocode/storage`, `@maocode/tools-core/workspace`,
-`@maocode/docklayout/contracts`, `@maocode/docklayout/serve-ui` and `@maocode/runtime-contracts/` `ui`, `http-streams`, `page-commands`,
+the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, `@notrecode/kernel`,
+`@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
+`@notrecode/docklayout/contracts`, `@notrecode/docklayout/serve-ui` and `@notrecode/runtime-contracts/` `ui`, `http-streams`, `page-commands`,
 `redacted-string`, `secrets` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
 beside itself.
 
@@ -107,9 +107,9 @@ two Effect UI bodies, proved by
 [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
 
 ```ts
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { definePlugin } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { definePlugin } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'
 
 /**
@@ -191,7 +191,7 @@ export default definePlugin({
      in the page's one dialog, asked in your plugin's name (the page sets `plugin`; a module cannot ask as another). It
      resumes with the decision (`true` for a confirm's yes), or fails `DialogBusy` while another question is open and
      `DialogUnavailable` on a page too old to ask. An island bundled with the page asks through the `PageDialog` service
-     from `@maocode/web-plugin/dialog` instead (`askPerson` in `@maocode/web-plugin/ask-person` for a yes/no).
+     from `@notrecode/web-plugin/dialog` instead (`askPerson` in `@notrecode/web-plugin/ask-person` for a yes/no).
    - `api.params`: the slot item's input or the panel's params as text (`{ threadId, callId }`), read inside a Command
      with `api.params.use(params => …)` (`api.params.useSync` outside one).
    - `api.focusedThread`: the page's focused thread, `current()` (`''` for none) and `switches(thread => message)`, each
@@ -201,7 +201,7 @@ export default definePlugin({
      fields: { q: api.Schema.String }, defaults: { q: '' } })` declares them once; `read` (an Effect of this panel's
      values), `write(values, 'push' | 'replace')` and `changes` (Back and Forward) keep each panel's values under its
      own names (`p.<plugin>.<panel>.q`), so two panels of one kind keep their own. An island imports the same
-     `PanelUrl` from `@maocode/web-plugin/url-state`.
+     `PanelUrl` from `@notrecode/web-plugin/url-state`.
 
    Return `{ component, events }` — the component and its events schema, `api.ui.UiSchema.TaggedEnum({})` when it emits
    none — and the page mounts it as an island: one per panel instance or slot item, each with its own model, and each
@@ -291,10 +291,10 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
 6. **A full Effect UI view outside the page's bundle** ships as a prebuilt island:
    `{ _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }`. Write the view as a
    bundled plugin does (`src/ui/panel.ts`, default-exporting its `IslandModule`, importing `@effect/ui`,
-   `@maocode/web-plugin`, `css` from `@maocode/design/css`), and build it with
+   `@notrecode/web-plugin`, `css` from `@notrecode/design/css`), and build it with
    `buildIslands({ root, islands: [{ entry: 'src/ui/panel.ts', name: 'panel' }], watch? })` from
-   `@maocode/web/island-build`: the page lends its own instances of what `LentModules` in
-   `@maocode/web-plugin/shared-modules` lists, so the view's `KernelClient` and `IslandParams` are the page's, and the
+   `@notrecode/web/island-build`: the page lends its own instances of what `LentModules` in
+   `@notrecode/web-plugin/shared-modules` lists, so the view's `KernelClient` and `IslandParams` are the page's, and the
    build refuses an `effect` member the page does not lend. Everything else the view imports is bundled into the one file.
    With `plugins.imports: 'closure'`, `watch: true` rebuilds on save and the open panel loads the new build
    ([hot reload](hot-reload.md#multi-file-local-plugins)).
@@ -336,13 +336,13 @@ The members settings tab (`plugins/members/ui/scenes.ts`) is the worked example.
     line and `notre status` all draw it from that one declaration; while `field` counts zero, or the query fails, it draws
     nothing.
 
-Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @maocode/web run dev`
+Try it in the dev app: `NOTRECODE_WEB_PLUGINS=docs/guide/hello-panel/src/plugin.ts pnpm --filter @notrecode/web run dev`
 (`NOTRECODE_WEB_ENABLE=members` also turns on a built-in that is off by default).
 
 ### Serving bytes over HTTP
 
 A view that needs a URL (a `<video src>`, an `<img src>`, a download) gets one on the web app's own origin from a
-stream operation the plugin declares as data, with `contributeHttpStream` from `@maocode/runtime-contracts/http-streams`:
+stream operation the plugin declares as data, with `contributeHttpStream` from `@notrecode/runtime-contracts/http-streams`:
 `{ plugin: 'cameras', path: 'live', operation: 'cameras.stream', authorization: 'plugin-link', param: 'cameraId', query: ['token'],
 contentType: { default: 'video/mp4', by: 'format', values: { … } }, statuses: { 'CameraRefused.check-failed': 403 } }`
 serves `GET /plugins/cameras/live/<cameraId>?token=…`. The route carries no session and runs the operation as a
@@ -388,7 +388,7 @@ plugin in-process. The grant is part of the plugin's recorded version, so `plugi
 
 ## 7. Tests
 
-`@maocode/conformance` runs the checks every built-in plugin runs ([packages/conformance](../../packages/conformance/README.md)):
+`@notrecode/conformance` runs the checks every built-in plugin runs ([packages/conformance](../../packages/conformance/README.md)):
 contracts serialize, writes say when they run, destructive operations take an opt-in, errors carry hints, every
 operation is classified, the plugin loads with only its declared requirements, it survives unload and load twice,
 it imports no Node built-in, and — given its directory and grant — it runs isolated. Behaviour tests use

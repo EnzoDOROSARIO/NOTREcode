@@ -1,10 +1,10 @@
-import { ReachEdge } from '@maocode/web-plugin/reach-edge'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { toasts } from '@maocode/web-plugin/toast'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
 import { vcsHistoryPanel } from '../src/ui-metadata.ts'
 import VcsHistoryIsland, {
@@ -21,7 +21,7 @@ import VcsHistoryIsland, {
   vcsUrl,
   VcsRowMenu,
 } from '../src/ui/vcs-history.ts'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { dragTypes } from '../src/ui/revision-rows.ts'
 import { RewriteConfirm } from '../src/ui/rewrite-confirm.ts'
 import type { VcsKind, VcsLandmark, VcsRevision } from '../src/vcs-contracts.ts'
@@ -153,7 +153,7 @@ describe('VCS graph', () => {
   it('the workspace plugin contributes the panel kind, drawn by its own island, with a rail tab', () => {
     assert.deepStrictEqual(
       [vcsHistoryPanel.id, vcsHistoryPanel.title, vcsHistoryPanel.multiple, vcsHistoryPanel.rail, vcsHistoryPanel.source.module],
-      ['vcs-history', 'VCS graph', true, true, '@maocode/workspace-jj/ui/vcs-history'],
+      ['vcs-history', 'VCS graph', true, true, '@notrecode/workspace-jj/ui/vcs-history'],
     )
     assert.isDefined(VcsHistoryIsland.component)
     assert.strictEqual(VcsHistoryIsland.events, VcsHistoryEvents)

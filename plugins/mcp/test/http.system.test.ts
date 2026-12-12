@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { layerStaticTokens, makeNodeHttpServer } from '@maocode/transport'
+import { CallerGrant, CallerOwner, contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { layerStaticTokens, makeNodeHttpServer } from '@notrecode/transport'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { runsElsewhere } from '../../runs/src/contracts.ts'

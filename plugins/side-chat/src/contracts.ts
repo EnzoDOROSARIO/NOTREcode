@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { Message, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { Message, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /** The `threads.link` kind a side chat records on its parent, so `threads.tree` shows it under that thread. */

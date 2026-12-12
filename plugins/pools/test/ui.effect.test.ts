@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import type { Lease, LedgerRow, Offer, Pool, Receipt } from '../src/contracts.ts'
 import Island, { LoadPool, LoadPools, type PoolEntry, PoolsEvents, PoolsMessage, PoolsNoDeps, ReleaseLease, WithdrawOffer } from '../src/ui/pools.ts'
@@ -110,7 +110,7 @@ const receipt: Receipt = {
 
 /**
  * The layout package's seam as a fixture: `ui.contributions` with no contribution of its own. Pools selects it by id
- * (`plugin.ts`), never through `@maocode/docklayout/contracts`, so this is the kernel a pools-only installation runs.
+ * (`plugin.ts`), never through `@notrecode/docklayout/contracts`, so this is the kernel a pools-only installation runs.
  */
 const uiContributions = defineOperation({
   id: 'ui.contributions',
@@ -173,7 +173,7 @@ describe('Pools panel', () => {
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.title, panel.multiple ?? false, panel.source._tag, panel.source.module]),
         // `multiple`: two Pools panels are two independent views, which the last scene below proves.
-        [['pools', 'Pools', true, 'Island', '@maocode/pools/ui/pools']],
+        [['pools', 'Pools', true, 'Island', '@notrecode/pools/ui/pools']],
       )
       // The contributed module is this package's own `./ui/pools` export: a mountable component and the island's events.
       assert.isDefined(Island.component)

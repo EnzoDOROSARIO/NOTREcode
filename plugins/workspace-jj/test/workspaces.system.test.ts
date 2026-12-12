@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { withInvocation } from '@notrecode/kernel'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import {
   workspacesCreate,
@@ -13,7 +13,7 @@ import {
   workspacesStatus,
 } from '../src/contracts.ts'
 import { asThread, autoWorkspaceKernel, initRepo, installationRoot, services, testGit, workspaceKernel } from './harness.ts'
-import { threadsArchiveHolds } from '@maocode/threads/contracts'
+import { threadsArchiveHolds } from '@notrecode/threads/contracts'
 
 describe.concurrent('jj thread workspaces', () => {
   /** `main` moved by jj to `c` while its git ref went back to `a`: jj records a conflict whose sides all sit on one line. */

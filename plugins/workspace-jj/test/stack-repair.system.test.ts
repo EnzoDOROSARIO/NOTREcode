@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { toolsCorePlugin } from '@maocode/tools-core'
+import { toolsCorePlugin } from '@notrecode/tools-core'
 import { ConfigProvider, Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacesCreate, workspacesSnapshot, workspacesStack } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -10,11 +10,11 @@ import { initRepo, services } from './harness.ts'
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
 const environment = {
   JJ_USER: 'Notrecode Test',
-  JJ_EMAIL: 'test@maocode.local',
+  JJ_EMAIL: 'test@notrecode.local',
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

@@ -4,7 +4,7 @@
  * sent message's. A token whose label is still out reads as pending; one whose kind no plugin declares turns back into
  * the text it was typed as once the answer says so.
  */
-import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
+import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { Effect, Queue } from 'effect'
 import type { ComposerEditor } from './composer-editor.ts'
 import { bindMentionCards } from './mention-card.ts'

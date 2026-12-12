@@ -1,4 +1,4 @@
-import { contribute } from '@maocode/kernel'
+import { contribute } from '@notrecode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { fnv1a } from './fingerprint.ts'
@@ -14,7 +14,7 @@ import {
   type InstallRuntime,
 } from './harness-install-contract.ts'
 import { boundedText } from './version-registry.ts'
-import { findOnPath as findExecutable } from '@maocode/runtime-contracts/which'
+import { findOnPath as findExecutable } from '@notrecode/runtime-contracts/which'
 
 /** How long one install may run: a vendor script downloads a runtime, so it is bounded but not impatient. */
 const installTimeoutMs = 10 * 60_000

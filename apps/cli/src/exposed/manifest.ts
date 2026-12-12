@@ -1,6 +1,6 @@
-import type { KernelShape, PlanExplanation } from '@maocode/kernel'
-import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
-import { RenderSpec } from '@maocode/runtime-contracts/render'
+import type { KernelShape, PlanExplanation } from '@notrecode/kernel'
+import { CliNaming } from '@notrecode/runtime-contracts/cli-naming'
+import { RenderSpec } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import type { Caller } from '../caller.ts'
 import { buildKey } from '../shared-server/build-id.ts'
@@ -19,7 +19,7 @@ export const ExposedOperation = Schema.Struct({
   readOnly: Schema.Boolean,
   destructive: Schema.Boolean,
   inputSchema: Schema.Json,
-  /** The exposure's text rendering (`@maocode/runtime-contracts/render`); omitted prints pretty JSON. */
+  /** The exposure's text rendering (`@notrecode/runtime-contracts/render`); omitted prints pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
   /** The exposure's command-line spelling: path, aliases, flag names, positional arguments. */
   cli: Schema.optionalKey(CliNaming),
@@ -63,7 +63,7 @@ const ManifestStamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Liter
  *
  * The catalog's own source is not read. `RenderSpec` travels in the manifest as data, so a shape change fails its decode
  * and writes a new manifest, and a built-in's exposure changing in a dev checkout bumps `format` (see its comment). Both
- * used to be stat-ed — this module itself and every sibling of `@maocode/runtime-contracts/render` — which put 41 stats
+ * used to be stat-ed — this module itself and every sibling of `@notrecode/runtime-contracts/render` — which put 41 stats
  * and 41 probes on every boot, in front of the 168 and 167 unit files that boot a CLI (`test-select --advise`).
  */
 const signature = (where: { readonly home: string; readonly project: string }) =>
@@ -137,7 +137,7 @@ const originsOf = (options: {
 }) =>
   Effect.gen(function* () {
     // Lazily: `--help` and completion read a cached manifest and must not load the plugin manager's contract.
-    const { pluginsList } = yield* Effect.promise(() => import('@maocode/plugin-manager/contracts'))
+    const { pluginsList } = yield* Effect.promise(() => import('@notrecode/plugin-manager/contracts'))
     const kinds = new Map((yield* options.kernel.invoke(pluginsList, {})).map(plugin => [plugin.id, plugin.kind] as const))
     const origins = new Map<string, Origin>()
     for (const id of options.operations) {
@@ -170,7 +170,7 @@ const describesRuntime = ['plugin-manager', 'mcp', 'compositions']
  */
 const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>) =>
   Effect.gen(function* () {
-    const { PluginControl } = yield* Effect.promise(() => import('@maocode/runtime'))
+    const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime'))
     const control = yield* Effect.serviceOption(PluginControl)
     if (Option.isNone(control)) return undefined
     const active = yield* control.value.active
@@ -208,7 +208,7 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
  * stays a command and still reads the contract.
  */
 const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
-  const { toolsList } = yield* Effect.promise(() => import('@maocode/mcp/contracts'))
+  const { toolsList } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
   const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
   return catalog.tools.map(tool => tool.operation)
 })
@@ -218,7 +218,7 @@ const write = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const { toolsList } = yield* Effect.promise(() => import('@maocode/mcp/contracts'))
+    const { toolsList } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
     const where = yield* locate
     const key = yield* signature(where)
     const generation = yield* kernel.generation

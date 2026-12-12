@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect } from 'effect'
 import { type Check, Checks } from '../check.ts'
 import { Commands } from '../command.ts'
@@ -70,7 +70,7 @@ const numberIn = (stdout: string, key: string) => {
 const observedAtOf = (stdout: string) => [...stdout.matchAll(/"observedAt": (\d+)/g)].map(match => Number(match[1]))
 
 /**
- * The integration, not just the binary: a whole turn through `@maocode/agent-runtimes` on the real CLI, which is what
+ * The integration, not just the binary: a whole turn through `@notrecode/agent-runtimes` on the real CLI, which is what
  * that script writes (the tool path and the stored session included). A4 rides along: the script registers the account
  * seam the CLI's per-turn `rate_limit_event` reaches, so the reading it prints must come from this turn.
  */

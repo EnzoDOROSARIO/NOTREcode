@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { VersionProvider } from './version-contract.ts'
 import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'

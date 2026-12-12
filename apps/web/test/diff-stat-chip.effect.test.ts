@@ -2,9 +2,9 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { DiffStatNoDeps, Load, Message } from '@maocode/reviews/ui/diff-stat'
-import { diffColors } from '@maocode/reviews/diff-colors'
-import { IslandEvents } from '@maocode/web-plugin'
+import { DiffStatNoDeps, Load, Message } from '@notrecode/reviews/ui/diff-stat'
+import { diffColors } from '@notrecode/reviews/diff-colors'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 
 /**

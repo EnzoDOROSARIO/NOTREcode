@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { operations } from '@maocode/team/contracts'
+import { operations } from '@notrecode/team/contracts'
 import { adminOperations, clientOperations, exposureOf, guestOperations, uiOperations } from '../src/index.ts'
 
 /**

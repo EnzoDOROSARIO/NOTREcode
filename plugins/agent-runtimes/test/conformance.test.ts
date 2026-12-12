@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { claudeCodeProtocol } from '../src/protocols.ts'
 import { readableEvents } from '../src/readable-events.ts'

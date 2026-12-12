@@ -1,4 +1,4 @@
-# @maocode/workstream
+# @notrecode/workstream
 
 Work as markdown, with a recap and a changelog computed from what landed ([plans/work/work-hierarchy.md](../../plans/work/work-hierarchy.md)).
 One **workstream** per piece of work is the only mandatory layer; phases and plans are optional and many (a plan sits in

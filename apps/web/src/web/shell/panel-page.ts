@@ -1,7 +1,7 @@
 import { Component, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { documentColumnFallback, pageColumnOf, type PageColumn } from '@maocode/web-plugin/document-column'
-import { panelClasses } from '@maocode/web-plugin/panel'
+import { documentColumnFallback, pageColumnOf, type PageColumn } from '@notrecode/web-plugin/document-column'
+import { panelClasses } from '@notrecode/web-plugin/panel'
 import { css } from '../design/css.ts'
 
 /**

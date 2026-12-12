@@ -1,5 +1,5 @@
-import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { hostWhere } from '@maocode/host-open/contracts'
+import { type AgentEvent, AgentLoopFailure, agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { hostWhere } from '@notrecode/host-open/contracts'
 import {
   callerRootedAtOwner,
   contribute,
@@ -9,16 +9,16 @@ import {
   type OperationDef,
   StreamStopped,
   type UnaryKind,
-} from '@maocode/kernel'
-import { MembersFailure, threadsAccess } from '@maocode/members/contracts'
-import type { WebServer } from '@maocode/runtime-contracts/servers'
-import { usageThreadRoutes } from '@maocode/observability/contracts'
-import { presenceList, PresenceStorageFailure } from '@maocode/presence/contracts'
-import { UsageStoreError } from '@maocode/runtime-contracts/usage'
-import { FsFailure } from '@maocode/tools-core/contracts'
-import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
-import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
-import { encodedOperation } from '@maocode/transport/client'
+} from '@notrecode/kernel'
+import { MembersFailure, threadsAccess } from '@notrecode/members/contracts'
+import type { WebServer } from '@notrecode/runtime-contracts/servers'
+import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { presenceList, PresenceStorageFailure } from '@notrecode/presence/contracts'
+import { UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import { FsFailure } from '@notrecode/tools-core/contracts'
+import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
+import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { encodedOperation } from '@notrecode/transport/client'
 import { Duration, Effect, Exit, Option, Schedule, Schema, Stream } from 'effect'
 import { webServerTurns } from './contracts.ts'
 import type { ServerLinks } from './server-links.ts'

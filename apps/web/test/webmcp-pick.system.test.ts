@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageCallOp } from '@maocode/webmcp/contracts'
+import { pageCallOp } from '@notrecode/webmcp/contracts'
 import type { Locator, Page } from '@playwright/test'
 import { Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { openSession, platform, webmcpBrowser, type Viewport } from './dev-session.ts'

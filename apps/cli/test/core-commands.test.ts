@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path } from 'effect'
 /**
  * The command files `apps/cli` may still hold, and why. Every other command is a plugin's `cli` contribution: it is
  * declared in the plugin manifest (so help, completion and the typo guard never load it) and its module lives in the
- * plugin's package (`@maocode/budgets/cli/budgets`). A new hand-written file costs every `notre` boot and bypasses that
+ * plugin's package (`@notrecode/budgets/cli/budgets`). A new hand-written file costs every `notre` boot and bypasses that
  * API, so adding one without a row here fails until the author moves it to the owning plugin — or records why the
  * bootstrap itself must keep it.
  *
@@ -31,7 +31,7 @@ const coreCommands = {
   'serve.ts': 'keep: `notre serve` entry',
   'setup-web.ts': 'keep: `notre setup --web` finds or starts this home’s `notre serve` before any plugin loads',
   'setup.ts':
-    'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@maocode/plugin-manager/cli/setup-walk`)',
+    'keep: guided onboarding routes the walk before any plugin loads; the walk engine is the plugin manager’s (`@notrecode/plugin-manager/cli/setup-walk`)',
   'status.ts': 'keep: runtime.info is the runtime core, not a plugin',
   'tools.ts': 'keep: the generic any-operation call (`notre tool`)',
   'trust.ts': 'keep: trust gates plugin loading itself',

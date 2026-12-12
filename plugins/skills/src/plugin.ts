@@ -1,8 +1,8 @@
 import { slashSkills } from './slash.ts'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import {
   maxSkillFileBytes,

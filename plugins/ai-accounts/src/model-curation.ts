@@ -1,4 +1,4 @@
-import type { Kernel } from '@maocode/kernel'
+import type { Kernel } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 import { type Account, type AccountKind, AccountNotFound, InvalidAccount } from './contracts.ts'
 import { type AccountModelRow, type AccountModelSettings, type AccountModelSettingsChange } from './panel-contracts.ts'

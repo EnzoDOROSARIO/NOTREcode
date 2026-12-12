@@ -1,4 +1,4 @@
-# @maocode/tailscale
+# @notrecode/tailscale
 
 Use this machine's tailnet from notrecode: the other machines on it, `notre serve` reachable over HTTPS on a tailnet address
 when asked, and Taildrop as a drop target. Off by default, because it spawns the `tailscale` CLI and reads the owner's

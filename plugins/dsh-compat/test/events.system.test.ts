@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
-import { dshCompatPlugin, dshImport, type DshReport } from '@maocode/dsh-compat'
-import { layerNode } from '@maocode/host'
-import { contribute, definePlugin, makeKernel, type KernelShape } from '@maocode/kernel'
-import { type LanguagePluginSpec, makeLanguageHost } from '@maocode/language-host'
-import { eventsPublish, eventsWatch, HarnessEvent, toolsExposed } from '@maocode/mcp/contracts'
+import { dshCompatPlugin, dshImport, type DshReport } from '@notrecode/dsh-compat'
+import { layerNode } from '@notrecode/host'
+import { contribute, definePlugin, makeKernel, type KernelShape } from '@notrecode/kernel'
+import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
+import { eventsPublish, eventsWatch, HarnessEvent, toolsExposed } from '@notrecode/mcp/contracts'
 import { Context, Effect, FileSystem, Layer, Path, Queue, Schema, Stream } from 'effect'
 import { makeEventHub } from '../../mcp/src/events.ts'
 import { manifest as emitterManifest } from './fixtures/emitter.ts'
@@ -34,7 +34,7 @@ const hasFixtureRuntime = (await exists(cordis)) && (await exists(`${dshfiles}/p
 /**
  * The event seam `events.watch` subscribers read: the mcp plugin's own hub (`plugins/mcp/src/events.ts`) behind the same
  * two operation contracts mcp contributes. Wired here instead of loading `mcpPlugin`, which needs the runtime's
- * `Secrets` layer (`@maocode/runtime-contracts`), a dependency this test package does not carry. `tools.exposed` is the
+ * `Secrets` layer (`@notrecode/runtime-contracts`), a dependency this test package does not carry. `tools.exposed` is the
  * third operation the seam needs: an imported plugin marks its own tools through it.
  */
 const hub = makeEventHub({ retain: 16 })

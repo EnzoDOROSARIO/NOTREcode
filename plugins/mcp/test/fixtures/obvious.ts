@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Verdict } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { exposeTools } from '../../src/index.ts'
 

@@ -1,14 +1,14 @@
-import { agentContext } from '@maocode/agent-loop/context'
-import { backlogGet } from '@maocode/backlog/contracts'
-import { firstModelResponse, makeStagger, startChildren } from '@maocode/fanout'
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { usageRequests } from '@maocode/observability/contracts'
-import { reviewsMode } from '@maocode/reviews/contracts'
-import { runKind } from '@maocode/runs/authoring'
-import { RunStates, runsGet, runsStart, runsWatch } from '@maocode/runs/contracts'
-import { usageReport } from '@maocode/runtime-contracts/usage'
-import { migrate } from '@maocode/storage'
-import { threadsCreate } from '@maocode/threads/contracts'
+import { agentContext } from '@notrecode/agent-loop/context'
+import { backlogGet } from '@notrecode/backlog/contracts'
+import { firstModelResponse, makeStagger, startChildren } from '@notrecode/fanout'
+import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { usageRequests } from '@notrecode/observability/contracts'
+import { reviewsMode } from '@notrecode/reviews/contracts'
+import { runKind } from '@notrecode/runs/authoring'
+import { RunStates, runsGet, runsStart, runsWatch } from '@notrecode/runs/contracts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { migrate } from '@notrecode/storage'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import {
   vcsLog,
   workspacesCreate,
@@ -18,8 +18,8 @@ import {
   workspacesStack,
   workspacesStackDrop,
   workspacesStackLand,
-} from '@maocode/workspace-jj/contracts'
-import { workstreamBoard } from '@maocode/workstream/contracts'
+} from '@notrecode/workspace-jj/contracts'
+import { workstreamBoard } from '@notrecode/workstream/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -133,7 +133,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
       const maxAgents = settings.maxAgents ?? defaultSwarmAgents
       const executor = settings.executor ?? 'executor'
       // The cache entry exists once the previous task's call finishes: measured on the gateway, spacing on its first
-      // element started the next task before the prefix was committed (see `@maocode/fanout`'s `releaseOn`).
+      // element started the next task before the prefix was committed (see `@notrecode/fanout`'s `releaseOn`).
       const stagger = yield* makeStagger({ ...settings.stagger, releaseOn: 'call-completed' })
       // A digest hashes the packet's canonical bytes: WebCrypto when the runtime provides it, the same implementation the
       // plugin host records content hashes with otherwise.

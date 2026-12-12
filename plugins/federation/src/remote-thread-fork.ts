@@ -8,10 +8,10 @@ import {
   type WireError,
   contribute,
   defineOperation,
-} from '@maocode/kernel'
-import { ContentHash } from '@maocode/kernel/hash'
-import { Thread, ThreadNotFound, ThreadsStorageFailure, threadsFork } from '@maocode/threads/contracts'
-import { ForkIdentity } from '@maocode/threads/portable'
+} from '@notrecode/kernel'
+import { ContentHash } from '@notrecode/kernel/hash'
+import { Thread, ThreadNotFound, ThreadsStorageFailure, threadsFork } from '@notrecode/threads/contracts'
+import { ForkIdentity } from '@notrecode/threads/portable'
 import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
 import { FederatedRequest, Invitation, capabilitiesAccept, capabilitiesGrant } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -258,7 +258,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
           (message: string) =>
             new InvalidRecord({
               reason: `the fork of ${call.thread} did not answer with a readable thread: ${message}`,
-              hint: 'both plugins of the same installation must run the same @maocode/threads contract; update it and retry',
+              hint: 'both plugins of the same installation must run the same @notrecode/threads contract; update it and retry',
             }),
         ),
       )
@@ -359,7 +359,7 @@ export const remoteThreadFork = (options: ThreadForkOptions): ReadonlyArray<Cont
               (message: string) =>
                 new ThreadsStorageFailure({
                   message: `the fork the host made does not decode: ${message}`,
-                  hint: 'both installations must run the same @maocode/threads contract; update the lagging one and retry',
+                  hint: 'both installations must run the same @notrecode/threads contract; update the lagging one and retry',
                 }),
             ),
           )

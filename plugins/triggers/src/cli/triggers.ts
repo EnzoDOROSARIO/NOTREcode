@@ -1,5 +1,5 @@
-import { Caller, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, defineCliCommand, Output, render, renderElement } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import { type Fire, triggersRun, type WakeInput, wakeMe, wakeThreadOf } from '../contracts.ts'
 

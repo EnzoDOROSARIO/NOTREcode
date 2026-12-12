@@ -27,7 +27,7 @@ export const chromeExecutable = Effect.gen(function* () {
 
 /**
  * Starts Chrome directly, headless, on a throwaway profile and a loopback DevTools port Chrome picks itself, and answers
- * the endpoint `@maocode/webmcp/devtools` attaches to. The process is this scope's: closing it kills Chrome, and the
+ * the endpoint `@notrecode/webmcp/devtools` attaches to. The process is this scope's: closing it kills Chrome, and the
  * caller's scoped directory takes the profile. `--use-mock-keychain` and `--password-store=basic` keep a macOS Chrome
  * from asking the login keychain.
  */

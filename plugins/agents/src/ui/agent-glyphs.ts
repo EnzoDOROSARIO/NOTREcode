@@ -1,5 +1,5 @@
-import { css } from '@maocode/design/css'
-import { Identity } from '@maocode/web-plugin/identity'
+import { css } from '@notrecode/design/css'
+import { Identity } from '@notrecode/web-plugin/identity'
 
 /**
  * The marks an agent can wear and the directory's own controls: 24-unit stroked outlines (after Lucide, ISC) as CSS masks

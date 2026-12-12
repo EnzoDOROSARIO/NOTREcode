@@ -1,8 +1,8 @@
-import { decideAsk } from '@maocode/decide/contracts'
-import { type KernelShape, Kernel } from '@maocode/kernel'
-import { checksDone, checksRun } from '@maocode/project-checks/contracts'
-import { type RunControl, awaitEvent, RunScope } from '@maocode/runs/authoring'
-import { Template } from '@maocode/triggers'
+import { decideAsk } from '@notrecode/decide/contracts'
+import { type KernelShape, Kernel } from '@notrecode/kernel'
+import { checksDone, checksRun } from '@notrecode/project-checks/contracts'
+import { type RunControl, awaitEvent, RunScope } from '@notrecode/runs/authoring'
+import { Template } from '@notrecode/triggers'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { type Condition, PlanKeys, type PlanRunInput, type Step } from './contracts.ts'
 

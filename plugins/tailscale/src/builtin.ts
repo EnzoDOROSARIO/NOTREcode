@@ -1,5 +1,5 @@
-import { definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { TailscaleOptions } from './options.ts'
 

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/tweet-context-test",
+  "name": "@notrecode/tweet-context-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,11 +7,11 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/artifacts": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/tweet-context": "workspace:*",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/tweet-context": "workspace:*",
     "effect": "catalog:"
   }
 }

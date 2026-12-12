@@ -1,7 +1,7 @@
-import { contribute, whenLoaded } from '@maocode/kernel'
+import { contribute, whenLoaded } from '@notrecode/kernel'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { uiModule, UiModuleUnavailable } from '@maocode/runtime-contracts/ui'
+import { uiModule, UiModuleUnavailable } from '@notrecode/runtime-contracts/ui'
 import { embeddedUi } from './embedded-ui.ts'
 
 const uiPath = /^ui\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(js|mjs|css|html)$/

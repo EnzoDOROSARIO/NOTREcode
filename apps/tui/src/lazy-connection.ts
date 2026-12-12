@@ -1,4 +1,4 @@
-import type { Connection } from '@maocode/sdk/client'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Schema, Stream } from 'effect'
 
 /**

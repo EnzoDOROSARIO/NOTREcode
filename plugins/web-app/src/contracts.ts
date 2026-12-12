@@ -1,5 +1,5 @@
-import { AgentEvent } from '@maocode/agent-loop/contracts'
-import { defineOperation, StreamStopped } from '@maocode/kernel'
+import { AgentEvent } from '@notrecode/agent-loop/contracts'
+import { defineOperation, StreamStopped } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**

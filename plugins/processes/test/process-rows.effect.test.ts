@@ -2,7 +2,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { processRowsItem } from '../src/ui-metadata.ts'
 import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Stop } from '../src/ui/processes.ts'
@@ -45,7 +45,7 @@ describe('the process rows of the composer stack', () => {
         id: 'processes.rows',
         rank: 110,
         title: 'Processes',
-        source: { _tag: 'Island', module: '@maocode/processes/ui/process-rows' },
+        source: { _tag: 'Island', module: '@notrecode/processes/ui/process-rows' },
       })
       assert.strictEqual(processRowsIsland.component, ProcessRows)
       assert.strictEqual(processRowsIsland.events, IslandEvents)

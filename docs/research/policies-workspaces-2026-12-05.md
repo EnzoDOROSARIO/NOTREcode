@@ -23,7 +23,7 @@ in two text fields (RF2).
 | Rule line          | Cloudflare             | `demo.* · /push/ · saved · on` | Copy: "When `demo.*` runs · input matches `/push/`", then a Deny / Off chip and its source   |
 | Enforcement status | GitHub                 | `on` / `off` in the facts      | Copy as the chip (Deny when on, Off when off)                                                |
 | Test a call        | Tailscale preview      | id and JSON text fields        | Copy: pick the operation (VS Code quick-open: search, grouped by namespace, id beside title) |
-| Call input         | Cloudflare's dropdowns | JSON text                      | Adapt: the palette's own Schema form (`@maocode/web-plugin/operation-form`), thread picker   |
+| Call input         | Cloudflare's dropdowns | JSON text                      | Adapt: the palette's own Schema form (`@notrecode/web-plugin/operation-form`), thread picker   |
 | Matching rule      | Tailscale              | named in a sentence            | Copy: the deciding rule's row is marked                                                      |
 | Create a rule      | Cloudflare, GitHub     | `notre policies save` only     | Skip: a policy binds the agent only while a person holds it (`policies.save` refuses agents) |
 

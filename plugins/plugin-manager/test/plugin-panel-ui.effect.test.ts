@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { PluginAnatomy, PluginDetail } from '../src/contracts.ts'
 import { AnatomyCard } from '../src/ui/anatomy-card.ts'

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
+import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -44,7 +44,7 @@ const Started = Schema.Struct({ batch: Schema.Struct({ id: Schema.String }) })
 const decode = <A>(schema: Schema.Codec<A, unknown>, body: string) => Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(body)
 
 /** JJ has no identity on a fresh machine: the child process gets one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** `jj` for the repository this test prepares: workspace-jj has its own adapter, this one only makes a base to branch from. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>

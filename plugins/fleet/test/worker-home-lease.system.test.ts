@@ -10,8 +10,8 @@ import {
   type OutputShape,
   Server,
   type ServerShape,
-} from '@maocode/cli-plugin'
-import { makeKernel } from '@maocode/kernel'
+} from '@notrecode/cli-plugin'
+import { makeKernel } from '@notrecode/kernel'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { workerCacheClearCommand } from '../src/cli/worker.ts'

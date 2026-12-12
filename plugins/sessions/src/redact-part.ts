@@ -1,5 +1,5 @@
-import { redactText } from '@maocode/memory/redaction'
-import type { MessagePart } from '@maocode/threads/contracts'
+import { redactText } from '@notrecode/memory/redaction'
+import type { MessagePart } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 
 /**

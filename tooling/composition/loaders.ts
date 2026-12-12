@@ -10,8 +10,8 @@ import { CompositionWorkspace } from './workspace.ts'
  * `node tooling/composition/loaders.ts <root> [--check] [--distribution <file>]`: writes
  * `packages/runtime/src/plugin-loaders.gen.ts`.
  *
- * The core loads a plugin by package name — `loadPlugin('@maocode/threads')` or, before this table existed,
- * `await import('@maocode/threads')` written out in the built-in entry that needs it. Both spellings are scanned, so the
+ * The core loads a plugin by package name — `loadPlugin('@notrecode/threads')` or, before this table existed,
+ * `await import('@notrecode/threads')` written out in the built-in entry that needs it. Both spellings are scanned, so the
  * table says which plugin packages the core reaches for, in one place, generated from the sources instead of hand-kept.
  *
  * The distribution is the authority on what the table holds: a package it does not ship is not a row, so a build
@@ -33,8 +33,8 @@ distribution ships.
 
 class StaleLoaders extends Schema.TaggedError<StaleLoaders>()('StaleLoaders', { message: Schema.String }) {}
 
-/** A `loadPlugin('@maocode/x')` call: the other way a source names the package it loads. */
-const loadPluginCall = /loadPlugin\(\s*'(@maocode\/[a-z0-9-]+)'\s*\)/gu
+/** A `loadPlugin('@notrecode/x')` call: the other way a source names the package it loads. */
+const loadPluginCall = /loadPlugin\(\s*'(@notrecode\/[a-z0-9-]+)'\s*\)/gu
 
 /** The plugin packages the core loads: what `loadPlugin` names, and what a dynamic `import` of a package root names. */
 const loadedPackages = (options: { readonly files: ReadonlyArray<{ readonly text: string }>; readonly plugins: ReadonlySet<string> }): ReadonlySet<string> => {
@@ -55,7 +55,7 @@ const render = (packages: ReadonlyArray<string>): string =>
     header,
     '/**',
     ' * Every plugin package the core loads, and the module its root entry exports: what a built-in entry names instead of',
-    " * writing `import('@maocode/threads')` itself. One generated list rather than 70 literals over 50 files, and",
+    " * writing `import('@notrecode/threads')` itself. One generated list rather than 70 literals over 50 files, and",
     ' * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.',
     ' */',
     'type PluginModules = {',

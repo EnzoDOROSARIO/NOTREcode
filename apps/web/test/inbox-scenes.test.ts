@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { InboxActions, inboxAct, InboxItem, inboxList } from '@maocode/inbox/contracts'
+import { InboxActions, inboxAct, InboxItem, inboxList } from '@notrecode/inbox/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/inbox/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'

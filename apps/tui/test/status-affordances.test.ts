@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import { KeyHelp } from '../src/app/key-help.ts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'

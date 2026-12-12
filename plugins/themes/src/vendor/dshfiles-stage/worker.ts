@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { AdaptiveResolution } from '@maocode/web-plugin/theme-scene-resolution'
+import { AdaptiveResolution } from '@notrecode/web-plugin/theme-scene-resolution'
 import { Affine, type Matrix } from './matrix.ts'
 import type { WorkerMessage } from './model.ts'
 import { SceneRenderer } from './render.ts'

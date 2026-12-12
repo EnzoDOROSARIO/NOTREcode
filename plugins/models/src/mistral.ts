@@ -4,7 +4,7 @@ import { type CatalogEntry, dollarsPerMillion } from './provider.ts'
 /**
  * `mistral/<model>`: the API-credit lane of Mistral's own platform (Chat Completions,
  * https://docs.mistral.ai/api/endpoint/chat), on an API-key account. It is not the Vibe & Studio subscription: that one
- * runs through `@maocode/agent-runtimes`' `vibe` CLI and never pays for a call made here, and this provider never reads a
+ * runs through `@notrecode/agent-runtimes`' `vibe` CLI and never pays for a call made here, and this provider never reads a
  * Vibe login or an ambient key (only a `secret:` reference on an account whose provider is `mistral`).
  *
  * Prices are Mistral's published per-million rates with the cached-input rate, read 2026-12-01

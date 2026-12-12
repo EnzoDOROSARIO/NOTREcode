@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WorkstreamMarkdown } from '@maocode/workstream'
+import { WorkstreamMarkdown } from '@notrecode/workstream'
 
 /**
  * An ask is a line kind beside the checklist item (plans/work/work-hierarchy.md WH30): a checklist-like line carrying

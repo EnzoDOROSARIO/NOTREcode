@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { PluginSummary } from '@maocode/runtime/plugin-switch-contracts'
+import type { PluginSummary } from '@notrecode/runtime/plugin-switch-contracts'
 import { Option } from 'effect'
 import { disabledPluginServing } from '../src/web/login/plugin-off.ts'
 

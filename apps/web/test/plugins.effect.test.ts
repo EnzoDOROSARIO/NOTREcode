@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { HistoryEntry } from '@maocode/plugin-host/contracts'
+import type { HistoryEntry } from '@notrecode/plugin-host/contracts'
 import { Effect } from 'effect'
 import { LoadHistory, PluginsEvents, PluginsMessage, PluginsNoDeps, RevertEntry } from '../src/web/views/plugins-component.ts'
 

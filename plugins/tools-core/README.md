@@ -1,9 +1,9 @@
-# @maocode/tools-core
+# @notrecode/tools-core
 
 File and shell tools as kernel operations, plus the default approval policy. Agents see these operations as tools
 (the agent loop turns operation contracts into model tools); the CLI, the web UI and peers call the same operations.
 
-## Operations (`@maocode/tools-core/contracts`)
+## Operations (`@notrecode/tools-core/contracts`)
 
 | Operation           | Kind     | What it does                                                                                                                                                                                                                                                                    |
 | ------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -24,12 +24,12 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 `NotAFile`, `BinaryFile`, `FileTooLarge`, `FileNotRead`, `FileExists`, `EditFailed` with `lines`/`candidates`,
 `PatchFailed`, `InvalidPattern`, `FsFailure`, `ShellFailure`, `JobNotFound`, `ApprovalModeChangeDenied`).
 
-## Plugins, services, layers (`@maocode/tools-core`)
+## Plugins, services, layers (`@notrecode/tools-core`)
 
 - `toolsCorePlugin(options?)`: the tools. Setup needs `FileSystem`, `Path`, `ChildProcessSpawner` (all in
   `NodeServices.layer`), `Workspace` and `ShellJobs`. Options: `limits` (partial `ToolLimits`, see `defaultLimits`),
   `shell.environment` (base environment; defaults to the host's), `shell.shell` (`true` = `/bin/sh`, or a shell path),
-  `sandbox` (`SandboxOptions` from `@maocode/tools-core/sandbox-settings`; `mode: 'off'` by default),
+  `sandbox` (`SandboxOptions` from `@notrecode/tools-core/sandbox-settings`; `mode: 'off'` by default),
   `fileChanged` (see below; off by default).
 - `sandboxContributions` (through `toolsCorePlugin({ sandbox })`): one `prepare` on `shell.run` that rewrites the command
   into that platform's sandbox invocation — bubblewrap on Linux, `/usr/bin/sandbox-exec -p <Seatbelt profile>` on macOS
@@ -57,9 +57,9 @@ Every error is a `Schema.TaggedError` with a `hint` that says what to do next (`
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, withInvocation } from '@maocode/kernel'
-import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { fsRead, shellRun } from '@maocode/tools-core/contracts'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { fsRead, shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, Layer } from 'effect'
 
 const program = Effect.gen(function* () {
@@ -117,7 +117,7 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
    macOS has no mount to bind and no `prlimit`, so it runs `sandbox-exec -p <profile> /bin/sh -c <command>`: the profile
    allows everything, then denies `file-write*` and re-allows the workspace, each `allowWrite` path and the devices a
    shell needs (`/dev/null`, the standard streams, `/dev/dtracehelper`), and denies `network*` unless it is granted —
-   that one rule is `@maocode/host`'s `denyNetworkProfile`, imported rather than retyped. A later rule overrides an
+   that one rule is `@notrecode/host`'s `denyNetworkProfile`, imported rather than retyped. A later rule overrides an
    earlier one, which is what makes the re-allow work. The paths go in as real paths, because Seatbelt matches what the
    kernel resolved (`/var` is a symlink to `/private/var`). Three promises differ there, and the refusal says so instead
    of pretending: reads are unrestricted, `/tmp` stays the host's (there is no private one), and a cap or a `bwrap` path
@@ -162,7 +162,7 @@ program.pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, Wo
   and no contents, a file the thread edited is not, a second change is reported again, a removed file is a change, the
   list stops at ten plus a count, receipts are per thread, and the default (off) reports nothing.
 
-`shell.run` strips terminal notification escapes (OSC 9, 99, 777; `@maocode/inbox/osc`) from both streams as they
+`shell.run` strips terminal notification escapes (OSC 9, 99, 777; `@notrecode/inbox/osc`) from both streams as they
 arrive, a sequence split across chunks included, and records each one through `notifications.terminal` with source
 `{ kind: 'shell', id: <command> }` and the calling thread, when the inbox is loaded. A failed record only logs a warning.
 

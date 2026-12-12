@@ -1,5 +1,5 @@
-import { PluginManifest } from '@maocode/runtime'
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { PluginManifest } from '@notrecode/runtime'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { PluginOperationFailed, PluginSource, Resolved } from './contracts.ts'
 import { Store } from './store.ts'

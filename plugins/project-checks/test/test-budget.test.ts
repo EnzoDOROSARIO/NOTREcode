@@ -19,7 +19,7 @@ const seconds = new Map([
 
 const sources = new Map([
   ['apps/web/test/imports-thing.test.ts', `import { thing } from '../../../plugins/a/src/thing.ts'\n`],
-  ['apps/web/test/far.test.ts', `import { boot } from '@maocode/runtime'\n`],
+  ['apps/web/test/far.test.ts', `import { boot } from '@notrecode/runtime'\n`],
 ])
 
 const selection = {

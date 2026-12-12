@@ -1,4 +1,4 @@
-# @maocode/pools
+# @notrecode/pools
 
 Compute and model capacity pools across installations: members offer capacity, a lease bounds what one member may take
 from one offer, the call runs on the owner's machine, and the owner signs a receipt of what it measured. A per-member
@@ -67,7 +67,7 @@ owner's own runs, an `idle` pool stays below).
    An offer's `quota` limits refuse a call once the account's recorded plan window (ai-accounts, no CLI run) passes them.
 7. **Reciprocity is an admit guard** (`pools/reciprocity` on `pools.lease`): a member may take `k × given + grace` units;
    a lease is capped at that allowance. Replace or remove it like any contribution.
-8. **The lease slot (R10) is Effect context, not a kernel field.** `CurrentLease` (`@maocode/pools/lease-context`) is a
+8. **The lease slot (R10) is Effect context, not a kernel field.** `CurrentLease` (`@notrecode/pools/lease-context`) is a
    `Context.Reference`; `withLease(slot)` sets it. An `admit` on every bounded operation (`models.invoke`, `fleet.run` by
    default) refuses a call made under an ended or spent lease and costs one context lookup when no lease is set. Any
    plugin can read the slot to attribute work. It does not cross a process on its own: `pools.execute` carries the signed

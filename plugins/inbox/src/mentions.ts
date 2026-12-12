@@ -1,4 +1,4 @@
-import type { ParticipantKind } from '@maocode/kernel'
+import type { ParticipantKind } from '@notrecode/kernel'
 
 /**
  * One participant a mention can resolve to. `name` is the spelling people type after `@`; it defaults to `id`, so an

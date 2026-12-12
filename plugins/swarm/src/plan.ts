@@ -1,4 +1,4 @@
-import { type DagNode, DagLayers, PathClaims } from '@maocode/task-graph'
+import { type DagNode, DagLayers, PathClaims } from '@notrecode/task-graph'
 import { SwarmPacketRecord, type SwarmEstimate, type SwarmPacket, SwarmRefused, maxSwarmAgents } from './contracts.ts'
 
 /**

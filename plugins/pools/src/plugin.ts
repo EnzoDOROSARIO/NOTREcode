@@ -1,6 +1,6 @@
-import { type AccountView, accountsList } from '@maocode/ai-accounts/contracts'
-import { allowPeerOperations, identitiesEnsure, ResourceIds } from '@maocode/federation/contracts'
-import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
+import { type AccountView, accountsList } from '@notrecode/ai-accounts/contracts'
+import { allowPeerOperations, identitiesEnsure, ResourceIds } from '@notrecode/federation/contracts'
+import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
 import {
   contribute,
   contributeEach,
@@ -13,10 +13,10 @@ import {
   type WireError,
   withInvocation,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
-import { usageRecord } from '@maocode/runtime-contracts/usage'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { Clock, Effect, Layer, Option, Ref, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -87,7 +87,7 @@ interface FleetCommand {
 
 /**
  * The fields of `fleet.run`'s answer the pool reads, pinned to fleet's own output by `test/fleet-contract.test.ts`: a
- * rename or a new field there breaks that file at typecheck. A copy rather than an import because `@maocode/fleet`
+ * rename or a new field there breaks that file at typecheck. A copy rather than an import because `@notrecode/fleet`
  * would make pools depend on the plugin it schedules commands through, and the pool narrows what it bills for into its
  * own `CommandOutcome` anyway.
  */
@@ -1107,7 +1107,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               ),
           }),
         ),
-        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and pools never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

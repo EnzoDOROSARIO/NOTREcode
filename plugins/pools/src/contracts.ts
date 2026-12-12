@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelRequest, TokenUsage } from '@maocode/models/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelRequest, TokenUsage } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

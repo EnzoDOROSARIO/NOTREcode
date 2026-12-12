@@ -1,4 +1,4 @@
-import type { PresetOverlay, PresetToolPolicy } from '@maocode/agent-loop/seams'
+import type { PresetOverlay, PresetToolPolicy } from '@notrecode/agent-loop/seams'
 import type { AgentPreset, ToolPolicy } from './contracts.ts'
 
 const policyOf = (tools: ToolPolicy | undefined): PresetToolPolicy =>

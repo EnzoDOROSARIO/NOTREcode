@@ -1,8 +1,8 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage'
-import { messagesSend } from '@maocode/threads/contracts'
-import { triggersCreate, triggersDisable, triggersEnable } from '@maocode/triggers/contracts'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate } from '@notrecode/storage'
+import { messagesSend } from '@notrecode/threads/contracts'
+import { triggersCreate, triggersDisable, triggersEnable } from '@notrecode/triggers/contracts'
 import { Effect, Option, Semaphore } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {

@@ -2,10 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { makeParticipantsPlugin } from '@maocode/participants'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeParticipantsPlugin } from '@notrecode/participants'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { Profile } from '../src/contracts.ts'
 import { LoadMe, LoadPeople, ProfileMessage, ProfileSettingsNoDeps, ReadPicture, SaveNickname, SaveProfile } from '../src/ui/profile.ts'
@@ -40,7 +40,7 @@ describe('Profile settings section', () => {
       const sections = entries.flatMap(entry => (entry._tag === 'SettingsSection' && entry.plugin === 'participants' ? [entry] : []))
       assert.deepStrictEqual(
         sections.map(section => [section.id, section.title, section.category, section.source?._tag === 'Island' ? section.source.module : null]),
-        [['participants.profile', 'You', 'general', '@maocode/participants/ui/profile']],
+        [['participants.profile', 'You', 'general', '@notrecode/participants/ui/profile']],
       )
     }).pipe(Effect.provide(database)),
   )

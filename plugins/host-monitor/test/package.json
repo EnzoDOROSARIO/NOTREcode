@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/host-monitor-test",
+  "name": "@notrecode/host-monitor-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,8 +8,8 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/host-monitor": "workspace:*",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/host-monitor": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   }
 }

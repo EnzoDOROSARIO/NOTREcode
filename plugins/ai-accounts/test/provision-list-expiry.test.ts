@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ProvisionReceipt } from '../src/provision-contracts.ts'

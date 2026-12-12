@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import {
   activity,

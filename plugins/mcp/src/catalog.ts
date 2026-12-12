@@ -1,4 +1,4 @@
-import { type AnyOperation, isUnaryOperation, Kernel } from '@maocode/kernel'
+import { type AnyOperation, isUnaryOperation, Kernel } from '@notrecode/kernel'
 import { Context, Effect, Option, Schema } from 'effect'
 import {
   type Exposure,

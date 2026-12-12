@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import type { Schema } from 'effect'
 import { Option } from 'effect'
 import * as Terminal from 'effect/Terminal'

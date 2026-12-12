@@ -203,7 +203,7 @@ describe.concurrent('chat', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
-        // The plugin file lives inside @maocode/agent-runtimes, so its relative import (and that package's deps) resolve.
+        // The plugin file lives inside @notrecode/agent-runtimes, so its relative import (and that package's deps) resolve.
         const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
         yield* fs.makeDirectory(plugins, { recursive: true })

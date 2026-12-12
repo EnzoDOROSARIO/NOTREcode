@@ -1,11 +1,11 @@
-# @maocode/workspace-jj
+# @notrecode/workspace-jj
 
 One workspace per thread, beside the project, so parallel agents never edit the same checkout. The thread's work can be
 snapshotted, inspected, integrated onto the base bookmark and removed, and the file and shell tools resolve paths in the
 thread's workspace automatically. A project that spans several repositories gets one worktree per repository in the same
 thread workspace, on the thread's branch: one turn edits them all, and every operation reports per repository.
 
-## Operations (`@maocode/workspace-jj/contracts`)
+## Operations (`@notrecode/workspace-jj/contracts`)
 
 | Operation                    | Kind     | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ---------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,7 +26,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 | `thread.pullRequest.list`    | query    | The repository pull requests, optionally one branch one and filtered by state. Read-only; needs the same configured token.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `workspaces.recipe`          | query    | The effective workspace recipe: `.notrecode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                                                                                                                                                                                              |
 
-It also contributes an `impl` of `@maocode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
+It also contributes an `impl` of `@notrecode/tools-core`'s `workspace.root` (query), so `fs.*`, `shell.run` and any other
 tool that asks for the workspace root run inside the calling thread's workspace. A `finalize` on `workspace.readRoots`
 adds the other workspaces of that repository (`jj workspace list`), so a read (and a link preview in the thread) reaches
 a file a helper left in its own workspace; the read roots' closed hidden folders and `.env` files still apply, and writes
@@ -323,20 +323,20 @@ at one operation per row and 0.44 s once its reads stopped snapshotting (`bench/
 spawns jj without the flags fails `plugins/project-checks/test/jj-spawn-flags.test.ts`, and the operation counts are
 pinned in `test/jj-reads.system.test.ts`.
 
-Setup needs `SqlClient` (the `@maocode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
+Setup needs `SqlClient` (the `@notrecode/storage-sqlite` layer, whose migrations it applies) and `FileSystem`, `Path`,
 `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`); the spawner is captured for recipe setup
 commands, so a contribution needs no service beyond the kernel. There is no service to provide: the
 plugin's setup captures the store and the JJ runner in its contributions. It contributes to `workspace.root`, which
-`@maocode/tools-core` defines, so load both plugins in one kernel; with `autoWorkspace` it also contributes to
-`threads.create`, which `@maocode/threads` defines, so that plugin must be loaded too.
+`@notrecode/tools-core` defines, so load both plugins in one kernel; with `autoWorkspace` it also contributes to
+`threads.create`, which `@notrecode/threads` defines, so that plugin must be loaded too.
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate, workspacesIntegrate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
+import { makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate, workspacesIntegrate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { Effect, Layer } from 'effect'
 
 const program = Effect.gen(function* () {

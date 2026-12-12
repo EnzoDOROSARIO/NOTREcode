@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, layer } from '@effect/vitest'
-import { dshCompatPlugin, dshImport, dshInspect, dshProfile, type DshReport } from '@maocode/dsh-compat'
-import { layerNode } from '@maocode/host'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
-import { type LanguagePluginSpec, makeLanguageHost } from '@maocode/language-host'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { dshCompatPlugin, dshImport, dshInspect, dshProfile, type DshReport } from '@notrecode/dsh-compat'
+import { layerNode } from '@notrecode/host'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 
 /** The real dshfiles checkout, read-only: nothing here writes under it. Without it the suite is skipped. */

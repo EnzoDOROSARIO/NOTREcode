@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Goals panel as data (`plans/work/plugin-ui.md` §7, row `goals`): the palette opens it, and the shell loads its
@@ -15,7 +15,7 @@ export const goalsPanel = {
   description: 'Long-running objectives agents keep working on.',
   icon: 'target',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/goals/ui/goals' },
+  source: { _tag: 'Island', module: '@notrecode/goals/ui/goals' },
 } satisfies UiContribution
 
 /**
@@ -29,5 +29,5 @@ export const goalRowItem = {
   id: 'goals.row',
   rank: 200,
   title: 'Goal',
-  source: { _tag: 'Island', module: '@maocode/goals/ui/goal-row' },
+  source: { _tag: 'Island', module: '@notrecode/goals/ui/goal-row' },
 } satisfies UiContribution

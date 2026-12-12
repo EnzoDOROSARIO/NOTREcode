@@ -1,5 +1,5 @@
-import { contribute, type InvokeError, type Kernel } from '@maocode/kernel'
-import { MessageAttachmentFailed, type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { contribute, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { MessageAttachmentFailed, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import type { Artifact, ArtifactPutInput, ArtifactRejected, ArtifactStorageFailure } from './contracts.ts'
 

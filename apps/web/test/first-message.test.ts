@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop/contracts'
-import { Kernel } from '@maocode/kernel'
-import { local } from '@maocode/runtime'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { local } from '@notrecode/runtime'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import { webBuiltins } from '../src/server/profile.ts'
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem, Path, Scope } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, sharesAudit } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'

@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withConfigBuiltin } from '@maocode/config/builtin'
-import { inspectHide, inspectMode, uiProvenance } from '@maocode/inspect/contracts'
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { builtinPlugins, local } from '@maocode/runtime'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
+import { inspectHide, inspectMode, uiProvenance } from '@notrecode/inspect/contracts'
+import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { builtinPlugins, local } from '@notrecode/runtime'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { ConfigProvider, Effect, FileSystem, Layer } from 'effect'
 
 /**
@@ -46,7 +46,7 @@ describe('ui.provenance', () => {
           assert.match(goal.plugin.hash ?? '', /^\S{8,}$/u)
           assert.strictEqual(goal.plugin.enabledBy, 'default')
           assert.deepStrictEqual(goal.producedBy, { operation: 'ui.contributions', contribution: 'goals/ui-goals', phase: 'finalize' })
-          assert.strictEqual(goal.loads, 'island @maocode/goals/ui/goal-row')
+          assert.strictEqual(goal.loads, 'island @notrecode/goals/ui/goal-row')
           assert.deepStrictEqual(goal.layout, { hidden: false, first: false, layer: 'default' })
 
           const one = yield* kernel.invoke(uiProvenance, { regionId: 'thread.composer.dock', itemId: 'goals.row' })

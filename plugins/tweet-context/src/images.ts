@@ -1,5 +1,5 @@
-import { type ArtifactPutInput, artifactsPut } from '@maocode/artifacts/contracts'
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
+import { type ArtifactPutInput, artifactsPut } from '@notrecode/artifacts/contracts'
+import { CurrentInvocation, Kernel } from '@notrecode/kernel'
 import { Effect, Schema, type Types } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { StoredImage } from './contracts.ts'

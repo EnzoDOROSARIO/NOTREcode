@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Context, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
 import { NoteRejected, notesCreate, notesPlugin, textSlugify } from '../src/contracts.ts'
 import { pythonPaths, pyTextPlugin } from '../src/python-plugins.ts'
 import { StdioContractViolation, type StdioConnection, StdioPluginExited } from '../src/stdio-plugin-host.ts'

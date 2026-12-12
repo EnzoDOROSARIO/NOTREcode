@@ -1,6 +1,6 @@
-import { contribute, definePlugin, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { captureProcess } from '@maocode/kernel/bounded-output'
-import { Host, testOwnerLoss, titleProcess } from '@maocode/host'
+import { contribute, definePlugin, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { Host, testOwnerLoss, titleProcess } from '@notrecode/host'
 import {
   ConfigStores,
   LocalSignIn,
@@ -11,8 +11,8 @@ import {
   type RuntimeShape,
   runtimePaths,
   uiExposure,
-} from '@maocode/runtime'
-import { webLogin, webRequestAccess } from '@maocode/web-auth/contracts'
+} from '@notrecode/runtime'
+import { webLogin, webRequestAccess } from '@notrecode/web-auth/contracts'
 import { Array as Arr, Config, Deferred, Effect, Exit, Option, Path, PubSub, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { browserOpen, type BrowserOpener } from '../browser-open.ts'
 import { cliErrors, type CliFailure } from '../errors.ts'

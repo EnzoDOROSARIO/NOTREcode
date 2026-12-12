@@ -1,20 +1,20 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { composerDrafted, PluginComposer } from '@maocode/web-plugin/composer'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { InlineMarkdown, markdownNodes } from '@maocode/web-plugin/markdown'
-import { prose as markdownProse } from '@maocode/web-plugin/markdown-blocks'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { describeError } from '@maocode/web-plugin/errors'
-import { SelectField } from '@maocode/web-plugin/select-field'
-import { PanelUrl, type PanelUrlValues } from '@maocode/web-plugin/url-state'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { composerDrafted, PluginComposer } from '@notrecode/web-plugin/composer'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { InlineMarkdown, markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose as markdownProse } from '@notrecode/web-plugin/markdown-blocks'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { SelectField } from '@notrecode/web-plugin/select-field'
+import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
 import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
@@ -2121,7 +2121,7 @@ const parsedChips = (h: Html.H<BacklogMessage>, text: string) => {
 }
 
 /**
- * The page's thread composer, lent to the board (`@maocode/web-plugin/composer`, owner round 28 item 12): the same
+ * The page's thread composer, lent to the board (`@notrecode/web-plugin/composer`, owner round 28 item 12): the same
  * field, references drawn as chips, its `@` list (threads, files, skills, projects, items) and its `/` and `+` commands.
  * Enter sends, Shift+Enter breaks the line, Escape is `escape` (the popover closes); a key the list owns never reaches
  * here, so a pick in the list never sends.

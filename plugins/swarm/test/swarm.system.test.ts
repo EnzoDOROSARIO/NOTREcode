@@ -1,20 +1,20 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { backlogPlugin } from '@maocode/backlog'
-import { backlogCapture } from '@maocode/backlog/contracts'
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { CurrentInvocation, type KernelShape } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
-import { runsPlugin } from '@maocode/runs'
-import { workstreamPlugin } from '@maocode/workstream'
-import { vcsGraphPlugin } from '@maocode/workspace-jj'
-import { makeJj } from '@maocode/workspace-jj/jj'
+import { backlogPlugin } from '@notrecode/backlog'
+import { backlogCapture } from '@notrecode/backlog/contracts'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { CurrentInvocation, type KernelShape } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { runsPlugin } from '@notrecode/runs'
+import { workstreamPlugin } from '@notrecode/workstream'
+import { vcsGraphPlugin } from '@notrecode/workspace-jj'
+import { makeJj } from '@notrecode/workspace-jj/jj'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type SwarmPacket, SwarmRefused, swarmPlugin, swarmPlan } from '../src/index.ts'
 
 /** jj has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local', JJ_CONFIG: '/dev/null' }
 
 /** A fresh SQLite file per test, shared by the backlog and the workstream links. */
 const database = temporaryDatabase('swarm.db')

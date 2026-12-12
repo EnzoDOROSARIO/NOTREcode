@@ -13,7 +13,7 @@
  * `@lydell/node-pty` resolves its native half at run time, `require(\`@lydell/node-pty-${platform}-${arch}\`)`. Inlined,
  * that require ran from the bundle's own directory (`apps/cli/dist/chunks`), where pnpm installs no platform package,
  * so every terminal the bundled CLI opened failed with "could not find the platform-specific package". External, it is
- * imported from `apps/cli/node_modules` (a dependency of `@maocode/cli` for that reason), whose real path sits beside
+ * imported from `apps/cli/node_modules` (a dependency of `@notrecode/cli` for that reason), whose real path sits beside
  * the platform package. `apps/cli/test/bundle-pty.system.test.ts` opens a terminal through the bundle.
  *
  * `vite` is the loader `notre tui --hot` swaps this checkout's screen modules through, a development feature: leaving it

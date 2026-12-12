@@ -1,5 +1,5 @@
-import { type AnyOperation, WireError } from '@maocode/kernel'
-import { ClientInfo } from '@maocode/transport/client'
+import { type AnyOperation, WireError } from '@notrecode/kernel'
+import { ClientInfo } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { cliErrors, type CliFailure } from './errors.ts'

@@ -1,4 +1,4 @@
-import { type AnyOperation, type KernelShape, OperationDenied, type Participant, type WireError } from '@maocode/kernel'
+import { type AnyOperation, type KernelShape, OperationDenied, type Participant, type WireError } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 /**

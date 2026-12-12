@@ -59,7 +59,7 @@ describe('notre upgrade --check on a packed install', () => {
           yield* fs.remove(path.join(bundle, '.source-commit'))
           yield* fs.writeFileString(
             path.join(bundle, 'package.json'),
-            `${JSON.stringify({ name: '@maocode/cli', version: '0.0.0', license: 'MIT', type: 'module', bin: { notre: './notre.mjs' } }, null, 2)}\n`,
+            `${JSON.stringify({ name: '@notrecode/cli', version: '0.0.0', license: 'MIT', type: 'module', bin: { notre: './notre.mjs' } }, null, 2)}\n`,
           )
           const packed = yield* run('npm', ['pack', '--pack-destination', scratch], {
             cwd: bundle,
@@ -114,11 +114,11 @@ describe('notre upgrade --check on a packed install', () => {
           const pnpmNotre = path.join(pnpmBin, 'notre')
           const fromPnpm = yield* check(pnpmNotre, { cwd: work, env: withPnpmBin })
           assert.strictEqual(fromPnpm.exitCode, 0, fromPnpm.stderr)
-          assert.include(fromPnpm.stdout, updateLine('pnpm add --global @maocode/cli@latest'), fromPnpm.stdout)
+          assert.include(fromPnpm.stdout, updateLine('pnpm add --global @notrecode/cli@latest'), fromPnpm.stdout)
           assert.notInclude(fromPnpm.stdout, 'npm install --global', 'a pnpm install is not upgraded with npm')
           const pnpmEvidence = installedKind.exec(fromPnpm.stdout)?.[2] ?? ''
           assert.isTrue(pnpmEvidence.startsWith(path.join(scratch, 'pnpm', 'global')), `the evidence is where the code runs: ${fromPnpm.stdout}`)
-          assert.match(pnpmEvidence, /\/node_modules\/@maocode\/cli\/notre\.mjs$/u)
+          assert.match(pnpmEvidence, /\/node_modules\/@notrecode\/cli\/notre\.mjs$/u)
 
           // The npm package's entry, as npm's own `bin` link and a Windows `.cmd` shim both reach it. Run through
           // `<prefix>/bin/notre` (a symlink on Linux and macOS) the same install answers `unknown`: `detectInstallation`
@@ -126,15 +126,15 @@ describe('notre upgrade --check on a packed install', () => {
           // in this order (it owns this file only); the fix is to read `moduleUrl`, already an `InstallFacts` field, as
           // the npm/pnpm evidence.
           const npmRoot = (yield* run('npm', ['root', '--global'], { cwd: work, env: npmEnv })).stdout.trim()
-          const npmEntry = path.join(npmRoot, '@maocode', 'cli', 'notre.mjs')
+          const npmEntry = path.join(npmRoot, '@notrecode', 'cli', 'notre.mjs')
           assert.isTrue(yield* fs.exists(npmEntry), `npm installed the package's entry under ${npmRoot}`)
           const fromNpm = yield* check(globalThis.process.execPath, { cwd: work, env: {}, entry: npmEntry })
           assert.strictEqual(fromNpm.exitCode, 0, fromNpm.stderr)
-          assert.include(fromNpm.stdout, updateLine('npm install --global @maocode/cli@latest'), fromNpm.stdout)
+          assert.include(fromNpm.stdout, updateLine('npm install --global @notrecode/cli@latest'), fromNpm.stdout)
           assert.notInclude(fromNpm.stdout, 'pnpm add --global', 'an npm install is not upgraded with pnpm')
           const npmEvidence = installedKind.exec(fromNpm.stdout)?.[2] ?? ''
           assert.isTrue(npmEvidence.startsWith(npmPrefix), `the evidence is where the code runs: ${fromNpm.stdout}`)
-          assert.match(npmEvidence, /\/node_modules\/@maocode\/cli\/notre\.mjs$/u)
+          assert.match(npmEvidence, /\/node_modules\/@notrecode\/cli\/notre\.mjs$/u)
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // One rolldown build of the bundle, then `npm pack` and two package-manager installs over it.

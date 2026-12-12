@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { StatusItems } from '../src/status-items.ts'
 import { statusItemsImpl, UiContribution, uiContributions, uiStatusItems } from '../src/ui.ts'

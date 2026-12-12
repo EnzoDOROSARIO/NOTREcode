@@ -1,4 +1,4 @@
-# @maocode/secret-stores
+# @notrecode/secret-stores
 
 A pasted key needs somewhere to live. This plugin is that place, behind one contract: a `secret:ALIAS` reference resolves
 from the environment first (`NOTRECODE_SECRET_<ALIAS>`, or the variable the `secrets` mapping names), then from the stores

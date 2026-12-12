@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { shellRun } from '@maocode/tools-core/contracts'
+import { type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { makeGit } from '../src/git.ts'
 import { makeJj } from '../src/jj.ts'
@@ -18,11 +18,11 @@ import { workspaceJjPlugin } from '../src/index.ts'
 
 const environment = {
   JJ_USER: 'Plugin Jj',
-  JJ_EMAIL: 'plugin@maocode.test',
+  JJ_EMAIL: 'plugin@notrecode.test',
   GIT_AUTHOR_NAME: 'Plugin Git',
-  GIT_AUTHOR_EMAIL: 'git@maocode.test',
+  GIT_AUTHOR_EMAIL: 'git@notrecode.test',
   GIT_COMMITTER_NAME: 'Plugin Git',
-  GIT_COMMITTER_EMAIL: 'git@maocode.test',
+  GIT_COMMITTER_EMAIL: 'git@notrecode.test',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

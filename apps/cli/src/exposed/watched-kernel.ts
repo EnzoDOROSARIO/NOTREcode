@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Effect, Ref, Schema, Stream } from 'effect'
 
 /** A resolution failure that names an entry this boot did not compose, on the wire or in process. */

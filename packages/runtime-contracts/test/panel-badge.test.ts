@@ -10,7 +10,7 @@ const notifications = {
   id: 'notification-inbox',
   title: 'Notifications',
   badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch', tone: 'accent' },
-  source: { _tag: 'Island', module: '@maocode/inbox/ui/inbox' },
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/inbox' },
 } as const
 
 const decode = Schema.decodeUnknownExit(UiContribution)

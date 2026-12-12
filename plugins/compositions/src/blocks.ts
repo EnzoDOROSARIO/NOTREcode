@@ -1,4 +1,4 @@
-import { type AnyOperation, type Contribution, Verdict } from '@maocode/kernel'
+import { type AnyOperation, type Contribution, Verdict } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import type { BlockPhase } from './format.ts'
 

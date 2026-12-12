@@ -2,7 +2,7 @@ import type { R2Bucket } from '@cloudflare/workers-types'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { sameToken } from '@maocode/runtime-contracts/tokens'
+import { sameToken } from '@notrecode/runtime-contracts/tokens'
 import { presign, verifyPresigned } from '../../plugins/artifacts/src/sigv4.ts'
 
 /**

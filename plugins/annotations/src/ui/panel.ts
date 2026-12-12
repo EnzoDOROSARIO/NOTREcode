@@ -1,5 +1,5 @@
 import { Component } from '@effect/ui'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { CallDrafts, makeDraftsView } from './drafts-view.ts'
 
 /**

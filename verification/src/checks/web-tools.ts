@@ -1,6 +1,6 @@
 import * as NodeDns from '@effect/platform-node/NodeDns'
-import { makeKernel } from '@maocode/kernel'
-import { webFetch, webSearch, webToolsPlugin } from '@maocode/web-tools'
+import { makeKernel } from '@notrecode/kernel'
+import { webFetch, webSearch, webToolsPlugin } from '@notrecode/web-tools'
 import { Context, Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import { type Check, CheckFailure, Checks } from '../check.ts'

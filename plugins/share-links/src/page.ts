@@ -1,7 +1,7 @@
-import { redactText } from '@maocode/memory/redaction'
-import type { MessagePart } from '@maocode/threads/contracts'
+import { redactText } from '@notrecode/memory/redaction'
+import type { MessagePart } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The share page: plain server-rendered HTML, one function per page kind. Pure, so the projector, the redaction and the

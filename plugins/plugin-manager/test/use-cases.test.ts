@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@maocode/runtime'
+import { builtinPlugins } from '@notrecode/runtime'
 import marketplace from '../src/marketplace.gen.json' with { type: 'json' }
 import { pluginManagerBuiltin } from '../src/builtin.ts'
 

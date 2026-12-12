@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect'
-import { sha256Hex } from '@maocode/transport/sha256'
+import { sha256Hex } from '@notrecode/transport/sha256'
 import { Codec, ReplayMalformed } from './codec.ts'
 import { type ReplayFooter, ReplayLine, type ReplayManifest, type ReplayRecord } from './records.ts'
 import { type CaptureGap, type ReplayProjectors, Scrub } from './scrub.ts'

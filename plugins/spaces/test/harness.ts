@@ -1,7 +1,7 @@
-import { artifactsPlugin } from '@maocode/artifacts'
-import { draftsGet, draftsPlugin, draftsUpdate } from '@maocode/drafts'
-import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { artifactsPlugin } from '@notrecode/artifacts'
+import { draftsGet, draftsPlugin, draftsUpdate } from '@notrecode/drafts'
+import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Result, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
@@ -30,7 +30,7 @@ import {
   spacesRemove,
   spacesScopeOf,
 } from '../src/index.ts'
-import { agent, human } from '@maocode/kernel-test/invocation'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, scoped to the test that created it. */
 export const database = temporaryDatabase('spaces.db')

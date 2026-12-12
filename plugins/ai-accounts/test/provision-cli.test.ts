@@ -14,9 +14,9 @@ import {
   type OutputShape,
   Server,
   type ServerShape,
-} from '@maocode/cli-plugin'
-import { contribute, definePlugin, type Invocation, type KernelShape, WireError, withInvocation } from '@maocode/kernel'
-import { devicesList } from '@maocode/relay/contracts'
+} from '@notrecode/cli-plugin'
+import { contribute, definePlugin, type Invocation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
+import { devicesList } from '@notrecode/relay/contracts'
 import { Config, Effect, FileSystem, Path, Ref, Schema, Stream } from 'effect'
 import { accountsAdd } from '../src/contracts.ts'
 import { accountsProvisionList } from '../src/provision-contracts.ts'

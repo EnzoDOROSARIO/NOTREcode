@@ -1,7 +1,7 @@
 import { VisionConfig } from './config.ts'
 
 /**
- * The `vision` built-in entry, as data (see `@maocode/drop/builtin`). On by default: it spends nothing on its own, only
+ * The `vision` built-in entry, as data (see `@notrecode/drop/builtin`). On by default: it spends nothing on its own, only
  * when a blind agent or a person asks it to look at an image, and a model with vision is never offered its tool.
  */
 export const visionBuiltin = {

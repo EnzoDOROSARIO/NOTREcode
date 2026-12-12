@@ -1,14 +1,14 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import type { CheckDefinition } from '@maocode/project-checks/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import type { CheckDefinition } from '@notrecode/project-checks/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import { Effect, Fiber, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import { type IntegrationQueueOptions, integrationsEnqueue } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -23,7 +23,7 @@ import { asThread, collect, database, initRepo, platform, preparedThread } from 
 
 /**
  * A rules judge standing in for `decide.ask`: no model, one deterministic answer per test. It is a real implementation of
- * the seam, loaded instead of `@maocode/decide`, which is why the queue reaches the judge by operation id and depends on
+ * the seam, loaded instead of `@notrecode/decide`, which is why the queue reaches the judge by operation id and depends on
  * no decide package.
  */
 const RulesAsk = defineOperation({
@@ -73,11 +73,11 @@ const rulesJudge = (options: { readonly asked: Ref.Ref<ReadonlyArray<Asked>>; re
 /** The jj and git identity every spawned command gets: a fresh repository configures none of its own. */
 const environment = {
   JJ_USER: 'Notrecode Test',
-  JJ_EMAIL: 'test@maocode.local',
+  JJ_EMAIL: 'test@notrecode.local',
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

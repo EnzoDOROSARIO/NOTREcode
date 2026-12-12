@@ -1,5 +1,5 @@
-import { Host, type HostShape } from '@maocode/host'
-import { contribute, CurrentInvocation, Kernel, KernelHandle } from '@maocode/kernel'
+import { Host, type HostShape } from '@notrecode/host'
+import { contribute, CurrentInvocation, Kernel, KernelHandle } from '@notrecode/kernel'
 import { Context, Effect, Option, Schema } from 'effect'
 import { shellRun, workspaceRoot } from './contracts.ts'
 
@@ -21,7 +21,7 @@ const RuntimeHome = Schema.Struct({ home: Schema.String })
 /**
  * The scope `runs.drive` publishes around the body it drives. Its key is the runs plugin's: this plugin reads the run id
  * out of it by key, like an operation id, so a kernel that drives no run simply has none — a one-shot command, the dev
- * app and this plugin's own tests never import `@maocode/runs`.
+ * app and this plugin's own tests never import `@notrecode/runs`.
  */
 const RunScope = Context.Service<{ readonly runId: string }>('notrecode/runs/RunScope')
 

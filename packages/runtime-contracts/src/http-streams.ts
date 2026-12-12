@@ -1,4 +1,4 @@
-import { contribute, defineOperation, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, whenLoaded } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /** A URL path segment: lower-case words joined by dashes (`camera`). */

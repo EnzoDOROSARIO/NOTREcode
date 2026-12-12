@@ -1,4 +1,4 @@
-import { contribute, defineOperation, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, Kernel, whenLoaded } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
 import { approvalButtons, approvalFactNames, approvalFacts } from './approval-buttons.ts'
@@ -157,8 +157,8 @@ const sources = [
     module: Schema.NonEmptyString,
     /**
      * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
-     * `ui/` folder (`ui/panel.js`, built with `@maocode/web/island-build`): the page reads it through `ui.module` and
-     * lends it its own `effect`, `@effect/ui`, `@maocode/web-plugin` and `@maocode/design` instances.
+     * `ui/` folder (`ui/panel.js`, built with `@notrecode/web/island-build`): the page reads it through `ui.module` and
+     * lends it its own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` instances.
      */
     path: Schema.optionalKey(Schema.NonEmptyString),
     /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
@@ -409,7 +409,7 @@ const ThemeColor = Schema.String.check(Schema.isPattern(/^#[0-9a-f]{6}$/iu))
 
 /**
  * One scheme of a theme: an opaque colour per dshfiles role (`plugin-ui/src/theme/theme-definition.ts` `ROLE_GUIDE`, so a
- * dshfiles theme ports as is; `@maocode/design/theme` places them on the semantic colors and fits text to AA), and an
+ * dshfiles theme ports as is; `@notrecode/design/theme` places them on the semantic colors and fits text to AA), and an
  * optional decoration drawn behind the conversation: `module` is a bundled plugin's `./theme/*` export whose `decorate`
  * mounts the picture `name` names. `animation` says it animates and draws at most `fps` frames a second (its budget: the
  * frame rate the person picks beside Motion caps it further); the page lets it move unless the person turned Motion off

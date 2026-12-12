@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Fiber, FileSystem, Path, PubSub, Schema } from 'effect'
 import { type FleetHost, fleetEnroll, fleetHostForget, fleetHosts, fleetHostSet, fleetRun } from '../src/contracts.ts'
 import { HostRoster } from '../src/host-roster.ts'

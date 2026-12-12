@@ -1,4 +1,4 @@
-import { ComputeFailure, ComputeNotConfigured } from '@maocode/compute/contracts'
+import { ComputeFailure, ComputeNotConfigured } from '@notrecode/compute/contracts'
 import { Duration, Effect, type Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 

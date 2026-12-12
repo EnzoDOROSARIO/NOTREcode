@@ -3,7 +3,7 @@
  * island): the `MentionSource`s plugins contribute to `ui.contributions` (tools-core's files, threads, agent-loop's
  * agents, skills, backlog items, or any plugin's own kind), each one query the page calls and draws from the source's
  * templates. The page knows no source by name. Picking one inserts the typed token its plugin resolves
- * (`@maocode/runtime-contracts/mention-tokens`), never a pasted path: the message the person sent stays what they typed.
+ * (`@notrecode/runtime-contracts/mention-tokens`), never a pasted path: the message the person sent stays what they typed.
  *
  * Everything here works at the end of the draft, where the caret follows a person typing a mention. A mention typed in
  * the middle of a message is completed once the draft ends with it.
@@ -13,9 +13,9 @@
  * and `/model`), then the installation's skills (`skills.list`). A command runs; a skill writes `/<name> `, which loads
  * that skill into the turn the message starts (the skills plugin's `slash.ts`).
  */
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import { isMask } from '@maocode/web-plugin/icons'
-import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
+import { isMask } from '@notrecode/web-plugin/icons'
+import { type ComposerCommand, type MentionSource, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { fuzzyRank } from '../fuzzy.ts'

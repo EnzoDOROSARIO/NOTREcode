@@ -6,7 +6,7 @@ import {
   type Participant,
   type StreamKind,
   type UnaryKind,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Cause, Effect, Exit, type Schema, Stream } from 'effect'
 import { chatEffect, type ChatOptions, type ChatResult } from './chat.ts'
 import { type Connection, decodeJsonInput } from './connection.ts'

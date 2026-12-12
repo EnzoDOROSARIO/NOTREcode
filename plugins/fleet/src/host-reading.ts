@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Duration, Effect, FileSystem, Option, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { ChildProcess } from 'effect/process'

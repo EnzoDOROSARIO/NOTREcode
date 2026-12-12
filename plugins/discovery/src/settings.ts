@@ -1,4 +1,4 @@
-import { HostUrl } from '@maocode/federation/contracts'
+import { HostUrl } from '@notrecode/federation/contracts'
 import { Schema } from 'effect'
 import { DiscoveredKind } from './contracts.ts'
 

@@ -16,7 +16,7 @@ export type ConfigTarget =
 export { ConfigStoreFailure }
 
 /**
- * Where configuration documents live (golden rule 6). The runtime boots and reloads from it, and `@maocode/config`
+ * Where configuration documents live (golden rule 6). The runtime boots and reloads from it, and `@notrecode/config`
  * writes through it, so a SQLite table, a Durable Object's storage or a remote KV replaces the files with no runtime
  * change. Documents are raw JSON objects: the reader validates them, so a store never needs to know a Schema.
  */

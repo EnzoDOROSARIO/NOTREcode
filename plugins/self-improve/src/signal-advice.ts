@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { modelsInvoke } from '@maocode/models/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Exit, Schema, Stream } from 'effect'
 import type { PatternKind, PatternObservation } from './contracts.ts'
 import type { SignalAdviceMode } from './settings.ts'

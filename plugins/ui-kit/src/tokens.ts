@@ -1,4 +1,4 @@
-import { notrecodePreset, themeNames } from '@maocode/design/preset'
+import { notrecodePreset, themeNames } from '@notrecode/design/preset'
 import { Schema } from 'effect'
 import type { KitToken, KitTokenGroup } from './contracts.ts'
 

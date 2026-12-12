@@ -1,16 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
-import { messagesSend } from '@maocode/threads/contracts'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate } from '@maocode/workspace-jj/contracts'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
+import { messagesSend } from '@notrecode/threads/contracts'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { reviewsMarkViewed, reviewsThreadDiff } from '../src/index.ts'
 import { messagesOf, scratch, session, startThread } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 const jj = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.scoped(

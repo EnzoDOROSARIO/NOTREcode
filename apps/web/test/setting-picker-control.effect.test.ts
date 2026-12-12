@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'

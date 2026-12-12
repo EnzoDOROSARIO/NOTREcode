@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Drop panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
@@ -18,5 +18,5 @@ export const dropsPanel = {
   description: 'Files and secrets sent between people and peers.',
   icon: 'send',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/drop/ui/drop' },
+  source: { _tag: 'Island', module: '@notrecode/drop/ui/drop' },
 } satisfies UiContribution

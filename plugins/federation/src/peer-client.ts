@@ -1,5 +1,5 @@
-import { Kernel, OperationDenied, type Participant, WireError } from '@maocode/kernel'
-import type { ProtocolRange } from '@maocode/transport'
+import { Kernel, OperationDenied, type Participant, WireError } from '@notrecode/kernel'
+import type { ProtocolRange } from '@notrecode/transport'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { type FederatedParticipant, type SignedCapability, type SignedHostRecord, resourcesAnnounce } from './contracts.ts'

@@ -1,5 +1,5 @@
-import { runsList } from '@maocode/runs/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { runsList } from '@notrecode/runs/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSettingsSection, routeChip } from './ui-metadata.ts'
 import {
   agentExternalAccount,
@@ -11,14 +11,14 @@ import {
   ExternalAccountUnavailable,
   type ExternalModelCatalog,
   harnessVersionTargets,
-} from '@maocode/agent-runtime-contracts'
-import { callerRootedAtOwner, contribute, definePlugin, Kernel, KernelHandle, Verdict, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { Secrets } from '@maocode/models'
-import { modelsLimits, modelsList, modelsListRender } from '@maocode/models/contracts'
-import { RuntimeLocations, RuntimeProfile } from '@maocode/runtime-contracts/profile'
-import { registerSecretBackend } from '@maocode/runtime-contracts/secret-backends'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/agent-runtime-contracts'
+import { callerRootedAtOwner, contribute, definePlugin, Kernel, KernelHandle, Verdict, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { Secrets } from '@notrecode/models'
+import { modelsLimits, modelsList, modelsListRender } from '@notrecode/models/contracts'
+import { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
+import { registerSecretBackend } from '@notrecode/runtime-contracts/secret-backends'
+import { migrate } from '@notrecode/storage'
 import { Clock, Config, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Scope, Stream } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
@@ -188,7 +188,7 @@ const defaultProfilesRoot = Effect.gen(function* () {
 /**
  * Several subscription and API-key accounts per provider, each CLI account in its own profile directory, chosen per
  * turn by a strategy, with quota fallback. Subscriptions are only ever used through the provider's official CLI.
- * Setup needs `SqlClient`, `FileSystem`, `Path` and a `ChildProcessSpawner`; `Secrets` (from `@maocode/models`) is
+ * Setup needs `SqlClient`, `FileSystem`, `Path` and a `ChildProcessSpawner`; `Secrets` (from `@notrecode/models`) is
  * optional and checks API-key accounts.
  */
 export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>

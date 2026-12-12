@@ -8,7 +8,7 @@
  * stays off the catalog.
  */
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel, Verdict } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, makeKernel, Verdict } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { runsElsewhere } from '../../runs/src/contracts.ts'

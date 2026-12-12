@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute-local",
+  "name": "@notrecode/compute-local",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,15 +8,15 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@maocode/compute": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/compute": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/storage-sqlite": "workspace:*"
   }
 }

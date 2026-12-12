@@ -78,7 +78,8 @@ export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hel
     const plugin = options.plugin
     const wasmoon = yield* Effect.tryPromise({
       try: () => import('wasmoon'),
-      catch: error => Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @maocode/language-host.'),
+      catch: error =>
+        Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @notrecode/language-host.'),
     })
     const engine = yield* Effect.acquireRelease(
       Effect.tryPromise({

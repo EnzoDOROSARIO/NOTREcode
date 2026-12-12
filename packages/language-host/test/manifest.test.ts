@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { contractManifest } from '../src/index.ts'

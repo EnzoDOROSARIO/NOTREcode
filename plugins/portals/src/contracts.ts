@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { PluginNeeds } from '@maocode/runtime-contracts/plugin-needs'
+import { defineOperation } from '@notrecode/kernel'
+import { PluginNeeds } from '@notrecode/runtime-contracts/plugin-needs'
 import { Schema } from 'effect'
 
 /**

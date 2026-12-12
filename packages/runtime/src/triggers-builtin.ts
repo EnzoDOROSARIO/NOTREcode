@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import type { DelegationOptions } from '@maocode/delegation'
+import { definePlugin } from '@notrecode/kernel'
+import type { DelegationOptions } from '@notrecode/delegation'
 import { Effect, Redacted, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
@@ -112,7 +112,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       capabilities: { operations: ['triggers.*', 'wake.*'], permissions: ['process', 'net'] },
     },
     load: async config => {
-      const { triggersPlugin } = await loadPlugin('@maocode/triggers')
+      const { triggersPlugin } = await loadPlugin('@notrecode/triggers')
       // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.
       const services: TriggerServices = {}
       const inner = triggersPlugin({
@@ -162,7 +162,7 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs', 'triggers'] },
       capabilities: { operations: ['agent.delegate', 'agent.children', 'delegation.report'] },
     },
-    load: async config => [(await loadPlugin('@maocode/delegation')).delegationPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/delegation')).delegationPlugin(config)],
   }),
 ]
 

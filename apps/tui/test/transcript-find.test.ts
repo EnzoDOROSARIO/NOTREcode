@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import * as Terminal from 'effect/Terminal'
 import { Colors } from '../src/render/style.ts'
 import { Text } from '../src/render/text.ts'

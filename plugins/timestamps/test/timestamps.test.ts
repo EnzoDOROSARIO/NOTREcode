@@ -1,10 +1,10 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { timestampsBuiltin } from '../src/builtin.ts'
 import { TimestampsOptions } from '../src/settings.ts'
@@ -51,8 +51,8 @@ describe('timestamps', () => {
       assert.deepStrictEqual(
         stamps.map(entry => (entry._tag === 'SlotItem' ? [entry.slot, entry.source._tag === 'Island' ? entry.source.module : ''] : [])),
         [
-          ['timeline.message.meta', '@maocode/timestamps/ui/absolute'],
-          ['timeline.rail.meta', '@maocode/timestamps/ui/absolute'],
+          ['timeline.message.meta', '@notrecode/timestamps/ui/absolute'],
+          ['timeline.rail.meta', '@notrecode/timestamps/ui/absolute'],
         ],
       )
       // A row with no time yet (a call still streaming: `at` is `0`) is skipped by the shell, so no stamp code loads for it.
@@ -72,7 +72,7 @@ describe('timestamps', () => {
       assert.isTrue(
         relative
           .filter(entry => entry.plugin === 'timestamps')
-          .every(entry => entry._tag === 'SlotItem' && entry.source._tag === 'Island' && entry.source.module === '@maocode/timestamps/ui/relative'),
+          .every(entry => entry._tag === 'SlotItem' && entry.source._tag === 'Island' && entry.source.module === '@notrecode/timestamps/ui/relative'),
       )
       const off = yield* contributed({ show: 'off' })
       assert.deepStrictEqual(

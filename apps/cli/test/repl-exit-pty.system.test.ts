@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Clock, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'

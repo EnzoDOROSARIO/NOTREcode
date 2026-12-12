@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Threads: every thread, grouped by state or project, searchable, with its row actions. One list, so no param; the
@@ -15,7 +15,7 @@ export const threadListPanel = {
   // A list that fills a sidebar or a pane, as DSH's thread list does: no centered page.
   pageColumn: false,
   keywords: 'conversations sessions history sidebar',
-  source: { _tag: 'Island', module: '@maocode/threads/ui/thread-list' },
+  source: { _tag: 'Island', module: '@notrecode/threads/ui/thread-list' },
 } satisfies UiContribution
 
 /**
@@ -50,7 +50,7 @@ export const threadBreadcrumb = {
   // A phone folds the start chips into the ⋯: the way up and the family list stay on its one line.
   pinned: true,
   requires: ['threads.tree', 'threads.model', 'threads.facts'],
-  source: { _tag: 'Island', module: '@maocode/threads/ui/breadcrumb' },
+  source: { _tag: 'Island', module: '@notrecode/threads/ui/breadcrumb' },
 } satisfies UiContribution
 
 /** A phone's new-thread page opens on the threads to resume, above its composer (plans/09-decisions.md, Phone landing). */
@@ -61,7 +61,7 @@ export const phoneLandingThreads = {
   id: 'threads:landing',
   title: 'Threads',
   rank: 100,
-  source: { _tag: 'Island', module: '@maocode/threads/ui/thread-list-landing' },
+  source: { _tag: 'Island', module: '@notrecode/threads/ui/thread-list-landing' },
 } satisfies UiContribution
 
 /**

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type KernelShape, type Plugin } from '@maocode/kernel'
+import { definePlugin, type KernelShape, type Plugin } from '@notrecode/kernel'
 import {
   defineProvider,
   ModelsConfig,
@@ -11,7 +11,7 @@ import {
   modelsPayers,
   modelsPlugin,
   modelsRoutes,
-} from '@maocode/models'
+} from '@notrecode/models'
 import { Effect, Redacted, Stream, Tracer } from 'effect'
 import { AiError, LanguageModel, type Response } from 'effect/ai'
 import { accountsAdd, accountsList, accountsMarkRefused } from '../src/contracts.ts'

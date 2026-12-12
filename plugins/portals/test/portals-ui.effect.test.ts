@@ -4,9 +4,9 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Portal } from '../src/contracts.ts'
 import { PortalListed } from '../src/contracts.ts'
-import type { Process } from '@maocode/processes/contracts'
+import type { Process } from '@notrecode/processes/contracts'
 import { Effect, Schema } from 'effect'
-import { toasts } from '@maocode/web-plugin/toast'
+import { toasts } from '@notrecode/web-plugin/toast'
 import scenes from '../ui/scenes.ts'
 import {
   AskConfirm,

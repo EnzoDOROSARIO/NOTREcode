@@ -1,6 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Plan screen (TUI parity for the pinned step, VISION 3.24): the open thread's steps, the same read the web chip and

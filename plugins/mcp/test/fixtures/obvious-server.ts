@@ -4,7 +4,7 @@
  * is the text the tests assert. Run with `node obvious-server.ts`.
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect, Layer } from 'effect'
 import { layerStdio, mcpPlugin } from '../../src/index.ts'
 import { services } from '../harness.ts'

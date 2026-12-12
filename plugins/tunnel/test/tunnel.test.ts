@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { makeTunnelPlugin, TunnelFailed, tunnelStart, tunnelStatus, tunnelStop } from '@maocode/tunnel'
-import { tunnelBuiltin } from '@maocode/tunnel/builtin'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { makeTunnelPlugin, TunnelFailed, tunnelStart, tunnelStatus, tunnelStop } from '@notrecode/tunnel'
+import { tunnelBuiltin } from '@notrecode/tunnel/builtin'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**

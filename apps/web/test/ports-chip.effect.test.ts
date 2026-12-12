@@ -3,7 +3,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Load, Message, PortsNoDeps } from '@maocode/processes/ui/ports'
+import { Load, Message, PortsNoDeps } from '@notrecode/processes/ui/ports'
 import { Effect } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import { contributeEach } from '@maocode/kernel'
+import { contributeEach } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { type AccountReferenceOptions, rewriteAccountIdReferences } from './account-id-sweep.ts'
 import { type Account, AccountStoreFailure, type SharedHome } from './contracts.ts'

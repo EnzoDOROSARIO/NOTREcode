@@ -1,9 +1,9 @@
-import { EventBus, EventBuses } from '@maocode/events-bus'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
-import { fakeProtocol } from '@maocode/agent-runtime-contracts/testing'
-import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { fakeProtocol } from '@notrecode/agent-runtime-contracts/testing'
+import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { claudeCodeProtocol, codexProtocol, externalAgentPlugin, McpGatewayServers, withProtocols } from '../src/index.ts'
 import { cliModel } from '../src/protocols.ts'
@@ -569,7 +569,7 @@ const withServices = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Prov
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-/** Registers the operation the runtimes append to; `@maocode/ai-accounts` does this in a real installation. */
+/** Registers the operation the runtimes append to; `@notrecode/ai-accounts` does this in a real installation. */
 const versionTargetsPlugin = definePlugin({
   id: 'test-version-targets',
   version: '1',

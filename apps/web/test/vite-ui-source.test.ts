@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { UiSource } from '@maocode/webmcp/ui-source'
+import { UiSource } from '@notrecode/webmcp/ui-source'
 import type { InlineConfig, Plugin } from 'vite'
 import { webViteConfig } from '../src/vite-config.ts'
 import { UiSourceStamp } from '../src/vite-ui-source.ts'

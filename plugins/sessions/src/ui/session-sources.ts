@@ -3,12 +3,12 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SessionSource, SourceStatus, sessionsEnable, sessionsIndex, sessionsSources } from '../contracts.ts'
 import { Effect, Schema } from 'effect'
-import { inlineError } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { inlineError } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Past sessions' sources as one compact toggle list (owner r17-img11), DSH's and Raycast's settings rows: a source per

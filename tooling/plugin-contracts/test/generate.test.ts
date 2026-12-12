@@ -13,14 +13,14 @@ const tree = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(scratch, 'packages/runtime'), { recursive: true })
   yield* fs.makeDirectory(path.join(scratch, 'apps/cli'), { recursive: true })
   yield* fs.makeDirectory(path.join(scratch, 'plugins/threads/src'), { recursive: true })
-  yield* fs.writeFileString(path.join(scratch, 'packages/runtime/distribution.json'), JSON.stringify({ packages: ['@maocode/threads'] }))
+  yield* fs.writeFileString(path.join(scratch, 'packages/runtime/distribution.json'), JSON.stringify({ packages: ['@notrecode/threads'] }))
   yield* fs.writeFileString(
     path.join(scratch, 'apps/cli/package.json'),
-    JSON.stringify({ name: '@maocode/cli', dependencies: { '@maocode/threads': 'workspace:*' } }),
+    JSON.stringify({ name: '@notrecode/cli', dependencies: { '@notrecode/threads': 'workspace:*' } }),
   )
   yield* fs.writeFileString(
     path.join(scratch, 'plugins/threads/package.json'),
-    JSON.stringify({ name: '@maocode/threads', exports: { '.': './src/index.ts', './contracts': './src/contracts.ts' } }),
+    JSON.stringify({ name: '@notrecode/threads', exports: { '.': './src/index.ts', './contracts': './src/contracts.ts' } }),
   )
   yield* fs.writeFileString(path.join(scratch, 'plugins/threads/src/contracts.ts'), 'export const operations = []\n')
   return scratch
@@ -45,15 +45,15 @@ describe('the contract table', () => {
       for (const line of renderContractLoaders(contractModules)
         .split('\n')
         .filter(line => line.startsWith('  { package:')))
-        assert.match(line, /operations: \(\) => import\('@maocode\/[a-z0-9-]+\/[a-z/-]+'\)\.then\(module =>/, `${line} is not a lazy row`)
+        assert.match(line, /operations: \(\) => import\('@notrecode\/[a-z0-9-]+\/[a-z/-]+'\)\.then\(module =>/, `${line} is not a lazy row`)
     }),
   )
 
   live('a row naming a package the distribution does not ship is refused', () =>
     Effect.gen(function* () {
       const scratch = yield* tree
-      const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@maocode/gw20-missing', subpath: 'contracts' }]))
-      assert.include(rejected.message, '@maocode/gw20-missing, which packages/runtime/distribution.json does not ship')
+      const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@notrecode/gw20-missing', subpath: 'contracts' }]))
+      assert.include(rejected.message, '@notrecode/gw20-missing, which packages/runtime/distribution.json does not ship')
       assert.include(rejected.hint, 'drop its row')
     }),
   )
@@ -63,9 +63,9 @@ describe('the contract table', () => {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const scratch = yield* tree
-      yield* fs.writeFileString(path.join(scratch, 'apps/cli/package.json'), JSON.stringify({ name: '@maocode/cli', dependencies: {} }))
-      const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@maocode/threads', subpath: 'contracts' }]))
-      assert.include(rejected.message, '@maocode/threads, which apps/cli/package.json does not declare')
+      yield* fs.writeFileString(path.join(scratch, 'apps/cli/package.json'), JSON.stringify({ name: '@notrecode/cli', dependencies: {} }))
+      const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts' }]))
+      assert.include(rejected.message, '@notrecode/threads, which apps/cli/package.json does not declare')
       assert.include(rejected.hint, 'apps/cli/package.json')
     }),
   )
@@ -73,11 +73,13 @@ describe('the contract table', () => {
   live('a row reading an export its module does not have is refused', () =>
     Effect.gen(function* () {
       const scratch = yield* tree
-      const rejected = yield* Effect.flip(validateContractModules(scratch, [{ package: '@maocode/threads', subpath: 'contracts', array: 'processOperations' }]))
+      const rejected = yield* Effect.flip(
+        validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts', array: 'processOperations' }]),
+      )
       assert.include(rejected.message, 'does not export `processOperations`')
       assert.include(rejected.hint, 'src/contracts.ts')
       // The row the tree can carry is written, so the same tree is the positive case.
-      yield* validateContractModules(scratch, [{ package: '@maocode/threads', subpath: 'contracts' }])
+      yield* validateContractModules(scratch, [{ package: '@notrecode/threads', subpath: 'contracts' }])
     }),
   )
 })

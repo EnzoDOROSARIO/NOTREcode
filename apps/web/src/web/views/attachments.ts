@@ -1,4 +1,4 @@
-import { maxAttachmentsPerMessage } from '@maocode/threads/contracts'
+import { maxAttachmentsPerMessage } from '@notrecode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */

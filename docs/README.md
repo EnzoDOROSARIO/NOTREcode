@@ -1,4 +1,4 @@
-# @maocode/docs
+# @notrecode/docs
 
 The documentation site, generated from the sources of truth: nothing in it is written twice. Astro Starlight renders
 it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data layer that feeds it.
@@ -21,7 +21,7 @@ it ([plans/19-docs-site.md](../plans/19-docs-site.md)); `docs/src` is the data l
    a built-in plugin has no `docs/catalog/<id>.md` (or one names no built-in, an unknown key setting or a missing file),
    or when a page links to a repository file that does not exist; each failure says what to fix. The reference pages are
    gitignored, so a hand edit to one is rewritten by the next build instead of being diffed.
-5. `pnpm --filter @maocode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
+5. `pnpm --filter @notrecode/docs run dev` runs `astro dev` over the last generated content for live CSS and component
    work.
 
 Build and check run offline: they spawn the checkout's own `notre` on scratch installations (no project, no account, an
@@ -63,7 +63,7 @@ empty environment) and read files.
 1. **Astro Starlight renders; the generator stays the data layer** ([plans/09-decisions.md](../plans/09-decisions.md),
    2026-11-25, replacing the earlier `marked` generator). Search (Pagefind), theming, mobile navigation and the links
    validator come with it; Astro 7.3.1 and Starlight 0.42.0 are the versions yumcss runs. `docs/site` is not a
-   workspace package of its own: its dependencies are `@maocode/docs`'s, so no workspace or cycle change.
+   workspace package of its own: its dependencies are `@notrecode/docs`'s, so no workspace or cycle change.
 2. **The registry comes from the real CLI, not from importing plugins**: the pages describe exactly what `notre` serves, generated commands and exposure included. One boot switches every built-in on, for the reference and the catalog alike, so an off-by-default plugin still lists its operations (`checks.run`, `questions.ask`, `runs.storage`, the layout presets); the same run reads a default boot for the switches.
 3. **Nothing generated is checked in.** The reference pages are generated Markdown of hundreds of KB
    (`docs/reference/operations.md` 454 KB, `commands.md` 160 KB, `config.md` 105 KB on 2026-11-28), so like the catalog

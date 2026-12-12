@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Clock, Config, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { diskConfig } from './disk-config.ts'

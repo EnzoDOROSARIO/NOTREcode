@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Duration, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import type { ProcessLogEvent } from '../src/contracts.ts'
 import { processesFollow, processesList, processesLogs, processesRestart, processesShutdown, processesStart, processesStop } from '../src/contracts.ts'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Registration } from '../src/protocol.ts'
 import { installation, kernelWith, nodeCommand, script, shutdown, waitForLog } from './harness.ts'
 

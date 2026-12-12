@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { IslandEvents, IslandInstance, IslandParams } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { documentVersion, emptyLayout, type LayoutDocument } from '../src/layout/index.ts'
 import { LayoutStore } from '../src/store.ts'

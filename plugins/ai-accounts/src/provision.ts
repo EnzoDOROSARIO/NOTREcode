@@ -1,5 +1,5 @@
-import { CallerGrant, CallerOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
-import type { Secrets } from '@maocode/runtime-contracts/secrets'
+import { CallerGrant, CallerOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
+import type { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { type Context, Effect, Option, Redacted, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import type { Store } from './store.ts'

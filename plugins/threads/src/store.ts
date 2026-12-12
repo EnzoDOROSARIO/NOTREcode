@@ -1,7 +1,7 @@
-import { minIdPrefix, resolveIdPrefix } from '@maocode/kernel'
+import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel'
 import { Effect, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import type { SqlError } from 'effect/sql/SqlError'
 import {
   type Message,

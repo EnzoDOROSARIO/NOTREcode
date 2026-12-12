@@ -5,8 +5,8 @@ export const iconsKit: KitEntry = {
   id: 'icons',
   title: 'Icons',
   group: 'Display',
-  source: "import { iconMasks } from '@maocode/web-plugin/icons'",
-  covers: ['@maocode/web-plugin/icons'],
+  source: "import { iconMasks } from '@notrecode/web-plugin/icons'",
+  covers: ['@notrecode/web-plugin/icons'],
   description:
     "The page's 16 px glyphs as masks painted in the text colour of where they sit. Decorative ones are aria-hidden; an icon-only control names itself.",
   keywords: ['glyph', 'svg', 'mask', 'symbol'],

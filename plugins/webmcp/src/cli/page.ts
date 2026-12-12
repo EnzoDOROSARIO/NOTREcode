@@ -1,5 +1,5 @@
-import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, readInput, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { pageCallOp, pageToolsOp } from '../contracts.ts'
 

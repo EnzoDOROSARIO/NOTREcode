@@ -1,5 +1,5 @@
 import type { BestOfEvidence, BestOfRank } from './contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Ranks attempts with the evidence each one left, most useful first, and says why each step decided what it did. A

@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { messagesWatch } from '@maocode/threads/contracts'
+import { messagesWatch } from '@notrecode/threads/contracts'
 import {
   Review,
   reviewPartKind,
@@ -10,7 +10,7 @@ import {
   reviewsList,
   reviewsReject,
   reviewsRequestChanges,
-} from '@maocode/reviews/contracts'
+} from '@notrecode/reviews/contracts'
 import { Effect, Layer, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'

@@ -1,4 +1,4 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { workspacesCreate, workspacesRecipe } from '../contracts.ts'
 

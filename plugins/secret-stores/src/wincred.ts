@@ -1,4 +1,4 @@
-import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect } from 'effect'
 
 /** What Windows has instead, per the plan: the Credential Manager API from an opt-in plugin, or the file store. */

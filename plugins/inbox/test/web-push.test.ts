@@ -1,9 +1,9 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { withInvocation } from '@maocode/kernel'
-import { runsPlugin } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
+import { withInvocation } from '@notrecode/kernel'
+import { runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Layer, Schema, type Scope } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { inboxPlugin, makeInboxPlugin, pushList, pushPublicKey, pushSubscribe, pushTest, pushUnsubscribe, webPushPlugin } from '../src/index.ts'
@@ -59,7 +59,7 @@ const setup = (options: { readonly secret?: boolean; readonly categories?: Reado
       options.categories === undefined ? inboxPlugin : makeInboxPlugin({ categories: options.categories }),
       webPushPlugin({
         vapidKey: 'secret:VAPID',
-        subject: 'mailto:notifications@maocode.test',
+        subject: 'mailto:notifications@notrecode.test',
         allowedEndpoints: [stub.origin],
         resolveSecret,
       }),
@@ -224,7 +224,7 @@ describe('web push subscriptions and delivery against a local push service', () 
         assert.isDefined(received)
         assert.strictEqual(received?.status, 201, received?.problem)
         assert.strictEqual(received?.audience, fixture.stub.origin, 'the JWT aud is the push service origin')
-        assert.strictEqual(received?.subject, 'mailto:notifications@maocode.test')
+        assert.strictEqual(received?.subject, 'mailto:notifications@notrecode.test')
         assert.strictEqual(received?.contentEncoding, 'aes128gcm')
         assert.strictEqual(received?.contentType, 'application/octet-stream')
         assert.strictEqual(received?.ttl, '86400')
@@ -318,7 +318,7 @@ describe('Settings › Notifications', () => {
       group: 'plugins',
       icon: 'bell',
       keywords: 'push browser alerts',
-      source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
+      source: { _tag: 'Island', module: '@notrecode/inbox/ui/push' },
     })
   })
 })

@@ -8,9 +8,9 @@ import { parseSync, Visitor } from 'oxc-parser'
 export interface PluginPackage {
   /** `plugins/<directory>`, repository-relative. */
   readonly directory: string
-  /** The package name, `@maocode/keep-awake`. */
+  /** The package name, `@notrecode/keep-awake`. */
   readonly name: string
-  /** Every specifier a consumer may import: `@maocode/keep-awake`, `@maocode/keep-awake/contracts`. */
+  /** Every specifier a consumer may import: `@notrecode/keep-awake`, `@notrecode/keep-awake/contracts`. */
   readonly specifiers: ReadonlySet<string>
 }
 
@@ -149,7 +149,7 @@ const crossingsIn = (options: {
 const isAllowed = (crossing: CrossPluginImport, allow: ReadonlyArray<AllowedCrossing>): boolean =>
   allow.some(entry => entry.from === crossing.from && entry.specifier === crossing.specifier)
 
-/** `plugins/models/src/plugin.ts:2 imports @maocode/x/src/y (that subpath is not in the package exports)`. */
+/** `plugins/models/src/plugin.ts:2 imports @notrecode/x/src/y (that subpath is not in the package exports)`. */
 const describe = (crossing: CrossPluginImport): string =>
   `${crossing.from}:${crossing.line} imports ${crossing.specifier} (${
     crossing.reason === 'unexported-subpath' ? 'that subpath is not in the package exports' : "a relative path into another plugin's files"

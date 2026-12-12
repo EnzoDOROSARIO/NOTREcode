@@ -1,4 +1,4 @@
-# @maocode/cache
+# @notrecode/cache
 
 A shared result cache on this installation: the entries `tooling/cache` earns for a check or a test file, stored once and
 read by every machine on the fleet.

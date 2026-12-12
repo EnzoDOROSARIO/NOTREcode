@@ -1,5 +1,5 @@
-import type { AnyOperation } from '@maocode/kernel'
-import type { Migration } from '@maocode/storage'
+import type { AnyOperation } from '@notrecode/kernel'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ToolCatalog } from './catalog.ts'
@@ -55,7 +55,7 @@ export const confirmsInput = (operation: AnyOperation) =>
   // Loaded on the first covered call, not at boot: every command that boots this plugin (`notre status` among them) would
   // otherwise load the generated-command field reader with it.
   Effect.map(
-    Effect.promise(() => import('@maocode/runtime-contracts/schema-fields')),
+    Effect.promise(() => import('@notrecode/runtime-contracts/schema-fields')),
     ({ fieldsOf }) => {
       const document = Schema.toJsonSchemaDocument(operation.input)
       return fieldsOf({ ...document.schema, $defs: document.definitions }).some(field => field.confirm)

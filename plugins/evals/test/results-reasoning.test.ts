@@ -1,6 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { migrate } from '@maocode/storage'
+import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { EvalResult } from '../src/contracts.ts'

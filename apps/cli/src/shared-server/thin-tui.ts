@@ -1,7 +1,7 @@
-import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { Host, titleProcess } from '@maocode/host'
-import { connect, type Connection } from '@maocode/sdk/client'
-import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@maocode/tui'
+import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { Host, titleProcess } from '@notrecode/host'
+import { connect, type Connection } from '@notrecode/sdk/client'
+import { lazyConnection, mouseEnabled, parseArguments, processInput, rememberFrames, runTui } from '@notrecode/tui'
 import { Cause, Config, Deferred, Effect, FileSystem, Layer, Logger, Option, Path, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { bufferedOutput, Output } from '../output.ts'
@@ -16,7 +16,7 @@ import { asksOtherBoot, readSharedServerSetting } from './setting.ts'
 /**
  * `notre tui` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", §2.11, chunk D3): connect to the
  * shared server for this project's runtime, hold a session for the terminal's environment, and drive the full-screen UI
- * over that connection. No `@maocode/runtime` and no `../runtime.ts` import, not even a dynamic one: the in-process
+ * over that connection. No `@notrecode/runtime` and no `../runtime.ts` import, not even a dynamic one: the in-process
  * fallback is the caller's (`runLocalTui`'s `inProcess`), because a dynamic import here would put the modules it shares
  * with this file into chunks this file loads eagerly.
  */
@@ -39,7 +39,7 @@ const environment = (tokenEnv: string) =>
 
 /**
  * `tui.mouse` from the installation's config.json, read here rather than through `runtimePaths`/`loadInstallation`: those
- * live in `@maocode/runtime`, which a thin client must not pull in (the import-graph test pins this).
+ * live in `@notrecode/runtime`, which a thin client must not pull in (the import-graph test pins this).
  */
 const mouseSetting = Effect.gen(function* () {
   const path = yield* Path.Path

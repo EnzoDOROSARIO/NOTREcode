@@ -1,6 +1,6 @@
-import { Kernel } from '@maocode/kernel'
-import { RunState, RunStates, runsGet, runsWatch } from '@maocode/runs'
-import { type Message, messagesWatch, participantKinds } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
+import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
 import { Effect, Option, Ref, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { triggerSource } from '../source.ts'
@@ -350,7 +350,7 @@ export const processSource = triggerSource({
 })
 
 /**
- * `plugins.outcomes` and `plugins.history` in `@maocode/plugin-host`'s shape. The triggers plugin does not depend on
+ * `plugins.outcomes` and `plugins.history` in `@notrecode/plugin-host`'s shape. The triggers plugin does not depend on
  * plugin-host, so the fields this source reads are decoded locally; the host owns the meaning of each.
  */
 const ReloadOutcome = Schema.Struct({

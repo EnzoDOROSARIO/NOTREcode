@@ -38,5 +38,5 @@ export const poolsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: PoolsConfig,
     manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'Pools', capabilities: { operations: ['pools.*'] } },
-    load: async config => [(await loadPlugin('@maocode/pools')).poolsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/pools')).poolsPlugin(config)],
   })

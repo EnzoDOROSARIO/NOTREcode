@@ -1,15 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { usageReport } from '@maocode/observability'
-import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@maocode/runs'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { usageReport } from '@notrecode/observability'
+import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWatch } from '@notrecode/runs'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
 import { vibeProtocol, ExternalTurnOutput } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 /**
  * The volatile half of a turn — the session the CLI opened, how many tools it called, the failure it reported — is

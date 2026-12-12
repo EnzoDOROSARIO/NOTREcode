@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@maocode/kernel-test/child'
+import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { version as cliVersion } from '../src/version.ts'
@@ -80,10 +80,10 @@ describe('notre bundle', () => {
             { callers: holding('plugins.builtin.web-tools.config.fetch'), marker: 'eof-in-tag', what: 'parse5 from web.fetch' },
             { callers: holding('notrecode.composition'), marker: 'YAMLMap', what: 'yaml from compositions' },
             // A capability entry reaches its plugin through `load`, so the profile imports the settings Schemas only.
-            { callers: [profile ?? ''], marker: 'Check the account plugin, or configure models.accounts.', what: '@maocode/models from the profile' },
-            { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@maocode/agent-loop from the profile' },
-            { callers: [profile ?? ''], marker: 'process-environment', what: '@maocode/tools-core from the profile' },
-            { callers: [profile ?? ''], marker: 'NOTRECODE_PORT_', what: '@maocode/workspace-jj from the profile' },
+            { callers: [profile ?? ''], marker: 'Check the account plugin, or configure models.accounts.', what: '@notrecode/models from the profile' },
+            { callers: [profile ?? ''], marker: 'The planning turn is still running: wait for its plan', what: '@notrecode/agent-loop from the profile' },
+            { callers: [profile ?? ''], marker: 'process-environment', what: '@notrecode/tools-core from the profile' },
+            { callers: [profile ?? ''], marker: 'NOTRECODE_PORT_', what: '@notrecode/workspace-jj from the profile' },
             // `@effect/platform-node/NodeHttpServer` imports the fetch client as a namespace for its test layer, so a static
             // import of that module anywhere in the boot drags it in; `transport/node-server.ts` imports it on demand.
             { callers: [profile ?? ''], marker: 'effect/http/FetchHttpClient/Fetch', what: 'the fetch client from @effect/platform-node NodeHttpServer' },

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, type KernelShape } from '@maocode/kernel'
-import { temporaryDatabase, withDatabaseFile } from '@maocode/kernel-test/database'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, defineOperation, definePlugin, makeKernel, type KernelShape } from '@notrecode/kernel'
+import { temporaryDatabase, withDatabaseFile } from '@notrecode/kernel-test/database'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, PubSub, Ref, Schema, Stream } from 'effect'
 import { triggersCheck, triggersCreate, triggersFire, triggersPlugin, triggersSource, triggersSources } from '../src/index.ts'
 import { as } from './harness.ts'
@@ -11,7 +11,7 @@ import { as } from './harness.ts'
 const database = temporaryDatabase('notrecode.sqlite')
 
 /**
- * `plugins.outcomes` and `plugins.history` in `@maocode/plugin-host`'s shape, so the source is proven against the
+ * `plugins.outcomes` and `plugins.history` in `@notrecode/plugin-host`'s shape, so the source is proven against the
  * events the host really publishes — including a history entry beside every outcome.
  */
 const Changes = Schema.Struct({ added: Schema.Array(Schema.String), removed: Schema.Array(Schema.String), changed: Schema.Array(Schema.String) })
@@ -150,11 +150,11 @@ describe('the plugin source', () => {
         operations: [],
       })
       assert.strictEqual(
-        (yield* kernel.invoke(triggersCheck, { type: 'plugin', config: { on: ['Reverted', 'Kept'], plugin: '@maocode/web' } })).summary,
-        'plugin Reverted,Kept of @maocode/web',
+        (yield* kernel.invoke(triggersCheck, { type: 'plugin', config: { on: ['Reverted', 'Kept'], plugin: '@notrecode/web' } })).summary,
+        'plugin Reverted,Kept of @notrecode/web',
       )
 
-      for (const config of [{ on: ['Exploded'] }, { on: [] }, { on: ['Kept'], plugin: '@maocode/web' }]) {
+      for (const config of [{ on: ['Exploded'] }, { on: [] }, { on: ['Kept'], plugin: '@notrecode/web' }]) {
         const refused = yield* Effect.result(kernel.invoke(triggersCheck, { type: 'plugin', config }))
         assert.strictEqual(refused._tag, 'Failure', `${JSON.stringify(config)} is refused`)
       }
@@ -170,11 +170,11 @@ describe('the plugin source', () => {
         entry,
         generation: 2,
         millis: 3,
-        changes: { added: ['@maocode/web'], removed: [], changed: [] },
+        changes: { added: ['@notrecode/web'], removed: [], changed: [] },
         imported: [],
       }))
-      yield* publish(host, 1_000_020, reverted('two defects during probation', ['@maocode/web']))
-      yield* publish(host, 1_000_030, reverted('a person asked for the previous version', ['@maocode/web']))
+      yield* publish(host, 1_000_020, reverted('two defects during probation', ['@notrecode/web']))
+      yield* publish(host, 1_000_030, reverted('a person asked for the previous version', ['@notrecode/web']))
 
       const events = yield* collect(kernel, { on: ['Reverted'] }, { cursor: null, createdAt: 1_000_000 }, 2)
       assert.deepStrictEqual(
@@ -183,8 +183,8 @@ describe('the plugin source', () => {
         'the Reloaded outcome is not watched',
       )
       const first = at(events, 0)
-      assert.deepInclude(first, { subject: 'plugin:@maocode/web', cursor: { seq: 2, entry: 2 } })
-      assert.match(first.summary, /^plugin Reverted @maocode\/web: two defects during probation$/)
+      assert.deepInclude(first, { subject: 'plugin:@notrecode/web', cursor: { seq: 2, entry: 2 } })
+      assert.match(first.summary, /^plugin Reverted @notrecode\/web: two defects during probation$/)
       assert.deepInclude(first.data, { seq: 2 })
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, database))),
   )
@@ -193,8 +193,8 @@ describe('the plugin source', () => {
     Effect.gen(function* () {
       const host = yield* makeHost
       const kernel = yield* makeKernel(plugins(host))
-      yield* publish(host, 1_000_000 - 60_000, reverted('probation defects, long before the trigger existed', ['@maocode/web']))
-      yield* publish(host, 1_000_010, reverted('after the trigger was created', ['@maocode/web']))
+      yield* publish(host, 1_000_000 - 60_000, reverted('probation defects, long before the trigger existed', ['@notrecode/web']))
+      yield* publish(host, 1_000_010, reverted('after the trigger was created', ['@notrecode/web']))
 
       const events = yield* collect(kernel, { on: ['Reverted'] }, { cursor: null, createdAt: 1_000_000 }, 1)
       assert.deepStrictEqual(
@@ -210,12 +210,12 @@ describe('the plugin source', () => {
       const host = yield* makeHost
       const kernel = yield* makeKernel(plugins(host))
       const createdAt = 1_000_000
-      yield* publish(host, createdAt - 60_000, reverted('before the trigger', ['@maocode/web']))
-      yield* publish(host, createdAt + 10, reverted('after the trigger', ['@maocode/web']))
+      yield* publish(host, createdAt - 60_000, reverted('before the trigger', ['@notrecode/web']))
+      yield* publish(host, createdAt + 10, reverted('after the trigger', ['@notrecode/web']))
       const first = at(yield* collect(kernel, { on: ['Reverted'] }, { cursor: null, createdAt }, 1), 0)
       assert.deepStrictEqual(first.cursor, { seq: 2, entry: 2 })
 
-      yield* publish(host, createdAt + 20, reverted('while the trigger watched', ['@maocode/web']))
+      yield* publish(host, createdAt + 20, reverted('while the trigger watched', ['@notrecode/web']))
       const restarted = yield* collect(kernel, { on: ['Reverted'] }, { cursor: first.cursor ?? null, createdAt }, 1)
       assert.deepStrictEqual(
         restarted.map(event => event.key),
@@ -225,7 +225,7 @@ describe('the plugin source', () => {
 
       // `plugins.outcomes` numbers its events per process: the cursor of a process that published more than this one
       // must not swallow an outcome a newer history entry proves is new.
-      yield* publish(host, createdAt + 30, reverted('in a fresh process', ['@maocode/web']))
+      yield* publish(host, createdAt + 30, reverted('in a fresh process', ['@notrecode/web']))
       const fresh = yield* collect(kernel, { on: ['Reverted'] }, { cursor: { seq: 9, entry: 3 }, createdAt }, 1)
       assert.deepStrictEqual(
         fresh.map(event => event.key),
@@ -238,18 +238,18 @@ describe('the plugin source', () => {
     Effect.gen(function* () {
       const host = yield* makeHost
       const kernel = yield* makeKernel(plugins(host))
-      yield* publish(host, 1_000_010, reverted('another plugin', ['@maocode/other']))
+      yield* publish(host, 1_000_010, reverted('another plugin', ['@notrecode/other']))
       yield* publish(host, 1_000_020, entry => ({
         _tag: 'Reloaded',
         entry,
         generation: 2,
         millis: 3,
-        changes: { added: [], removed: [], changed: ['@maocode/web'] },
+        changes: { added: [], removed: [], changed: ['@notrecode/web'] },
         imported: [],
       }))
-      yield* publish(host, 1_000_030, reverted('this one', ['@maocode/web']))
+      yield* publish(host, 1_000_030, reverted('this one', ['@notrecode/web']))
 
-      const events = yield* collect(kernel, { on: ['Reloaded', 'Reverted'], plugin: '@maocode/web' }, { cursor: null, createdAt: 1_000_000 }, 2)
+      const events = yield* collect(kernel, { on: ['Reloaded', 'Reverted'], plugin: '@notrecode/web' }, { cursor: null, createdAt: 1_000_000 }, 2)
       assert.deepStrictEqual(
         events.map(event => event.key),
         ['plugin:2:2:2', 'plugin:3:4:3'],
@@ -271,7 +271,7 @@ describe('the plugin source', () => {
           }),
         )
 
-        yield* publish(host, createdAt + 10, reverted('the process that saw it first', ['@maocode/web']))
+        yield* publish(host, createdAt + 10, reverted('the process that saw it first', ['@notrecode/web']))
         const handled = at(yield* collect(first, { on: ['Reverted'] }, { cursor: null, createdAt }, 1), 0)
         const fired = yield* as(first.invoke(triggersFire, { id: trigger.id, key: keyOf(handled) }))
         assert.strictEqual(fired.outcome, 'fired', 'the first process fires the outcome it saw')
@@ -280,7 +280,7 @@ describe('the plugin source', () => {
         // number now names another outcome — deduping on it alone would swallow every outcome after a restart.
         yield* Ref.set(host.published, 0)
         const next = yield* overStore(filename, host)
-        yield* publish(host, createdAt + 20, reverted('the process after the restart', ['@maocode/web']))
+        yield* publish(host, createdAt + 20, reverted('the process after the restart', ['@notrecode/web']))
         const event = at(yield* collect(next, { on: ['Reverted'] }, { cursor: handled.cursor ?? null, createdAt }, 1), 0)
         assert.notStrictEqual(keyOf(event), keyOf(handled))
         const again = yield* as(next.invoke(triggersFire, { id: trigger.id, key: keyOf(event) }))

@@ -1,4 +1,4 @@
-# @maocode/tunnel
+# @notrecode/tunnel
 
 A public https URL for this `notre serve`, so a friend outside your network can open an invitation link. Started only when
 a person asks, owned by them, stopped by `tunnel.stop` or when `notre serve` stops. On by default because it does nothing

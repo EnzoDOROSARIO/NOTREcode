@@ -1,4 +1,4 @@
-import { type Migration, migrate, transaction } from '@maocode/storage'
+import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ComputeFailure, ComputeSpec, Isolation, type Machine, MachineNotFound, MachineState } from './contracts.ts'

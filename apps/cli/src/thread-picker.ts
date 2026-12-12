@@ -1,7 +1,7 @@
-import type { RunState } from '@maocode/runs/contracts'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { RunState } from '@notrecode/runs/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import type { EditorKey } from './line-editor.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * `notre -r` with no id on a terminal: the recent threads of this project, picked with the arrow keys or a digit.

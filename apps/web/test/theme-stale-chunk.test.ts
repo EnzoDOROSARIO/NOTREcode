@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { themeCatalog } from '@maocode/themes'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { themeCatalog } from '@notrecode/themes'
 import { Effect, Exit } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -45,7 +45,7 @@ describe('A theme whose decoration chunk is gone after a rebuild', () => {
 
   it.effect('paints its colours and draws no decoration when the decoration module answers 404', () =>
     Effect.gen(function* () {
-      const exit = yield* paintWith(() => Promise.resolve({ themeDecorations: { '@maocode/themes/theme/koi-pond': stale } }))
+      const exit = yield* paintWith(() => Promise.resolve({ themeDecorations: { '@notrecode/themes/theme/koi-pond': stale } }))
       assert.deepStrictEqual(exit, Exit.succeed(false))
       assert.strictEqual(document.documentElement.dataset['theme'], 'koi-pond')
       assert.isNull(document.getElementById('notre-theme-decoration'))

@@ -1,4 +1,4 @@
-import type { ScreenAvailability, ScreenSpec } from '@maocode/cli-plugin/tui'
+import type { ScreenAvailability, ScreenSpec } from '@notrecode/cli-plugin/tui'
 import { contributedScreens } from '../screens.gen.ts'
 import { pluginsScreen } from './plugins.ts'
 

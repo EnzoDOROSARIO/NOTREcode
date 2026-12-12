@@ -1,4 +1,4 @@
-import { Review } from '@maocode/reviews/contracts'
+import { Review } from '@notrecode/reviews/contracts'
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 

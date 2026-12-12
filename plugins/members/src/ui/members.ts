@@ -1,15 +1,15 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Membership, membersAdd, membersInvite, membersRemove, membersUpdate, Org, orgsCreate, orgsGet, orgsList, Role } from '../contracts.ts'
 import { Effect, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { describeError } from '@maocode/web-plugin/errors'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * Settings › Members: who belongs to this installation's organizations, their role and where the member came from, the

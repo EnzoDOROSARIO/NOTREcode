@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/web-plugin",
+  "name": "@notrecode/web-plugin",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -79,11 +79,11 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/transport": "workspace:*",
-    "@maocode/ui-control": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/ui-control": "workspace:*",
     "@shikijs/langs": "4.6.0",
     "effect": "catalog:",
     "shiki": "4.6.0",

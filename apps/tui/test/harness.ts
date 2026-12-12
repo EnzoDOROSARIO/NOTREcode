@@ -1,5 +1,5 @@
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { ModelChanges, modelChangePartKind } from '@maocode/threads/contracts'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { ModelChanges, modelChangePartKind } from '@notrecode/threads/contracts'
 import { type Cause, Deferred, Effect, FileSystem, Option, Path, Queue, Schema, Stream, SubscriptionRef } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'

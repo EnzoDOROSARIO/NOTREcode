@@ -1,11 +1,11 @@
 import { builtinPlugins } from '../../../packages/runtime/src/builtins.ts'
 import { declaredKind, inferredKind } from '../../../packages/runtime/src/setting-kinds.ts'
-import { settingKindKey, settingRequiresKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey, settingRequiresKey } from '@notrecode/runtime-contracts/settings'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
 
 /**
- * Every model, secret and account setting declares what it holds (`x-kind`, `@maocode/runtime-contracts/settings`), so a
+ * Every model, secret and account setting declares what it holds (`x-kind`, `@notrecode/runtime-contracts/settings`), so a
  * form can draw that thing's picker instead of a text box: the owner's rule is that settings never ask a person to type
  * an id a list already knows. This guard reads every built-in config Schema as the settings registry sends it and fails on
  * a field whose name reads like a model id or a credential and that declares nothing (or something else).

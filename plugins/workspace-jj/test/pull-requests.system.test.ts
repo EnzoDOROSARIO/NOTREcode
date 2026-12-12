@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SecretNotFound, type SecretsShape, Secrets } from '@maocode/runtime-contracts/secrets'
+import { SecretNotFound, type SecretsShape, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { workspacesCreate } from '../src/contracts.ts'

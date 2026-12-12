@@ -1,4 +1,4 @@
-import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@maocode/runtime'
+import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
 import type { SettingDefinition, SettingsRegistry } from './registry.ts'

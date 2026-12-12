@@ -1,5 +1,5 @@
-import { watchMotion } from '@maocode/web-plugin/theme-scene'
-import { sceneResolution } from '@maocode/web-plugin/theme-scene-resolution'
+import { watchMotion } from '@notrecode/web-plugin/theme-scene'
+import { sceneResolution } from '@notrecode/web-plugin/theme-scene-resolution'
 import { planScene, rasterizePlan, SceneCompileError } from '../vendor/dshfiles-stage/compile.ts'
 import type { WorkerMessage } from '../vendor/dshfiles-stage/model.ts'
 import { SceneView } from '../vendor/dshfiles-stage/view.ts'

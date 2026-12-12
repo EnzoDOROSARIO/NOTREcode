@@ -1,4 +1,4 @@
-# @maocode/kernel
+# @notrecode/kernel
 
 The composition runtime everything else is built on. It knows operations, contributions and generations — not agents, threads, models or storage. An application with no plugins is just this kernel; every capability is added through the same public API ([plan 02](../../plans/02-kernel-plugins.md)).
 
@@ -14,7 +14,7 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 | Errors            | `ResolutionError` (+ `resolutionErrorKinds`, `ResolutionErrorKind`, `resolutionError`), `GenerationRejected`, `InvalidInput`, `OperationDenied`, `ApprovalRequired`, `PlanDrift`, `OperationFailed`, `WireError`, `InvokeError`, `errorHints` |
 | Pins              | `Pin`, `PinRef`, `CurrentPin`                                                                                                                                                                                                                 |
 | Invocation        | `Invocation`, `Participant`, `ParticipantKind`, `ScopeChain`, `ScopeLevel`, `ScopeRef`, `ScopeModel`, `CurrentInvocation`, `withInvocation`, `localParticipant`                                                                               |
-| Vocabulary (data) | `coreScopeModel`, `scopeLevels`, `participantKinds`, `CoreScopeLevel`, `CoreParticipantKind` (also `@maocode/kernel/vocabulary`, re-exported by `@maocode/runtime`)                                                                           |
+| Vocabulary (data) | `coreScopeModel`, `scopeLevels`, `participantKinds`, `CoreScopeLevel`, `CoreParticipantKind` (also `@notrecode/kernel/vocabulary`, re-exported by `@notrecode/runtime`)                                                                       |
 | Explain/decisions | `explain` and `planCache` (on the service), `PlanExplanation`, `PlanStep`, `PlanCacheStats`, `PlanCache`, `PlanCachePolicy`, `makePlanCache`, `DecisionLog`, `DecisionLogShape`, `makeDecisionRing`, `Decision`                               |
 | Approvals         | `CurrentApproval`, `withApproval`, `ApprovalGrant`, `ApprovedCall`, `ApprovalIssuerShape`, `claimApprovalIssuer`, `makeApprovalIssuer`                                                                                                        |
 | Arrangements      | `arrangeContributions`, `ArrangementSpec`, `ContributionRef`, `Rearrangement` (see [Arrangements](#arrangements))                                                                                                                             |
@@ -29,7 +29,7 @@ An **operation** is a typed contract (`id`, kind, Effect Schema input/output/err
 - `resume: { cursor, from }` is the resume contract: `cursor(output)` reads an element's position and `from(input, cursor)` builds the input that continues after it.
 
 ```ts
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const threadsList = defineOperation({

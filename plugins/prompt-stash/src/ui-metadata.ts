@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Prompts panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
@@ -16,11 +16,11 @@ export const promptsPanel = {
   id: 'prompts',
   title: 'Prompts',
   description: 'Prompts you saved to send again.',
-  // A name from the page's own outline set (`@maocode/web-plugin/icons`); an unknown one draws no glyph.
+  // A name from the page's own outline set (`@notrecode/web-plugin/icons`); an unknown one draws no glyph.
   // The bookmark its own "Saved prompts…" command draws, so the library reads as the saved prompts it holds.
   icon: 'bookmark',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' },
+  source: { _tag: 'Island', module: '@notrecode/prompt-stash/ui/prompts' },
 } satisfies UiContribution
 
 /** DSH's \"Saved prompts…\" in the composer's ⋯ menu (owner round 5): the Prompts panel. */

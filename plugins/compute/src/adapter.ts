@@ -1,4 +1,4 @@
-import { type Contribution, contribute, type EachContribution, whenLoaded } from '@maocode/kernel'
+import { type Contribution, contribute, type EachContribution, whenLoaded } from '@notrecode/kernel'
 import { Effect, type Redacted } from 'effect'
 import {
   type ComputeFailure,

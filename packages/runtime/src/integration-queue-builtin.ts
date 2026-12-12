@@ -1,4 +1,4 @@
-import { IntegrationQueueOptions as IntegrationQueueConfig } from '@maocode/integration-queue/contracts'
+import { IntegrationQueueOptions as IntegrationQueueConfig } from '@notrecode/integration-queue/contracts'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -25,5 +25,5 @@ export const integrationQueueBuiltin = (host: QueueHost = {}): BuiltinPlugin =>
       requires: { plugins: ['runs', 'workspace'] },
       capabilities: { operations: ['integrations.*', 'landing.*'] },
     },
-    load: async config => [(await loadPlugin('@maocode/integration-queue')).integrationQueuePlugin(config, host)],
+    load: async config => [(await loadPlugin('@notrecode/integration-queue')).integrationQueuePlugin(config, host)],
   })

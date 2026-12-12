@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Past sessions: the sessions other harnesses recorded, read and imported. Listed while sessions is on. */
 export const pastSessionsSettingsSection = {
@@ -12,7 +12,7 @@ export const pastSessionsSettingsSection = {
   keywords: 'past sessions import history claude codex archive',
   description: 'Sessions imported from other harnesses.',
   rank: 10,
-  source: { _tag: 'Island', module: '@maocode/sessions/ui/past-sessions' },
+  source: { _tag: 'Island', module: '@notrecode/sessions/ui/past-sessions' },
   // The island draws the per-source settings as its Sources toggle list.
   draws: ['sessions.sources'],
 } satisfies UiContribution
@@ -27,7 +27,7 @@ export const dshSidebarSection = {
   slot: 'sidebar.sections',
   id: 'sessions.dsh',
   title: 'DSH sessions',
-  source: { _tag: 'Island', module: '@maocode/sessions/ui/dsh-sessions' },
+  source: { _tag: 'Island', module: '@notrecode/sessions/ui/dsh-sessions' },
 } satisfies UiContribution
 
 /**
@@ -42,7 +42,7 @@ export const dshReadOnlyComposer = {
   title: 'Read-only DSH session',
   replace: 'core:composer',
   when: [{ param: 'threadId', prefix: 'dsh:' }],
-  source: { _tag: 'Island', module: '@maocode/sessions/ui/dsh-read-only' },
+  source: { _tag: 'Island', module: '@notrecode/sessions/ui/dsh-read-only' },
 } satisfies UiContribution
 
 /**
@@ -57,7 +57,7 @@ export const dshMeter = {
   title: 'DSH session meter',
   replace: 'core:meter',
   when: [{ param: 'threadId', prefix: 'dsh:' }],
-  source: { _tag: 'Island', module: '@maocode/sessions/ui/dsh-meter' },
+  source: { _tag: 'Island', module: '@notrecode/sessions/ui/dsh-meter' },
 } satisfies UiContribution
 
 /**

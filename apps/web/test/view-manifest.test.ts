@@ -74,14 +74,14 @@ describe('the view manifest', () => {
 
   it('reads each key and chunk out of a table chunk, minified or not', () => {
     const minified =
-      'const t={health:()=>e(()=>import("../assets/health-component-Ab12Cd34.js"),__vite__mapDeps([0,1])).then(o=>({component:o.Health})),"@maocode/threads/ui/thread-list":()=>e(()=>import("../assets/thread-list-Zz99Yy88.js"),__vite__mapDeps([2]))};'
+      'const t={health:()=>e(()=>import("../assets/health-component-Ab12Cd34.js"),__vite__mapDeps([0,1])).then(o=>({component:o.Health})),"@notrecode/threads/ui/thread-list":()=>e(()=>import("../assets/thread-list-Zz99Yy88.js"),__vite__mapDeps([2]))};'
     assert.deepStrictEqual(ViewManifests.tableViewsOf({ code: minified, fileName: 'views/island-loaders.js' }), [
       { key: 'health', fileName: 'assets/health-component-Ab12Cd34.js' },
-      { key: '@maocode/threads/ui/thread-list', fileName: 'assets/thread-list-Zz99Yy88.js' },
+      { key: '@notrecode/threads/ui/thread-list', fileName: 'assets/thread-list-Zz99Yy88.js' },
     ])
-    const plain = "export const pluginIslands = {\n  '@maocode/x/ui/a': () => import('./a-11111111.js'),\n}"
+    const plain = "export const pluginIslands = {\n  '@notrecode/x/ui/a': () => import('./a-11111111.js'),\n}"
     assert.deepStrictEqual(ViewManifests.tableViewsOf({ code: plain, fileName: 'views/plugin-islands.js' }), [
-      { key: '@maocode/x/ui/a', fileName: 'views/a-11111111.js' },
+      { key: '@notrecode/x/ui/a', fileName: 'views/a-11111111.js' },
     ])
   })
 })

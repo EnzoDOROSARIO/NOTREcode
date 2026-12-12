@@ -16,7 +16,7 @@ than its cap in [caps.json](caps.json).
    (`test/fixtures/*`), opt-in `smoke.ts` checks, `apps/cli/build.ts`, the Alchemy deploy configs and the docs site. The only
    ignores are lint-rule fixtures (data fed to oxlint), the per-operation types `pnpm run sdk:gen` emits, and the
    declarations of the globbed entries under 6.
-4. **Workspace edges belong to `lint:cycles`.** knip skips `@maocode/*` dependencies: [tooling/workspace-cycles/unused.ts](../workspace-cycles/unused.ts)
+4. **Workspace edges belong to `lint:cycles`.** knip skips `@notrecode/*` dependencies: [tooling/workspace-cycles/unused.ts](../workspace-cycles/unused.ts)
    checks them and knows that a test package links its parent.
 5. **A `declare module` augmentation target needs `@public`.** knip cannot see the augmentation as a use; the kernel's
    `ScopeLevelRegistry` and `ParticipantKindRegistry` carry the tag.

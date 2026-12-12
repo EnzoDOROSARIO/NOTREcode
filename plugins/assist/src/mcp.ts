@@ -1,5 +1,5 @@
-import type { WireError } from '@maocode/kernel'
-import type { ClientError, TransportClient } from '@maocode/transport/client'
+import type { WireError } from '@notrecode/kernel'
+import type { ClientError, TransportClient } from '@notrecode/transport/client'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import type { AssistTool } from './contracts.ts'

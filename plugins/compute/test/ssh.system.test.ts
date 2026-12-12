@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { sshComputePlugin } from '@maocode/compute-ssh'
-import { fleetRun, fleetWorkers } from '@maocode/fleet'
+import { sshComputePlugin } from '@notrecode/compute-ssh'
+import { fleetRun, fleetWorkers } from '@notrecode/fleet'
 import { Config, Effect, Schedule } from 'effect'
 import { computeGet, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
  * A real remote host over ssh (the user's Raspberry Pi or VPS): `fleet.run { placement: "remote", labels }` with no

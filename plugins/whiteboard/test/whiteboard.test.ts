@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { localParticipant, makeKernel, withInvocation } from '@maocode/kernel'
+import { localParticipant, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Exit, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

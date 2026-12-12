@@ -1,4 +1,4 @@
-import type { KitEntry } from '@maocode/web-plugin/kit'
+import type { KitEntry } from '@notrecode/web-plugin/kit'
 import { Effect } from 'effect'
 import type { KitCatalog, KitComponent, KitTokenGroup } from './contracts.ts'
 import { kitSources } from './kit-sources.gen.ts'

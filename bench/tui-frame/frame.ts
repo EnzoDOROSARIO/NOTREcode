@@ -18,7 +18,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Stdio } from 'effect'
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { step } from '../../apps/tui/src/app/loop.ts'
 import { TuiModel, type Model } from '../../apps/tui/src/app/model.ts'
 import { darkTheme } from '../../apps/tui/src/app/theme.ts'

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Plans panel as data: the palette and the launcher open it, and the shell loads its code only then, from the
@@ -14,5 +14,5 @@ export const plansPanel = {
   icon: 'plan',
   multiple: true,
   keywords: 'plan steps approve reject gate extend rounds pause resume cancel todos',
-  source: { _tag: 'Island', module: '@maocode/plans/ui/plans' },
+  source: { _tag: 'Island', module: '@notrecode/plans/ui/plans' },
 } satisfies UiContribution

@@ -1,4 +1,4 @@
-import { type Channel, type Invocation, type Participant, withInvocation } from '@maocode/kernel'
+import { type Channel, type Invocation, type Participant, withInvocation } from '@notrecode/kernel'
 import type { Effect } from 'effect'
 
 export interface LocalParticipantOptions {

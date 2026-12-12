@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
 import { Effect, Ref, Schema, Scope, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { Socket } from 'effect/socket'

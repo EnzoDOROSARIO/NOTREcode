@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { makeKernel } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { type FleetExecEvent, fleetDrain, fleetEnroll, fleetExec } from '../src/contracts.ts'
 import { fleetPlugin } from '../src/plugin.ts'

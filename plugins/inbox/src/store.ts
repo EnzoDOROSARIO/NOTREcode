@@ -1,9 +1,9 @@
-import type { NotificationEvent, ResolveEvent } from '@maocode/runtime-contracts/notifications'
-import type { Migration } from '@maocode/storage'
-import { transaction } from '@maocode/storage'
+import type { NotificationEvent, ResolveEvent } from '@notrecode/runtime-contracts/notifications'
+import type { Migration } from '@notrecode/storage'
+import { transaction } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ParticipantRef } from '@maocode/threads/contracts'
+import { ParticipantRef } from '@notrecode/threads/contracts'
 import {
   AttentionItem,
   attentionKinds,
@@ -17,7 +17,7 @@ import {
 } from './contracts.ts'
 import { CenterModel, Notice } from './center/model.ts'
 import { InboxSnooze, type InboxView } from './center/storage-contract.ts'
-import { NotificationResolution } from '@maocode/runtime-contracts/notifications'
+import { NotificationResolution } from '@notrecode/runtime-contracts/notifications'
 
 export const migrations: ReadonlyArray<Migration> = [
   {

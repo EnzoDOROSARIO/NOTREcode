@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Usage as a panel: cost, tokens, requests and limits. `rail: true` gives it a tab in the left rail; a dashboard is
@@ -16,7 +16,7 @@ export const usagePanel = {
   description: 'Cost, tokens, requests and limits by model, account and project',
   // From what a request cost to the spans that spent it; dimmed while tracing is off.
   actions: [{ id: 'traces', title: 'Show traces', icon: 'gantt', command: 'page.panel.open', input: { kind: 'traces' }, primary: true }],
-  source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
+  source: { _tag: 'Island', module: '@notrecode/observability/ui/usage' },
 } satisfies UiContribution
 
 /** `/usage`: the Usage panel on the page; a terminal prints the report by participant (`--group-by thread|model`). */
@@ -44,7 +44,7 @@ export const usageSettingsSection = {
   icon: 'chart',
   keywords: 'tokens cost spend model account project thread chart quota requests latency cache',
   description: 'Cost, tokens, requests and limits by model, account and project.',
-  source: { _tag: 'Island', module: '@maocode/observability/ui/usage' },
+  source: { _tag: 'Island', module: '@notrecode/observability/ui/usage' },
 } satisfies UiContribution
 
 /**
@@ -57,7 +57,7 @@ export const threadMeter = {
   slot: 'thread.composer.meter',
   id: 'usage.meter',
   title: 'Thread statistics and token usage',
-  source: { _tag: 'Island', module: '@maocode/observability/ui/thread-meter' },
+  source: { _tag: 'Island', module: '@notrecode/observability/ui/thread-meter' },
 } satisfies UiContribution
 
 /** Traces as a panel: the stored spans and the run inspector. Exists while tracing is on, in the left rail; opened, in the main area. */
@@ -71,7 +71,7 @@ export const tracesPanel = {
   rail: true,
   opensIn: 'main',
   description: 'Spans of turns, tool calls and operations, newest first',
-  source: { _tag: 'Island', module: '@maocode/observability/ui/traces' },
+  source: { _tag: 'Island', module: '@notrecode/observability/ui/traces' },
 } satisfies UiContribution
 
 /** Settings › Traces: the same view as the panel. Listed while tracing is on. */
@@ -85,5 +85,5 @@ export const tracesSettingsSection = {
   icon: 'gantt',
   keywords: 'spans slow errors runs operations',
   description: 'Spans of turns, tool calls and operations, newest first.',
-  source: { _tag: 'Island', module: '@maocode/observability/ui/traces' },
+  source: { _tag: 'Island', module: '@notrecode/observability/ui/traces' },
 } satisfies UiContribution

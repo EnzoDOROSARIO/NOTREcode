@@ -1,4 +1,4 @@
-# @maocode/language-host
+# @notrecode/language-host
 
 Plugins written in any language become regular notrecode plugins: their operations are typed from the JSON Schemas they
 declare and exposed on every channel (agent tool, MCP, generated `notre` command, palette), their calls are validated by the
@@ -75,7 +75,7 @@ const languages = yield * makeLanguageHost({ callTimeout: '30 seconds' })
 const kernel = yield * makeKernel([languages.plugin({ id: 'lua-tags', version: '1.0.0', kind: 'lua', root, entry: ['tags.lua'], grant })])
 ```
 
-`contractManifest(operations)` (ported from `poc/interop`, cheap subpath `@maocode/language-host/manifest`) is the other direction: kernel operations as JSON Schema documents with a fingerprint (the compatibility key), what a plugin author reads to implement or call one; an entry fed back as a hello operation validates like its Effect Schema (`test/manifest.test.ts`). The runtime serves it as the exposed query **`operations.contracts`** (`{ ids? }`, all live operations by default, polyglot ones included), so it is an agent tool, an MCP tool, `notre operations contracts --ids …` ([recorded](../../apps/cli/artifacts/operations-contracts.txt)) and a client operation over the transport.
+`contractManifest(operations)` (ported from `poc/interop`, cheap subpath `@notrecode/language-host/manifest`) is the other direction: kernel operations as JSON Schema documents with a fingerprint (the compatibility key), what a plugin author reads to implement or call one; an entry fed back as a hello operation validates like its Effect Schema (`test/manifest.test.ts`). The runtime serves it as the exposed query **`operations.contracts`** (`{ ids? }`, all live operations by default, polyglot ones included), so it is an agent tool, an MCP tool, `notre operations contracts --ids …` ([recorded](../../apps/cli/artifacts/operations-contracts.txt)) and a client operation over the transport.
 
 `describe(spec)` returns the plugin with its operations known up front (one transient start), for tools that read
 `plugin.operations` before loading it (the conformance suite).

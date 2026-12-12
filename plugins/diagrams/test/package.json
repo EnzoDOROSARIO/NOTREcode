@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/diagrams-test",
+  "name": "@notrecode/diagrams-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,9 +7,9 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/diagrams": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/diagrams": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

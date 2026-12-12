@@ -1,6 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect, Layer } from 'effect'
 import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport } from '../src/index.ts'
 

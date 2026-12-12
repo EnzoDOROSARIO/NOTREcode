@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
-import { runsList } from '@maocode/runs/contracts'
+import { Host } from '@notrecode/host'
+import { runsList } from '@notrecode/runs/contracts'
 import { Cause, Effect, FileSystem, Option, Path, Queue, Ref, Schedule, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serverInfo } from '../src/shared-server/server-plugin.ts'

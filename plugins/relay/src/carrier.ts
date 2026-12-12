@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@maocode/federation/identity'
+import type { KeyIdentity } from '@notrecode/federation/identity'
 import { Context, Effect, Ref, Schema, type Scope } from 'effect'
 
 /**

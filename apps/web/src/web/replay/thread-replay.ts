@@ -1,5 +1,5 @@
 import { UiSchema } from '@effect/ui'
-import { Message, ReplayMarker, ThreadReplay } from '@maocode/threads/contracts'
+import { Message, ReplayMarker, ThreadReplay } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { Scrub, ScrubberEvents } from './scrub.ts'
 

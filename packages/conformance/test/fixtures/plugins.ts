@@ -1,5 +1,5 @@
-import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
+import { contribute, defineOperation, definePlugin, invoke } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 
 class NoteNotFound extends Schema.TaggedError<NoteNotFound>()('NoteNotFound', { id: Schema.String, hint: Schema.String }) {}

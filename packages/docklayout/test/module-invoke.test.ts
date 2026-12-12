@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import type { PanelKind, SlotItem } from '../src/ui/body.ts'
 import { decodeFrameRequest, encodeFrameReply } from '../src/ui/frame-protocol.ts'
 

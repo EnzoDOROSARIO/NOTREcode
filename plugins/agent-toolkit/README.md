@@ -1,4 +1,4 @@
-# @maocode/agent-toolkit
+# @notrecode/agent-toolkit
 
 Everything the agent of a thread can use, in one read and one panel. Ported from `@dshfiles/agent-toolkit` 0.1.0 (MIT,
 `toolkit-model.ts`, `toolkit-panel.tsx`, `context-model.ts`): DSH read its registries in the page; here one operation

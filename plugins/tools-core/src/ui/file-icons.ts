@@ -1,11 +1,11 @@
-import { css } from '@maocode/design/css'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { css } from '@notrecode/design/css'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * The Files panel's file and folder icons, as VS Code's Seti and Material icon themes give a tree its scan: a glyph per
  * kind of file (code, data, document, image, lock, shell, test, package, config) in its type's colour, and folders whose
  * name says what they hold (sources, tests, docs, packages) tinted the same way. Our own small set: 24-unit stroked
- * outlines in the page's mask style (`@maocode/web-plugin/icons`), shapes after Lucide (ISC licence), colours from the
+ * outlines in the page's mask style (`@notrecode/web-plugin/icons`), shapes after Lucide (ISC licence), colours from the
  * theme's tokens only, so every theme repaints them.
  */
 

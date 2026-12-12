@@ -1,4 +1,4 @@
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { ForkKind, ForkRemote, SyncReason, UpstreamRevision } from './contracts.ts'
 
 /** `git@github.com:a/b.git`, `https://github.com/a/b`, `ssh://git@github.com/a/b.git` → `github.com/a/b`; a path stays a path. */

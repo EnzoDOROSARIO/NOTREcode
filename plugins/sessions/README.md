@@ -1,4 +1,4 @@
-# @maocode/sessions
+# @notrecode/sessions
 
 A searchable archive of agent sessions: Claude Code, Codex, opencode, pi and DSH session files on this machine (read only,
 the user's own profile and every AI-account profile) plus notrecode's own threads, in one SQLite FTS5 index. The raw
@@ -10,7 +10,7 @@ A notrecode thread is in the archive the moment it is created: its title is sear
 arrives with the next `sessions.index` (the row it leaves behind says no pass computed it, so that pass reads the thread
 in rather than skipping it). An empty `notre sessions search` names that command.
 
-## Operations (`@maocode/sessions/contracts`)
+## Operations (`@notrecode/sessions/contracts`)
 
 | Operation               | Kind     | What                                                                                                                                                                                                                                                                                                                                                                                         |
 | ----------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -65,7 +65,7 @@ optional onboarding step (`session-sources`) that enables a source.
    notrecode thread changed after the archive's last pass over them, that pass runs (those threads only: no other tool's
    files, no rebuild) and the query answers again. A thread made a minute ago is found without knowing `sessions.index`,
    and the second miss costs nothing. Another tool's sources still need the pass the empty state names.
-7. **Redaction before output.** Titles, snippets and shown messages go through `@maocode/memory/redaction` (credential
+7. **Redaction before output.** Titles, snippets and shown messages go through `@notrecode/memory/redaction` (credential
    shapes, bearer tokens, `key=value` secrets, tokenized URLs). The local index itself stores the raw text.
 8. **Ranking.** FTS5 `bm25()` over every message (LIKE fallback when the build lacks FTS5), plus the session's title
    as searchable text: a thread created a minute ago is found by the words of its title, before it has a message to index.
@@ -176,7 +176,7 @@ ids are checked against `[A-Za-z0-9-]` before any path is built. Tests: `test/ds
 
 ## Settings import
 
-`sessions.settings.preview` and `sessions.settings.apply` (`@maocode/sessions/settings-contracts`, `settings-*.ts`) read
+`sessions.settings.preview` and `sessions.settings.apply` (`@notrecode/sessions/settings-contracts`, `settings-*.ts`) read
 another harness's own settings and import what notrecode has an operation for. They live under `sessions.` so the existing
 `sessions` capability loads them; they are a second plugin (`sessions-settings`) with no dependency on the other plugins,
 and every call goes through `kernel.invokeEncoded`, so a plugin that is not loaded degrades to an `unavailable` item

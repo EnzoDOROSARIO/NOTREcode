@@ -11,8 +11,8 @@ const plugin = (directory: string, name: string, specifiers: ReadonlyArray<strin
 })
 
 const plugins = [
-  plugin('plugins/accounts', '@maocode/accounts', ['@maocode/accounts', '@maocode/accounts/contracts']),
-  plugin('plugins/keep-awake', '@maocode/keep-awake', ['@maocode/keep-awake']),
+  plugin('plugins/accounts', '@notrecode/accounts', ['@notrecode/accounts', '@notrecode/accounts/contracts']),
+  plugin('plugins/keep-awake', '@notrecode/keep-awake', ['@notrecode/keep-awake']),
 ]
 
 /** The reviewed crossings `allow.json` keeps: a file, the specifier it writes, and why it stays. */
@@ -21,16 +21,16 @@ const AllowFile = Schema.fromJsonString(Schema.Array(AllowedCrossing))
 describe('plugin boundaries', () => {
   it('reads a static import, a type import, a re-export and a dynamic import, and nothing else', () => {
     const text = [
-      "import { a } from '@maocode/keep-awake'",
-      "import type { B } from '@maocode/keep-awake/src/hidden.ts'",
-      "export { c } from '@maocode/keep-awake/contracts'",
-      "const d = await import('@maocode/keep-awake/src/dynamic.ts')",
-      "// import { e } from '@maocode/keep-awake/src/commented.ts'",
-      "const f = '@maocode/keep-awake/src/string.ts'",
+      "import { a } from '@notrecode/keep-awake'",
+      "import type { B } from '@notrecode/keep-awake/src/hidden.ts'",
+      "export { c } from '@notrecode/keep-awake/contracts'",
+      "const d = await import('@notrecode/keep-awake/src/dynamic.ts')",
+      "// import { e } from '@notrecode/keep-awake/src/commented.ts'",
+      "const f = '@notrecode/keep-awake/src/string.ts'",
     ].join('\n')
     assert.deepStrictEqual(
       PluginImports.of({ path: 'plugins/accounts/src/plugin.ts', text }).map(found => `${found.line}:${found.specifier}`),
-      ['1:@maocode/keep-awake', '2:@maocode/keep-awake/src/hidden.ts', '3:@maocode/keep-awake/contracts', '4:@maocode/keep-awake/src/dynamic.ts'],
+      ['1:@notrecode/keep-awake', '2:@notrecode/keep-awake/src/hidden.ts', '3:@notrecode/keep-awake/contracts', '4:@notrecode/keep-awake/src/dynamic.ts'],
     )
   })
 
@@ -41,21 +41,21 @@ describe('plugin boundaries', () => {
         {
           path: 'plugins/accounts/src/plugin.ts',
           text: [
-            "import { contract } from '@maocode/keep-awake'",
-            "import { internals } from '@maocode/keep-awake/src/inhibitor.ts'",
+            "import { contract } from '@notrecode/keep-awake'",
+            "import { internals } from '@notrecode/keep-awake/src/inhibitor.ts'",
             "import { neighbour } from '../../keep-awake/src/counter.ts'",
             "import { own } from './store.ts'",
-            "import { shared } from '@maocode/kernel'",
+            "import { shared } from '@notrecode/kernel'",
           ].join('\n'),
         },
       ],
     })
     assert.deepStrictEqual(crossings.map(PluginImports.describe), [
-      'plugins/accounts/src/plugin.ts:2 imports @maocode/keep-awake/src/inhibitor.ts (that subpath is not in the package exports)',
+      'plugins/accounts/src/plugin.ts:2 imports @notrecode/keep-awake/src/inhibitor.ts (that subpath is not in the package exports)',
       "plugins/accounts/src/plugin.ts:3 imports ../../keep-awake/src/counter.ts (a relative path into another plugin's files)",
     ])
     const allow: ReadonlyArray<AllowedCrossing> = [
-      { from: 'plugins/accounts/src/plugin.ts', specifier: '@maocode/keep-awake/src/inhibitor.ts', reason: 'fixture' },
+      { from: 'plugins/accounts/src/plugin.ts', specifier: '@notrecode/keep-awake/src/inhibitor.ts', reason: 'fixture' },
     ]
     assert.isTrue(PluginImports.allowed(crossings[0]!, allow), 'the exact pair is what an entry matches')
     assert.isFalse(PluginImports.allowed(crossings[1]!, allow), 'a specifier an entry does not name stays a crossing')

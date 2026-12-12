@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsAccess } from '@maocode/members/contracts'
-import { participantsResolve } from '@maocode/participants/contracts'
+import { threadsAccess } from '@notrecode/members/contracts'
+import { participantsResolve } from '@notrecode/participants/contracts'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'

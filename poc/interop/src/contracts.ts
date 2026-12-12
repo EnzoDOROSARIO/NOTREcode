@@ -1,5 +1,5 @@
 import { Effect, Schema, Stream } from 'effect'
-import { contribute, defineOperation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
 
 // The `u` flag is what lets Effect export the regex as a JSON Schema `pattern`.
 const Slug = Schema.String.check(Schema.isPattern(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u)).annotate({ identifier: 'Slug' })

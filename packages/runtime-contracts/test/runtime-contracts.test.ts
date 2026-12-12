@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
 import { ConfigProvider, Effect, Layer, Option, Redacted, Schema } from 'effect'
 import { ApprovalMode, ApprovalModes } from '../src/approvals.ts'
 import { configResolve, resolveSetting } from '../src/config-resolve.ts'

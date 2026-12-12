@@ -1,7 +1,7 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

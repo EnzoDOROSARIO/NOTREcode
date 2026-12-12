@@ -1,5 +1,5 @@
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
-import { type Message, messagesList } from '@maocode/threads/contracts'
+import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type Comment,

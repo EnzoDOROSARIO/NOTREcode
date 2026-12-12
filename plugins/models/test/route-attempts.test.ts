@@ -1,4 +1,4 @@
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@notrecode/kernel'
 import { assert, describe, it } from '@effect/vitest'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'

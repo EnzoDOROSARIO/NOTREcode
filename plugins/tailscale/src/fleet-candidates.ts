@@ -1,4 +1,4 @@
-import { contributeEach, type EachContribution } from '@maocode/kernel'
+import { contributeEach, type EachContribution } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'
 

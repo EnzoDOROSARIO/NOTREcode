@@ -1,8 +1,8 @@
 /* oxlint-disable antislop/no-export-bag -- one eval seam: `main.ts` builds the provider and prints the price warnings before the run, the system test builds the same provider from the same options, and both also call `runEval`; the package has one source directory, and a second module would only split one wiring. */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { codemodePlugin, codemodeToolModePlugin, type ToolMode } from '@maocode/codemode'
-import { contribute, contributeEach, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { codemodePlugin, codemodeToolModePlugin, type ToolMode } from '@notrecode/codemode'
+import { contribute, contributeEach, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
 import {
   anthropicProvider,
   deepseekProvider,
@@ -16,11 +16,11 @@ import {
   scriptedModels,
   type ScriptedStep,
   type Secrets,
-} from '@maocode/models'
-import { type ModelRequest, modelNameOf, modelsInvoke, providerOf } from '@maocode/models/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+} from '@notrecode/models'
+import { type ModelRequest, modelNameOf, modelsInvoke, providerOf } from '@notrecode/models/contracts'
+import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Clock, ConfigProvider, DateTime, Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import type { HttpClient } from 'effect/http/HttpClient'

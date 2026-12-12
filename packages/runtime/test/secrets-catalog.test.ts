@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
-import { CallerGrant, Kernel, contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
-import { toolsList } from '@maocode/mcp/contracts'
-import { renderOutput } from '@maocode/runtime-contracts/render'
-import { secretsReveal, secretsSet } from '@maocode/runtime-contracts/secret-backends'
+import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { CallerGrant, Kernel, contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
+import { secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { Clock, Effect, Layer, Redacted, Schema } from 'effect'
 import { exposureOf, local, type ProfileOptions, Runtime, Secrets } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -14,7 +14,7 @@ const value = 'tok-3f9a-very-secret'
 /** One alias written by a plugin's config, one only mapped, and the variable that holds the value. */
 const installation = {
   secrets: { UNUSED: 'NOPE_VAR' },
-  plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:n@maocode.test' } } } } },
+  plugins: { builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:n@notrecode.test' } } } } },
 }
 
 /** A broken accounts store: `accounts.list` fails with a real error, which `secrets.list` must report, not hide. */

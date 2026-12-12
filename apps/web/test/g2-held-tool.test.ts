@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Cause, ConfigProvider, Effect, Exit, Fiber, FileSystem, Path } from 'effect'
 import fixture, { held } from './fixtures/g2-held-tool.ts'
 

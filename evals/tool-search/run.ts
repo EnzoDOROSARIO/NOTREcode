@@ -19,8 +19,8 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel, type KernelShape } from '@maocode/kernel'
-import { local } from '@maocode/runtime'
+import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { local } from '@notrecode/runtime'
 import { Clock, ConfigProvider, Console, Effect, FileSystem, Layer, Schema } from 'effect'
 import { cases, type ToolSearchCase } from './cases.ts'
 

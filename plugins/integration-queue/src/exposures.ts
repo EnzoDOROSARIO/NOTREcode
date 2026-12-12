@@ -1,4 +1,4 @@
-import { exposeTools } from '@maocode/mcp/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { integrationsCancel, integrationsEnqueue, integrationsList, integrationsMove, integrationsRetry, integrationsWatch } from './contracts.ts'
 import { landingExposureEntries } from './landing-exposures.ts'
 

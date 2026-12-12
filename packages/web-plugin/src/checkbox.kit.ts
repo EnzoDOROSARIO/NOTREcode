@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { type KitEntry, kitLayout } from './kit.ts'
 
 const line = css.class({ display: 'inline-flex', alignItems: 'center', gap: 1, fontSize: 'sm', cursor: 'pointer', phone: { minHeight: '44px' } })

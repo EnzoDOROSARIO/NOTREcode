@@ -1,9 +1,9 @@
-import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@maocode/agent-runtime-contracts'
-import { CallerGrant, type Kernel, withInvocation } from '@maocode/kernel'
-import { NotificationKinds, type NotificationSubject, notificationText, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@notrecode/agent-runtime-contracts'
+import { CallerGrant, type Kernel, withInvocation } from '@notrecode/kernel'
+import { NotificationKinds, type NotificationSubject, notificationText, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 
-export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '@maocode/agent-runtime-contracts'
+export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '@notrecode/agent-runtime-contracts'
 
 /**
  * One neutral event, published as the agent-runtimes producer: a center stores it if one is loaded, and nothing happens

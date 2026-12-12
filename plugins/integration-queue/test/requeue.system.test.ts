@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { type CheckDefinition, checksRuns } from '@maocode/project-checks/contracts'
+import { withInvocation } from '@notrecode/kernel'
+import { type CheckDefinition, checksRuns } from '@notrecode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import { integrationsEnqueue, integrationsList } from '../src/contracts.ts'
 import { asThread, boot, collect, database, initRepo, jj, platform, preparedThread } from './harness.ts'

@@ -85,7 +85,7 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
         Effect.mapError(() => failure(`${entry} has no package name`)),
       )
       const name = manifestValue.name
-      folders.push({ plugin: name?.startsWith('@maocode/') === true ? name.slice('@maocode/'.length) : entry, directory })
+      folders.push({ plugin: name?.startsWith('@notrecode/') === true ? name.slice('@notrecode/'.length) : entry, directory })
     }
     for (const borrowed of borrowedUi) folders.push({ plugin: borrowed.plugin, directory: path.join(options.root, borrowed.directory) })
 

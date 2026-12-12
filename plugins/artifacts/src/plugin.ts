@@ -9,15 +9,15 @@ import {
   resolveIdPrefix,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { runsFork, runsPrune, runsStorage } from '@maocode/runs/contracts'
-import { type Message, messagesList, type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
-import { migrate } from '@maocode/storage'
-import { allowListOf, checkUrl } from '@maocode/web-tools/address-guard'
-import { guardedLookup, type NodeLookup } from '@maocode/web-tools/pinned-lookup'
+} from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { runsFork, runsPrune, runsStorage } from '@notrecode/runs/contracts'
+import { type Message, messagesList, type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'
+import { migrate } from '@notrecode/storage'
+import { allowListOf, checkUrl } from '@notrecode/web-tools/address-guard'
+import { guardedLookup, type NodeLookup } from '@notrecode/web-tools/pinned-lookup'
 import { Clock, Context, Effect, FileSystem, identity, Layer, Option, Path, Redacted, Result, Schema } from 'effect'
 import { Digest, Mac, SecureRandom } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
@@ -58,9 +58,9 @@ import { artifactLeftovers } from './leftovers.ts'
 import { ArtifactLocalSource, makeLocalSource } from './local-source.ts'
 import { modelsAttachments } from './model-attachments.ts'
 import { ArtifactsOptions, resolveOptions, type S3Options, s3TargetOf } from './options.ts'
-import { Reveal } from '@maocode/tools-core/reveal'
-import { fsGlob } from '@maocode/tools-core/contracts'
-import { InlineRefs } from '@maocode/web-plugin/inline-refs'
+import { Reveal } from '@notrecode/tools-core/reveal'
+import { fsGlob } from '@notrecode/tools-core/contracts'
+import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
 import { s3ArtifactStore } from './s3-store.ts'
 import { isTextual, sniffMediaType } from './sniff.ts'
 import { type Loaded, loadSource } from './sources.ts'
@@ -88,7 +88,7 @@ export interface ArtifactsPluginOptions extends ArtifactsOptions {
   readonly localParticipant?: Participant | undefined
   /**
    * The OS whose file manager `artifacts.reveal` opens (`darwin`, `win32`, `linux`…), from the runtime's `Host`: this
-   * plugin also runs on workerd, where `@maocode/host`'s Node adapter must not be bundled. Without it reveal is refused.
+   * plugin also runs on workerd, where `@notrecode/host`'s Node adapter must not be bundled. Without it reveal is refused.
    */
   readonly platform?: string | undefined
   /** Name resolution for the URL address guard. Without DNS, non-allowlisted hostnames are refused. */

@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type ThreadDiff, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
-import reviewScreen from '@maocode/reviews/tui/review'
-import { definePlugin } from '@maocode/kernel'
-import { localConnection } from '@maocode/sdk'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { ShellJobs, Workspace, toolsCorePlugin } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate } from '@maocode/workspace-jj/contracts'
+import { type ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
+import reviewScreen from '@notrecode/reviews/tui/review'
+import { definePlugin } from '@notrecode/kernel'
+import { localConnection } from '@notrecode/sdk'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import * as Terminal from 'effect/Terminal'
@@ -29,7 +29,7 @@ import { frameMatching } from './screen-frames.ts'
  * (`plugins/workspace-jj/src/workspaces.ts`) drops it whole and answers `patch: ''` with `truncated: true`.
  */
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 const jj = (cwd: string, args: ReadonlyArray<string>) =>
   Effect.scoped(
@@ -61,7 +61,7 @@ const hugeFile = Array.from({ length: 3_000 }, (_, line) => `line ${line} ${'x'.
 
 /**
  * The file and shell tools with a root of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
- * which `@maocode/capability-builtins` provides at the CLI's entry point, and a test has no project to resolve. The
+ * which `@notrecode/capability-builtins` provides at the CLI's entry point, and a test has no project to resolve. The
  * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
  */
 const toolsIn = (root: string) => {

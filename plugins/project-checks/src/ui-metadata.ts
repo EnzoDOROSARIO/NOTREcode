@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The check results card under a `checks.run` tool row: the receipt's summary, one row per check, the check that failed
@@ -13,7 +13,7 @@ export const checksResultsCard = {
   slot: 'timeline.card:checks.run',
   id: 'project-checks.results-card',
   title: 'Check results',
-  source: { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' },
+  source: { _tag: 'Island', module: '@notrecode/project-checks/ui/results-card' },
 } satisfies UiContribution
 
 /**

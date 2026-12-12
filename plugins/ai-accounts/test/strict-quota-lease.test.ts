@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@maocode/agent-runtime-contracts'
-import { contribute, defineOperation, definePlugin, type KernelShape } from '@maocode/kernel'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { contribute, defineOperation, definePlugin, type KernelShape } from '@notrecode/kernel'
 import { Clock, Effect, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { accountsAdd, accountsMarkRefused, accountsObserveRateLimits, accountsQuota, accountsStatus } from '../src/contracts.ts'

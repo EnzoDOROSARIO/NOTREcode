@@ -1,6 +1,6 @@
-import { type AgentEvent, agentEvents, agentRun, isAgentProgress } from '@maocode/agent-loop/contracts'
-import type { RunState } from '@maocode/runs/contracts'
-import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { type AgentEvent, agentEvents, agentRun, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import type { RunState } from '@notrecode/runs/contracts'
+import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Fiber, Ref, Stream } from 'effect'
 import type { Connection } from './connection.ts'
 

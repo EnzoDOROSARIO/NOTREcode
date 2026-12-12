@@ -9,7 +9,7 @@ import {
   type HarnessUpdatePlan,
   type HarnessUpdateTarget,
   type HarnessUpdateReport,
-} from '@maocode/ai-accounts/harness'
+} from '@notrecode/ai-accounts/harness'
 import { Effect } from 'effect'
 import {
   AskHarnesses,

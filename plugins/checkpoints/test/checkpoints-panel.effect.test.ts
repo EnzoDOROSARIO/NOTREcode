@@ -13,7 +13,7 @@ describe('Checkpoints is the checkpoints plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(checkpointsPanel, { plugin: 'checkpoints', id: 'checkpoints', multiple: true })
     assert.deepStrictEqual(checkpointsPanel.params, ['threadId'])
-    assert.deepStrictEqual(checkpointsPanel.source, { _tag: 'Island', module: '@maocode/checkpoints/ui/checkpoints' })
+    assert.deepStrictEqual(checkpointsPanel.source, { _tag: 'Island', module: '@notrecode/checkpoints/ui/checkpoints' })
     assert.strictEqual(Island.component, Checkpoints)
   })
 

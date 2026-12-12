@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, OperationDenied, definePlugin } from '@maocode/kernel'
-import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsGet, threadsList } from '@maocode/threads/contracts'
+import { type Invocation, OperationDenied, definePlugin } from '@notrecode/kernel'
+import { messagesList, messagesSend, threadsArchive, threadsCreate, threadsFork, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'

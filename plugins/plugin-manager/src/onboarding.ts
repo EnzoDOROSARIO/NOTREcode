@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { OnboardingEvaluation, type OnboardingStep } from '@maocode/runtime'
+import { Kernel } from '@notrecode/kernel'
+import { OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { Context, Effect, Option, Schema } from 'effect'
 import type { OnboardingStepStatus } from './contracts.ts'
 

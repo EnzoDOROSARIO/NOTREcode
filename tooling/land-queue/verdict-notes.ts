@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 
 /**

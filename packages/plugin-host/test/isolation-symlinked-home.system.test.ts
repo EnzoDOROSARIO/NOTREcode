@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { denyNetworkWrapper } from '@maocode/host'
+import { denyNetworkWrapper } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { writePluginApiShims } from '../src/index.ts'
 import { emptyGrant, isolatedWorkspace, prefixRuns } from './isolation.ts'
@@ -9,12 +9,12 @@ import { platform } from './workspace.ts'
  * An installation home reached through another spelling of its path: macOS `/tmp` -> `/private/tmp`, `/var` ->
  * `/private/var`, or any symlinked home. Node's permission model checks the *real* path it resolved, so the child's
  * `--allow-fs-read` roots must be resolved too. The plugin API shims sit under that home; an unresolved root denies them
- * while the plugin's own content directory (already resolved) is allowed, and the plugin cannot import `@maocode/kernel`.
+ * while the plugin's own content directory (already resolved) is allowed, and the plugin cannot import `@notrecode/kernel`.
  *
  * That is the documented example plugin (`docs/guide/hello-plugin`) installed with no grant, from a home under /tmp.
  */
 const api = [
-  { specifier: '@maocode/kernel', load: () => import('@maocode/kernel') },
+  { specifier: '@notrecode/kernel', load: () => import('@notrecode/kernel') },
   { specifier: 'effect', load: () => import('effect') },
 ] as const
 
@@ -35,7 +35,7 @@ describe('an isolated plugin in a home reached through a symlink', () => {
           directory: path.join(scratch, 'home'),
           reachableThrough: link,
           // Only the two modules this home's shims answer: everything else a checkout's node_modules would resolve.
-          source: ({ id }) => `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+          source: ({ id }) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({

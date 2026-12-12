@@ -1,4 +1,4 @@
-# @maocode/host-monitor
+# @notrecode/host-monitor
 
 The Host panel and its operations: this machine's CPU, memory, load, disk and network with a short history, what
 notrecode causes on it, and every process with the NOTREcode owner that started it (golden rule 13). Built from Activity

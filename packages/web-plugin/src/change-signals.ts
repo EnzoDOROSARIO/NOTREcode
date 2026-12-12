@@ -1,4 +1,4 @@
-import { encodedOperation } from '@maocode/transport/client'
+import { encodedOperation } from '@notrecode/transport/client'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { KernelClient } from './client.ts'
 

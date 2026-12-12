@@ -1,5 +1,5 @@
-import { Caller, CliSettings, defineCliCommand, failure, Output } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, CliSettings, defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import { portalsAttach } from '../contracts.ts'
 

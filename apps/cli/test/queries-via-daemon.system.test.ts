@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { LastQueryRoute } from '@maocode/runtime-contracts/cli-settings'
+import { LastQueryRoute } from '@notrecode/runtime-contracts/cli-settings'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'

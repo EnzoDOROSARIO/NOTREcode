@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/pairing",
+  "name": "@notrecode/pairing",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,13 +11,13 @@
     "./cli/join": "./src/cli/join.ts"
   },
   "dependencies": {
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/runtime-contracts": "workspace:*"
+    "@notrecode/runtime-contracts": "workspace:*"
   },
   "notrecode": {
     "id": "pairing",

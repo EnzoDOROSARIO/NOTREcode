@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, invoke, type KernelShape } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, invoke, type KernelShape } from '@notrecode/kernel'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { awaitEvent, awaitTimer, runsCancel, runsGet, runsSignal, runsStart, runsWatch, runKind, WaitOutcome } from '../src/index.ts'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import type { Kernel } from '@maocode/kernel'
-import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@maocode/runtime'
+import type { Kernel } from '@notrecode/kernel'
+import { builtinPlugins, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, type Schema } from 'effect'
 import { pluginManagerBuiltin } from '../src/builtin.ts'
 
@@ -8,7 +8,7 @@ import { pluginManagerBuiltin } from '../src/builtin.ts'
 export const managerBuiltins = [...builtinPlugins, pluginManagerBuiltin]
 
 /**
- * A fresh home and project inside this package: plugin files written there resolve `@maocode/kernel`, `@maocode/runtime`
+ * A fresh home and project inside this package: plugin files written there resolve `@notrecode/kernel`, `@notrecode/runtime`
  * and `effect` from this package's node_modules, as an installed plugin resolves them from the installation.
  */
 export const scratch = Effect.gen(function* () {
@@ -57,7 +57,7 @@ export const allowUnenforcedNetwork = (home: string) =>
 
 /**
  * A minimal plugin source with one query (`<id>.ping` that answers its own id), for requirements a dependency must or
- * must not satisfy. It imports only `@maocode/kernel` and `effect`, so it needs no trust grant to load.
+ * must not satisfy. It imports only `@notrecode/kernel` and `effect`, so it needs no trust grant to load.
  */
 export const writeFixture = (options: {
   readonly directory: string
@@ -89,7 +89,7 @@ export const writeFixture = (options: {
     yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'plugin.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 ${options.source ?? ''}
 const ping = defineOperation({ id: '${options.id}.ping', kind: 'query', description: 'Answers its plugin id.', input: Schema.Struct({}), output: Schema.String })
@@ -156,8 +156,8 @@ export const writeGreeter = (options: {
     yield* fs.makeDirectory(path.join(options.directory, 'src'), { recursive: true })
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'greeter.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { PluginControl } from '@maocode/runtime'
+      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({

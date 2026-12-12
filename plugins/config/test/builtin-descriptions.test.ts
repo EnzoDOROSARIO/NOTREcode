@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@maocode/runtime'
+import { builtinPlugins } from '@notrecode/runtime'
 import { capabilityBuiltins } from '../../../packages/capability-builtins/src/builtins.ts'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { SettingsCatalog } from '../src/index.ts'

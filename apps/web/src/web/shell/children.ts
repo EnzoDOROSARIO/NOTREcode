@@ -1,7 +1,7 @@
 import { Component } from '@effect/ui'
-import { IslandInstance, IslandParams } from '@maocode/web-plugin'
-import { pageOperationForm, pageSettingsForm } from '@maocode/web-plugin/page-sources'
-import type { Panel } from '@maocode/docklayout/tree'
+import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
+import { pageOperationForm, pageSettingsForm } from '@notrecode/web-plugin/page-sources'
+import type { Panel } from '@notrecode/docklayout/tree'
 import { Layer } from 'effect'
 import type { IslandEntry } from '../effect-ui/islands.ts'
 

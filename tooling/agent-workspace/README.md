@@ -72,7 +72,7 @@ APFS each file is a copy-on-write clone of the store's, so `node_modules` shares
 The thread setup script (`~/.dsh/plugins/memory/projects/Users-astahmer-dev-maocode/setup.sh`) runs the same
 `pnpm install --frozen-lockfile --prefer-offline`; this tool runs that command itself so it does not depend on a
 user-local path. A symlink to the source checkout's `node_modules` is rejected: pnpm links workspace packages relatively
-(`packages/sdk/node_modules/@maocode/kernel → ../../../kernel`), and there are 11 package-level `node_modules` beside
+(`packages/sdk/node_modules/@notrecode/kernel → ../../../kernel`), and there are 11 package-level `node_modules` beside
 the root one. Shared through a symlink, they resolve to the **source** checkout's `packages/kernel`, so a typecheck or
 test in the agent workspace would read the other checkout's sources: per-workspace builds break silently. The real
 install costs 33 MB and under 10 s, so the symlink saves nothing worth that risk.

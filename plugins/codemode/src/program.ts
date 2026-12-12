@@ -8,7 +8,7 @@ import {
   Kernel,
   WireError,
   withApproval,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeRun, type CodeRunInput, type CodeRunOutput, type ProgramCall } from './contracts.ts'

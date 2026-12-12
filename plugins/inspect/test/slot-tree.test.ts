@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type SlotTree, SlotTrees } from '@maocode/inspect/slot-tree'
+import { type SlotTree, SlotTrees } from '@notrecode/inspect/slot-tree'
 
 /**
  * The Inspect panel's slot tree, as the page's `data-ui-region` / `data-ui-item` wrappers give it in document order:

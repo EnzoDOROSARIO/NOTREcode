@@ -15,8 +15,8 @@ const specifiers = (text: string): ReadonlyArray<string> => [...text.matchAll(/(
 
 /** What each command module may no longer name: one row per module, the packages it reads through the kernel instead. */
 const readsById: ReadonlyArray<{ readonly module: string; readonly packages: ReadonlyArray<string> }> = [
-  { module: 'status.ts', packages: ['@maocode/inbox', '@maocode/models'] },
-  { module: 'completions.ts', packages: ['@maocode/agent-loop', '@maocode/runs', '@maocode/threads'] },
+  { module: 'status.ts', packages: ['@notrecode/inbox', '@notrecode/models'] },
+  { module: 'completions.ts', packages: ['@notrecode/agent-loop', '@notrecode/runs', '@notrecode/threads'] },
 ]
 
 /** The packages one command module imports, of the ones it must now read by operation id. */

@@ -13,8 +13,8 @@
  * - `checkInvariants(outcome, baseline, outcome.ledger, outcome.committedAtStart)` lists the I1–I6 violations.
  * - `formatFailure({ schedule, outcome, violations })` is the message every assertion uses.
  */
-import { definePlugin, Kernel, type KernelShape, makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { definePlugin, Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule as EffectSchedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

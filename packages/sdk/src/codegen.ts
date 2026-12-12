@@ -1,4 +1,4 @@
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Option, Predicate, Schema } from 'effect'
 
 /**
@@ -57,7 +57,7 @@ export interface GenerateOptions {
   readonly tools: ReadonlyArray<Pick<ToolDescriptor, 'operation' | 'kind' | 'inputSchema' | 'outputSchema'>>
   /**
    * `module` (the SDK's own registry file) exports `ExposedOperations`; `augment` (a plugin author's project) adds the
-   * operations to `@maocode/sdk`'s `OperationRegistry` by declaration merging.
+   * operations to `@notrecode/sdk`'s `OperationRegistry` by declaration merging.
    */
   readonly mode?: 'module' | 'augment'
   /**
@@ -245,7 +245,7 @@ const skippedNote = (skipped: ReadonlyArray<string>) =>
   skipped.length === 0
     ? []
     : [
-        `// Skipped ${skipped.length} operation id${skipped.length === 1 ? '' : 's'} that @maocode/sdk already exposes: ${skipped.map(id => JSON.stringify(id)).join(', ')}.`,
+        `// Skipped ${skipped.length} operation id${skipped.length === 1 ? '' : 's'} that @notrecode/sdk already exposes: ${skipped.map(id => JSON.stringify(id)).join(', ')}.`,
       ]
 
 /** The registry module for `tools`, byte-identical for the same descriptors in any order. */
@@ -270,11 +270,11 @@ export const generateOperations = (options: GenerateOptions): string => {
       '',
       ...skippedNote(options.skipped ?? []),
       ...((options.skipped ?? []).length === 0 ? [] : ['']),
-      "import '@maocode/sdk/registry'",
+      "import '@notrecode/sdk/registry'",
       '',
       ...aliases,
       '',
-      "declare module '@maocode/sdk/registry' {",
+      "declare module '@notrecode/sdk/registry' {",
       '  interface OperationRegistry {',
       body.replaceAll(/^/gmu, '  '),
       '  }',

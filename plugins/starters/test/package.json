@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/starters-test",
+  "name": "@notrecode/starters-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,7 +7,7 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/starters": "workspace:*",
+    "@notrecode/starters": "workspace:*",
     "effect": "catalog:"
   }
 }

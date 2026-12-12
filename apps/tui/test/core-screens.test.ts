@@ -6,14 +6,14 @@ import { ScreenRegistry } from '../src/app/screens/index.ts'
 /**
  * The screen files `apps/tui` may still hold, and why. Every other screen is a plugin's `tui` contribution: it is
  * declared in the plugin manifest (so the palette and its `/slash` name never load the screen's module) and the module
- * lives in the plugin's package (`@maocode/budgets/tui/budgets`, loaded on first open). A new hand-written screen
+ * lives in the plugin's package (`@notrecode/budgets/tui/budgets`, loaded on first open). A new hand-written screen
  * bypasses that API and ships in the TUI core, so adding one without a row here fails until the author moves it to the
  * owning plugin — or records why the shell itself must keep it.
  */
 const coreScreens = {
   'index.ts': 'keep: the screen registry, core screens plus every plugin’s declared one',
   'plugins.ts': 'keep: plugin management is core, symmetric with `notre plugins *`',
-  'spec.ts': 'keep: re-exports the `@maocode/cli-plugin/tui` contract that core and plugin screens implement',
+  'spec.ts': 'keep: re-exports the `@notrecode/cli-plugin/tui` contract that core and plugin screens implement',
 } satisfies Record<string, string>
 
 /**

@@ -1,4 +1,4 @@
-import { Caller, defineCliCommand, Output, renderElement } from '@maocode/cli-plugin'
+import { Caller, defineCliCommand, Output, renderElement } from '@notrecode/cli-plugin'
 import { Effect, Schema, Stream } from 'effect'
 import { type DraftEvent, draftsGet, draftsWatch } from '../contracts.ts'
 

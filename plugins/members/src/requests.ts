@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, type Participant } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { type Migration, migrate, transaction } from '@maocode/storage'
+import { contribute, CurrentInvocation, type Participant } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

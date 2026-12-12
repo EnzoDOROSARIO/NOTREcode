@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * Drag handles, one look everywhere (owner round 21, item 8): its own module, so the layout's boot chunk takes these two

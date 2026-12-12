@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { SleepInhibitorShape } from '@maocode/keep-awake'
+import type { SleepInhibitorShape } from '@notrecode/keep-awake'
 import { Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { runWorker, type WorkerOptions } from '../src/worker.ts'
 import { live } from './cluster.ts'

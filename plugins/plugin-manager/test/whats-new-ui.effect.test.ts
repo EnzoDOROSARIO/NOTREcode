@@ -2,8 +2,8 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { type ChangeNote, type NoteCursor } from '../src/contracts.ts'
 import { Ack, LoadUnread, WhatsNewMessage, WhatsNewNoDeps } from '../src/ui/whats-new.ts'
@@ -12,7 +12,7 @@ import { scratch, session } from './harness.ts'
 /**
  * The What's new panel (Discover G): the change notes of the plugins this installation runs, drawn from
  * `plugins.whatsNew`, and a person's own press for `plugins.whatsNewAck`. The panel is a plugin-owned Effect UI island
- * (`ui-metadata.ts`), so the layout lists its kind and the page fetches `@maocode/plugin-manager/ui/whats-new` when it is
+ * (`ui-metadata.ts`), so the layout lists its kind and the page fetches `@notrecode/plugin-manager/ui/whats-new` when it is
  * drawn.
  */
 
@@ -55,7 +55,7 @@ describe('What’s new panel', () => {
         assert.isDefined(panel, 'the plugin manager offers a What’s new panel: the note has no view without it')
         assert.strictEqual(panel.plugin, 'plugin-manager')
         assert.strictEqual(panel.title, "What's new")
-        assert.deepStrictEqual(panel.source, { _tag: 'Island', module: '@maocode/plugin-manager/ui/whats-new' })
+        assert.deepStrictEqual(panel.source, { _tag: 'Island', module: '@notrecode/plugin-manager/ui/whats-new' })
         // The packs kind stays: a second kind, not a replacement.
         assert.isDefined(panels.find(entry => entry.id === 'packs'))
       }).pipe(Effect.provide(NodeServices.layer)),

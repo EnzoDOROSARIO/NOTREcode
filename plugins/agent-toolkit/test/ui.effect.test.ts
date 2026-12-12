@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { ToolkitReport, ToolkitTool } from '../src/contracts.ts'
 import { ToolkitFilter } from '../src/filter.ts'
@@ -89,7 +89,7 @@ describe('Agent toolkit panel', () => {
   it.effect('the module the layout loads is the component, and the panel kind names it', () =>
     Effect.sync(() => {
       assert.strictEqual(ToolkitIsland.component, Toolkit)
-      assert.deepStrictEqual(toolkitPanel.source, { _tag: 'Island', module: '@maocode/agent-toolkit/ui/toolkit' })
+      assert.deepStrictEqual(toolkitPanel.source, { _tag: 'Island', module: '@notrecode/agent-toolkit/ui/toolkit' })
       assert.strictEqual(toolkitPanel.multiple, true)
     }),
   )

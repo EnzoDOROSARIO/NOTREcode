@@ -1,6 +1,6 @@
-import type { PanelBadge } from '@maocode/runtime-contracts/ui'
-import { PanelBadges } from '@maocode/runtime-contracts/ui'
-import { queryAnswers } from '@maocode/web-plugin/query-answers'
+import type { PanelBadge } from '@notrecode/runtime-contracts/ui'
+import { PanelBadges } from '@notrecode/runtime-contracts/ui'
+import { queryAnswers } from '@notrecode/web-plugin/query-answers'
 import { Stream } from 'effect'
 import type { KernelClient } from '../kernel-client.ts'
 

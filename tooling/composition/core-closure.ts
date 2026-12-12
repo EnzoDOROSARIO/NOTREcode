@@ -118,7 +118,7 @@ export const makeCoreClosure = Effect.fn('composition core-closure make')(functi
             if (/\.tsx?$/u.test(target)) pending.push(target)
             continue
           }
-          if (!imported.specifier.startsWith('@maocode/')) continue
+          if (!imported.specifier.startsWith('@notrecode/')) continue
           const target = bareTarget(imported.specifier)
           if (target === undefined || target.file === undefined) continue
           const inside = !target.entry.plugin || keep.has(target.entry.name) || CompositionImports.contractSubpaths.has(target.subpath)

@@ -1,4 +1,4 @@
-import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Config, Effect, type FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { declaredLevels } from './command-aliases.gen.ts'
 import { type CommandEntry, commandGroupAlias, commandGroups, commandTable } from './command-table.ts'

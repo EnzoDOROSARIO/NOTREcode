@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { PluginUrl } from '@maocode/web-plugin'
+import { PluginUrl } from '@notrecode/web-plugin'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { PageUrl } from '../src/web/url-state.ts'
 

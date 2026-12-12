@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The inspector in `shell.overlays`: it listens for Alt+click (and, in inspect mode, any click or tap) anywhere on the
@@ -11,7 +11,7 @@ const inspector = {
   id: 'inspect.panel',
   title: 'Inspect',
   rank: 450,
-  source: { _tag: 'Island', module: '@maocode/inspect/ui/inspector' },
+  source: { _tag: 'Island', module: '@notrecode/inspect/ui/inspector' },
 } satisfies UiContribution
 
 /**
@@ -30,7 +30,7 @@ const panel = {
   opensIn: 'right',
   description: 'Which plugin, contribution and config layer put an item of the page there.',
   keywords: 'inspect why devtools provenance slot plugin',
-  source: { _tag: 'Island', module: '@maocode/inspect/ui/inspect-panel' },
+  source: { _tag: 'Island', module: '@notrecode/inspect/ui/inspect-panel' },
 } satisfies UiContribution
 
 /**

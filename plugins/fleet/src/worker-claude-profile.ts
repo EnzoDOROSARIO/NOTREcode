@@ -1,4 +1,4 @@
-import { layerEnvSecrets, Secrets } from '@maocode/runtime-contracts/secrets'
+import { layerEnvSecrets, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Config, ConfigProvider, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 
 /**

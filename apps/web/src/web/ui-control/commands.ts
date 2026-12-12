@@ -1,4 +1,4 @@
-import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '@maocode/ui-control'
+import { commandInput, defineUiCommand, type UiCommand, type UiSnapshot } from '@notrecode/ui-control'
 import { Match, Schema } from 'effect'
 import { islands, type IslandEntry } from '../effect-ui/islands.ts'
 import type { ShellAction } from '../shell-actions.ts'

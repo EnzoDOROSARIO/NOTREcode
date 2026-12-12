@@ -137,7 +137,7 @@ const program = Effect.gen(function* () {
   const externalDependencies: Plugin = {
     name: 'external-dependencies',
     resolveId: async function (source, importer) {
-      if (source.startsWith('.') || path.isAbsolute(source) || source.startsWith('@maocode/') || source.startsWith('node:')) return null
+      if (source.startsWith('.') || path.isAbsolute(source) || source.startsWith('@notrecode/') || source.startsWith('node:')) return null
       const resolved = await this.resolve(source, importer, { skipSelf: true })
       return resolved === null ? { id: source, external: true } : { id: resolved.id, external: 'absolute' }
     },
@@ -196,7 +196,7 @@ const program = Effect.gen(function* () {
       })
     const present = packages.flatMap(entry =>
       entry._tag === 'Some' && entry.value.manifest.exports !== undefined
-        ? [{ directory: entry.value.directory, exportsMap: entry.value.manifest.exports, name: entry.value.manifest.name.replace('@maocode/', '') }]
+        ? [{ directory: entry.value.directory, exportsMap: entry.value.manifest.exports, name: entry.value.manifest.name.replace('@notrecode/', '') }]
         : [],
     )
     results.push(

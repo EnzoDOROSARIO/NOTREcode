@@ -14,22 +14,22 @@ import {
   budgetsSet,
   HeldRun,
 } from '../contracts.ts'
-import { runsResume, runsRetry, runsWatch } from '@maocode/runs/contracts'
+import { runsResume, runsRetry, runsWatch } from '@notrecode/runs/contracts'
 import { Context, Effect, Layer, Schema, Stream } from 'effect'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { BudgetForm, formMetrics, formScopes, formWindows, type FormDraft } from './budget-form.ts'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { classes, settingsPanel, truncate } from '@maocode/web-plugin/design'
-import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'
-import { css } from '@maocode/design/css'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { classes, settingsPanel, truncate } from '@notrecode/web-plugin/design'
+import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'
+import { css } from '@notrecode/design/css'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { amount } from '../amount.ts'
 import { resumedNote, resumedRunNote } from './budget-notes.ts'
 import { SpendChanges } from './spend-changes.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The form's draft, and the field a `Drafted` message moves; the shell has no copy of it. */
 const Draft = Schema.Struct({ id: Schema.String, scope: BudgetScope, metric: BudgetMetric, window: BudgetWindow, limit: Schema.String })

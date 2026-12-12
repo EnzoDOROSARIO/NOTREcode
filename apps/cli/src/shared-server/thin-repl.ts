@@ -1,4 +1,4 @@
-import { Host, titleProcess } from '@maocode/host'
+import { Host, titleProcess } from '@notrecode/host'
 import { Cause, Config, Deferred, Effect, FileSystem, Option, Path, Queue, Ref, type Scope, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output, type OutputShape } from '../output.ts'
@@ -6,13 +6,13 @@ import { projectPath } from '../project.ts'
 import { type ReplLoopOptions, type ReplOptions, replLoop } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
 import type { ReplCalls } from '../turn.ts'
-import { installationHomeOf } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { asksOtherBoot, readSharedServerSetting, sharedServerMode } from './setting.ts'
 import type { ReplBackend } from './thin-repl-attach.ts'
 
 /**
  * `notre`, `notre -c` and `notre -p` as a thin client (plans/03-harness.md "Shared kernel for terminal sessions", chunk E3): the
- * REPL loop over a transport connection to the shared server, one connection per project it touches. No `@maocode/runtime`
+ * REPL loop over a transport connection to the shared server, one connection per project it touches. No `@notrecode/runtime`
  * and no `../runtime.ts` import, so a terminal never boots a kernel; `false` means the caller runs the in-process REPL,
  * exactly as before.
  */

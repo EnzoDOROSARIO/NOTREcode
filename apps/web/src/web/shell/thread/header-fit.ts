@@ -8,7 +8,7 @@ import { Effect, Queue, Stream } from 'effect'
  * order. The measure reads the bar's own boxes, so the header's CSS stays the one place that lays it out.
  */
 
-/** The shell's phone breakpoint (`@maocode/design` preset `phone`, docklayout's `data-phone`). */
+/** The shell's phone breakpoint (`@notrecode/design` preset `phone`, docklayout's `data-phone`). */
 const phoneQuery = '(max-width: 767px)'
 
 /** A chip seen in the bar: its drawn width, inner gaps included, and how many flex boxes it lays out (none adds no gap). */

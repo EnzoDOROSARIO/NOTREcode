@@ -3,7 +3,7 @@ import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type ReleaseTrust, ReleaseTrustUnavailable } from './release-trust-contract.ts'
 import { boundedText } from './version-registry.ts'
-import { findOnPath } from '@maocode/runtime-contracts/which'
+import { findOnPath } from '@notrecode/runtime-contracts/which'
 
 /**
  * What a machine accepts before it runs a downloaded notrecode binary, in the order that fails closed: the file's SHA-256

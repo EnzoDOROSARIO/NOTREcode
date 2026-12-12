@@ -1,4 +1,4 @@
-import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@maocode/models'
+import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@notrecode/models'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 /** The environment variable that points at a JSON script of model turns, as `notre` uses it. */

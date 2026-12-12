@@ -19,8 +19,8 @@
  * with what else the machine runs, so read the ratio inside one run, never one number across machines.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, makeKernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { policiesPlugin } from '../src/index.ts'

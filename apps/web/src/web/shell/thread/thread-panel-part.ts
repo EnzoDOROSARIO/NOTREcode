@@ -1,12 +1,12 @@
-import type { Message as ThreadMessage } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { IslandEvents, IslandInstance } from '@maocode/web-plugin'
+import { IslandEvents, IslandInstance } from '@notrecode/web-plugin'
 import { Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, phoneTargets, srOnly, truncate } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
 import type { ContextColumnPlace } from '../context-column-state.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '../../ui/button-classes.ts'
 import { scopedId } from '../../id-scope.ts'
 import { TimelineRead } from '../../timeline.ts'
@@ -14,7 +14,7 @@ import { KernelClient } from '../../kernel-client.ts'
 import { describeError } from '../../errors.ts'
 import { Pending, PickedFile } from '../../views/attachments.ts'
 import { QueueChange } from '../../views/queue-change.ts'
-import { PageDialog } from '@maocode/web-plugin/dialog'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { threadHeaderChannels } from '../../views/thread-header-facts.ts'
 import { ComposerBar } from './composer-bar.ts'
 import { ContextShown } from './context-shown.ts'
@@ -38,10 +38,10 @@ const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-
 const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
 const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('../../views/column-handle-component.ts').then(module => module.ColumnHandle))
-const ProjectPicker = Component.lazy('ProjectPicker', () => import('@maocode/threads/project-picker').then(module => module.ProjectPicker))
+const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
 // The add flows load with their first open: the page's own chunk stays the picker and the start bar.
-const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
+const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
 const AddMachineDialog = Component.lazy('AddMachineDialog', () => import('../../views/add-machine-dialog.ts').then(module => module.AddMachineDialog))
 const TurnRail = Component.lazy('TurnRail', () => import('../../views/turn-rail-component.ts').then(module => module.TurnRail))
 const Scrubber = Component.lazy('Scrubber', () => import('../../replay/scrubber.ts').then(module => module.Scrubber))
@@ -192,7 +192,7 @@ class SetReminder extends Command.Service<SetReminder>()('SetReminder', {
     Effect.gen(function* () {
       const client = yield* KernelClient
       return ({ threadId, after }) =>
-        Effect.promise(() => import('@maocode/triggers/contracts')).pipe(
+        Effect.promise(() => import('@notrecode/triggers/contracts')).pipe(
           Effect.flatMap(({ wakeMe }) => client.invoke(wakeMe, { threadId, on: 'timer', target: after })),
           Effect.map(() => ThreadPanelMessage.Reminded({ error: '' })),
           Effect.catch(error => Effect.succeed(ThreadPanelMessage.Reminded({ error: describeError(error) }))),

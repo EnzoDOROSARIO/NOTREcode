@@ -1,20 +1,20 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentInterrupt, agentRun } from '@maocode/agent-loop/contracts'
-import { runsWatch } from '@maocode/runs'
-import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { agentInterrupt, agentRun } from '@notrecode/agent-loop/contracts'
+import { runsWatch } from '@notrecode/runs'
+import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { repoRoot } from './support/processes.ts'
 import { buildCli, client, installation, jjEnvironment, jjRepository, notreOk, platform, serve } from './support/installation.ts'
 
 /**
- * The recorded `claude -p --output-format stream-json` stand-in from @maocode/agent-runtimes: it echoes the prompt, the
+ * The recorded `claude -p --output-format stream-json` stand-in from @notrecode/agent-runtimes: it echoes the prompt, the
  * resume id and its working directory, reports a tool call and usage, or hangs (`--fake-hang`). Run by this Node.
  */
-const runtimesPlugin = (fakeCli: string) => `import { claudeCodeRuntime } from '@maocode/agent-runtimes'
+const runtimesPlugin = (fakeCli: string) => `import { claudeCodeRuntime } from '@notrecode/agent-runtimes'
 
 export default claudeCodeRuntime({ binary: globalThis.process.execPath, args: [${JSON.stringify(fakeCli)}] })
 `
-const hangingPlugin = (fakeCli: string) => `import { externalAgentPlugin } from '@maocode/agent-runtimes'
+const hangingPlugin = (fakeCli: string) => `import { externalAgentPlugin } from '@notrecode/agent-runtimes'
 
 export default externalAgentPlugin({
   id: 'claude-hang',

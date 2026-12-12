@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { TeamOptions } from '@maocode/team/settings'
+import { definePlugin } from '@notrecode/kernel'
+import { TeamOptions } from '@notrecode/team/settings'
 import { Effect, Layer } from 'effect'
 import { builtin } from './builtin.ts'
 import type { BuiltinPlugin } from './builtins.ts'
@@ -33,7 +33,7 @@ export const teamBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async () => {
-      const [{ teamPlugin }, node] = await Promise.all([loadPlugin('@maocode/team'), import('@maocode/federation/node')])
+      const [{ teamPlugin }, node] = await Promise.all([loadPlugin('@notrecode/team'), import('@notrecode/federation/node')])
       return [
         definePlugin({
           id: teamPlugin.id,

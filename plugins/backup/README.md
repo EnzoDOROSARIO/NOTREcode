@@ -1,4 +1,4 @@
-# @maocode/backup
+# @notrecode/backup
 
 Back up a whole installation to one archive, and restore it.
 
@@ -43,4 +43,4 @@ without the boot swap); a changed entry fails the checksum check before anything
    backups yet: a trigger calling `installation.backup` would do it.
 2. **The staged swap is the runtime's.** `installation.restore` writes `<sqlite>.restore`; the boot swaps it in before
    SQLite opens (`packages/runtime/src/backup-staged.ts`), because that step must run with this plugin off or absent. The
-   file name is the contract both sides read (`@maocode/runtime-contracts/backup`).
+   file name is the contract both sides read (`@notrecode/runtime-contracts/backup`).

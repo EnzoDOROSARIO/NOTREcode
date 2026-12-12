@@ -1,5 +1,5 @@
-import { type Contribution, contribute } from '@maocode/kernel'
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { type Contribution, contribute } from '@notrecode/kernel'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Context, Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {

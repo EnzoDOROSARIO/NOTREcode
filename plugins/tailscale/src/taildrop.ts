@@ -1,5 +1,5 @@
-import { dropChannelDeliver, DropFailure, dropTargets } from '@maocode/drop/contracts'
-import { contribute, type EachContribution, whenLoaded } from '@maocode/kernel'
+import { dropChannelDeliver, DropFailure, dropTargets } from '@notrecode/drop/contracts'
+import { contribute, type EachContribution, whenLoaded } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { TailscaleCall, TailscaleOutput } from './cli.ts'

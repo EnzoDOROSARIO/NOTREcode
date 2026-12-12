@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
-import { css } from '@maocode/design'
+import { css } from '@notrecode/design'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
 import type { Group, Panel, RailFolder } from '../layout/schema.ts'

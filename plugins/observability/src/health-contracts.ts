@@ -1,4 +1,4 @@
-import { defineOperation, Kernel } from '@maocode/kernel'
+import { defineOperation, Kernel } from '@notrecode/kernel'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

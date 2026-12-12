@@ -1,4 +1,4 @@
-import { type TrustReport, trustGrant, trustStatus } from '@maocode/runtime'
+import { type TrustReport, trustGrant, trustStatus } from '@notrecode/runtime'
 import { Effect } from 'effect'
 import { withCaller } from '../caller.ts'
 import { confirm } from '../confirm.ts'

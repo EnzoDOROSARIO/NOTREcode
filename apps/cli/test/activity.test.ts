@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { activityList } from '@maocode/activity/contracts'
+import { activityList } from '@notrecode/activity/contracts'
 import { assert, describe, it } from '@effect/vitest'
 import { CommandSpec } from 'effect/cli'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, type Scope, Stdio, Stream } from 'effect'
@@ -21,7 +21,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 /** A plugin file that loads without touching any capability: enough for the plugin host to record a generation. */
-const plugin = `import { definePlugin } from '@maocode/kernel'
+const plugin = `import { definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'timekeeper', version: '1.0.0', setup: Effect.succeed([]) })

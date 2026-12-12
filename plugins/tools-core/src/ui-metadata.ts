@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /** Approval mode: one control per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
@@ -12,7 +12,7 @@ export const approvalModePanel = {
   multiple: true,
   params: ['threadId'],
   description: 'Which tool calls in this thread wait for a person.',
-  source: { _tag: 'Island', module: '@maocode/tools-core/ui/approval-mode' },
+  source: { _tag: 'Island', module: '@notrecode/tools-core/ui/approval-mode' },
 } satisfies UiContribution
 
 /**
@@ -36,7 +36,7 @@ export const filesPanel = {
   description: 'Browse, read and edit the files in the thread’s workspace, and open any file on the machine by path.',
   paletteLabel: 'Open the file tree',
   keywords: 'file tree explorer editor workspace browse code viewer open any file path home volume recent folder markdown',
-  source: { _tag: 'Island', module: '@maocode/tools-core/ui/files' },
+  source: { _tag: 'Island', module: '@notrecode/tools-core/ui/files' },
 } satisfies UiContribution
 
 /** The composer's `@f:`: the workspace's files and folders, ranked by `fs.mentions` (the .gitignore-aware walk). */

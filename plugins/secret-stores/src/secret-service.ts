@@ -1,4 +1,4 @@
-import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { BackendBinaries, run } from './run.ts'

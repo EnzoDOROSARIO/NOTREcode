@@ -1,6 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Clock, Effect, Layer } from 'effect'
 import { analyticsSkills } from '../src/analytics.ts'
 import type { FinishedSpan } from '../src/tracer-exporter.ts'

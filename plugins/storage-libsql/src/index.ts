@@ -1,6 +1,6 @@
 import { LibsqlClient } from '@effect/sql-libsql'
 import { type Client, createClient, type InArgs, type InStatement, type ResultSet, type Row, type Transaction, type TransactionMode } from '@libsql/client'
-import type { StorageDriver, StorageOpenOptions } from '@maocode/storage'
+import type { StorageDriver, StorageOpenOptions } from '@notrecode/storage'
 import { Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 
@@ -110,7 +110,7 @@ const open = (options: StorageOpenOptions): Layer.Layer<SqlClient.SqlClient, unk
       )
 
 /**
- * libSQL as a `@maocode/storage` driver, selected with `storage.driver: libsql`: the same SQLite dialect and file format
+ * libSQL as a `@notrecode/storage` driver, selected with `storage.driver: libsql`: the same SQLite dialect and file format
  * through a different engine and client, so an installation's database opens unchanged under either driver.
  */
 export const libsqlDriver: StorageDriver = { id: 'libsql', open }

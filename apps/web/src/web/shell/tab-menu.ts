@@ -1,10 +1,10 @@
 import { Command, Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { Layouts, type Panel } from '@maocode/docklayout/tree'
-import { Bodies } from '@maocode/docklayout/ui/body'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
-import { toasts } from '@maocode/web-plugin/toast'
+import { Layouts, type Panel } from '@notrecode/docklayout/tree'
+import { Bodies } from '@notrecode/docklayout/ui/body'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Layer, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { css } from '../design/css.ts'
@@ -25,7 +25,7 @@ import { ThreadAct } from './thread-tab-act.ts'
 /** The menu's key in the layout's `menu`: the tab it is open for. */
 const menuPrefix = 'tab:'
 
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /**
  * The tab a layout menu key names, when it is a tab's menu. `tab:<panel>|<element id>` opens it against another control

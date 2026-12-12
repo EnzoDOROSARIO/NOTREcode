@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 export const processesPanel = {
@@ -19,7 +19,7 @@ export const processesPanel = {
     { id: 'preview', title: 'Open preview', icon: 'monitor', command: 'page.processes.preview.open', primary: true },
     { id: 'host', title: 'Show machine load', icon: 'activity', command: 'page.panel.open', input: { kind: 'host' } },
   ],
-  source: { _tag: 'Island', module: '@maocode/processes/ui/processes' },
+  source: { _tag: 'Island', module: '@notrecode/processes/ui/processes' },
 } satisfies UiContribution
 
 /**
@@ -36,7 +36,7 @@ export const portsChip = {
   // One home per fact (owner round 44): the bar keeps the title, who is here, the model, the diff and Share; the ports are
   // reached now and then, so they wait in the thread's ⋯ with Open in editor and the scripts.
   placement: 'menu',
-  source: { _tag: 'Island', module: '@maocode/processes/ui/ports' },
+  source: { _tag: 'Island', module: '@notrecode/processes/ui/ports' },
 } satisfies UiContribution
 
 /**
@@ -51,7 +51,7 @@ export const processRowsItem = {
   id: 'processes.rows',
   rank: 110,
   title: 'Processes',
-  source: { _tag: 'Island', module: '@maocode/processes/ui/process-rows' },
+  source: { _tag: 'Island', module: '@notrecode/processes/ui/process-rows' },
 } satisfies UiContribution
 
 /**
@@ -75,7 +75,7 @@ export const previewPanel = {
   // Beside the thread, as the Codex app and Claude Code desktop draw their browser; a phone shows it in place.
   opensIn: 'beside',
   keywords: 'browser web page dev server localhost',
-  source: { _tag: 'Island', module: '@maocode/processes/ui/preview' },
+  source: { _tag: 'Island', module: '@notrecode/processes/ui/preview' },
 } satisfies UiContribution
 
 /**

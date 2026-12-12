@@ -1,4 +1,4 @@
-# @maocode/whiteboard
+# @notrecode/whiteboard
 
 [Excalidraw](https://github.com/excalidraw/excalidraw) whiteboards stored per thread and project, with the same verbs
 for agents, the CLI, MCP and the web panel. Off by default (`notre plugins enable whiteboard`): once on, its eight

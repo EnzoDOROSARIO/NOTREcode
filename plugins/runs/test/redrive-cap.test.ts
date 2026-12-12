@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { Kernel, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { crashPoints, linesPlugin, platform, scratch, type Services } from './fixtures.ts'
 import { recoverRuns, runsGet, runsPlugin, runsStart } from '../src/index.ts'

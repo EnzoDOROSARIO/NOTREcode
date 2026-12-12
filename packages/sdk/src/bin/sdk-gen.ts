@@ -121,7 +121,7 @@ const program = Effect.gen(function* () {
   const note =
     generated.skipped.length === 0
       ? undefined
-      : `skipped ${generated.skipped.length} operation id${generated.skipped.length === 1 ? '' : 's'} that @maocode/sdk already exposes: ${generated.skipped.join(', ')}`
+      : `skipped ${generated.skipped.length} operation id${generated.skipped.length === 1 ? '' : 's'} that @notrecode/sdk already exposes: ${generated.skipped.join(', ')}`
   const current = yield* fs.readFileString(out).pipe(Effect.orElseSucceed(() => ''))
   if (args.check) {
     if (current === source) return yield* Console.log(`${out} is current${note === undefined ? '' : ` (${note})`}`)

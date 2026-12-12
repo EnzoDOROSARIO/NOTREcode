@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'
 import { makeRawDriver } from './harness.ts'

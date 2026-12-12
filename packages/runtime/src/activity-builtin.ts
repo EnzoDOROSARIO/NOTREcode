@@ -1,5 +1,5 @@
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -20,8 +20,8 @@ const ActivityConfig = Schema.Struct({
   }),
 })
 
-type ActivityModule = typeof import('@maocode/activity')
-type PluginHostContracts = typeof import('@maocode/plugin-host/contracts')
+type ActivityModule = typeof import('@notrecode/activity')
+type PluginHostContracts = typeof import('@notrecode/plugin-host/contracts')
 
 /** The plugin ids one generation holds, from its file keys (`installation/hello.plugin.ts` → `hello`): never its hash. */
 const pluginIdsOf = (entry: { readonly files: Readonly<Record<string, string>>; readonly changed?: ReadonlyArray<string> | undefined }): string => {
@@ -41,7 +41,7 @@ const scanPlugins = (activity: ActivityModule) => {
   // Imported on the first scan, never at boot: a process that does not load plugin files (`plugins.load: off`) must not
   // evaluate the plugin host, exactly as its own boot path promises.
   let contracts: Promise<PluginHostContracts> | undefined
-  const hostContracts = () => (contracts ??= import('@maocode/plugin-host/contracts'))
+  const hostContracts = () => (contracts ??= import('@notrecode/plugin-host/contracts'))
   return {
     run: (input: { readonly since: number | null; readonly limit: number }) =>
       Effect.gen(function* () {
@@ -87,7 +87,7 @@ const scanPlugins = (activity: ActivityModule) => {
  * default: nothing runs until it is called, no persistence of its own, and its module is imported only when enabled.
  *
  * The `plugin` kind is contributed here rather than in a plugin package: the runtime owns the plugin host, so the
- * plugin-history read has no package of its own. The exposure entries live in `@maocode/activity`, and the web panel is an
+ * plugin-history read has no package of its own. The exposure entries live in `@notrecode/activity`, and the web panel is an
  * Effect UI island of the page (`apps/web/src/web/effect-ui/islands.ts`); this built-in turns the entries into
  * contributions.
  */
@@ -101,7 +101,7 @@ export const activityBuiltin = (): BuiltinPlugin =>
     manifest: { tags: ['observability'], area: 'data', capabilities: { operations: ['activity.list', 'activity.scan'], permissions: ['fs'] } },
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
-      const [activity, exposures] = await Promise.all([loadPlugin('@maocode/activity'), import('@maocode/activity/exposures')])
+      const [activity, exposures] = await Promise.all([loadPlugin('@notrecode/activity'), import('@notrecode/activity/exposures')])
       const tools = exposeTools({ name: 'activity', entries: exposures.activityExposureEntries })
       const plugin = activity.activityPlugin(config)
       const plugins = scanPlugins(activity)

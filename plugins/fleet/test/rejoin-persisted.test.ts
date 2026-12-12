@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Deferred, Effect, Exit, FileSystem, Path, Queue, Ref, Schedule, Scope } from 'effect'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
 import { joinWorker } from '../src/worker-main.ts'

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel, type Plugin } from '@maocode/kernel'
-import { configResolve, ConfigResolveFailed } from '@maocode/runtime'
+import { contribute, definePlugin, Kernel, makeKernel, type Plugin } from '@notrecode/kernel'
+import { configResolve, ConfigResolveFailed } from '@notrecode/runtime'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { configThreadMode } from '../src/reviews-plugin.ts'
 

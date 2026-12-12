@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
 import type { Msg } from '../src/app/model.ts'

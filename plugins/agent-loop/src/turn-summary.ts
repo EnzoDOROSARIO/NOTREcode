@@ -1,9 +1,9 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { modelsInvoke } from '@maocode/models/contracts'
-import { runsList, runsTimeline, type RunSummary, type TimelineEntry, RunStates } from '@maocode/runs/contracts'
-import { type Migration, migrate } from '@maocode/storage'
-import { type Message, messagesList } from '@maocode/threads/contracts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { runsList, runsTimeline, type RunSummary, type TimelineEntry, RunStates } from '@notrecode/runs/contracts'
+import { type Migration, migrate } from '@notrecode/storage'
+import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { partKinds } from './history.ts'
@@ -16,7 +16,7 @@ import {
   TurnSummaryOptions,
   turnsTiming,
 } from './turn-summary-contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const migrations: ReadonlyArray<Migration> = [
   {

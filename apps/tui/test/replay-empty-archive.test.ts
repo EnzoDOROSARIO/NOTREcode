@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Codec, ReplayMalformed, type ReplayManifest, replayFormatVersion } from '@maocode/replay'
+import { Codec, ReplayMalformed, type ReplayManifest, replayFormatVersion } from '@notrecode/replay'
 import { Cause, Effect, Exit, Option, Queue, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { ReplayUnsettled } from '../src/replay/divergence.ts'

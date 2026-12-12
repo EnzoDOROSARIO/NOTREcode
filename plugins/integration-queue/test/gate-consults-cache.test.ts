@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, contribute, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { withDatabaseFile } from '@maocode/kernel-test/database'
-import { checksDone, checksList, checksRun, DeclaredCheck } from '@maocode/project-checks/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
+import { type KernelShape, contribute, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { withDatabaseFile } from '@notrecode/kernel-test/database'
+import { checksDone, checksList, checksRun, DeclaredCheck } from '@notrecode/project-checks/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { workspacesGet, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace-jj/contracts'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Layer, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -26,7 +26,7 @@ import { collect } from './harness.ts'
  *
  * The stack and the checks are fixtures on purpose: this is the gate's decision, and the real workspace and checks
  * plugins would spawn jj and a shell to say the same thing. The cache, its entries and their signatures are real
- * (`@maocode/cache` over SQLite, `Stores.sign` as the writer).
+ * (`@notrecode/cache` over SQLite, `Stores.sign` as the writer).
  */
 
 /** The tree the fixture stack reports: the commit a pass for this batch is keyed on. */

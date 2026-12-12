@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/language-host",
+  "name": "@notrecode/language-host",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,16 +10,16 @@
   },
   "dependencies": {
     "@extism/extism": "2.0.0-rc13",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/plugin-host": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/plugin-host": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:",
     "wasmoon": "1.16.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/host": "workspace:*",
+    "@notrecode/host": "workspace:*",
     "wabt": "1.0.39"
   }
 }

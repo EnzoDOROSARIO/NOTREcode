@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, withInvocation } from '@maocode/kernel'
+import { type Invocation, withInvocation } from '@notrecode/kernel'
 import { Effect, Fiber } from 'effect'
 import { type MessagesEvent, messagesList, messagesSend, presenceGet, threadsCreate } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'

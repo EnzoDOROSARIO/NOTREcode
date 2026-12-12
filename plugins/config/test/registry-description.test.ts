@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { builtin } from '@maocode/runtime'
+import { builtin } from '@notrecode/runtime'
 import { Schema } from 'effect'
 import { SettingsCatalog } from '../src/index.ts'
 

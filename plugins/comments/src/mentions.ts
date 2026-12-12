@@ -1,5 +1,5 @@
-import { contribute, type Kernel, whenLoaded } from '@maocode/kernel'
-import type { ParticipantRef } from '@maocode/threads/contracts'
+import { contribute, type Kernel, whenLoaded } from '@notrecode/kernel'
+import type { ParticipantRef } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { commentsAdd } from './contracts.ts'
 

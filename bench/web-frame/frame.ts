@@ -15,7 +15,7 @@
  * interaction (open it in Chrome DevTools › Performance) and prints the top self-time functions. JSON lines, no timing
  * assertion.
  */
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

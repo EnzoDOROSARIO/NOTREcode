@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fleetRun } from '@maocode/fleet'
-import { renderOutput } from '@maocode/runtime-contracts/render'
+import { fleetRun } from '@notrecode/fleet'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { computeGet, computeList, computeProviders, computeProvision, computeRelease, computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, scratch } from './harness.ts'

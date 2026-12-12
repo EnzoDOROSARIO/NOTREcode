@@ -1,8 +1,8 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { ContractManifestSchema } from '@maocode/transport/contracts'
-import { OperationFormEvents, OperationFormProps } from '@maocode/web-plugin/operation-form'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { ContractManifestSchema } from '@notrecode/transport/contracts'
+import { OperationFormEvents, OperationFormProps } from '@notrecode/web-plugin/operation-form'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -12,7 +12,7 @@ import { loadedPaletteTools, loadPaletteTools, PaletteTool, ToolForm } from './p
 import { descriptionNodes, shapeControl } from './setting-controls.ts'
 
 /**
- * The palette's operation form for a view outside the palette (`@maocode/web-plugin/operation-form`): the fields the
+ * The palette's operation form for a view outside the palette (`@notrecode/web-plugin/operation-form`): the fields the
  * palette's `>` form derives from the operation's input Schema (`palette-tools-body.ts`), drawn with the Settings
  * controls (`setting-controls.ts`), a picker wherever a field names a list. It runs nothing: after every edit it tells
  * its view the input it stands for, which the view sends where it means to (a policy dry run, a call).

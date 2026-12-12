@@ -1,4 +1,4 @@
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { LandingCounts, LandingState } from './contracts.ts'
 
 const dayMs = 86_400_000

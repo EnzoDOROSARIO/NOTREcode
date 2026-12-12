@@ -2,8 +2,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { HarnessUpdatePlan, HarnessUpdateTarget } from '@maocode/ai-accounts/harness'
-import type { FleetPlan } from '@maocode/ai-accounts/harness'
+import type { HarnessUpdatePlan, HarnessUpdateTarget } from '@notrecode/ai-accounts/harness'
+import type { FleetPlan } from '@notrecode/ai-accounts/harness'
 import { Effect } from 'effect'
 import { AskHarnesses, HarnessesEvents, HarnessesMessage, HarnessesNoDeps, LoadHarnesses, RunUpdate, updateQuestion } from '../src/ui/harnesses.ts'
 

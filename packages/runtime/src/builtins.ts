@@ -1,16 +1,16 @@
-import { AlertRecipients, Budget } from '@maocode/budgets/contracts'
-import type { EventBus } from '@maocode/events-bus'
-import { BootTrace, definePlugin, type Kernel, type Plugin } from '@maocode/kernel'
+import { AlertRecipients, Budget } from '@notrecode/budgets/contracts'
+import type { EventBus } from '@notrecode/events-bus'
+import { BootTrace, definePlugin, type Kernel, type Plugin } from '@notrecode/kernel'
 // Contracts only: the inbox plugin itself is imported lazily inside its built-in entry.
-import { NotificationCategory, type NotificationChannel } from '@maocode/inbox/contracts'
-import { inAppChannel, routeNotification, type RouteOutcome } from '@maocode/notification-routing/contracts'
-import type { NotificationRecipient, RouteRequest } from '@maocode/runtime-contracts/notifications'
-import type { DecisionRing, UsageStore } from '@maocode/observability'
+import { NotificationCategory, type NotificationChannel } from '@notrecode/inbox/contracts'
+import { inAppChannel, routeNotification, type RouteOutcome } from '@notrecode/notification-routing/contracts'
+import type { NotificationRecipient, RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import type { DecisionRing, UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
 import { distributionProfile, invalidConfig, type NotrecodeConfig, participantKinds, RuntimeConfig } from './config.ts'
-import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { resolveSetting } from './config-resolve.ts'
 import { ConfigStore } from './config-store.ts'
 import type { LiveConfig } from './live-config.ts'
@@ -18,8 +18,8 @@ import type { WebAppMount } from './web-mount.ts'
 import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
-import { ServerClientsOptions } from '@maocode/server-clients/settings'
-import type { ServerConnections } from '@maocode/server-clients'
+import { ServerClientsOptions } from '@notrecode/server-clients/settings'
+import type { ServerConnections } from '@notrecode/server-clients'
 import { drainObserversOnClose } from './observers.ts'
 import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
@@ -53,13 +53,13 @@ import { prStewardBuiltin } from './pr-steward-builtin.ts'
 import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
-import { RelayPortals } from '@maocode/relay/config'
+import { RelayPortals } from '@notrecode/relay/config'
 import { portalsBuiltin } from './portals-builtin.ts'
 import { shareLinksBuiltin } from './share-links-builtin.ts'
 import { teamBuiltin } from './team-builtin.ts'
 import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
-import { ParticipantsOptions } from '@maocode/participants/settings'
-import { PresenceOptions } from '@maocode/presence/settings'
+import { ParticipantsOptions } from '@notrecode/participants/settings'
+import { PresenceOptions } from '@notrecode/presence/settings'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { pluginPackageRoot } from './package-root.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
@@ -116,7 +116,7 @@ export interface BuiltinPlugin {
   /** When `enabled` is unset, the entry also loads if its config asks for it (budgets: once a budget is defined). */
   readonly enabledWhen?: (config: Schema.Json) => boolean
   readonly resolve: (config: Schema.Json) => Effect.Effect<ReadonlyArray<Plugin<RuntimeServices>>, Schema.SchemaError | BuiltinNotInstalled>
-  /** The config Schema `resolve` decodes, as data: the settings registry (`@maocode/config`) reads its fields, defaults and descriptions. */
+  /** The config Schema `resolve` decodes, as data: the settings registry (`@notrecode/config`) reads its fields, defaults and descriptions. */
   readonly configSchema?: Schema.Codec<unknown, unknown>
   /** Requirements, capabilities and onboarding steps, read by the plugin manager (`plugins.info`, `onboarding.status`). */
   readonly manifest?: BuiltinManifest
@@ -459,19 +459,19 @@ const notificationRefusal = (outcome: Exclude<RouteOutcome, { _tag: 'Routed' } |
 const producedNotificationKinds = async () => {
   // A producer this build does not ship declares no kind: nothing will ever produce it here.
   const [web, budgets, harness, queue, shell, agents, health, reviews, goals, clients, questions, mail, workspace] = await Promise.all([
-    importIfInstalled(() => import('@maocode/web-auth/notification')),
-    importIfInstalled(() => import('@maocode/budgets/notification')),
-    importIfInstalled(() => import('@maocode/ai-accounts/notification')),
-    importIfInstalled(() => import('@maocode/integration-queue/notification')),
-    importIfInstalled(() => import('@maocode/tools-core/notification')),
-    importIfInstalled(() => import('@maocode/agent-runtimes/notification')),
-    importIfInstalled(() => import('@maocode/observability/notification')),
-    importIfInstalled(() => import('@maocode/reviews/notification')),
-    importIfInstalled(() => import('@maocode/goals/notification')),
-    importIfInstalled(() => import('@maocode/server-clients/notification')),
-    importIfInstalled(() => import('@maocode/agent-loop/notification')),
-    importIfInstalled(() => import('@maocode/agent-mail/notification')),
-    importIfInstalled(() => import('@maocode/workspace-jj/notification')),
+    importIfInstalled(() => import('@notrecode/web-auth/notification')),
+    importIfInstalled(() => import('@notrecode/budgets/notification')),
+    importIfInstalled(() => import('@notrecode/ai-accounts/notification')),
+    importIfInstalled(() => import('@notrecode/integration-queue/notification')),
+    importIfInstalled(() => import('@notrecode/tools-core/notification')),
+    importIfInstalled(() => import('@notrecode/agent-runtimes/notification')),
+    importIfInstalled(() => import('@notrecode/observability/notification')),
+    importIfInstalled(() => import('@notrecode/reviews/notification')),
+    importIfInstalled(() => import('@notrecode/goals/notification')),
+    importIfInstalled(() => import('@notrecode/server-clients/notification')),
+    importIfInstalled(() => import('@notrecode/agent-loop/notification')),
+    importIfInstalled(() => import('@notrecode/agent-mail/notification')),
+    importIfInstalled(() => import('@notrecode/workspace-jj/notification')),
   ])
   return [
     ...(web === undefined ? [] : [{ kind: web.webAccessRequestKind, owner: { ...web.webAccessProducer, installation: null } }]),
@@ -533,7 +533,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     threadSettings: ['autoArchive'],
     // Imported lazily: presence's XState machine stays out of the CLI's shared chunk.
     load: async config => {
-      const threads = await loadPlugin('@maocode/threads')
+      const threads = await loadPlugin('@notrecode/threads')
       // `projects.*` reads the installation's own participant as local, like artifacts' `path` sources.
       return [
         definePlugin({
@@ -559,7 +559,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: RunsConfig,
     // Imported lazily: the run engine and its XState machine stay out of the CLI's shared chunk.
     load: async config => {
-      const { runsPlugin } = await loadPlugin('@maocode/runs')
+      const { runsPlugin } = await loadPlugin('@notrecode/runs')
       const options = runsOptionsOf(config)
       // Built once for its metadata: the run engine only exists inside a setup, which is where the probe's stores are.
       const built = runsPlugin(options)
@@ -598,8 +598,8 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       capabilities: { operations: ['inbox.*', 'notifications.*', 'push.*'] },
     },
     load: async config => {
-      const inbox = await loadPlugin('@maocode/inbox')
-      const commentMentions = await importIfInstalled(() => import('@maocode/comments/mentions'))
+      const inbox = await loadPlugin('@notrecode/inbox')
+      const commentMentions = await importIfInstalled(() => import('@notrecode/comments/mentions'))
       const webPush = config.webPush
       const options = {
         directory: config.directory,
@@ -630,15 +630,15 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
                 definePlugin({
                   id: 'web-push',
                   version: '0.1.0',
-                  operations: (await import('@maocode/inbox/web-push')).pushOperations,
+                  operations: (await import('@notrecode/inbox/web-push')).pushOperations,
                   setup: Effect.gen(function* () {
                     const secrets = yield* Secrets
                     const plugin = inbox.webPushPlugin({ ...webPush, resolveSecret: ref => Effect.map(secrets.resolve(ref), Redacted.value) })
                     // Its contributions plus the Settings section: this package may depend on the layout plugin, the inbox
                     // may not (the layout reaches it back through tools-core). Loaded only when Web Push is configured.
-                    const { contributeUi } = yield* Effect.promise(() => import('@maocode/runtime-contracts/ui'))
-                    const { serveUiFolder } = yield* Effect.promise(() => import('@maocode/docklayout/serve-ui'))
-                    const packageRoot = pluginPackageRoot('@maocode/inbox')
+                    const { contributeUi } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/ui'))
+                    const { serveUiFolder } = yield* Effect.promise(() => import('@notrecode/docklayout/serve-ui'))
+                    const packageRoot = pluginPackageRoot('@notrecode/inbox')
                     return [
                       ...(yield* plugin.setup),
                       // A compiled `notre` has no package folder: the embedded UI map serves the Settings page instead (`root`
@@ -676,7 +676,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       },
     },
     load: async config => [
-      (await loadPlugin('@maocode/notification-routing')).notificationRoutingPlugin({
+      (await loadPlugin('@notrecode/notification-routing')).notificationRoutingPlugin({
         ...config,
         resolveAudience: resolveNotificationAudience,
         kinds: (await producedNotificationKinds()).map(entry => ({ id: entry.kind.id, title: entry.kind.title, severity: entry.kind.severity })),
@@ -691,7 +691,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { tags: ['integrations', 'agents'], area: 'models', hosts: ['mcp'], capabilities: { operations: ['mcp.*', 'tools.*', 'events.*'] } },
     config: McpConfig,
     load: async config => {
-      const mcp = await import('@maocode/mcp/plugin')
+      const mcp = await import('@notrecode/mcp/plugin')
       return [
         mcp.mcpPlugin({
           ...(config.connectTimeoutSeconds === undefined ? {} : { connectTimeout: `${config.connectTimeoutSeconds} seconds` }),
@@ -711,7 +711,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     config: NoConfig,
     // Imported lazily: a boot never evaluates the observability store's module.
     load: async () => {
-      const { usagePlugin } = await loadPlugin('@maocode/observability')
+      const { usagePlugin } = await loadPlugin('@notrecode/observability')
       return [usagePlugin]
     },
   }),
@@ -723,11 +723,11 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { tags: ['observability', 'security'], name: 'Decision log', area: 'data', capabilities: { operations: ['decisions.recent'] } },
     config: DecisionsConfig,
     load: async config => {
-      const { makeDecisionsPlugin } = await loadPlugin('@maocode/observability')
+      const { makeDecisionsPlugin } = await loadPlugin('@notrecode/observability')
       return [makeDecisionsPlugin(config.allowed === undefined ? {} : { allowed: { sampleRate: (config.allowed.samplePercent ?? 100) / 100 } })]
     },
   }),
-  // `plugin-manager` boots runtimes itself, so hosts append `@maocode/plugin-manager/builtin` (like `@maocode/config`).
+  // `plugin-manager` boots runtimes itself, so hosts append `@notrecode/plugin-manager/builtin` (like `@notrecode/config`).
   // One span per operation call costs about 5x a direct call (observability bench); off until someone wants traces.
   tracingBuiltin(),
   healthBuiltin(),
@@ -741,7 +741,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     manifest: { tags: ['agents', 'observability'], area: 'advanced', requires: { plugins: ['usage'] } },
     // Imported lazily: a boot with budgets off never evaluates the plugin.
     load: async config => {
-      const { budgetsPlugin } = await loadPlugin('@maocode/budgets')
+      const { budgetsPlugin } = await loadPlugin('@notrecode/budgets')
       // The owner is the runtime's participant, known only at setup: keep the plugin's own identity and defer its setup.
       const plugin = budgetsPlugin(config)
       return [
@@ -845,7 +845,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         ],
       },
     },
-    load: async config => [(await loadPlugin('@maocode/presence')).makePresencePlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/presence')).makePresencePlugin(config)],
   }),
   // On by default: setup does no I/O and scans nothing; `$USER` is read once and the tables appear with the first
   // profile read (plugins/participants/README.md).
@@ -871,7 +871,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
         ],
       },
     },
-    load: async config => [(await loadPlugin('@maocode/participants')).makeParticipantsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/participants')).makeParticipantsPlugin(config)],
   }),
   // On by default: setup does no I/O and starts no fiber in a process that serves nothing; a serving process keeps one
   // registry, one row per session and a bounded queue drained by one fiber (plugins/server-clients/README.md).
@@ -886,7 +886,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
       name: 'Server clients',
       capabilities: { operations: ['server.*', 'clients.*'] },
     },
-    load: async config => [(await loadPlugin('@maocode/server-clients')).makeServerClientsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/server-clients')).makeServerClientsPlugin(config)],
   }),
   layoutBuiltin(),
   // The web UI's WebMCP tools are the `webmcp` package's own entry, declared at the end of this list. After them: the

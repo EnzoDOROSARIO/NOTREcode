@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { invokeOperation } from '@notrecode/kernel-test/child'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import type { Page } from '@playwright/test'
 import { Effect, Ref, Schedule, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'

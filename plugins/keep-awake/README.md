@@ -1,4 +1,4 @@
-# @maocode/keep-awake
+# @notrecode/keep-awake
 
 Keep a machine awake while notrecode works on it, locally or as a fleet worker's coordinator. One OS sleep assertion, held
 while work is in flight, released when the last piece ends.

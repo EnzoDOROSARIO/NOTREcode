@@ -10,7 +10,7 @@ const row = (options: { readonly id: string; readonly updatedAt: number; readonl
 
 const local = (threads: ReadonlyArray<ThreadRow>): ThreadPage<ThreadRow> => ({ threads, next: null, empty: [] })
 
-/** The local store as `@maocode/threads` pages it: same keyset, ties broken by id descending. */
+/** The local store as `@notrecode/threads` pages it: same keyset, ties broken by id descending. */
 const localStore = (threads: ReadonlyArray<ThreadRow>) => {
   const sorted = [...threads].sort((left, right) => right.updatedAt - left.updatedAt || (left.id < right.id ? 1 : left.id > right.id ? -1 : 0))
   const page = (cursor: string | undefined, limit: number): ThreadPage<ThreadRow> => {

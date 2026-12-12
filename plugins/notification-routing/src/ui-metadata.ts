@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Notification rules: quiet hours and which kinds reach which channel, an Effect UI island (`./ui/settings.ts`)
@@ -14,5 +14,5 @@ export const notificationRulesSection = {
   category: 'general',
   icon: 'bell',
   keywords: 'notifications quiet hours focus do not disturb dnd schedule mute channels desktop push',
-  source: { _tag: 'Island', module: '@maocode/notification-routing/ui/settings' },
+  source: { _tag: 'Island', module: '@notrecode/notification-routing/ui/settings' },
 } satisfies UiContribution

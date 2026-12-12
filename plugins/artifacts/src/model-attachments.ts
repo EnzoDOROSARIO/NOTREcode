@@ -1,5 +1,5 @@
-import { contribute, type InvokeError, Kernel } from '@maocode/kernel'
-import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type UserAttachment } from '@maocode/models/contracts'
+import { contribute, type InvokeError, Kernel } from '@notrecode/kernel'
+import { type ModelMessage, type ModelRequest, modelsInvoke, modelsList, type UserAttachment } from '@notrecode/models/contracts'
 import { Effect, Option, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { type Artifact, artifactIdOf, type ArtifactIdInvalid, type ArtifactNotFound, type ArtifactStorageFailure } from './contracts.ts'

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Whiteboards panel as data, in the shape `ui.contributions` lists: the launcher, the palette and the layout reach
@@ -13,5 +13,5 @@ export const boardsPanel = {
   description: 'Excalidraw boards you and your agents draw on.',
   icon: 'pencil',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/whiteboard/ui/boards' },
+  source: { _tag: 'Island', module: '@notrecode/whiteboard/ui/boards' },
 } satisfies UiContribution

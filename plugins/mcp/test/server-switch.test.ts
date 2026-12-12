@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { mcpServersAdd, mcpServersDisable, mcpServersEnable, mcpServersList } from '../src/contracts.ts'
 import { mcpPlugin } from '../src/index.ts'

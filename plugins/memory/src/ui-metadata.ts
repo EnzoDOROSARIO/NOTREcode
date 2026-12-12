@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Memory: the notes agents remember across threads, searched, added and forgotten. Listed while memory is on. */
 export const memorySettingsSection = {
@@ -12,5 +12,5 @@ export const memorySettingsSection = {
   keywords: 'memory notes remember forget search',
   description: 'What agents remember across threads.',
   rank: 11,
-  source: { _tag: 'Island', module: '@maocode/memory/ui/memory' },
+  source: { _tag: 'Island', module: '@notrecode/memory/ui/memory' },
 } satisfies UiContribution

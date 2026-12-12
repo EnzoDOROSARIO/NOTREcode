@@ -1,4 +1,4 @@
-import type { ExternalEvent } from '@maocode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts'
 
 /**
  * A line's events without the parts its protocol could not read (`Unhandled`, a newer CLI's addition), and whether it had

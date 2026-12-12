@@ -1,4 +1,4 @@
-# @maocode/agent-plan
+# @notrecode/agent-plan
 
 An agent's step-by-step plan per thread, readable at a glance: "Step 2 of 3 · Fix the rounding bug · 12s" pinned in the thread header, opening every step with a done / active / pending glyph and how long it took. Ported from [`@dshfiles/agent-plan`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/agent-plan) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #3).
 
@@ -15,7 +15,7 @@ The thread defaults to the caller's scope (an agent's own thread); otherwise `No
 
 ## UI: the pinned step
 
-A `SlotItem` in `thread.composer.dock` (`contributeUi`, before the goal), source `{ _tag: 'Island', module: '@maocode/agent-plan/ui/plan' }` ([`src/ui-metadata.ts`](src/ui-metadata.ts)): an Effect UI island the page loads from this package's `./ui/plan` export the first time the dock draws it, so none of it rides the entry chunk. The slot passes `{ threadId }`; `init` runs a `todos.get` Command, and opening the chip runs it again. The chip is a 44 px button with `aria-expanded`; the list is an ordered list with a status label per step for screen readers, and a phone keeps the counter in the pill while the list keeps the steps. It renders nothing while the thread has no plan or the plan is done and closed. Proof: [`apps/web/test/agent-plan-chip.effect.test.ts`](../../apps/web/test/agent-plan-chip.effect.test.ts) and [`apps/web/test/plan-step.system.test.ts`](../../apps/web/test/plan-step.system.test.ts) (screenshots in [`apps/web/artifacts/plan-step/`](../../apps/web/artifacts/plan-step/)).
+A `SlotItem` in `thread.composer.dock` (`contributeUi`, before the goal), source `{ _tag: 'Island', module: '@notrecode/agent-plan/ui/plan' }` ([`src/ui-metadata.ts`](src/ui-metadata.ts)): an Effect UI island the page loads from this package's `./ui/plan` export the first time the dock draws it, so none of it rides the entry chunk. The slot passes `{ threadId }`; `init` runs a `todos.get` Command, and opening the chip runs it again. The chip is a 44 px button with `aria-expanded`; the list is an ordered list with a status label per step for screen readers, and a phone keeps the counter in the pill while the list keeps the steps. It renders nothing while the thread has no plan or the plan is done and closed. Proof: [`apps/web/test/agent-plan-chip.effect.test.ts`](../../apps/web/test/agent-plan-chip.effect.test.ts) and [`apps/web/test/plan-step.system.test.ts`](../../apps/web/test/plan-step.system.test.ts) (screenshots in [`apps/web/artifacts/plan-step/`](../../apps/web/artifacts/plan-step/)).
 
 ## Configuration (`plugins.builtin.agent-plan.config`)
 

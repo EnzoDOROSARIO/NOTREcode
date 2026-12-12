@@ -1,13 +1,13 @@
-# @maocode/handoff
+# @notrecode/handoff
 
-Hand a thread to another agent, runtime or model (plan 11 G16): **continue** the same thread with its whole history under a new owner, or **summarize** it into a compact brief that becomes the first message of a new thread linked to the source. It works the same for native agents and for external runtimes ([`@maocode/agent-runtimes`](../agent-runtimes/README.md): Claude Code, Codex), because both read a thread's messages as their prompt: the brief is simply the new thread's first message.
+Hand a thread to another agent, runtime or model (plan 11 G16): **continue** the same thread with its whole history under a new owner, or **summarize** it into a compact brief that becomes the first message of a new thread linked to the source. It works the same for native agents and for external runtimes ([`@notrecode/agent-runtimes`](../agent-runtimes/README.md): Claude Code, Codex), because both read a thread's messages as their prompt: the brief is simply the new thread's first message.
 
 ## What it provides
 
-| Entry                        | Exports                                                                                                    |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `@maocode/handoff`           | `handoffPlugin(options?)` (setup needs `SqlClient`), `Brief` (the pure brief builder), `defaultBriefBytes` |
-| `@maocode/handoff/contracts` | `threadsHandoff`, `handoffBrief`, `handoffList`, `Handoff`, `HandoffTarget`, `AgentRef`, errors            |
+| Entry                          | Exports                                                                                                    |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| `@notrecode/handoff`           | `handoffPlugin(options?)` (setup needs `SqlClient`), `Brief` (the pure brief builder), `defaultBriefBytes` |
+| `@notrecode/handoff/contracts` | `threadsHandoff`, `handoffBrief`, `handoffList`, `Handoff`, `HandoffTarget`, `AgentRef`, errors            |
 
 | Operation         | Kind     | What                                                                                                                                                                                                                |
 | ----------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

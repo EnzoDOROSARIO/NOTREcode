@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop/contracts'
-import { defineOperation } from '@maocode/kernel'
-import { pluginsHistory } from '@maocode/plugin-host'
-import { runsApprove } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { pluginsHistory } from '@notrecode/plugin-host'
+import { runsApprove } from '@notrecode/runs'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { buildCli, client, installation, platform, serve } from './support/installation.ts'
 
@@ -16,7 +16,7 @@ const greet = defineOperation({
   output: Schema.String,
 })
 
-const greeterPlugin = (label: string) => `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+const greeterPlugin = (label: string) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets someone.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })

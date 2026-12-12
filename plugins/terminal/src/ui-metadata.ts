@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -19,7 +19,7 @@ export const terminalPanel = {
   opensIn: 'bottom',
   paletteLabel: 'Open a terminal',
   keywords: 'shell console pty command line',
-  source: { _tag: 'Island', module: '@maocode/terminal/ui/terminal' },
+  source: { _tag: 'Island', module: '@notrecode/terminal/ui/terminal' },
 } satisfies UiContribution
 
 /** The most a terminal takes in one `terminal.input`: a longer block is copied by hand. */

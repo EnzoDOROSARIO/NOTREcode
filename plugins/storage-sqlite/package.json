@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/storage-sqlite",
+  "name": "@notrecode/storage-sqlite",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -12,7 +12,7 @@
     "@cloudflare/workers-types": "catalog:",
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-do": "catalog:",
-    "@maocode/storage": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }

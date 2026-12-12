@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
+import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Layer } from 'effect'
 import { local, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

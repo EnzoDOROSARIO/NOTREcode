@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, defineOperation, contribute, type Invocation } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { definePlugin, defineOperation, contribute, type Invocation } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Schema } from 'effect'
 
 /** A fresh SQLite file for the whole test; kernels built in the test share it. */

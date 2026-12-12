@@ -283,7 +283,7 @@ describe('Memory on Effect UI', () => {
 describe('Settings › Memory is the memory plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(memorySettingsSection, { plugin: 'memory', id: 'memory', group: 'harness' })
-    assert.deepStrictEqual(memorySettingsSection.source, { _tag: 'Island', module: '@maocode/memory/ui/memory' })
+    assert.deepStrictEqual(memorySettingsSection.source, { _tag: 'Island', module: '@notrecode/memory/ui/memory' })
     assert.strictEqual(Island.component, Memory)
   })
 

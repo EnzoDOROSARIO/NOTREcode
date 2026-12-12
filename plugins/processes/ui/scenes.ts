@@ -43,7 +43,7 @@ const threads = [
 ]
 
 const machine: ReadonlyArray<Process> = [
-  process('web-dev', { thread: login, command: 'pnpm --filter @maocode/web run dev --port 5173', ports: { http: 5173 } }),
+  process('web-dev', { thread: login, command: 'pnpm --filter @notrecode/web run dev --port 5173', ports: { http: 5173 } }),
   process('typecheck-watch', { thread: dweb, command: 'node --run typecheck -- --watch', restarts: 2, restart: { policy: 'on-failure', maxRestarts: 5 } }),
   process(`terminal:${login}:p228`, { thread: login, command: '/bin/zsh -l', terminal: true, startedAt: at - 12 * minute }),
   process(`terminal:${login}:p9`, {

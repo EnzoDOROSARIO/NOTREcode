@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Participant, withInvocation } from '@maocode/kernel'
+import { type Participant, withInvocation } from '@notrecode/kernel'
 import { Effect, Exit } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

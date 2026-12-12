@@ -10,7 +10,7 @@
  *
  * Results are appended to `dist/results.jsonl` (one object per measurement, with `uptime` before and after).
  */
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Cause, Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
@@ -183,7 +183,7 @@ const program = Effect.gen(function* () {
           ...(name === 'sdk'
             ? [
                 { name: 'workspace bundled, every dependency external', command: [node, path.join(dist, 'sdk-workspace/sdk-workspace.mjs')], env: fixtureHome },
-                { name: '@maocode/sdk/bundled (effect external)', command: [node, path.join(here, 'entries/sdk-first-call-bundled.mjs')], env: fixtureHome },
+                { name: '@notrecode/sdk/bundled (effect external)', command: [node, path.join(here, 'entries/sdk-first-call-bundled.mjs')], env: fixtureHome },
               ]
             : []),
         ],

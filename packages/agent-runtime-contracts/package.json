@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/agent-runtime-contracts",
+  "name": "@notrecode/agent-runtime-contracts",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,8 +9,8 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

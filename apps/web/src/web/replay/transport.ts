@@ -1,11 +1,11 @@
-import { OperationFailed, type OperationDef, type Participant, ResolutionError } from '@maocode/kernel'
-import { ProtocolError, type TransportClient } from '@maocode/transport/client'
-import type { ReplayConnectionInterface, ReplayDivergence } from '@maocode/replay'
+import { OperationFailed, type OperationDef, type Participant, ResolutionError } from '@notrecode/kernel'
+import { ProtocolError, type TransportClient } from '@notrecode/transport/client'
+import type { ReplayConnectionInterface, ReplayDivergence } from '@notrecode/replay'
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 
 /**
- * The page's connection, over a recording instead of a socket (`@maocode/replay`). Everything the live page calls goes
+ * The page's connection, over a recording instead of a socket (`@notrecode/replay`). Everything the live page calls goes
  * through the same `TransportClient` the shell provides as `KernelClient`, so the real views, Commands and Subscriptions
  * run unchanged: the replay's strict offline scheduler plays back the recorded answers and a missing, extra or reordered
  * record stops the run where the recording and the page disagree. Nothing here can reach a kernel, a socket, a process

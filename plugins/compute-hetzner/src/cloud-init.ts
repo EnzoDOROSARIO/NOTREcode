@@ -1,4 +1,4 @@
-import { Shell } from '@maocode/compute/shell'
+import { Shell } from '@notrecode/compute/shell'
 import { Redacted } from 'effect'
 
 /** Node 24 from nodejs.org for the server's architecture, unpacked into /usr/local (curl and xz ship with the images). */

@@ -1,5 +1,5 @@
 /**
- * The bare runtime: import `@maocode/runtime`, boot the local profile once (config, SQLite, kernel, built-ins), read
+ * The bare runtime: import `@notrecode/runtime`, boot the local profile once (config, SQLite, kernel, built-ins), read
  * `runtime.info`. Prints the time from process start to ready. `NOTRECODE_HOME` names the home.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'

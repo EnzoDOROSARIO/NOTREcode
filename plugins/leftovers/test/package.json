@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/leftovers-test",
+  "name": "@notrecode/leftovers-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,10 +8,10 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/leftovers": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

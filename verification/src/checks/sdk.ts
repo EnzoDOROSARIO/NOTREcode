@@ -18,7 +18,7 @@ const nodeBuiltin = /(?:from\s*["']node:|require\(\s*["']node:)/u
 
 export const browserBundle: Check = {
   id: 'sdk/browser-bundle',
-  title: '`@maocode/sdk/client` bundles for the browser with no Node builtin',
+  title: '`@notrecode/sdk/client` bundles for the browser with no Node builtin',
   cost: 'machine',
   ledger: 'S1',
   requires: {},

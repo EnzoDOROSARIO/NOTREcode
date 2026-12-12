@@ -1,4 +1,4 @@
-# @maocode/ai-accounts
+# @notrecode/ai-accounts
 
 Several AI accounts per provider, the way t3code and `@dshfiles/ai-accounts` run them: Claude Pro/Max/Team, ChatGPT/Codex
 Plus/Pro, OpenCode Go, GitHub Copilot and Mistral Vibe subscriptions and plain API keys, on this machine or on a fleet
@@ -16,8 +16,8 @@ reference, resolved server-side.
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `aiAccountsPlugin(options?)`                                               | The accounts plugin: SQLite tables, the `accounts.*` operations, the built-in strategies, and the `agent.external.account` seam that agent-runtimes calls. Setup needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; `Secrets` (models) is optional.                                                                                                                                                                  |
 | `aiAccountsModelsPlugin()`                                                 | Routes `models.invoke` through API-key accounts: `models.account` selects among them, a quota/credential refusal falls back to the next key, `models.list` marks those providers available. Loaded by the `ai-accounts` built-in next to `aiAccountsPlugin`; without the models plugin it contributes nothing.                                                                                                                    |
-| `AiAccountsOptions` (also `@maocode/ai-accounts/options`, Schema only)     | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `probeTimeoutMs`, `quotaReadTimeoutMs` (a quota read, which no turn waits on; 30 s), `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind), `remoteTurns` (lease accounts whose profile lives on a fleet worker; off). |
-| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@maocode/ai-accounts/contracts`).                                                                                                                                                                                                                                                                                                                                                                             |
+| `AiAccountsOptions` (also `@notrecode/ai-accounts/options`, Schema only)   | Plugin options (Schema): `profilesRoot`, `strategy`, `probeOnSelect`, `probeDeadlineMs`, `statusTtlMs`, `quotaTtlMs`, `refreshIntervalMs`, `exhaustedCooldownMs`, `probeTimeoutMs`, `quotaReadTimeoutMs` (a quota read, which no turn waits on; 30 s), `cliTimeoutMs`, `loginTimeoutMs`, `cli` (binary override per kind), `agents` (agent id → kind), `remoteTurns` (lease accounts whose profile lives on a fleet worker; off). |
+| `accounts*` operations, `Account`, `AuthStatus`, `Quota`, `QuotaWindow`, … | Contracts (also at `@notrecode/ai-accounts/contracts`).                                                                                                                                                                                                                                                                                                                                                                           |
 | `profileEnvironment(kind, dir)`                                            | The variables that select a CLI profile (paths only; `null` removes an inherited credential variable).                                                                                                                                                                                                                                                                                                                            |
 
 ### Operations
@@ -139,7 +139,7 @@ one first).
 ## Use
 
 ```ts
-import { aiAccountsModelsPlugin, aiAccountsPlugin, accountsAdd, accountsLogin, accountsQuota } from '@maocode/ai-accounts'
+import { aiAccountsModelsPlugin, aiAccountsPlugin, accountsAdd, accountsLogin, accountsQuota } from '@notrecode/ai-accounts'
 
 // plugins: [modelsPlugin(), claudeCodeRuntime(), aiAccountsPlugin({ strategy: 'most-remaining' }), aiAccountsModelsPlugin()]
 const work = yield * kernel.invoke(accountsAdd, { kind: 'claude', displayName: 'Claude Max (work)' })
@@ -155,7 +155,7 @@ yield * kernel.invoke(accountsAdd, { kind: 'api', provider: 'deepseek', secret: 
 OpenCode Go has two sanctioned paths, and they do not overlap:
 
 1. **The OpenCode CLI subscription (this plugin).** A profile per account, signed in through the CLI, used for agent
-   turns (`opencode` runtime in `@maocode/agent-runtimes`) and for OpenCode Go quota readings:
+   turns (`opencode` runtime in `@notrecode/agent-runtimes`) and for OpenCode Go quota readings:
 
    ```sh
    notre accounts add --kind opencode --id opencode-go-alex
@@ -177,7 +177,7 @@ OpenCode Go has two sanctioned paths, and they do not overlap:
    never an empty catalogue. OpenCode's free ids (`opencode/*-free`) are the CLI's own free tier, not DSH's Free Model
    offering.
 
-2. **An OpenCode Go API key (models routing).** A pay-as-you-go key the `@maocode/models` plugin uses for model calls
+2. **An OpenCode Go API key (models routing).** A pay-as-you-go key the `@notrecode/models` plugin uses for model calls
    through `opencode-go/*` providers, no CLI profile and no subscription:
 
    ```sh
@@ -192,7 +192,7 @@ OpenCode CLI, and a `--kind opencode` account never bills the API.
 
 ## Subscriptions as the default route (`models.recommend`)
 
-A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@maocode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `notre setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `notre plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
+A subscription is not a model route: its turns run through the official CLI as an external agent (`claude-code`, `codex`, from `@notrecode/agent-runtimes`). A `finalize` on `models.recommend` (`src/subscription-route.ts`) names the agents of enabled subscriptions their CLI reports signed in (a login never checked, such as one just adopted, is checked once with its own status command): `agents` when the runtime is loaded and the agent is not the default yet, `runtimesMissing` when it is not loaded, and why in `reason` (a subscription costs nothing per call, so it is the cheapest usable route). `notre setup` then turns the runtimes on (`ai-accounts/agent-runtimes`, `notre plugins enable agent-runtimes`) and makes the agent the default (`harness/subscription-agent`, `agent-loop.defaultAgent`). OpenCode and Copilot have no runtime, so they are never named. Dogfooding F7 ([plans/21-dogfood.md](../../plans/21-dogfood.md)).
 
 ## How routing works
 

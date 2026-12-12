@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { operationsContracts, operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@maocode/runtime'
+import { definePlugin } from '@notrecode/kernel'
+import { operationsContracts, operationsExplain, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '@notrecode/runtime'
 import {
   secretBackends,
   secretsBackendGet,
@@ -8,8 +8,8 @@ import {
   secretsBackendSet,
   secretsRemove,
   secretsSet,
-} from '@maocode/runtime-contracts/secret-backends'
-import { secretsList } from '@maocode/runtime-contracts/secrets'
+} from '@notrecode/runtime-contracts/secret-backends'
+import { secretsList } from '@notrecode/runtime-contracts/secrets'
 import { Effect } from 'effect'
 import { contractRows } from './contract-loaders.gen.ts'
 

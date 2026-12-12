@@ -1,7 +1,7 @@
-import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase, temporaryDatabaseFile } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { CurrentInvocation, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase, temporaryDatabaseFile } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, Queue, Stream } from 'effect'
 import { type MessagePart, type MessagesEvent, messagesSend, messagesWatch, type ThreadsEvent, threadsCreate, threadsWatch } from '../src/contracts.ts'
 

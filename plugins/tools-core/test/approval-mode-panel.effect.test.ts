@@ -13,7 +13,7 @@ describe('Approval mode is the tools-core plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(approvalModePanel, { plugin: 'tools-core', id: 'approval-mode', multiple: true })
     assert.deepStrictEqual(approvalModePanel.params, ['threadId'])
-    assert.deepStrictEqual(approvalModePanel.source, { _tag: 'Island', module: '@maocode/tools-core/ui/approval-mode' })
+    assert.deepStrictEqual(approvalModePanel.source, { _tag: 'Island', module: '@notrecode/tools-core/ui/approval-mode' })
     assert.strictEqual(Island.component, ApprovalMode)
   })
 

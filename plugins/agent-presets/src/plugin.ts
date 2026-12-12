@@ -1,7 +1,7 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { configResolve } from '@maocode/runtime-contracts/config-resolve'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Clock, FileSystem, Option, Path, Schema, type Types } from 'effect'
 import { fileFor, loadCatalog, type PresetLocations } from './catalog.ts'
 import {
@@ -413,7 +413,7 @@ export const agentPresetsPlugin = (options: AgentPresetsOptions = {}, dependenci
                     id: 'agent-presets.picker',
                     title: 'Tools for this thread',
                     after: ['core:attach'],
-                    source: { _tag: 'Island', module: '@maocode/agent-presets/ui/tools' },
+                    source: { _tag: 'Island', module: '@notrecode/agent-presets/ui/tools' },
                   },
                 ],
               }),

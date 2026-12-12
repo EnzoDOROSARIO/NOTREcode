@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { local } from '../src/index.ts'
-import { ToolchainPlan, ToolchainUpgrade } from '@maocode/toolchain/contracts'
+import { ToolchainPlan, ToolchainUpgrade } from '@notrecode/toolchain/contracts'
 import { environment, platform, scratch } from './harness.ts'
 
 /**

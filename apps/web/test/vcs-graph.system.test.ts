@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@maocode/kernel-test/child'
+import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
@@ -24,9 +24,9 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
 }
 
 /** Runs git in the scratch project, dying with its stderr: the test asserts on the panel, not on git's exit code. */

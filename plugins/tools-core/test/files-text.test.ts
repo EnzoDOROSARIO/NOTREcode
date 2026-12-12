@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { FilesText } from '../src/ui/files-text.ts'
-import { Highlight } from '@maocode/web-plugin/highlight'
+import { Highlight } from '@notrecode/web-plugin/highlight'
 
 /** The Files panel's find (VS Code's ⌘F box): where a query matches, and how a coloured line splits around a match. */
 describe('the Files panel text', () => {

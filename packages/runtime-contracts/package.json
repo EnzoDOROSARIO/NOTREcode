@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/runtime-contracts",
+  "name": "@notrecode/runtime-contracts",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -50,7 +50,7 @@
     "./http-streams": "./src/http-streams.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { toolOperations } from '@maocode/tools-core/contracts'
+import { toolOperations } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { codeRun } from '../src/contracts.ts'

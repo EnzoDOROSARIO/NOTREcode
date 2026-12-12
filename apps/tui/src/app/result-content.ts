@@ -2,7 +2,7 @@ import { Option, Schema } from 'effect'
 import { Text } from '../render/text.ts'
 import { type PatchLine, Patch } from './diff-content.ts'
 import type { Model, Overlay } from './model.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A drawn row and the kind of patch line it belongs to, so a patch reads the same without color. */
 export interface ResultRow {

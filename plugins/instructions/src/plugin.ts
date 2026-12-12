@@ -1,6 +1,6 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { instructionsSettingsSection } from './ui-metadata.ts'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
 import { Config, Effect, Option, Schema } from 'effect'
 import { type InstructionDocument, InstructionsError, instructionsList, instructionsResolve, type ResolveInput } from './contracts.ts'
 import { type DiscoveryOptions, type DiscoveryView, makeDiscovery, type ProjectTrust } from './discovery.ts'

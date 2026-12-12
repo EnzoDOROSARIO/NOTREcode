@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { migrate, transaction } from '@maocode/storage'
+import { migrate, transaction } from '@notrecode/storage'
 import { SqlitePlatform } from '../src/index.ts'
-import type { SqliteSynchronous } from '@maocode/storage/settings'
+import type { SqliteSynchronous } from '@notrecode/storage/settings'
 
 /** A fresh database file per test. */
 const databaseWith = (synchronous?: SqliteSynchronous) =>

@@ -1,7 +1,7 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, Layer, Queue, Ref, Stream } from 'effect'
 import { HttpClient, HttpServer, HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'

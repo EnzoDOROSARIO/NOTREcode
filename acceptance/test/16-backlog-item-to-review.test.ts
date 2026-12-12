@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { connect } from '@maocode/sdk'
+import { connect } from '@notrecode/sdk'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { buildCli, installation, jjEnvironment, jjRepository, notreOk, platform, serve } from './support/installation.ts'
 

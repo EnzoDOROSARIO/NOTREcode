@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Review } from '@maocode/reviews/contracts'
+import type { Review } from '@notrecode/reviews/contracts'
 import { ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'
 

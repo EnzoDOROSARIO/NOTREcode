@@ -22,8 +22,8 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { PluginControl } from '@maocode/runtime'
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
@@ -46,7 +46,7 @@ describe('notre plugins, packs and setup', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        // Inside the package, so the installed plugin resolves @maocode/kernel and effect from this package's node_modules.
+        // Inside the package, so the installed plugin resolves @notrecode/kernel and effect from this package's node_modules.
         const root = path.join(import.meta.dirname, '..', '.runtime', `plugins-${Date.now()}-${Math.random().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')

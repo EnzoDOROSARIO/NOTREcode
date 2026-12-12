@@ -9,14 +9,14 @@ import {
   Output,
   readTerminalLine,
   render,
-} from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
-import { RelayOptions } from '@maocode/relay/config'
-import { devicesPair, relayServe } from '@maocode/relay/contracts'
-import { loadInstallation, runtimePaths } from '@maocode/runtime'
-import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { connect } from '@maocode/transport/client'
+} from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@notrecode/relay/client'
+import { RelayOptions } from '@notrecode/relay/config'
+import { devicesPair, relayServe } from '@notrecode/relay/contracts'
+import { loadInstallation, runtimePaths } from '@notrecode/runtime'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { connect } from '@notrecode/transport/client'
 import { Cause, Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Queue, Runtime, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -339,7 +339,7 @@ const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDeliver
   })
 
 /**
- * `notre assist`: a contribution of `@maocode/assist`, so help, completion and the typo guard read it from the manifest and
+ * `notre assist`: a contribution of `@notrecode/assist`, so help, completion and the typo guard read it from the manifest and
  * the module loads only when someone runs it. `list` and `mcp` are its subcommands, the two ways to use a live session.
  */
 export const assistCommand = defineCliCommand({

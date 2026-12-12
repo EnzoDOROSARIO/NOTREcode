@@ -1,6 +1,6 @@
-import { DecisionGate, JevConfig } from '@maocode/decide/config'
-import { definePlugin } from '@maocode/kernel'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { DecisionGate, JevConfig } from '@notrecode/decide/config'
+import { definePlugin } from '@notrecode/kernel'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
@@ -46,7 +46,7 @@ export const decideBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['DSH_JEV_MEMORY'] } },
     },
     load: async config => {
-      const { decidePlugin } = await loadPlugin('@maocode/decide')
+      const { decidePlugin } = await loadPlugin('@notrecode/decide')
       const declared = decidePlugin(config)
       return [
         definePlugin({

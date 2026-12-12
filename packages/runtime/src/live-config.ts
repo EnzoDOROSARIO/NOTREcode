@@ -68,7 +68,7 @@ interface KeyInfo {
 
 /**
  * Where a key lives: a runtime key keeps its file path (`approvals.mode`), a built-in's `<id>.enabled` and `<id>.<field>`
- * live under `plugins.builtin.<id>`, the same keys `@maocode/config` registers.
+ * live under `plugins.builtin.<id>`, the same keys `@notrecode/config` registers.
  */
 const keyInfoOf = (key: string, catalog: ReadonlyArray<BuiltinPlugin>): KeyInfo | undefined => {
   const segments = key.split('.')

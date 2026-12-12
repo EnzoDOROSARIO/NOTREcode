@@ -30,7 +30,7 @@ const WorkspaceManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.Str
 
 /**
  * Every package the workspace holds — `apps/*`, `packages/*` and `plugins/*` — by manifest name. A distribution names its
- * core from this set, and libaries of it (`@maocode/cli-plugin`) are as legitimate a core entry as a plugin.
+ * core from this set, and libaries of it (`@notrecode/cli-plugin`) are as legitimate a core entry as a plugin.
  */
 const workspacePackageNames = (root: string) =>
   Effect.gen(function* () {
@@ -60,8 +60,8 @@ const plugin = (directory: string, name: string): PluginPackage => ({ directory,
 
 /** Two plugins and one test kit: enough for every kind, and no workspace read in the fixture tests. */
 const context = {
-  plugins: [plugin('plugins/threads', '@maocode/threads'), plugin('plugins/drop', '@maocode/drop')],
-  testKits: new Set(['@maocode/kernel-test']),
+  plugins: [plugin('plugins/threads', '@notrecode/threads'), plugin('plugins/drop', '@notrecode/drop')],
+  testKits: new Set(['@notrecode/kernel-test']),
 }
 
 /** The kinds of one fixture file, one per line, so the fixture reads like the table it asserts. */
@@ -71,18 +71,18 @@ const kindsOf = (text: string): ReadonlyArray<ImportKind> =>
 describe('composition boundary', () => {
   it('classifies a type clause, a contract subpath, a plugin entry, a test kit and a built-in registry', () => {
     const text = [
-      "import { a } from '@maocode/threads'",
-      "import type { B } from '@maocode/threads'",
-      "import { type C } from '@maocode/threads/contracts'",
-      "import { D } from '@maocode/threads/contracts'",
-      "import { E } from '@maocode/drop/settings'",
-      "import type { F } from '@maocode/drop'",
-      "import { G } from '@maocode/plugin-manager/builtin'",
-      "import { H } from '@maocode/kernel-test'",
-      "export { I } from '@maocode/threads'",
-      "export type { J } from '@maocode/threads/contracts'",
-      "const k = await import('@maocode/threads')",
-      "import { l } from '@maocode/kernel'",
+      "import { a } from '@notrecode/threads'",
+      "import type { B } from '@notrecode/threads'",
+      "import { type C } from '@notrecode/threads/contracts'",
+      "import { D } from '@notrecode/threads/contracts'",
+      "import { E } from '@notrecode/drop/settings'",
+      "import type { F } from '@notrecode/drop'",
+      "import { G } from '@notrecode/plugin-manager/builtin'",
+      "import { H } from '@notrecode/kernel-test'",
+      "export { I } from '@notrecode/threads'",
+      "export type { J } from '@notrecode/threads/contracts'",
+      "const k = await import('@notrecode/threads')",
+      "import { l } from '@notrecode/kernel'",
     ].join('\n')
     assert.deepStrictEqual(kindsOf(text), [
       'runtime',
@@ -102,29 +102,31 @@ describe('composition boundary', () => {
 
   it('reads a dynamic import, and neither a comment nor a plain string', () => {
     const text = [
-      "// import { a } from '@maocode/threads'",
-      "const b = '@maocode/threads/cli/threads'",
-      "const c = await import('@maocode/threads/cli/threads')",
+      "// import { a } from '@notrecode/threads'",
+      "const b = '@notrecode/threads/cli/threads'",
+      "const c = await import('@notrecode/threads/cli/threads')",
     ].join('\n')
     const found = CompositionImports.of({ path: 'apps/cli/src/fixture.ts', text })
     assert.deepStrictEqual(
       found.map(entry => `${entry.line}:${entry.specifier}:${entry.dynamic}`),
-      ['3:@maocode/threads/cli/threads:true'],
+      ['3:@notrecode/threads/cli/threads:true'],
     )
   })
 
   it('reports only a plugin’s runtime code as a crossing, and an exact specifier or a whole file reviews it', () => {
-    const text = ["import { a } from '@maocode/threads/contracts'", "import { b } from '@maocode/threads'", "const c = await import('@maocode/threads')"].join(
-      '\n',
-    )
+    const text = [
+      "import { a } from '@notrecode/threads/contracts'",
+      "import { b } from '@notrecode/threads'",
+      "const c = await import('@notrecode/threads')",
+    ].join('\n')
     const crossings = CompositionImports.cross({ files: [{ path: 'apps/cli/src/fixture.ts', text }], context })
     assert.deepStrictEqual(crossings.map(CompositionImports.describe), [
-      'apps/cli/src/fixture.ts:2 imports @maocode/threads (plugins/threads runtime code)',
-      'apps/cli/src/fixture.ts:3 imports @maocode/threads (plugins/threads runtime code, dynamically)',
+      'apps/cli/src/fixture.ts:2 imports @notrecode/threads (plugins/threads runtime code)',
+      'apps/cli/src/fixture.ts:3 imports @notrecode/threads (plugins/threads runtime code, dynamically)',
     ])
     assert.isFalse(CompositionImports.allowed(crossings[0]!, []))
     assert.isTrue(
-      CompositionImports.allowed(crossings[0]!, [{ file: 'apps/cli/src/fixture.ts', specifier: '@maocode/threads', reason: 'fixture' }]),
+      CompositionImports.allowed(crossings[0]!, [{ file: 'apps/cli/src/fixture.ts', specifier: '@notrecode/threads', reason: 'fixture' }]),
       'an exact pair matches',
     )
     assert.isTrue(
@@ -132,7 +134,7 @@ describe('composition boundary', () => {
       'a file entry covers every specifier it writes',
     )
     assert.isFalse(
-      CompositionImports.allowed(crossings[1]!, [{ file: 'apps/cli/src/other.ts', specifier: '@maocode/threads', reason: 'fixture' }]),
+      CompositionImports.allowed(crossings[1]!, [{ file: 'apps/cli/src/other.ts', specifier: '@notrecode/threads', reason: 'fixture' }]),
       'another file does not gain the same import',
     )
   })
@@ -179,7 +181,7 @@ describe('composition boundary', () => {
         assert.isAbove(files.length, 100, 'the scan reads every CLI source')
         // `notre mcp serve` is the plugin's own surface, and a generated table names plugin commands by design.
         const judged = files.filter(file => file.path !== 'apps/cli/src/commands/mcp.ts' && !file.path.endsWith('.gen.ts'))
-        const presentation = new Set(['kebab', 'cli-naming', 'render', 'schema-fields'].map(helper => `@maocode/mcp/${helper}`))
+        const presentation = new Set(['kebab', 'cli-naming', 'render', 'schema-fields'].map(helper => `@notrecode/mcp/${helper}`))
         assert.deepStrictEqual(
           judged.flatMap(file =>
             CompositionImports.of(file)
@@ -187,7 +189,7 @@ describe('composition boundary', () => {
               .map(entry => `${entry.from}:${entry.line} ${entry.specifier}`),
           ),
           [],
-          'import it from @maocode/runtime-contracts/<helper>: kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
+          'import it from @notrecode/runtime-contracts/<helper>: kebab, cli-naming, render and schema-fields are CLI presentation, not a plugin’s runtime code',
         )
       }).pipe(Effect.provide(NodeServices.layer)),
     30_000,

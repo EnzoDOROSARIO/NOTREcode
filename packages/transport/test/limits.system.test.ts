@@ -1,6 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { InvalidInput, Kernel, makeKernel, OperationDenied } from '@maocode/kernel'
+import { InvalidInput, Kernel, makeKernel, OperationDenied } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, Layer, Ref } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'

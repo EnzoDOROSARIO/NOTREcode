@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { PeerError } from './peer-contracts.ts'
 import { ResourceId } from './resources.ts'

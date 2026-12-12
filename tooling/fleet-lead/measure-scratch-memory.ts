@@ -2,10 +2,10 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { connect } from '@maocode/transport/client'
+import { connect } from '@notrecode/transport/client'
 import { Clock, Console, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Host, testOwnerEnv } from '@maocode/host'
+import { Host, testOwnerEnv } from '@notrecode/host'
 
 /**
  * Memory this harness attributes to one scratch `notre serve` and the processes it started, read from `/proc` before and

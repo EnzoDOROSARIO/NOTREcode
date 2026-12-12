@@ -1,6 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Sessions screen: the archive of other harnesses' sessions. `/sessions` lists every source with whether it is on and

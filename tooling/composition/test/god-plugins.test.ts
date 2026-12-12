@@ -83,10 +83,10 @@ const fixture = (input: {
     const root = yield* fs.makeTempDirectoryScoped()
     for (const [name, count] of Object.entries(input.plugins)) {
       yield* fs.makeDirectory(path.join(root, 'plugins', name, 'src'), { recursive: true })
-      yield* fs.writeFileString(path.join(root, 'plugins', name, 'package.json'), JSON.stringify({ name: `@maocode/${name}` }))
+      yield* fs.writeFileString(path.join(root, 'plugins', name, 'package.json'), JSON.stringify({ name: `@notrecode/${name}` }))
       yield* fs.writeFileString(
         path.join(root, 'plugins', name, 'src', 'operations.ts'),
-        `import { defineOperation } from '@maocode/kernel'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
+        `import { defineOperation } from '@notrecode/kernel'\n${operations(count)}${filler(input.lines?.[name] ?? 0)}`,
       )
     }
     yield* writeAllow(root, input.allow)

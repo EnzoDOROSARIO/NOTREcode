@@ -1,5 +1,5 @@
-import type { Participant } from '@maocode/kernel'
-import type { Authenticated } from '@maocode/transport'
+import type { Participant } from '@notrecode/kernel'
+import type { Authenticated } from '@notrecode/transport'
 import { Effect, Option, Schema } from 'effect'
 import { HttpServerResponse, type HttpServerRequest } from 'effect/http'
 import { invalidConfig, type NotrecodeConfig } from './config.ts'

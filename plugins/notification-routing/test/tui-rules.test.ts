@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ScreenRow } from '@maocode/cli-plugin/tui'
+import type { ScreenRow } from '@notrecode/cli-plugin/tui'
 import type { PreferencesView } from '../src/contracts.ts'
 import rulesScreen, { quietOn } from '../src/tui/rules.ts'
 

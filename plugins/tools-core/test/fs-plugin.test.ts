@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { assertBrowserSafe, repositoryRootOf } from '@maocode/kernel-test/browser-safe'
+import { assertBrowserSafe, repositoryRootOf } from '@notrecode/kernel-test/browser-safe'
 import { fsRead } from '../src/contracts.ts'
 import { toolsCoreFsPlugin } from '../src/fs-plugin.ts'
 import { agentIn } from './harness.ts'
@@ -11,7 +11,7 @@ import { agentIn } from './harness.ts'
  * `toolsCoreFsPlugin` is the file-only half of tools-core: the instant help page boots it in a browser tab over a
  * `FileSystemDirectoryHandle`, where there is no process to spawn. Two claims need proof: the kernel it builds serves
  * the file tools and only those (`shell.*` is not registered at all, not registered-and-failing), and the module graph
- * behind `@maocode/tools-core/fs` reaches nothing Node-only — Vite only warns "externalized for browser compatibility"
+ * behind `@notrecode/tools-core/fs` reaches nothing Node-only — Vite only warns "externalized for browser compatibility"
  * and the page breaks at run time. The walk reuses the guard `packages/transport/test/browser-safe-server.test.ts` puts
  * on the transport's `/server` entry.
  */
@@ -111,11 +111,11 @@ const browserSafe = new Set([
   'effect/crypto',
   // `fs.readImage` answers base64 with `Base64.encode`: plain JavaScript over a `Uint8Array`, no platform API.
   'effect/encoding',
-  '@maocode/kernel',
+  '@notrecode/kernel',
 ])
 
 /** Node-only packages a plausible edit would pull in: the platform layer, the socket library, the server-side ones. */
-const nodeOnly = new Set(['@effect/platform-node', 'ws', '@maocode/host', '@maocode/inbox', '@maocode/runtime', '@maocode/plugin-host'])
+const nodeOnly = new Set(['@effect/platform-node', 'ws', '@notrecode/host', '@notrecode/inbox', '@notrecode/runtime', '@notrecode/plugin-host'])
 
 const PackageManifest = Schema.Struct({
   name: Schema.optionalKey(Schema.String),

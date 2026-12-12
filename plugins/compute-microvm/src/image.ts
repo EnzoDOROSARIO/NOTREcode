@@ -1,4 +1,4 @@
-import { Shell } from '@maocode/compute/shell'
+import { Shell } from '@notrecode/compute/shell'
 import type { ImageFile, ImageRecipe } from './contracts.ts'
 
 const q = Shell.quote

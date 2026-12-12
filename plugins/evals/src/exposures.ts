@@ -1,5 +1,5 @@
-import { whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { evalsEstimate, evalsHistory, evalsNew, evalsResults, evalsRun, evalsTasks } from './contracts.ts'
 
 const summaryLines = {

@@ -1,4 +1,4 @@
-import { type Migration, migrate } from '@maocode/storage'
+import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -28,7 +28,7 @@ const sharingTables = [
   'CREATE TABLE IF NOT EXISTS shared_runs (run_id TEXT PRIMARY KEY, resource TEXT NOT NULL, capability_id TEXT NOT NULL)',
 ]
 
-/** This plugin's own tables. Threads and messages belong to `@maocode/threads`; federation never owns thread rows. */
+/** This plugin's own tables. Threads and messages belong to `@notrecode/threads`; federation never owns thread rows. */
 export const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-federation',

@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { cursorOf, emptyLines, followTimeline, rowLines } from '@maocode/activity/cli/activity'
-import type { ActivityEntry } from '@maocode/activity/contracts'
-import { activityExposureEntries } from '@maocode/activity/exposures'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
+import { cursorOf, emptyLines, followTimeline, rowLines } from '@notrecode/activity/cli/activity'
+import type { ActivityEntry } from '@notrecode/activity/contracts'
+import { activityExposureEntries } from '@notrecode/activity/exposures'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { RenderSpec, renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { runCliIn, scratch, startCli } from './harness.ts'
@@ -136,7 +136,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer)), timeout)
 
 /**
- * `activity.list`'s text is one declaration in `@maocode/activity/exposures`, which the CLI, the TUI and the palette all
+ * `activity.list`'s text is one declaration in `@notrecode/activity/exposures`, which the CLI, the TUI and the palette all
  * read: an empty window says what it is and names the one command that widens it, rather than stopping the reader.
  */
 describe('notre activity: the empty window', () => {
@@ -167,7 +167,7 @@ describe('notre activity: the empty window', () => {
 })
 
 /** A plugin file that loads without touching a capability: enough for the plugin host to record one generation. */
-const plugin = `import { definePlugin } from '@maocode/kernel'
+const plugin = `import { definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'timekeeper', version: '1.0.0', setup: Effect.succeed([]) })

@@ -23,7 +23,7 @@ describe.concurrent('import closure', () => {
         "export * from './d.ts'",
         "const lazy = () => import('./e.ts')",
         "import { effect } from 'effect'",
-        "import { kernel } from '@maocode/kernel'",
+        "import { kernel } from '@notrecode/kernel'",
         "import { same } from './a.ts'",
       ].join('\n')
       assert.deepStrictEqual(relativeSpecifiers(source), ['./a.ts', './b.ts', '../c.ts', './d.ts', './e.ts'])

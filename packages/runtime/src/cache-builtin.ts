@@ -1,4 +1,4 @@
-import { CacheOptions as CacheConfig } from '@maocode/cache/settings'
+import { CacheOptions as CacheConfig } from '@notrecode/cache/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -18,5 +18,5 @@ export const cacheBuiltin = (): BuiltinPlugin =>
     config: CacheConfig,
     manifest: { tags: ['storage', 'remote'], area: 'data', name: 'Result cache', requires: { plugins: [] }, capabilities: { operations: ['cache.*'] } },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
-    load: async config => [(await loadPlugin('@maocode/cache')).cachePlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/cache')).cachePlugin(config)],
   })

@@ -1,7 +1,7 @@
-import { tuiPairOp } from '@maocode/tui-mcp/contracts'
-import type { TuiActionTool, TuiAnswer, TuiDispatch } from '@maocode/tui-mcp/contracts'
-import type { Connection } from '@maocode/sdk/client'
-import type { UiCaller, UiController } from '@maocode/ui-control'
+import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
+import type { TuiActionTool, TuiAnswer, TuiDispatch } from '@notrecode/tui-mcp/contracts'
+import type { Connection } from '@notrecode/sdk/client'
+import type { UiCaller, UiController } from '@notrecode/ui-control'
 import { Effect, type Schema } from 'effect'
 
 /**

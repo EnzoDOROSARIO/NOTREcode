@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/artifacts-test",
+  "name": "@notrecode/artifacts-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,12 +7,12 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/conformance": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/observability": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/conformance": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

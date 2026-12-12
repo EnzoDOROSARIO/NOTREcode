@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { dropAudit, dropChannelDeliver, DropFailure, dropList, dropSend } from '../src/contracts.ts'
 import { claude, dropKernel, dropServices, root, rowsIn } from './harness.ts'

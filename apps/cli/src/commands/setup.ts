@@ -1,5 +1,5 @@
-import { type OnboardingStepStatus, onboardingSkip } from '@maocode/plugin-manager/contracts'
-import { runSteps, type StepCalls, SetupWalk } from '@maocode/plugin-manager/cli/setup-walk'
+import { type OnboardingStepStatus, onboardingSkip } from '@notrecode/plugin-manager/contracts'
+import { runSteps, type StepCalls, SetupWalk } from '@notrecode/plugin-manager/cli/setup-walk'
 import { Effect, Stdio } from 'effect'
 import { callerOf } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
@@ -10,7 +10,7 @@ import { CliSettings } from '../settings.ts'
 /**
  * `notre setup`: the CLI's routing of the guided onboarding — what to boot, which `--skip`/`--unskip` writes to make, and
  * which of a terminal, a pipe or `--yes` answers. The walk itself, its prompts, its prose and its last line are the
- * plugin manager's (`@maocode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` walk one engine.
+ * plugin manager's (`@notrecode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` walk one engine.
  */
 
 const keyOf = (step: { readonly plugin: string; readonly id: string }) => `${step.plugin}/${step.id}`

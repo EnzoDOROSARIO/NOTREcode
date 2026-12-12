@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { RunSummary } from '@maocode/runs/contracts'
+import type { RunSummary } from '@notrecode/runs/contracts'
 import { Effect, Fiber, Layer, type Scope, Stdio, Stream } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'

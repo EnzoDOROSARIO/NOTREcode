@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
+import { contribute, type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
 import { DecisionAdvice } from '../../../packages/runtime-contracts/src/decision-advice.ts'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
@@ -160,7 +160,7 @@ const adviceCallers = [
 ]
 
 /** What the contract leaf is imported for, as a caller writes it. */
-const adviceLeafImport = "from '@maocode/runtime-contracts/decision-advice'"
+const adviceLeafImport = "from '@notrecode/runtime-contracts/decision-advice'"
 
 /** A caller's own copy of the seam: the operation id, or the two verdicts it may answer. */
 const handwrittenAdvice = /Schema\.Literals\(\s*\['pass',\s*'fail'\]\s*\)|['"]decide\.ask['"]/gu
@@ -181,7 +181,7 @@ describe('decision advice', () => {
         assert.deepStrictEqual(
           sources.filter(source => !source.text.includes(adviceLeafImport)).map(source => source.file),
           [],
-          'each caller imports @maocode/runtime-contracts/decision-advice',
+          'each caller imports @notrecode/runtime-contracts/decision-advice',
         )
         assert.deepStrictEqual(
           sources.filter(source => !source.text.includes('DecisionAdvice.')).map(source => source.file),

@@ -1,7 +1,7 @@
-import { type KernelShape, type WireError } from '@maocode/kernel'
-import { renderedFromFormatter, type Rendered, type RenderedLine, renderOutput, TableLayout } from '@maocode/runtime-contracts/render'
-import { RenderFormatterOutput } from '@maocode/runtime-contracts/render-formatter-output'
-import type { QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
+import { type KernelShape, type WireError } from '@notrecode/kernel'
+import { renderedFromFormatter, type Rendered, type RenderedLine, renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
+import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
+import type { QueryRouteReason } from '@notrecode/runtime-contracts/cli-settings'
 import { Clock, Config, Effect, Option, Schema, Stdio } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { capabilities } from '../capabilities.ts'
@@ -17,7 +17,7 @@ import { readInput } from '../stdin.ts'
 import { version } from '../version.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
 import type { GeneratedCommand } from './plan.ts'
-import type { FieldSpec } from '@maocode/runtime-contracts/schema-fields'
+import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
 
 const InputObject = Schema.Record(Schema.String, Schema.Unknown)
 type InputObject = typeof InputObject.Type

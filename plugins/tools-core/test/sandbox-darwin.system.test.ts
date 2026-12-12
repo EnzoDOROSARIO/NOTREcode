@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { denyNetworkProfile } from '@maocode/host'
+import { denyNetworkProfile } from '@notrecode/host'
 import { Effect, FileSystem, Path } from 'effect'
 import { type ShellRunResult, shellRun } from '../src/contracts.ts'
 import { sandboxExecCommand, seatbeltProfile } from '../src/sandbox-darwin.ts'

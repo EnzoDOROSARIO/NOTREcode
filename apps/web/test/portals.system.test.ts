@@ -2,8 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { invokeOperation } from '@maocode/kernel-test/child'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { invokeOperation } from '@notrecode/kernel-test/child'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { fill, openSession, openThreads, platform, pressKey, seeAttached, seeText, type Viewport } from './dev-session.ts'
 
 /**

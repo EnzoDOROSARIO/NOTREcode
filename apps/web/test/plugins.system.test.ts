@@ -48,8 +48,8 @@ const writeGreeter = (directory: string) =>
     yield* fs.writeFileString(
       path.join(directory, 'src', 'greeter.ts'),
       `import { Effect, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@maocode/kernel')}'
-import { PluginControl } from '${import.meta.resolve('@maocode/runtime')}'
+import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
+import { PluginControl } from '${import.meta.resolve('@notrecode/runtime')}'
 export const configSchema = Schema.Struct({
   greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   loud: Schema.optionalKey(Schema.Boolean),

@@ -1,10 +1,10 @@
-# @maocode/assist
+# @notrecode/assist
 
 The host's side of a help session: a person on this machine lets someone else (and that person's agent) act on it, for a
 while, inside a scope, with every call on the host's terminal and a stop key that revokes them.
 
-The other pieces live elsewhere on purpose: pairing a device is `@maocode/relay` (`devices.*`, `relay.serve`, and the
-`link`/`code` pairing methods of `@maocode/pairing`), the helper's own command is `notre join` in the CLI, and the
+The other pieces live elsewhere on purpose: pairing a device is `@notrecode/relay` (`devices.*`, `relay.serve`, and the
+`link`/`code` pairing methods of `@notrecode/pairing`), the helper's own command is `notre join` in the CLI, and the
 no-install one-liner is lane A3 of the help-link plan. This plugin is the **host's guard**: what a scope exposes, what the
 host is asked, and what the host's log keeps.
 

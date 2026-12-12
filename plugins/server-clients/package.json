@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/server-clients",
+  "name": "@notrecode/server-clients",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,13 +11,13 @@
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
-    "@maocode/activity": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   }
 }

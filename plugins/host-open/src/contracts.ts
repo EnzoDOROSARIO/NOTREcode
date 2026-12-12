@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { FsFailure, PathOutsideWorkspace } from '@maocode/tools-core/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { FsFailure, PathOutsideWorkspace } from '@notrecode/tools-core/contracts'
 import { Schema } from 'effect'
 import { EditorId } from './editors.ts'
 

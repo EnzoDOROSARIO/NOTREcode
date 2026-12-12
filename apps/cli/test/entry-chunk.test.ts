@@ -7,7 +7,7 @@ import { parseAst } from 'rolldown/parseAst'
 /**
  * What a `notre` invocation pays before it can run: the entry chunk it parses and evaluates, then whatever that chunk
  * imports statically. `src/main.ts` defers the whole CLI (`import('./start.ts')`), so the entry must hold nothing but its
- * own few lines, `version.ts` and `@maocode/host/process-name` — both import-free, so the bundler inlines them.
+ * own few lines, `version.ts` and `@notrecode/host/process-name` — both import-free, so the bundler inlines them.
  *
  * A source-level `import()` is not the guarantee: the bundler decides what is a chunk. A command or a plugin reached by a
  * *static* import instead of a dynamic one lands in the entry chunk itself (the whole graph, 1.4 MiB: measured by adding
@@ -83,7 +83,7 @@ describe('the shipped bundle’s entry chunk', () => {
           assert.deepStrictEqual(
             eager.map(chunk => `${chunk.specifier} (${chunk.bytes} B)`),
             [],
-            'the entry chunk statically imports an emitted chunk, so a `notre --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@maocode/host/process-name`, both inlined)',
+            'the entry chunk statically imports an emitted chunk, so a `notre --version` parses it: find the static import that reaches it in `src/main.ts` (today only `version.ts` and `@notrecode/host/process-name`, both inlined)',
           )
           assert.isAtMost(
             entryBytes,

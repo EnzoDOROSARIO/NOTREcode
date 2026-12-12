@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { prefetchScreens } from '@maocode/web-plugin/reach-edge'
+import { prefetchScreens } from '@notrecode/web-plugin/reach-edge'
 import { Effect, Schema } from 'effect'
 import { notreCli, openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 

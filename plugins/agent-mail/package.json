@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/agent-mail",
+  "name": "@notrecode/agent-mail",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,16 +11,16 @@
     "./tui/mail": "./src/tui/mail.ts"
   },
   "dependencies": {
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/federation": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

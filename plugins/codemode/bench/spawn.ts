@@ -5,7 +5,7 @@
 // Run: node plugins/codemode/bench/spawn.ts [launches] — defaults to 20 launches per row.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
+import { Host, layerNode } from '@notrecode/host'
 import { Clock, Effect, Layer, Path, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CallReply } from '../src/sandbox.ts'

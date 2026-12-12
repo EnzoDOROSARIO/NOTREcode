@@ -129,7 +129,7 @@ export const dependencyRow = (entry: DependencyClass): ReadonlyArray<string> => 
 ]
 
 /**
- * The `@maocode` packages `apps/cli/package.json` must declare: the distribution's `core` — what the client names itself —
+ * The `@notrecode` packages `apps/cli/package.json` must declare: the distribution's `core` — what the client names itself —
  * plus every package a generated table of the release names. The tables are the client's whole plugin surface (one loader
  * per command, one per contract module, the entry list), so this set is the install a release needs and nothing more.
  */
@@ -137,8 +137,8 @@ const expectedCliDependencies = (options: { readonly core: ReadonlyArray<string>
   [...new Set([...options.core, ...options.tables.flatMap(table => CompositionImports.of(table).map(entry => entry.packageName))])].sort()
 
 /**
- * The plugin dependencies a manifest declares: the `@maocode` `dependencies` that are a plugin package of the workspace,
- * a `core` name, or a package a generated table names. A client's own libraries (`@maocode/runtime`, `@maocode/kernel`)
+ * The plugin dependencies a manifest declares: the `@notrecode` `dependencies` that are a plugin package of the workspace,
+ * a `core` name, or a package a generated table names. A client's own libraries (`@notrecode/runtime`, `@notrecode/kernel`)
  * are its API, not a plugin set: the distribution decides the second only.
  */
 const pluginDependencies = (options: {

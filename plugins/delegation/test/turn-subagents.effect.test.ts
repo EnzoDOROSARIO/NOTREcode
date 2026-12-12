@@ -2,8 +2,8 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect } from 'effect'
 import type { TurnChild } from '../src/contracts.ts'
 import { turnSubagentsItem, turnSubagentsLiveItem } from '../src/ui-metadata.ts'
@@ -95,7 +95,7 @@ describe('the subagents under a turn', () => {
         slot: 'timeline.turn.footer',
         id: 'delegation.turn',
         title: 'Subagents of this turn',
-        source: { _tag: 'Island', module: '@maocode/delegation/ui/turn-subagents' },
+        source: { _tag: 'Island', module: '@notrecode/delegation/ui/turn-subagents' },
       })
       assert.deepStrictEqual(
         [turnSubagentsLiveItem.slot, turnSubagentsLiveItem.id, turnSubagentsLiveItem.source],

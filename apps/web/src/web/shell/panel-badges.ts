@@ -1,5 +1,5 @@
-import type { BadgeCount } from '@maocode/docklayout/ui/view'
-import type { PanelBadge } from '@maocode/runtime-contracts/ui'
+import type { BadgeCount } from '@notrecode/docklayout/ui/view'
+import type { PanelBadge } from '@notrecode/runtime-contracts/ui'
 import { Effect, Stream } from 'effect'
 
 /**

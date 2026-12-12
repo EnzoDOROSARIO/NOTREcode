@@ -12,7 +12,7 @@ describe('Glyph Reef', () => {
     expect(ids.indexOf('glyph-reef')).toBe(ids.indexOf('night-reef') + 1)
     const glyphReef = themeCatalog.find(theme => theme.id === 'glyph-reef')
     expect(glyphReef?.dark?.colors).toEqual(themeCatalog.find(theme => theme.id === 'night-reef')?.dark?.colors)
-    expect(glyphReef?.dark?.decoration).toEqual({ module: '@maocode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60, continuous: true } })
+    expect(glyphReef?.dark?.decoration).toEqual({ module: '@notrecode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60, continuous: true } })
     expect(glyphReef?.light).toBeUndefined()
   })
 

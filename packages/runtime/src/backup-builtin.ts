@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -19,7 +19,7 @@ export const backupBuiltin = (): BuiltinPlugin =>
     config: Schema.Struct({}),
     manifest: { tags: ['storage'], area: 'data', capabilities: { operations: ['installation.backup', 'installation.restore*'], permissions: ['fs'] } },
     load: async () => {
-      const backup = await loadPlugin('@maocode/backup')
+      const backup = await loadPlugin('@notrecode/backup')
       return [
         definePlugin({
           id: 'backup',

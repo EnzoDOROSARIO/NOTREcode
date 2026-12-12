@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Fiber, FileSystem, Path, Queue, Schema, Stream } from 'effect'
 import { build, type RolldownOutput } from 'rolldown'
-import healthScreen from '@maocode/observability/tui/health'
+import healthScreen from '@notrecode/observability/tui/health'
 import healthScenes from '../../../plugins/observability/ui/scenes.ts'
 import { bundleExternals } from '../../../tooling/build-externals.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
@@ -17,7 +17,7 @@ import { frameMatching } from './screen-frames.ts'
  * The terminal scene browser (`plans/sandbox.md` §4.6, §5C): the picker lists every registered screen with its plugin's
  * scenes, the arrows move the selection, and `enter` opens the real screen on the scene's fixtures through the fake kernel
  * — the same scene the `/health` snapshots and the web showcase use. The last block proves the viewer is a repository
- * script and nothing more: neither the TUI bundle `notre` ships, nor `@maocode/tui` (the CLI's only door into the TUI), nor
+ * script and nothing more: neither the TUI bundle `notre` ships, nor `@notrecode/tui` (the CLI's only door into the TUI), nor
  * the CLI bundle itself reaches a sandbox module.
  */
 
@@ -264,8 +264,8 @@ describe('the scene viewer is a repository script, never a shipped one', () => {
         )
         const shipped: ReadonlyArray<readonly [string, RolldownOutput]> = [
           ['the TUI bundle notre ships', tui],
-          ['the @maocode/tui package entry the CLI imports', packageEntry],
-          ['the @maocode/tui/first-paint subpath the CLI imports', firstPaint],
+          ['the @notrecode/tui package entry the CLI imports', packageEntry],
+          ['the @notrecode/tui/first-paint subpath the CLI imports', firstPaint],
           ['the CLI bundle', cli],
         ]
         for (const [name, output] of shipped)

@@ -15,8 +15,8 @@ export const providerIconKit: KitEntry = {
   id: 'provider-icon',
   title: 'Provider icon',
   group: 'Display',
-  source: "import { providerIcon } from '@maocode/web-plugin/provider-icon'",
-  covers: ['@maocode/web-plugin/provider-icon'],
+  source: "import { providerIcon } from '@notrecode/web-plugin/provider-icon'",
+  covers: ['@notrecode/web-plugin/provider-icon'],
   description: "The mark before a model's name: its maker's brand in the brand colour, else the model's first letter in a quiet square.",
   keywords: ['model', 'brand', 'logo', 'avatar'],
   props: [

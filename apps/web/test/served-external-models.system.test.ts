@@ -1,15 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { accountsAdd, aiAccountsPlugin } from '@maocode/ai-accounts'
-import { type AgentInfo, agentLoopPlugin, agentRun, agentsList } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { accountsAdd, aiAccountsPlugin } from '@notrecode/ai-accounts'
+import { type AgentInfo, agentLoopPlugin, agentRun, agentsList } from '@notrecode/agent-loop'
+import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { runsGet } from '@notrecode/runs'
+import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { codexRuntime } from '../../../plugins/agent-runtimes/src/index.ts'
-import { ModelId } from '@maocode/models/contracts'
+import { ModelId } from '@notrecode/models/contracts'
 import { Picker } from '../src/web/views/picker.ts'
 
 /**
@@ -17,8 +17,8 @@ import { Picker } from '../src/web/views/picker.ts'
  * `agents.list { includeModels: true }`, and the Codex row that list answers with must carry the ids the CLI's own catalog
  * lists — not the runtime's default — so every row the picker draws is a pair the CLI can run.
  *
- * Two plugins answer together here, exactly as an installation loads them: `@maocode/agent-runtimes` (the Codex runtime and
- * the row `agents.list` publishes) and `@maocode/ai-accounts` (the account that owns a profile, and the catalog read behind
+ * Two plugins answer together here, exactly as an installation loads them: `@notrecode/agent-runtimes` (the Codex runtime and
+ * the row `agents.list` publishes) and `@notrecode/ai-accounts` (the account that owns a profile, and the catalog read behind
  * `agent.external.models`). The Codex app-server is a stand-in — it answers `model/list` per profile and records every
  * start — so a correct answer also proves which profile was read, and that a plain list starts nothing.
  *

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
-import { Exposure, toolsExposed } from '@maocode/mcp/contracts'
-import { renderOutput } from '@maocode/runtime-contracts/render'
+import { contribute, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Schema, Stream } from 'effect'
 import {
   type PairingMethod,

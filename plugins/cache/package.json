@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/cache",
+  "name": "@notrecode/cache",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,10 +10,10 @@
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
   }
 }

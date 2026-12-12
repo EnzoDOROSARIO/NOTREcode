@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { shellRun } from '@maocode/tools-core/contracts'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -43,11 +43,11 @@ const trailerKernel = () =>
     // Git needs a committer and a local submodule needs the file protocol: both are set per child, never globally.
     const environment = {
       JJ_USER: 'Plugin Jj',
-      JJ_EMAIL: 'plugin@maocode.test',
+      JJ_EMAIL: 'plugin@notrecode.test',
       GIT_AUTHOR_NAME: 'Plugin Git',
-      GIT_AUTHOR_EMAIL: 'git@maocode.test',
+      GIT_AUTHOR_EMAIL: 'git@notrecode.test',
       GIT_COMMITTER_NAME: 'Plugin Git',
-      GIT_COMMITTER_EMAIL: 'git@maocode.test',
+      GIT_COMMITTER_EMAIL: 'git@notrecode.test',
       GIT_ALLOW_PROTOCOL: 'file',
     }
     return yield* makeKernel([standIns, workspaceJjPlugin({ command: 'jj', git: { command: 'git' }, environment }), toolsCorePlugin()])
@@ -103,7 +103,7 @@ describe('a trailer file written before an installation key changed', () => {
       Effect.gen(function* () {
         did = 'did:key:z6MkFirstKey'
         const repo = yield* initRepo
-        const config = yield* userJjConfig('[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n')
+        const config = yield* userJjConfig('[user]\nname = "Trailer User"\nemail = "trailer@notrecode.test"\n')
         const kernel = yield* trailerKernel()
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
         yield* withProcessEnv({ JJ_CONFIG: config, NOTRECODE_NO_TRAILERS: undefined })(

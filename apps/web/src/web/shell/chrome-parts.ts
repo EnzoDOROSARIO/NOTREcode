@@ -1,5 +1,5 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
-import { viewer } from '@maocode/web-plugin/viewer'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import { type Context, Effect, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -137,7 +137,7 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
     Effect.gen(function* () {
       const client = yield* KernelClient
       return () =>
-        Effect.promise(() => import('@maocode/plugin-manager/contracts')).pipe(
+        Effect.promise(() => import('@notrecode/plugin-manager/contracts')).pipe(
           Effect.flatMap(({ onboardingStatus }) => client.invoke(onboardingStatus, {})),
           Effect.tap(report => openSetupOnFirstVisit(client, report.complete)),
           Effect.match({

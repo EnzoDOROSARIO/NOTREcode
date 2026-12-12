@@ -12,12 +12,12 @@ import {
   vibeAgentId,
   vibeProtocolId,
   type ExternalRuntimeOptions,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { externalAgentPlugin } from './plugin.ts'
 
 // The contract this adapter implements, re-exported so a consumer or a test reads a runtime's types beside its
-// constructors; @maocode/agent-runtime-contracts stays the source and is what a provider imports alone.
-export * from '@maocode/agent-runtime-contracts'
+// constructors; @notrecode/agent-runtime-contracts stays the source and is what a provider imports alone.
+export * from '@notrecode/agent-runtime-contracts'
 export {
   builtinProtocols,
   claudeCodeProtocol,

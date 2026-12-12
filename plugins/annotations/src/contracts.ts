@@ -1,11 +1,11 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**
  * Annotations on a thread, ported from DSH's chat annotations (`@dshfiles/chat`, MIT: `AnnotateSelection.tsx`,
  * `annotate-selection.ts`, `annotation-anchors.ts`): a person selects a passage of the thread, writes what they think of
  * it, and the pair waits as a draft attachment of their next message. Sending that message carries every draft as a
- * quote part (`@maocode/threads` `quotePartKind`), which the timeline draws and the model reads; the drafts are cleared.
+ * quote part (`@notrecode/threads` `quotePartKind`), which the timeline draws and the model reads; the drafts are cleared.
  *
  * Drafts belong to one person on one thread: two people annotating the same thread never see each other's drafts, and
  * an agent posting to the thread never carries a person's.

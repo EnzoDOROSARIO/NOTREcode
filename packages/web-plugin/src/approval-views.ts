@@ -1,4 +1,4 @@
-import type { ApprovalView } from '@maocode/runtime-contracts/ui'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The views of the tools a run may wait on (`ApprovalView`): the answers they offer instead of Approve and Reject, and

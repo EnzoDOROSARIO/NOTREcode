@@ -2,7 +2,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout'
+import { LayoutMessage } from '@notrecode/docklayout'
 import { Effect, Layer, Queue, Schema } from 'effect'
 import { IslandEvents, IslandParams, mountIsland } from '../src/web/effect-ui/island.ts'
 import type { IslandEntry } from '../src/web/effect-ui/islands.ts'

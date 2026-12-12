@@ -1,5 +1,5 @@
-import type { AcpServeOptions } from '@maocode/acp'
-import { cliKernel, defineCliCommand } from '@maocode/cli-plugin'
+import type { AcpServeOptions } from '@notrecode/acp'
+import { cliKernel, defineCliCommand } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -47,11 +47,11 @@ export const serve = defineCliCommand({
       Effect.flatMap(
         // The ACP server is its own package: an installation that is missing it fails here, in this command's words.
         Effect.tryPromise({
-          try: () => import('@maocode/acp'),
+          try: () => import('@notrecode/acp'),
           catch: cause =>
             new AcpUnavailable({
               message: `the ACP server could not be loaded: ${cause instanceof Error ? cause.message : String(cause)}`,
-              hint: 'Reinstall notrecode so `@maocode/acp` is there (`pnpm install` in a checkout, or re-download the release), then run `notre acp` again.',
+              hint: 'Reinstall notrecode so `@notrecode/acp` is there (`pnpm install` in a checkout, or re-download the release), then run `notre acp` again.',
             }),
         }),
         acp => acp.serveStdio(serveOptions(services, flags)),

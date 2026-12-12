@@ -1,4 +1,4 @@
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
@@ -132,7 +132,7 @@ export const SelfImproveOptions = Schema.Struct({
         description: 'At most one fire per this many minutes, whatever the trigger asks for. Default 60.',
       }),
       /**
-       * The `@maocode/budgets` definition that is the loop's ceiling: a fire is skipped while it has nothing left. Omitted
+       * The `@notrecode/budgets` definition that is the loop's ceiling: a fire is skipped while it has nothing left. Omitted
        * or unreadable means the loop does not spend either.
        */
       budgetId: Schema.optionalKey(Schema.NonEmptyString).annotate({

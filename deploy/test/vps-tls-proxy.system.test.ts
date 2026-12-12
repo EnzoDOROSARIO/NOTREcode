@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { Runtime } from '@maocode/runtime'
-import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { Runtime } from '@notrecode/runtime'
+import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Ref, Schema, Scope, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -103,7 +103,7 @@ const noCaddy = 'no Caddy on this machine: install `caddy`, or Nix (`nix build n
  * instead of failing the process, so a proxy that drops one route still reports the others.
  */
 const clientScript = (target: Target & { readonly token: string; readonly invalidToken: string }) => `
-import { connect } from '@maocode/transport/client'
+import { connect } from '@notrecode/transport/client'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Effect } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'

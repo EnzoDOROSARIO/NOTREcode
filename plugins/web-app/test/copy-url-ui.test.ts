@@ -9,7 +9,7 @@ const url = 'http://192.168.1.44:7340'
 
 describe('Copy the NOTREcode URL', () => {
   it('the rail foot link (DSH’s Copy URL for agents) is the plugin’s island, right before the QR; the palette keeps its Copy command', () => {
-    assert.deepStrictEqual(copyUrlLauncher.source, { _tag: 'Island', module: '@maocode/web-app/ui/copy-url' })
+    assert.deepStrictEqual(copyUrlLauncher.source, { _tag: 'Island', module: '@notrecode/web-app/ui/copy-url' })
     assert.strictEqual(copyUrlLauncher.slot, 'shell.rail-foot')
     assert.strictEqual(copyUrlLauncher.icon, 'link')
     assert.isTrue(copyUrlLauncher.rank < 550, 'the link sits before the QR (web-auth’s Pair a phone, rank 550), as in DSH')

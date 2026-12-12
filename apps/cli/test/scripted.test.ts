@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelRequest, ScriptedStep } from '@maocode/models'
+import type { ModelRequest, ScriptedStep } from '@notrecode/models'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { loadScriptedTurns } from '../src/scripted.ts'
 

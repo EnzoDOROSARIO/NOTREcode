@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { notrecodePreset } from '@maocode/design/preset'
+import { notrecodePreset } from '@notrecode/design/preset'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'

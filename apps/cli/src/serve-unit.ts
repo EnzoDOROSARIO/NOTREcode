@@ -1,4 +1,4 @@
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Config, Effect, Option } from 'effect'
 
 /**

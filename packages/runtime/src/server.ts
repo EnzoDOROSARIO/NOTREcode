@@ -1,4 +1,4 @@
-import { Kernel, type KernelShape, type Participant } from '@maocode/kernel'
+import { Kernel, type KernelShape, type Participant } from '@notrecode/kernel'
 import {
   Authenticate,
   type Authenticated,
@@ -7,7 +7,7 @@ import {
   makeTransportApp,
   type RunningServer,
   Unauthenticated,
-} from '@maocode/transport'
+} from '@notrecode/transport'
 import { Duration, Effect, Exit, Layer, Option, Path, Redacted, Ref, Schedule, Schema, Scope, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { artifactsRoute } from './artifacts-mount.ts'
@@ -329,7 +329,7 @@ export const startServer = Effect.fn('runtime server start')(function* (options:
     Effect.gen(function* () {
       const existing = mcpApps.get(path)
       if (existing !== undefined) return { prefix: path, app: existing } satisfies MountedRoute
-      const mcp = yield* loadPluginEffect('@maocode/mcp', () => loadPlugin('@maocode/mcp'))
+      const mcp = yield* loadPluginEffect('@notrecode/mcp', () => loadPlugin('@notrecode/mcp'))
       const built = yield* mcp.makeHttpApp({ kernel: options.kernel, onBehalfOf: participant, path }).pipe(Effect.provide(authenticate))
       mcpApps.set(path, built)
       return { prefix: path, app: built } satisfies MountedRoute

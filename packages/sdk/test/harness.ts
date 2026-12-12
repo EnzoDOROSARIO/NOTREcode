@@ -1,4 +1,4 @@
-import type { ScriptedStep } from '@maocode/models'
+import type { ScriptedStep } from '@notrecode/models'
 import { Effect, FileSystem, Path, type Schema } from 'effect'
 import type { NotrecodeClient } from '../src/index.ts'
 

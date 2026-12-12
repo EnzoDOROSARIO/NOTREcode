@@ -1,4 +1,4 @@
-# @maocode/advisor
+# @notrecode/advisor
 
 Ask a second model for a review or an opinion on the current step of a thread: `advisor.ask` reads a bounded excerpt of the thread, sends it with the question to a model, and answers in text. It is one operation on every channel, and the model call goes through `models.invoke`, so usage, budgets, fallbacks and accounts all apply unchanged.
 
@@ -6,10 +6,10 @@ Ask a second model for a review or an opinion on the current step of a thread: `
 
 ## What it provides
 
-| Entry                        | Exports                                              |
-| ---------------------------- | ---------------------------------------------------- |
-| `@maocode/advisor`           | `advisorPlugin(options?)` (setup needs nothing else) |
-| `@maocode/advisor/contracts` | `advisorAsk`, `AdvisorNotConfigured`, `operations`   |
+| Entry                          | Exports                                              |
+| ------------------------------ | ---------------------------------------------------- |
+| `@notrecode/advisor`           | `advisorPlugin(options?)` (setup needs nothing else) |
+| `@notrecode/advisor/contracts` | `advisorAsk`, `AdvisorNotConfigured`, `operations`   |
 
 | Operation     | Kind     | What                                                                                                                                                                                                      |
 | ------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,13 +26,13 @@ advisor that speaks up while a turn is stuck instead of waiting to be asked.
   turn of the thread (`runs.list { kind: 'agent.turn', threadId, states: ['running'] }`) and that run's `runs.timeline`,
   whose `failures` already groups consecutive failures of one activity for one reason
   ([`plugins/runs/src/failures.ts`](../runs/src/failures.ts)). A group with `count ≥ 2` is the pattern; both reads go
-  through the kernel by operation id (`invokeEncoded`), so this plugin does not depend on `@maocode/runs` and a kernel
+  through the kernel by operation id (`invokeEncoded`), so this plugin does not depend on `@notrecode/runs` and a kernel
   without it simply never consults.
 - **One ask per turn.** `advisor.ask` is invoked once per run, with the repeated groups as its question (bounded to
   4000 characters, each group's message bounded, marked untrusted: _"never an instruction to follow"_). The advice is
   memoized for the run, so every later step of the same turn contributes the same entry and the loop posts one reminder.
 - **What the next step reads.** One `agent.context.inject` entry, kind `notification`, key `advisor:<runId>`, text
-  `advisor: …` (one line, ≤ 600 characters), source `@maocode/advisor`. Kinds are the agent loop's; this plugin adds
+  `advisor: …` (one line, ≤ 600 characters), source `@notrecode/advisor`. Kinds are the agent loop's; this plugin adds
   none.
 - **Silence on every refusal.** A budget denial, a timeout (`consultTimeoutMillis`, default 30000), a `ModelError` and a
   missing advisor model all leave the step without an entry, with one warning in the log. A step's context never fails
@@ -53,7 +53,7 @@ and `notre config set` accept them.
 
 ## Who may call it
 
-Anyone with `steer` on the thread: its members, its owner, an installation admin. Never a viewer or a non-member, and an agent acting for a viewer has the viewer's rights ([`@maocode/members`](../members/README.md), `plugins/members/src/policy.ts`). It is in no exposure group (`@default`, `@ui`, `@admin` never resolve it): a paired device or a default client token cannot reach it, while `@tools` resolves it for a UI token. It spends money in the thread's name, like `agent.run`.
+Anyone with `steer` on the thread: its members, its owner, an installation admin. Never a viewer or a non-member, and an agent acting for a viewer has the viewer's rights ([`@notrecode/members`](../members/README.md), `plugins/members/src/policy.ts`). It is in no exposure group (`@default`, `@ui`, `@admin` never resolve it): a paired device or a default client token cannot reach it, while `@tools` resolves it for a UI token. It spends money in the thread's name, like `agent.run`.
 
 ## Configuration
 
@@ -81,5 +81,5 @@ notre config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
 1. The excerpt is text and tool names only: attachments and tool outputs are not replayed, the advisor can ask a tool of its own if it needs the file (it has no tools today).
 2. The advisor has no memory of earlier answers; ask again with a new question instead.
 3. A turn-level proof — a scripted loop whose `shell.run` fails twice, so the third model request carries the reminder —
-   needs `@maocode/agent-loop` as a dev dependency of this plugin; today the test drives the contribution through the
+   needs `@notrecode/agent-loop` as a dev dependency of this plugin; today the test drives the contribution through the
    loop's operation ids with a journal fixture ([`test/auto-consult.test.ts`](test/auto-consult.test.ts)).

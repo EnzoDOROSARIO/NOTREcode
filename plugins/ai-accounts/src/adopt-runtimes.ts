@@ -1,4 +1,4 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { type AccountKind, accountsAdd, accountsAdopt, accountsStatus } from './contracts.ts'
 

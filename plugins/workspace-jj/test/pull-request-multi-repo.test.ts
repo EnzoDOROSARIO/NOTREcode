@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+import { Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { Effect, FileSystem, Layer, Path, Redacted } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { threadPullRequestOpen } from '../src/pull-request-contracts.ts'

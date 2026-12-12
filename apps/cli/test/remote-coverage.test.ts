@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { exposureOf } from '@maocode/runtime'
+import { exposureOf } from '@notrecode/runtime'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { commandTable } from '../src/command-table.ts'

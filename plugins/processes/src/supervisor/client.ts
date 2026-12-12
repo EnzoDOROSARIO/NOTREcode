@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Duration, Effect, Exit, FileSystem, Path, Schema, Semaphore } from 'effect'
 import { ProcessControlFailure, ProcessesError, SupervisorUnavailable } from '../contracts.ts'

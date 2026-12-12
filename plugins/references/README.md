@@ -1,4 +1,4 @@
-# @maocode/references
+# @notrecode/references
 
 Named outside directories or git repositories attached to a thread as read-only reference material: the agent reads documentation, another project or an upstream source without the thread running there. Ported from [`@dshfiles/references`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/references) 0.1.0 (MIT) with the [migrate-dsh-plugin](../../.agents/skills/migrate-dsh-plugin/SKILL.md) skill ([plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #2).
 

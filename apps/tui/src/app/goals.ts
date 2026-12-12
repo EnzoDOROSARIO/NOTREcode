@@ -1,4 +1,4 @@
-import type { Goal } from '@maocode/goals/contracts'
+import type { Goal } from '@notrecode/goals/contracts'
 
 /** What a person can do to a goal from the terminal. The chip, the palette row and the slash command all ask this one. */
 export type GoalAction = 'pause' | 'resume'

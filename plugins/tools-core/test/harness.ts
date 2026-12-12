@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation, makeKernel, type Plugin } from '@maocode/kernel'
+import { type Invocation, makeKernel, type Plugin } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { type ApprovalsOptions, approvalsPlugin, ShellJobs, type ToolsCoreOptions, toolsCorePlugin, Workspace } from '../src/index.ts'
-import { human } from '@maocode/kernel-test/invocation'
+import { human } from '@notrecode/kernel-test/invocation'
 
 export const agentIn = (thread: string, project?: string): Invocation => ({
   participant: { id: 'claude', kind: 'agent', onBehalfOf: { id: 'alice', kind: 'human' } },

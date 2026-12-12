@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { Thread, ThreadProjectUnavailable, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { Thread, ThreadProjectUnavailable, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { GitCommandFailed, JjCommandFailed } from './command-errors.ts'
 import { threadPullRequestList, threadPullRequestOpen } from './pull-request-contracts.ts'

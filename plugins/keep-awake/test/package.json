@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/keep-awake-test",
+  "name": "@notrecode/keep-awake-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,12 +8,12 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/host": "workspace:*",
-    "@maocode/keep-awake": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/keep-awake": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

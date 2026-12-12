@@ -8,7 +8,7 @@
  * one that keeps a counter per served version stays flat. JSON line, no timing assertion.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, defineOperation, definePlugin, contribute } from '@maocode/kernel'
+import { makeKernel, defineOperation, definePlugin, contribute } from '@notrecode/kernel'
 import { makePluginHost } from '../../packages/plugin-host/src/index.ts'
 import * as Digest from 'effect/crypto/Digest'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
@@ -25,7 +25,7 @@ const basePlugin = definePlugin({
 })
 
 const pluginSource = (token: string) => `
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 // The same operation id the base declares: a contribution binds to it by id.

@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin } from '@maocode/agent-loop'
-import type { BestOfOptions } from '@maocode/best-of/contracts'
-import { definePlugin, Kernel, type Plugin } from '@maocode/kernel'
-import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import type { ProjectChecksOptions } from '@maocode/project-checks/contracts'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import type { BestOfOptions } from '@notrecode/best-of/contracts'
+import { definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import type { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
+import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -25,7 +25,7 @@ const withSetupServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.La
   })
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 export const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

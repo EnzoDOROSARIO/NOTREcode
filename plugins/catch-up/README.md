@@ -13,7 +13,7 @@ the thread still opens on its "Since you left" line, without the row.
    tool calls, edited files, how the newest turn ended (`done`, `failed`, `needs-you`, `running`) and the first line of
    the last answer, after the caller's place (`threads.seen`) or `after`. Counted from the messages, no model; past
    10 000 new messages the counts are a floor (`complete: false`, shown `N+`) and the status and answer stay the newest.
-2. A `thread.body` island after the timeline (`@maocode/catch-up/ui/bar`): when a thread opens on its "Since you left"
+2. A `thread.body` island after the timeline (`@notrecode/catch-up/ui/bar`): when a thread opens on its "Since you left"
    line (the thread view lands there itself, plugin or not), a row sticks to the pane's foot with the recap, **New** (J) back to the line, **Jump to
    latest** while you read above the end, and × to hide it. It reads the recap again when new messages arrive while the
    window is visible and focused, keeps what it drew while the server is away, and remembers × for that place on this

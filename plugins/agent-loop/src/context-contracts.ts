@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelId, ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelId, ModelMessage, ToolSpec } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, ThreadErrors } from './contracts.ts'
 import { CacheBreakSection } from './history.ts'

@@ -1,16 +1,16 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentStopCheck } from '@maocode/agent-loop/seams'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, type Plugin, withInvocation } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { workspacesLandReady, workspacesRevision } from '@maocode/workspace-jj/contracts'
+import { agentStopCheck } from '@notrecode/agent-loop/seams'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, type Plugin, withInvocation } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { workspacesLandReady, workspacesRevision } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CheckRun, type CheckDefinition } from '../src/contracts.ts'
@@ -476,7 +476,7 @@ describe('checks operations', () => {
         const entries = yield* kernel.invoke(uiContributions, { slot: 'timeline.card:checks.run' })
         assert.deepStrictEqual(
           entries.map(entry => [entry.id, 'source' in entry ? entry.source : null]),
-          [['project-checks.results-card', { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' }]],
+          [['project-checks.results-card', { _tag: 'Island', module: '@notrecode/project-checks/ui/results-card' }]],
         )
       }),
     ),

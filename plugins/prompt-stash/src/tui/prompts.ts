@@ -1,6 +1,6 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The saved prompt library: `/prompts` lists what `prompts.save` kept, `/` narrows the list with the plugin's own

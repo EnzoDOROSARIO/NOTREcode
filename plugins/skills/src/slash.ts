@@ -1,6 +1,6 @@
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import { contributeEach, type EachContribution, KernelHandle } from '@maocode/kernel'
-import { messagesList } from '@maocode/threads/contracts'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
+import { contributeEach, type EachContribution, KernelHandle } from '@notrecode/kernel'
+import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 import type { SkillDetail } from './contracts.ts'
 
@@ -52,7 +52,7 @@ export const slashSkills = Effect.fn('skills slash')(function* (get: (input: { r
               {
                 kind: 'skill-loaded',
                 key: skill.value.name,
-                source: '@maocode/skills',
+                source: '@notrecode/skills',
                 text: `The person asked for the ${skill.value.name} skill (/${skill.value.name} or @skill:${skill.value.name}). Follow it:\n\n${skill.value.instructions}`,
               },
             ],

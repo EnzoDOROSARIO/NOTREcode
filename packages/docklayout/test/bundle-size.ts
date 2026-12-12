@@ -1,4 +1,4 @@
-import { css } from '@maocode/design'
+import { css } from '@notrecode/design'
 import { Effect } from 'effect'
 import { build } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
@@ -75,7 +75,7 @@ const pureCalls = [
  *
  * 2026-12-03: a kind's count pill on its rail item, its tab and its phone switcher item (owner round 9, DSH's Inbox
  * pill): 23 267 → 23 519 B (+252 B), measured with the script above on this Mac (Node 24.11). The pill's look is one
- * prebuilt class from `@maocode/web-plugin/count-badge`: joining an imported style object inside `css.class` defeats the
+ * prebuilt class from `@notrecode/web-plugin/count-badge`: joining an imported style object inside `css.class` defeats the
  * extractor and ships the whole preset (28 475 B). Rail items draw on the first frame, so it cannot load lazily; the
  * budget is the measurement plus ~0.2 %.
  *
@@ -162,7 +162,7 @@ const pureCalls = [
  */
 /*
  * Raised 30 540 → 30 640 on 2026-12-05 (owner round 21, items 3 and 8): the sidebar header's grip handle (the shared
- * `@maocode/web-plugin/grip` glyph and grab cursor, split out of the icon set so the layout does not take every icon)
+ * `@notrecode/web-plugin/grip` glyph and grab cursor, split out of the icon set so the layout does not take every icon)
  * and the rail that tints as a drop target with a rail-wide drop column on an empty side: 30 492 → 30 579 B on this Mac
  * (`node packages/docklayout/test/print-bundle-size.ts`), about 30 627 B on Linux by the +48 B above. Both draw in the
  * first frame or answer the first drag, so they cannot load lazily; a shorter grip SVG and dropping a dock-only class
@@ -187,7 +187,7 @@ const pureCalls = [
  * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
  */
 /*
- * 31 460 → 31 590 on 2026-12-05 for slot items' `when` (`slotWhenHolds` from `@maocode/runtime-contracts/slot-when`):
+ * 31 460 → 31 590 on 2026-12-05 for slot items' `when` (`slotWhenHolds` from `@notrecode/runtime-contracts/slot-when`):
  * a slot leaves out an item whose `when` does not hold before its body loads, so the check runs on every slot render
  * and cannot load lazily. Measured at main cf65a58c: 31 430 B on this Mac, 31 489 B on Linux (cachyos, the larger);
  * the budget is the Linux number plus ~100 B.
@@ -326,7 +326,7 @@ export const measureLayout = Effect.fn('layout bundle measure')(function* (optio
         lib: { entry: options.entry, formats: ['es'], fileName: 'eager' },
         rolldownOptions: {
           external: id => /^(effect|xstate|@effect\/[^/]+|yumcss)(\/|$)/.test(id) || id.includes('/node_modules/'),
-          // @maocode/design only builds values (the css instance and its preset); once every call is folded nothing reads it.
+          // @notrecode/design only builds values (the css instance and its preset); once every call is folded nothing reads it.
           treeshake: { manualPureFunctions: pureCalls, moduleSideEffects: id => !id.includes('/packages/design/') },
         },
       },

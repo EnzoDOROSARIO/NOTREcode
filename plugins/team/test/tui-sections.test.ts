@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { TeamFeed, TeamView } from '../src/contracts.ts'
 import teamScreen from '../src/tui/team.ts'

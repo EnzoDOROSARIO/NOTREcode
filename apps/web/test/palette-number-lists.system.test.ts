@@ -21,8 +21,8 @@ const viewports: ReadonlyArray<Viewport> = [
  * declares a query whose input has an integer list and a number list, and exposes it with the read of its call log.
  */
 const scratchPlugin = `import { Effect, Ref, Schema } from '${import.meta.resolve('effect')}'
-import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@maocode/kernel')}'
-import { exposeTools } from '${import.meta.resolve('@maocode/mcp/contracts')}'
+import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
+import { exposeTools } from '${import.meta.resolve('@notrecode/mcp/contracts')}'
 
 const calls = Ref.makeUnsafe([])
 const measure = defineOperation({

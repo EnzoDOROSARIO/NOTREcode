@@ -1,6 +1,6 @@
-import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools, type ToolExposure } from '@maocode/mcp/contracts'
-import { threadsArchive, threadsPurge } from '@maocode/threads/contracts'
+import { contribute, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -116,7 +116,7 @@ export const agentBrowserBuiltin = (): BuiltinPlugin =>
     },
     load: async config => {
       // Imported lazily: a boot with the entry off never evaluates the plugin, its driver or its sidecar.
-      const { browserPlugin } = await loadPlugin('@maocode/agent-browser')
+      const { browserPlugin } = await loadPlugin('@notrecode/agent-browser')
       const declared = browserPlugin({ enabled: true, ...config })
       return [
         definePlugin({

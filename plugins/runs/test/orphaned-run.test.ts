@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type Plugin } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Deferred, Effect, Fiber, Layer, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

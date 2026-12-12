@@ -1,5 +1,5 @@
-import { type Invocation, Kernel, withInvocation } from '@maocode/kernel'
-import { RunScope, StepRecords } from '@maocode/runs/authoring'
+import { type Invocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { RunScope, StepRecords } from '@notrecode/runs/authoring'
 import { Effect, Schema } from 'effect'
 import { assemblePrompt, type Prompt, threadMessages } from './context.ts'
 import { registered } from './registry.ts'

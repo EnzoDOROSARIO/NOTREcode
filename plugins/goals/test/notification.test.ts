@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
-import { type NotificationEvent, notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { contribute, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { type NotificationEvent, notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { goalStoppedDedupeKey, goalStoppedKind, publishStoppedGoal } from '../src/notification.ts'
 

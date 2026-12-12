@@ -1,5 +1,5 @@
-import { findOnPath, run, type RunResult } from '@maocode/secret-stores'
-import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import { findOnPath, run, type RunResult } from '@notrecode/secret-stores'
+import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Duration, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { VaultSettings } from './settings.ts'

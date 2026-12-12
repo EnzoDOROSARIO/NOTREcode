@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/timestamps-test",
+  "name": "@notrecode/timestamps-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,9 +7,9 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/timestamps": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/timestamps": "workspace:*",
     "effect": "catalog:"
   }
 }

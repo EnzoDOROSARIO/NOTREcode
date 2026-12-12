@@ -1,7 +1,7 @@
 import { Command, Component } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { toasts } from '@maocode/web-plugin/toast'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -16,7 +16,7 @@ import { RegionLayout, type RegionPrefs, ShellMessage, type ShellModel } from '.
  * per item) and from this page's own rail, whose views drag into a new order.
  */
 
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** The HTML drag data type a status item carries: its id. */
 const statusDrag = 'application/x-notrecode-status-item'

@@ -1,5 +1,5 @@
-import { contribute, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Stream } from 'effect'
 import {
   pairingAccept,

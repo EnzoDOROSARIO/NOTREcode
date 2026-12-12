@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Cause, Effect, Exit, Option, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { runChild, runKind, runsGet, runsStart } from '../src/index.ts'

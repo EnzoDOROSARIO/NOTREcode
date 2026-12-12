@@ -1,7 +1,7 @@
-import { contributeEach, type EachContribution, Kernel, type KernelShape } from '@maocode/kernel'
+import { contributeEach, type EachContribution, Kernel, type KernelShape } from '@notrecode/kernel'
 import { Duration, Effect, Option, Schema } from 'effect'
 import { advisorAsk } from './contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * `advisor.autoConsult`, the smallest honest slice of V93 (automatic difficult-step routing): when one tool keeps
@@ -64,7 +64,7 @@ const repeatedCount = 2
 /** Turns whose consult is remembered in one process: past that the oldest is forgotten and asked again if it ever returns. */
 const rememberedTurns = 128
 
-const source = '@maocode/advisor'
+const source = '@notrecode/advisor'
 
 const RunRow = Schema.Struct({ runId: Schema.String })
 const FailureRow = Schema.Struct({ tool: Schema.String, reason: Schema.NullOr(Schema.String), count: Schema.Int })

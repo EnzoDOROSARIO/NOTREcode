@@ -1,6 +1,6 @@
-import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
-import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
-import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
+import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
+import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
+import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement, PluginScreenshot } from './schemas.ts'
 import { isVersionRange } from './version-range.ts'
@@ -224,7 +224,7 @@ export const PluginManifest = Schema.Struct({
   /**
    * What `entry` is. `typescript` (default): a module with a `definePlugin` default export. `stdio`: a program speaking
    * the language host's JSON-lines protocol (run with `command`); `wasm`: an Extism module; `lua`: a Lua script. The last
-   * three always run confined to what the user granted (@maocode/language-host).
+   * three always run confined to what the user granted (@notrecode/language-host).
    */
   kind: Schema.optionalKey(Schema.Literals(['typescript', 'stdio', 'wasm', 'lua'])),
   /** `stdio` only: the program and its arguments, relative to the manifest (`["python3", "plugin.py"]`). Default: `[entry]`. */

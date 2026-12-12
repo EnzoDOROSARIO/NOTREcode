@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
-import { semanticColors } from '@maocode/design/tokens'
+import { semanticColors } from '@notrecode/design/tokens'
 import { Effect, FileSystem } from 'effect'
 import { openSession, platform, type Viewport } from './dev-session.ts'
 

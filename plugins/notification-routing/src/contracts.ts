@@ -1,11 +1,11 @@
-import { defineOperation, Kernel } from '@maocode/kernel'
-import { NotificationAudienceUnsupported, NotificationRecipient, NotificationSeverity, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { defineOperation, Kernel } from '@notrecode/kernel'
+import { NotificationAudienceUnsupported, NotificationRecipient, NotificationSeverity, RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 /**
  * The routing policy contract: who a notification event reaches and which channels each recipient actually gets, after
  * their own preferences, mutes, device permissions and quiet hours. A producer never imports this module; the neutral
- * event and the delivery seam live in `@maocode/runtime-contracts/notifications`.
+ * event and the delivery seam live in `@notrecode/runtime-contracts/notifications`.
  */
 
 const BoundedId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))

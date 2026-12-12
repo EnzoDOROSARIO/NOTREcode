@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute-test",
+  "name": "@notrecode/compute-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,13 +7,13 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/compute": "workspace:*",
-    "@maocode/compute-docker": "workspace:*",
-    "@maocode/compute-local": "workspace:*",
-    "@maocode/compute-microvm": "workspace:*",
-    "@maocode/compute-ssh": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@notrecode/compute": "workspace:*",
+    "@notrecode/compute-docker": "workspace:*",
+    "@notrecode/compute-local": "workspace:*",
+    "@notrecode/compute-microvm": "workspace:*",
+    "@notrecode/compute-ssh": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*"
   }
 }

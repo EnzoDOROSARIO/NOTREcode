@@ -1,4 +1,4 @@
-import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
+import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { InvalidTrigger, type SourceEvent, type SourceFailed, triggersCheck, triggersSource, triggersSources } from './contracts.ts'
 import type { Json } from './template.ts'

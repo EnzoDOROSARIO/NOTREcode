@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { documentVersion, emptyLayout, type Layout, layoutProblem, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'

@@ -1,4 +1,4 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { PullRequestSummary } from '../pull-request-contracts.ts'
 

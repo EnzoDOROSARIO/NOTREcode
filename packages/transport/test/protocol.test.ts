@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type Participant } from '@maocode/kernel'
+import { makeKernel, type Participant } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { ensureExposed } from '../src/exposure.ts'
 import {

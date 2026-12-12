@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/storage-libsql-test",
+  "name": "@notrecode/storage-libsql-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,11 +7,11 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-libsql": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-libsql": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

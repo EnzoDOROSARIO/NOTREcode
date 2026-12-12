@@ -1,5 +1,5 @@
 import type { Schema } from 'effect'
-import type { ToolView } from '@maocode/runtime-contracts/ui'
+import type { ToolView } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Reads a `ToolView`'s templates over one call: `{input.path}`, `exit {output.exitCode}`, `{output.matches.length}

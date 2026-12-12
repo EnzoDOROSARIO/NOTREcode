@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, makeKernel, withInvocation } from '@maocode/kernel'
+import { CallerGrant, makeKernel, withInvocation } from '@notrecode/kernel'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -119,9 +119,9 @@ const scratch = () =>
       PATH: process.env['PATH'] ?? '',
       HOME: home,
       GIT_AUTHOR_NAME: 'notrecode CI',
-      GIT_AUTHOR_EMAIL: 'ci@maocode.invalid',
+      GIT_AUTHOR_EMAIL: 'ci@notrecode.invalid',
       GIT_COMMITTER_NAME: 'notrecode CI',
-      GIT_COMMITTER_EMAIL: 'ci@maocode.invalid',
+      GIT_COMMITTER_EMAIL: 'ci@notrecode.invalid',
       GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
       GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',
     }

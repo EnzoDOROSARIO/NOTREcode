@@ -3,11 +3,11 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents } from '@effect/ui-kit'
-import { OperationFormChild, OperationFormEvents } from '@maocode/web-plugin/operation-form'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { OperationFormChild, OperationFormEvents } from '@notrecode/web-plugin/operation-form'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { ListedRule } from '../src/contracts.ts'
 import { policiesList, policiesPlugin } from '../src/index.ts'
@@ -85,10 +85,10 @@ describe('Policies panel', () => {
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'policies' ? [entry] : []))
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.title, panel.multiple, panel.source._tag, panel.source._tag === 'Island' ? panel.source.module : '']),
-        [['policies', 'Policies', true, 'Island', '@maocode/policies/ui/policies']],
+        [['policies', 'Policies', true, 'Island', '@notrecode/policies/ui/policies']],
       )
       // The entry and the module name the same panel: a kind whose module the page cannot load draws nothing.
-      assert.deepStrictEqual(policiesPanel.source, { _tag: 'Island', module: '@maocode/policies/ui/policies' })
+      assert.deepStrictEqual(policiesPanel.source, { _tag: 'Island', module: '@notrecode/policies/ui/policies' })
     }).pipe(Effect.provide(database)),
   )
 

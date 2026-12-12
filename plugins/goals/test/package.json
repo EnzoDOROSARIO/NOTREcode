@@ -1,20 +1,20 @@
 {
-  "name": "@maocode/goals-test",
+  "name": "@notrecode/goals-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/budgets": "workspace:*",
-    "@maocode/goals": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/goals": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

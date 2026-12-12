@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option } from 'effect'
 import { DarwinProbes, HostPressure, type HostPressureSample, type MeasuredHostPressure } from '../src/host-pressure-darwin.ts'
 import { live } from './cluster.ts'

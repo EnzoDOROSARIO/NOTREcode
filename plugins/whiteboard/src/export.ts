@@ -1,4 +1,4 @@
-import { loadSharp } from '@maocode/artifacts/image'
+import { loadSharp } from '@notrecode/artifacts/image'
 import { Effect } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { BoardExportUnavailable, type Scene } from './contracts.ts'

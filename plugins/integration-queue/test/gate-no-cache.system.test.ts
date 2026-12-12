@@ -1,14 +1,14 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import { type CheckDefinition, checksGet } from '@maocode/project-checks/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesRevision } from '@maocode/workspace-jj/contracts'
+import { contribute, definePlugin, withInvocation } from '@notrecode/kernel'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import { type CheckDefinition, checksGet } from '@notrecode/project-checks/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesRevision } from '@notrecode/workspace-jj/contracts'
 import { Deferred, Effect, Fiber, Layer } from 'effect'
 import { cacheGet } from '../../cache/src/contracts.ts'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -28,11 +28,11 @@ import { asThread, collect, database, initRepo, jj, platform, preparedThread } f
 /** The identity every scratch repository gets: a fresh temporary home has no global jj config. */
 const environment = {
   JJ_USER: 'Notrecode Test',
-  JJ_EMAIL: 'test@maocode.local',
+  JJ_EMAIL: 'test@notrecode.local',
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

@@ -1,4 +1,4 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Result, Schema } from 'effect'
 
 /** What `leftovers.list` answers: the items, and one report per kind that says whether it could be read. */

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defaultOperationRights } from '@maocode/members'
+import { defaultOperationRights } from '@notrecode/members'
 import { adminOperations, clientOperations, exposureOf, guestOperations, uiOperations } from '../src/index.ts'
 
 /**

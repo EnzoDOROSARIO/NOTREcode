@@ -1,7 +1,7 @@
-import { contribute, type Contribution, Kernel } from '@maocode/kernel'
-import { questionsList } from '@maocode/agent-loop/questions'
-import { runsList } from '@maocode/runs/contracts'
-import { threadsGet } from '@maocode/threads/contracts'
+import { contribute, type Contribution, Kernel } from '@notrecode/kernel'
+import { questionsList } from '@notrecode/agent-loop/questions'
+import { runsList } from '@notrecode/runs/contracts'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, type FileSystem } from 'effect'
 import {
   type LandAllOutcome,

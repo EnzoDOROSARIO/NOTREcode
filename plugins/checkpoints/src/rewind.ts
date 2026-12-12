@@ -1,7 +1,7 @@
-import { turnRunKind } from '@maocode/agent-loop'
-import { type InvokeError, Kernel } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs/contracts'
-import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { turnRunKind } from '@notrecode/agent-loop'
+import { type InvokeError, Kernel } from '@notrecode/kernel'
+import { runsGet } from '@notrecode/runs/contracts'
+import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { type BlobDeps, captureTree, restoreTree } from './blobs.ts'
 import {
@@ -289,7 +289,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
           since: 'turn',
           reference: turnId,
           message: `no checkpoint records turn ${turnId}, and no runs plugin can resolve it`,
-          hint: 'Load @maocode/runs (it serves runs.get), or pass the checkpoint id from `checkpoints.list`.',
+          hint: 'Load @notrecode/runs (it serves runs.get), or pass the checkpoint id from `checkpoints.list`.',
         })
       const detail = yield* kernel.invokeEncoded(runsGet.id, { runId: turnId }).pipe(
         Effect.mapError(
@@ -309,7 +309,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
               since: 'turn',
               reference: turnId,
               message: `runs.get returned no turn ${turnId} with a thread and start time`,
-              hint: 'Load a @maocode/runs version whose `runs.get` reports `kind`, `threadId` and `createdAt`.',
+              hint: 'Load a @notrecode/runs version whose `runs.get` reports `kind`, `threadId` and `createdAt`.',
             }),
         ),
       )
@@ -492,7 +492,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
       if (Option.isNone(operation))
         return yield* new CheckpointForkUnavailable({
           threadId: checkpoint.threadId,
-          hint: `No plugin contributes \`${deps.forkOperationId}\`. Load @maocode/threads (it defines the fork), or rewind \`files\` only.`,
+          hint: `No plugin contributes \`${deps.forkOperationId}\`. Load @notrecode/threads (it defines the fork), or rewind \`files\` only.`,
         })
       const output = yield* kernel.invokeEncoded(deps.forkOperationId, { threadId: checkpoint.threadId, atSeq: checkpoint.messageSeq }).pipe(
         Effect.mapError(
@@ -510,7 +510,7 @@ export const makeRewinder = (deps: RewinderDeps) => {
             new CheckpointForkFailed({
               threadId: checkpoint.threadId,
               message: `\`${deps.forkOperationId}\` returned a value without a string \`id\``,
-              hint: 'Load a @maocode/threads version whose `threads.fork` returns the new thread (with its `id`).',
+              hint: 'Load a @notrecode/threads version whose `threads.fork` returns the new thread (with its `id`).',
             }),
         ),
       )

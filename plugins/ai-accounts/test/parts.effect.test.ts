@@ -9,7 +9,7 @@ import type { AccountModelRow } from '../src/panel-contracts.ts'
 import { AccountParts } from '../src/ui/parts.ts'
 
 /**
- * The parts another page draws (`@maocode/ai-accounts/ui-parts`): a model picker in a setting lists an account's models
+ * The parts another page draws (`@notrecode/ai-accounts/ui-parts`): a model picker in a setting lists an account's models
  * with `AccountParts.modelRow`, and a press picks one.
  */
 

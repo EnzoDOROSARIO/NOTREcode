@@ -1,5 +1,5 @@
-import { invoke, type InvokeError, type Kernel } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 type Json = typeof Schema.Json.Type

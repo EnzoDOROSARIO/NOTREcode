@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, type KernelShape, type OperationDef, type UnaryKind, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type KernelShape, type OperationDef, type UnaryKind, withInvocation } from '@notrecode/kernel'
 import { Effect, Exit } from 'effect'
 import { harnessGrant, harnessGrants, harnessGrantRevoke } from '../src/maintenance-contract.ts'
 import { harnessUpdatePlan } from '../src/version-update-contract.ts'

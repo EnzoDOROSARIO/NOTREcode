@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalModels } from '@maocode/agent-runtime-contracts'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
 import { Effect, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'

@@ -6,7 +6,7 @@ import { FetchHttpClient } from 'effect/http'
 import { installSetupBinary, type ReleaseFetcher, runSetup } from '../src/setup-npx.ts'
 
 /**
- * `npx @maocode/setup` over a directory shaped like a release: the sums and the asset are read from disk through the same
+ * `npx @notrecode/setup` over a directory shaped like a release: the sums and the asset are read from disk through the same
  * fetcher seam production fills with an HTTPS GET, so the real digest, cache and write paths run, and the asset is a shell
  * script this test wrote, so running it proves the exact argv the release binary receives.
  */
@@ -45,7 +45,7 @@ const scratch = Effect.gen(function* () {
   return { fs, path, root, cache: path.join(root, 'cache'), marker: path.join(root, 'argv.txt') }
 })
 
-describe('npx @maocode/setup', () => {
+describe('npx @notrecode/setup', () => {
   it.effect(
     'downloads the asset its SHA256SUMS lists, caches it by that hash, and runs it as setup --web with its own argv',
     () =>

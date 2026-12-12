@@ -1,13 +1,13 @@
 import { assert, describe, it } from '@effect/vitest'
-import { microvmComputePlugin } from '@maocode/compute-microvm'
-import { fleetRun, fleetWorkers } from '@maocode/fleet'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { microvmComputePlugin } from '@notrecode/compute-microvm'
+import { fleetRun, fleetWorkers } from '@notrecode/fleet'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Config, Effect } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { computeAdapterDestroy, computeFork, computeProvision, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
  * Before a machine is destroyed, logs the tail of its serial console and relay logs (IPv4 addresses masked), so a

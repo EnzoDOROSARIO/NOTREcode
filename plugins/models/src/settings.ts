@@ -5,7 +5,7 @@ import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest
  * `plugins.builtin.models.config`: what the boot decodes before it loads this plugin, so it lives with the other
  * contracts and not beside the implementation that reads it. A plugin package's root carries its whole runtime; a boot
  * that imported the Schema from there put the plugin in its own import graph, and the chunk it shares with the loader's
- * `import('@maocode/models')` shipped at boot.
+ * `import('@notrecode/models')` shipped at boot.
  */
 export const ModelsSettings = Schema.Struct({
   accounts: Schema.optionalKey(Schema.Array(Account)),

@@ -8,11 +8,11 @@ import {
   type InvokeError,
   type Kernel,
   withInvocation,
-} from '@maocode/kernel'
-import { type Process, processesInput, processesList, processesLogs, processesResize, processesStart, processesStop } from '@maocode/processes/contracts'
-import { readLogFrom } from '@maocode/processes/log'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+} from '@notrecode/kernel'
+import { type Process, processesInput, processesList, processesLogs, processesResize, processesStart, processesStop } from '@notrecode/processes/contracts'
+import { readLogFrom } from '@notrecode/processes/log'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { type Cause, Clock, Config, Duration, Effect, FileSystem, Option, Queue, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import {

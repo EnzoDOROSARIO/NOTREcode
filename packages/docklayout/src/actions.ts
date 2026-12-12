@@ -8,7 +8,7 @@ import { GroupAction, KeyCommand, LayoutMessage as Message } from './ui/model.ts
  * What a user can do to the layout, as data: each action is a name, a Schema input and the layout Messages it sends,
  * so an agent drives the layout exactly as a click or a key would (the shell lifts them into its own Message and the
  * WebMCP bridge registers each as `page.<name>`, plugins/webmcp). Same shape as `PageAction` in
- * `@maocode/webmcp/contracts`, declared here so the layout does not depend on that plugin. The keyboard commands come
+ * `@notrecode/webmcp/contracts`, declared here so the layout does not depend on that plugin. The keyboard commands come
  * from `keyBindings`, so a command added there is an action without another declaration.
  */
 export interface LayoutAction {

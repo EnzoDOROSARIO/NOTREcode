@@ -1,4 +1,4 @@
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

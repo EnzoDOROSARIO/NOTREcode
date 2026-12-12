@@ -1,8 +1,8 @@
-import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { presentation, type StatusRole } from '@notrecode/cli-plugin/presentation'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { type Task, Task as TaskSchema, Contributor, TaskDetail, TaskReceipt, VerificationResult } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The tasks the backlog items were published as: what state each reached, how many contributors hold it and what

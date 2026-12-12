@@ -84,7 +84,7 @@ const outsideTheUrl: ReadonlyMap<string, string> = new Map([
 
 /** The hint a module that keeps a shareable choice to itself gets. */
 const unsharedHint =
-  'a page view reads it with `PageUrl.read().<key>` and writes it with `PageUrl.write({ <key>: … })`, declaring the key in `apps/web/src/web/url-state.ts`; a plugin view declares it with `PanelUrl.make` from `@maocode/web-plugin/url-state` (`api.urlState.make` in a module) and reads and writes it there; a field that must stay out of the URL goes in `outsideTheUrl` here with its reason'
+  'a page view reads it with `PageUrl.read().<key>` and writes it with `PageUrl.write({ <key>: … })`, declaring the key in `apps/web/src/web/url-state.ts`; a plugin view declares it with `PanelUrl.make` from `@notrecode/web-plugin/url-state` (`api.urlState.make` in a module) and reads and writes it there; a field that must stay out of the URL goes in `outsideTheUrl` here with its reason'
 
 /** The hint a module naming a parameter `url-state.ts` does not declare gets. */
 const unknownHint = 'declare the parameter in `apps/web/src/web/url-state.ts`: `PageUrlState`, the decode and the initial state are its one home'

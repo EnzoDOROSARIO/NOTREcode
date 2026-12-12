@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { type ApprovalMode, approvalsGetMode, approvalsSetMode, fsEdit, fsRead, fsWrite, shellKill, shellRun } from '../src/contracts.ts'
 import { approvalsPlugin } from '../src/index.ts'

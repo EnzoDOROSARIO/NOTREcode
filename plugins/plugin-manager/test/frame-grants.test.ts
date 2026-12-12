@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins } from '@maocode/runtime'
+import { builtinPlugins } from '@notrecode/runtime'
 import { Grants } from '../src/grants.ts'
 
 /** The operations the compositions Operations panel calls besides the ones it serves: the registry it lists and explains. */

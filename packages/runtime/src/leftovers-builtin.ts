@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -52,8 +52,8 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
     // Imported with the config Schema only; the plugin module loads when the entry is enabled.
     load: async config => {
       const [{ leftoversPlugin, leftoverKinds }, { leftoversExposureEntries }] = await Promise.all([
-        loadPlugin('@maocode/leftovers'),
-        import('@maocode/leftovers/exposures'),
+        loadPlugin('@notrecode/leftovers'),
+        import('@notrecode/leftovers/exposures'),
       ])
       const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })
       return [

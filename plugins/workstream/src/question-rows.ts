@@ -1,4 +1,4 @@
-import type { QuestionRow } from '@maocode/agent-loop/questions'
+import type { QuestionRow } from '@notrecode/agent-loop/questions'
 import type { BoardRow } from './contracts.ts'
 
 /**

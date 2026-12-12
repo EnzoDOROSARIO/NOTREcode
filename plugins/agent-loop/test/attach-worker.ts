@@ -6,8 +6,8 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Kernel } from '@maocode/kernel'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Console, Deferred, Effect, Stream } from 'effect'
 import { agentEvents, agentRun, isAgentProgress } from '../src/index.ts'
 import { fixtureTools, gatedTurn, session } from './harness.ts'

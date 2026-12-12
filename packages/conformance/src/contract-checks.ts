@@ -1,6 +1,6 @@
-import type { AnyOperation } from '@maocode/kernel'
-import type { Exposure } from '@maocode/mcp'
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+import type { AnyOperation } from '@notrecode/kernel'
+import type { Exposure } from '@notrecode/mcp'
+import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { Option, Schema } from 'effect'
 import { type CheckResult, type Finding, Results } from './report.ts'
 

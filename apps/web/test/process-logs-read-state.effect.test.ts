@@ -2,9 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Process } from '@maocode/processes/contracts'
+import type { Process } from '@notrecode/processes/contracts'
 import { Effect } from 'effect'
-import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Stop } from '@maocode/processes/ui/processes'
+import { LoadLogs, LoadProcesses, ProcessesMessage, ProcessesNoDeps, Restart, Stop } from '@notrecode/processes/ui/processes'
 
 /**
  * The log pane's own read state (`plans/work/ui-parity.md` §4.3). A read of `processes.logs` can fail on its own — the

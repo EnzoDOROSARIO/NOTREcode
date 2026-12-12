@@ -1,5 +1,5 @@
 import type { View } from '@effect/ui'
-import { viewer } from '@maocode/web-plugin/viewer'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets, settingsNote, truncate } from '../design/common.ts'
 import type { KernelClient } from '../kernel-client.ts'

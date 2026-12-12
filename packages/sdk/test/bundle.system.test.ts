@@ -26,7 +26,7 @@ await notrecode.close()
 console.log(JSON.stringify({ created: created.title, listed: listed.threads.map(thread => thread.title) }))
 `
 
-describe('@maocode/sdk/bundled', () => {
+describe('@notrecode/sdk/bundled', () => {
   it.live(
     'builds one self-contained bundle whose connectLocal() boots the runtime and answers calls',
     () =>
@@ -51,7 +51,7 @@ describe('@maocode/sdk/bundled', () => {
           assert.match(bundle, /import\s*\(\s*["'`]@number0\/iroh["'`]\s*\)/u, 'the optional native binding stays a runtime import')
           assert.notMatch(bundle, /iroh\.[a-z0-9-]+\.node/u)
           assert.deepStrictEqual(
-            imported.filter(specifier => /^(?:effect|@effect\/|@maocode\/)/u.test(specifier)),
+            imported.filter(specifier => /^(?:effect|@effect\/|@notrecode\/)/u.test(specifier)),
             [],
           )
 

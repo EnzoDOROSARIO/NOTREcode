@@ -1,6 +1,6 @@
-import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
-import { Host } from '@maocode/host'
-import { CarrierDialFailed, CarrierMalformed, CarrierWriteFailed, type Carrier, type CarrierPath } from '@maocode/relay/carrier'
+import { KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
+import { Host } from '@notrecode/host'
+import { CarrierDialFailed, CarrierMalformed, CarrierWriteFailed, type Carrier, type CarrierPath } from '@notrecode/relay/carrier'
 import { Effect, Exit, Layer, Option, Queue, Ref, Schema, Scope } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -14,7 +14,7 @@ import { Challenge, prefacePayload, Proof } from './preface.ts'
 
 /**
  * The LAN carrier of the path ladder: one TCP connection between two installations on the same local network, carrying the
- * same opaque records the relay carries. The end-to-end channel (`@maocode/relay`'s `channel.ts`) runs unchanged over it,
+ * same opaque records the relay carries. The end-to-end channel (`@notrecode/relay`'s `channel.ts`) runs unchanged over it,
  * so what crosses the network is ciphertext: the LAN path changes the latency, never the trust.
  *
  * A peer is found through the existing signalling, with no multicast. `listen` binds a port and answers a reach that lists

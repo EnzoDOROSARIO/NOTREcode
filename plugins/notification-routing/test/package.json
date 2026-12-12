@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/notification-routing-test",
+  "name": "@notrecode/notification-routing-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,11 +7,11 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/notification-routing": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/notification-routing": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

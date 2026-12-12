@@ -1,7 +1,7 @@
-import { runtimeInfo } from '@maocode/runtime'
-import { runsList } from '@maocode/runs/contracts'
-import { threadsArchive, threadsCreate, threadsGet, threadsPurge, ThreadTitles } from '@maocode/threads/contracts'
-import { workspacesCreate, workspacesGet } from '@maocode/workspace-jj/contracts'
+import { runtimeInfo } from '@notrecode/runtime'
+import { runsList } from '@notrecode/runs/contracts'
+import { threadsArchive, threadsCreate, threadsGet, threadsPurge, ThreadTitles } from '@notrecode/threads/contracts'
+import { workspacesCreate, workspacesGet } from '@notrecode/workspace-jj/contracts'
 import { Effect } from 'effect'
 import { Socket } from 'effect/socket'
 import { callerOf } from '../caller.ts'
@@ -199,7 +199,7 @@ const remoteChat = (options: ChatOptions & { readonly target: Extract<RemoteTarg
       Effect.gen(function* () {
         const localProject = yield* projectPath.pipe(Effect.mapError(cliErrors.renderError))
         const server = yield* serverTarget({ url: options.target.url, server: options.target.server })
-        const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
+        const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
         return yield* Effect.scoped(
           Effect.gen(function* () {
             const connection = yield* sdk

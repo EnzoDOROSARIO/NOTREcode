@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
- * How a plugin file's own imports (`@maocode/kernel`, `effect`, …) find the copies this process runs. Node resolves a
+ * How a plugin file's own imports (`@notrecode/kernel`, `effect`, …) find the copies this process runs. Node resolves a
  * bare specifier from the importing file up through `node_modules`, and a plugin file dropped in `$NOTRECODE_HOME/plugins`
  * has none above it: the installation's copies live inside the CLI bundle or binary, not on disk. So the process that
  * runs the plugins registers each module here, and notrecode writes a `node_modules` shim next to the plugin files that
@@ -46,7 +46,7 @@ export class PluginApiShimFailed extends Schema.TaggedError<PluginApiShimFailed>
   }
 }
 
-/** Package and subpath of a specifier: `@maocode/kernel` → `@maocode/kernel` + `.`, `effect/http` → `effect` + `./http`. */
+/** Package and subpath of a specifier: `@notrecode/kernel` → `@notrecode/kernel` + `.`, `effect/http` → `effect` + `./http`. */
 const splitSpecifier = (specifier: string) => {
   const segments = specifier.split('/')
   const name = specifier.startsWith('@') ? segments.slice(0, 2).join('/') : (segments[0] ?? specifier)

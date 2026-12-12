@@ -1,6 +1,6 @@
 import { Clock, Effect, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
-import { ContentHash } from '@maocode/kernel/hash'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { jevDefaults, type JevConfig } from './config.ts'
 import { judgePrompt } from './rules.ts'
 

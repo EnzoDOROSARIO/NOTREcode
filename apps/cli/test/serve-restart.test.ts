@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, type HostShape } from '@maocode/host'
+import { Host, type HostShape } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Ref, type Scope, Sink, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -58,7 +58,7 @@ const machine = (host: HostShape, home: string): HostShape => ({
   ...host,
   platform: 'linux',
   execPath: '/usr/bin/node',
-  script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
+  script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs',
   env: Effect.succeed({ HOME: home }),
 })
 
@@ -192,7 +192,7 @@ describe('serve restart after an update', () => {
 
       // The install kind's own update command, then the service manager: an update that leaves the unit serving the
       // build it started with is not an update.
-      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest', 'systemctl --user restart notrecode-serve.service'])
+      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @notrecode/cli@latest', 'systemctl --user restart notrecode-serve.service'])
       const text = yield* buffered.text
       assert.include(text, 'service      restarted notrecode-serve.service (systemd --user) after draining')
       assert.include(text, 'next         `systemctl --user restart notrecode-serve.service`')
@@ -215,7 +215,7 @@ describe('serve restart after an update', () => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordingSpawner(ran)),
         )
 
-      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @maocode/cli@latest'], 'nothing restarts: no unit exists')
+      assert.deepStrictEqual(yield* Ref.get(ran), ['npm install --global @notrecode/cli@latest'], 'nothing restarts: no unit exists')
       assert.notInclude(yield* buffered.text, 'service ', 'a laptop with no managed unit has no service to report on')
     }),
   )

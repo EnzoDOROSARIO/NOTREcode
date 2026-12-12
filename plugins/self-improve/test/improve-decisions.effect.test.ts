@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import type { Proposal } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { ApplyProposal, DismissProposal, ImproveMessage, ImproveNoDeps, LoadProposals, RunReview, StartThread, threadTask } from '../src/ui/improve.ts'

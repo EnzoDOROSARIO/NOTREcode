@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { DiscoverAnswer, DiscoverListing } from '@maocode/plugin-manager/cli/discover'
+import { DiscoverAnswer, DiscoverListing } from '@notrecode/plugin-manager/cli/discover'
 import { recordOutput, scratch } from './harness.ts'
 
 /**

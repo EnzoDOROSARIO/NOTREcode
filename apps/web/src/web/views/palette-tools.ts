@@ -1,4 +1,4 @@
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { contractValue } from './contract-value.ts'
 

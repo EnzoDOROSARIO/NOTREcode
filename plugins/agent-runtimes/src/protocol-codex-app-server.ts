@@ -5,7 +5,7 @@ import {
   type ExternalEvent,
   type ExternalImage,
   type ExternalProtocol,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'

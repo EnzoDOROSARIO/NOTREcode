@@ -1,4 +1,4 @@
-# @maocode/project-scripts
+# @notrecode/project-scripts
 
 A project's run actions (Dev, Test, Storybook), as t3code's project scripts: the thread header's ▶ menu, the palette rows
 `Run Dev server`, the CLI (`notre scripts list`, `notre scripts run dev`, `notre scripts stop dev`), MCP tools and agents reach

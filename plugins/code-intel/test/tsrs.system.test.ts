@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { fsWrite } from '@maocode/tools-core/contracts'
+import { fsWrite } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
 import { testWorkspace } from './harness.ts'

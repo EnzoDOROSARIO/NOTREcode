@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeNodeHttpServer } from '@maocode/transport'
-import { Host } from '@maocode/host'
+import { makeNodeHttpServer } from '@notrecode/transport'
+import { Host } from '@notrecode/host'
 import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

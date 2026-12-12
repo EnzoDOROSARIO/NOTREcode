@@ -1,8 +1,8 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { Device, devicesList, devicesRevoke, devicesTrust, relayStatus, RelayStatus } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Who reaches this installation through the relay: the status of the connection first (the URL, how the records travel,

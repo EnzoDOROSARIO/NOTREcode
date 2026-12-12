@@ -1,4 +1,4 @@
-import type { UiListItem, UiOverlay, UiSnapshot } from '@maocode/ui-control'
+import type { UiListItem, UiOverlay, UiSnapshot } from '@notrecode/ui-control'
 import { TurnScope } from '../shell/thread/turn-scope.ts'
 
 /**

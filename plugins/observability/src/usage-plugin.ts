@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@maocode/runtime-contracts/usage'
+import { contribute, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { type UsageEntry, type UsageGroup, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
 import { Clock, Effect, Schema } from 'effect'
 import {
   type ThreadRoute,

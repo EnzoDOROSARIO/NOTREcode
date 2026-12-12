@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
 import { agentExternalAccount, ExternalAccountUnavailable, vibeRuntime } from '../src/index.ts'
 import { detailOf, live, messagesOf, scratch, spawns, textOf, threadWith, type Scratch } from './harness.ts'
@@ -52,7 +52,7 @@ interface Asked {
 }
 
 /**
- * A stand-in for `@maocode/ai-accounts`: it leases one Vibe profile and records the request it answered. `refuse` answers
+ * A stand-in for `@notrecode/ai-accounts`: it leases one Vibe profile and records the request it answered. `refuse` answers
  * the way that package does for an OIDC turn whose only reading is a key login: no lease, a hint naming the browser
  * sign-in — and nothing started here.
  */

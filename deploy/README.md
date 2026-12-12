@@ -1,14 +1,14 @@
-# @maocode/deploy — hosting the harness on Cloudflare and on a VPS
+# @notrecode/deploy — hosting the harness on Cloudflare and on a VPS
 
 Two entry points for the real packages, and the Alchemy stacks that ship them. Both run the same kernel
-(`@maocode/kernel`), the same threads plugin (`@maocode/threads`) and the same transport surface
-(`@maocode/transport`'s `makeTransportApp`); only the SQLite driver differs:
+(`@notrecode/kernel`), the same threads plugin (`@notrecode/threads`) and the same transport surface
+(`@notrecode/transport`'s `makeTransportApp`); only the SQLite driver differs:
 
 1. **Cloudflare**: a Worker routes each installation to its own `ThreadsObject` Durable Object, which hosts the kernel
-   on the object's SQLite (`@maocode/storage-sqlite/durable-object`, i.e. `@effect/sql-sqlite-do`) and serves the
+   on the object's SQLite (`@notrecode/storage-sqlite/durable-object`, i.e. `@effect/sql-sqlite-do`) and serves the
    transport over Fetch.
-2. **VPS**: `deploy/src/vps.ts` boots `@maocode/runtime`'s `server` profile on Node 24 (`@effect/sql-sqlite-node`, the
-   transport bound by `@maocode/transport`'s `serve`), under systemd.
+2. **VPS**: `deploy/src/vps.ts` boots `@notrecode/runtime`'s `server` profile on Node 24 (`@effect/sql-sqlite-node`, the
+   transport bound by `@notrecode/transport`'s `serve`), under systemd.
 
 Replaces the retired `poc/deploy-cloudflare` spike, onto the real packages. That spike proved the profile portability; this package is the
 product path. Carried over from it: the storage/HTTP/platform decisions, the workerd findings, and the open items
@@ -37,7 +37,7 @@ scripts/notrecode-threads.service  systemd unit for `node deploy/src/vps.ts`
 
 `src/relay-object.ts` is the Cloudflare relay: one `RelayRoom` Durable Object per rendezvous id, routed by the Worker
 from `/v1/rendezvous/<id>` (when the `RELAY` binding exists), driving the same hub as the Node relay
-(`@maocode/relay/hub`). It stores nothing and forwards ciphertext only. Point an installation at it with
+(`@notrecode/relay/hub`). It stores nothing and forwards ciphertext only. Point an installation at it with
 `notre config set relay.url wss://<worker host>`. `test/relay.system.test.ts` pairs a device and calls `threads.list`
 through it in local workerd and checks the bundle stays free of `node:`. Not yet proven on the edge (RL2 in
 [plans/17-verification-debt.md](../plans/17-verification-debt.md)).
@@ -327,9 +327,9 @@ running `src/vps.ts`, with storage either `node:sqlite` on an EBS volume (single
    when the code differs. Hot reload on Cloudflare is a deploy, not `kernel.reload` (it still works inside one instance).
 5. **Build once per instance, then serve.** The DO builds the app on its first request (inside the object's event
    context, so SQLite transactions are legal) and reuses it for every later request.
-6. **`node:` never enters the Worker bundle.** `@maocode/transport`'s barrel re-exports `serve`, which imports
+6. **`node:` never enters the Worker bundle.** `@notrecode/transport`'s barrel re-exports `serve`, which imports
    `node:http`; the transport app itself does not. Both bundles therefore mark `packages/*`, `plugins/*` and published
-   `@maocode/*` modules side-effect-free (`src/bundle.ts`), which lets rolldown drop `serve` and everything under it.
+   `@notrecode/*` modules side-effect-free (`src/bundle.ts`), which lets rolldown drop `serve` and everything under it.
    The workerd test asserts the result.
 7. **`makeTransportApp` is mounted on an `HttpRouter` catch-all, not on `HttpEffect.toWebHandlerLayer` directly.** In
    workerd, `toWebHandlerLayer(makeTransportApp(...), layer)` never resolves the request (reproduced with only the

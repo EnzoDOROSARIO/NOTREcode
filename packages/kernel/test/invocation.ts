@@ -1,4 +1,4 @@
-import type { Channel, Invocation, Participant, ParticipantKind, ScopeChain } from '@maocode/kernel'
+import type { Channel, Invocation, Participant, ParticipantKind, ScopeChain } from '@notrecode/kernel'
 
 /**
  * What a caller may set beyond its id: the scope it acts in, the correlation id a test asserts on, the installation a

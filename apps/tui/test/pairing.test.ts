@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
-import { tuiCallOp, tuiPairOp, tuiToolsOp } from '@maocode/tui-mcp/contracts'
+import { localConnection } from '@notrecode/sdk'
+import { tuiCallOp, tuiPairOp, tuiToolsOp } from '@notrecode/tui-mcp/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -14,7 +14,7 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
  */
 
 /** A plugin file a person drops into the installation's directory: nothing but the public API, so it loads as a generation. */
-const droppedPlugin = `import { defineOperation, definePlugin } from '@maocode/kernel'
+const droppedPlugin = `import { defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'demo.ping', kind: 'query', description: 'Pings.', input: Schema.Struct({}), output: Schema.String })

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import type { Schema } from 'effect'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { pageCommandId } from '../src/web/ui-control/palette-command.ts'

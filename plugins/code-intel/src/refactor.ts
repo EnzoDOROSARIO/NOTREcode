@@ -4,8 +4,8 @@
  * `editHash`; the apply operations re-run the same plan, refuse a drifted hash as stale and write through the tool, so the
  * approval guard, checkpoints, format and diagnostics finalizers and the workspace diff all see one file change.
  */
-import { type ApprovalIssuerShape, ApprovalRequired, CurrentApproval, invoke, withApproval } from '@maocode/kernel'
-import { fsApplyPatch } from '@maocode/tools-core/contracts'
+import { type ApprovalIssuerShape, ApprovalRequired, CurrentApproval, invoke, withApproval } from '@notrecode/kernel'
+import { fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { CodeEditFailed, type CodeIntelSettings, type EditFile, type EditPreview, type EditRefusal, defaults } from './contracts.ts'
 import type { LspClient } from './lsp/client.ts'

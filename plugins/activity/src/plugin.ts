@@ -1,5 +1,5 @@
-import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { CallerGrant, CallerOwner, contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { activityPanel } from './ui-metadata.ts'
 import { Clock, Effect, Option } from 'effect'
 import {
@@ -69,7 +69,7 @@ const hostOnly = (kind: string): KindBucket => ({
  * installation owner's own session (`CallerOwner`): it is the person at this machine over a transport, so the host-only
  * kinds stay readable there.
  *
- * This package depends on `@maocode/kernel` and `effect` only: the exposure entries and the Activity panel are data in
+ * This package depends on `@notrecode/kernel` and `effect` only: the exposure entries and the Activity panel are data in
  * `src/exposures.ts`, and the runtime built-in (`packages/runtime/src/activity-builtin.ts`) turns them into contributions.
  */
 export const activityPlugin = (options: ActivityOptions = {}) =>

@@ -1,6 +1,6 @@
-import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@maocode/agent-loop/seams'
-import { defineOperation } from '@maocode/kernel'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { agentPresetsResolve, PresetResolution, PresetResolveFailed } from '@notrecode/agent-loop/seams'
+import { defineOperation } from '@notrecode/kernel'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 export { agentPresetsResolve, PresetResolution, PresetResolveFailed }

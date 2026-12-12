@@ -112,7 +112,7 @@ const staticClosure = <Chunk extends Pick<ForgeChunk, 'fileName' | 'imports'>>(o
   return [...seen.values()].sort((left, right) => left.fileName.localeCompare(right.fileName))
 }
 
-/** The package of `@maocode/acp/cli/acp`: `@maocode/acp`. */
+/** The package of `@notrecode/acp/cli/acp`: `@notrecode/acp`. */
 const packageOf = (specifier: string): string =>
   specifier
     .split('/')
@@ -128,9 +128,9 @@ const resolutions = () => {
   const plugin: RolldownPlugin = {
     name: 'notrecode-forge-command-resolutions',
     resolveId: {
-      // Only the loader table's own `@maocode` imports reach this hook: every other import of the graph stays in
+      // Only the loader table's own `@notrecode` imports reach this hook: every other import of the graph stays in
       // rolldown's native resolver instead of a call into JavaScript each.
-      filter: [include(and(id(/^@maocode\//u), importerId(/contributed-loaders\.gen\.ts$/u)))],
+      filter: [include(and(id(/^@notrecode\//u), importerId(/contributed-loaders\.gen\.ts$/u)))],
       async handler(source, importer, extra) {
         if (extra.kind !== 'dynamic-import' || importer === undefined || !importer.endsWith(loaderTableFile)) return null
         const result = await this.resolve(source, importer, { kind: 'dynamic-import', skipSelf: true })

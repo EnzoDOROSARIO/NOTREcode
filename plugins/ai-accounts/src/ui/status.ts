@@ -1,12 +1,12 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, Popover, Tooltip } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { BrandMarks } from '@maocode/web-plugin/provider-icon'
-import { FocusedThread } from '@maocode/web-plugin/focused-thread'
-import { changeSignals } from '@maocode/web-plugin/change-signals'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
 import { Clock, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import {
   AccountKind,
@@ -26,7 +26,7 @@ import { QuotaSummary } from '../quota-summary.ts'
 import { panelGlyphs } from './panel-styles.ts'
 import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { AccountRule, RuleWords } from './rule-words.ts'
 
 /**

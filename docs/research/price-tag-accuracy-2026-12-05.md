@@ -60,7 +60,7 @@ the plugin; the revision `feat(price-tag): quote cache state, image tokens and c
    extra (Anthropic, OpenAI 5.6+), else billed as plain input. Each later call in the turn reads the previous prompt
    and writes the previous output. Under the provider's minimum, nothing is cached.
 3. **Images**: every image attachment the prompt keeps is sized from the stored bytes' header (`artifacts.get`,
-   `imageSizeOf`, now exported by `@maocode/artifacts/image-size`) and priced by the formula; an unreadable size
+   `imageSizeOf`, now exported by `@notrecode/artifacts/image-size`) and priced by the formula; an unreadable size
    counts the provider's bounds. `agent.context` counted an attachment as its reference's characters: those are
    taken out. Draft images (`QuoteFacts.draftImages`) are priced and never read from the cache.
 4. **Compaction**: when the prompt passes `agent.context`'s `compactAt`, the turn pays the summarizer call first

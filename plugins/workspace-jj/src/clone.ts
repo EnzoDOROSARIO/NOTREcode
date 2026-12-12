@@ -1,5 +1,5 @@
-import { contribute, Kernel } from '@maocode/kernel'
-import { projectsAdd, projectsBrowse } from '@maocode/threads/projects'
+import { contribute, Kernel } from '@notrecode/kernel'
+import { projectsAdd, projectsBrowse } from '@notrecode/threads/projects'
 import { Duration, Effect, type FileSystem, Option, type Path, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { CloneFailed, type CloneProgress, type CloneStage, type CloneVcs, cloneSourceOf, projectsClone, projectsCloneProgress } from './clone-contracts.ts'

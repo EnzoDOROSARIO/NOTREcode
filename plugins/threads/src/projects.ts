@@ -1,7 +1,7 @@
-import { CallerGrant, CallerOwner, contribute, CurrentInvocation, type Participant } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, CurrentInvocation, type Participant } from '@notrecode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { ThreadProjectUnavailable, ThreadsStorageFailure } from './contracts.ts'
 import {
   type BrowsedFolder,

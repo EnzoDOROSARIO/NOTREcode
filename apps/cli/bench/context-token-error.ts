@@ -19,7 +19,7 @@
  * the sample: it is not a claim that 4 characters per token is right for every model, and the report prints the ratio
  * the provider actually counted per estimated token so the spread is data instead of an assumption.
  */
-import { ContextSection } from '@maocode/agent-loop/context'
+import { ContextSection } from '@notrecode/agent-loop/context'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Schema, Stdio } from 'effect'

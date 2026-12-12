@@ -1,4 +1,4 @@
-# @maocode/annotations
+# @notrecode/annotations
 
 Annotations on a thread, ported from DSH's chat annotations (`@dshfiles/chat`, MIT: `AnnotateSelection.tsx`,
 `annotate-selection.ts`, `annotation-anchors.ts`): select a passage of the thread, press Annotate, say what you think of
@@ -16,12 +16,12 @@ quote and a comment.
 | `annotations.send`   | Posts every draft as one message to the thread, another one (`to`) or a new one (`to: "new"`), and starts the turn there. |
 
 A draft quotes a passage of the thread, or lines of a workspace file (`path`, `startLine`, `endLine`): the Files panel's
-comments (`@maocode/tools-core`) are annotations, so the one draft list carries both. A file quote reaches the model as
+comments (`@notrecode/tools-core`) are annotations, so the one draft list carries both. A file quote reaches the model as
 `Annotation 1 on src/a.ts:4-5:` with the code fenced, the timeline draws `path:line` and the code's first line.
 
 Drafts are one person's on one thread, kept in this plugin's SQLite table: a reload or a second device keeps them,
 another participant never sees them. Sending is a `messages.send` contribution: `prepare` adds the sender's drafts as
-quote parts (`@maocode/threads` `quotePartKind`), `finalize` settles them once the message is written, so a failed send
+quote parts (`@notrecode/threads` `quotePartKind`), `finalize` settles them once the message is written, so a failed send
 keeps them. The agent loop gives each quote to the model as a Markdown quote with its comment; the web timeline draws
 them as quote blocks in the sent message; `notre threads messages` prints them.
 

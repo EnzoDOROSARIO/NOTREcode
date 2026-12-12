@@ -1,5 +1,5 @@
-import { ContentHash } from '@maocode/kernel/hash'
-import { kebab } from '@maocode/runtime-contracts/kebab'
+import { ContentHash } from '@notrecode/kernel/hash'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
 

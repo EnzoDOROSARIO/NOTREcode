@@ -1,5 +1,5 @@
-import { ContentHash } from '@maocode/kernel/hash'
-import type { Message } from '@maocode/threads/contracts'
+import { ContentHash } from '@notrecode/kernel/hash'
+import type { Message } from '@notrecode/threads/contracts'
 
 /**
  * The decisions of the goal state machine that need no I/O, so they are tested on their own: the round prompt, the stall

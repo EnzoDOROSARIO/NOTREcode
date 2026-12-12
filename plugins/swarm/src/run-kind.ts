@@ -1,7 +1,7 @@
-import { Kernel } from '@maocode/kernel'
-import { type ChildSpec, startChildren, type Stagger } from '@maocode/fanout'
-import { activity, RunScope } from '@maocode/runs/authoring'
-import { runsGet } from '@maocode/runs/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { type ChildSpec, startChildren, type Stagger } from '@notrecode/fanout'
+import { activity, RunScope } from '@notrecode/runs/authoring'
+import { runsGet } from '@notrecode/runs/contracts'
 import { Effect, Schema } from 'effect'
 
 /**

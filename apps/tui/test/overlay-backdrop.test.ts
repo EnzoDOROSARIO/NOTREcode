@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { Message, MessagePart, Thread } from '@maocode/threads/contracts'
+import type { Message, MessagePart, Thread } from '@notrecode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'

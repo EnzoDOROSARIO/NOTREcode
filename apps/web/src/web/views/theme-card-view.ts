@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import type { ThemeCard } from './theme-cards.ts'

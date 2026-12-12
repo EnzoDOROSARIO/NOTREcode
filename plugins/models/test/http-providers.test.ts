@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { ConfigProvider, Effect, Layer } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { usageReport } from '@maocode/observability'
+import { usageReport } from '@notrecode/observability'
 import { deepseekProvider } from '../src/deepseek.ts'
 import { ask, collect, modelsKernel, textOf } from './harness.ts'
 

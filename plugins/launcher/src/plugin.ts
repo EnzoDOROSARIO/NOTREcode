@@ -1,10 +1,10 @@
-import { contributeEach, definePlugin } from '@maocode/kernel'
+import { contributeEach, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { launcherPanel } from './ui-metadata.ts'
 
 /**
  * The new tab's launcher: one panel kind, no operation of its own. It lists the views the page can open (the shell's
- * and every enabled plugin's, through `@maocode/web-plugin/page-panels`), so a plugin offers a view to it by declaring
+ * and every enabled plugin's, through `@notrecode/web-plugin/page-panels`), so a plugin offers a view to it by declaring
  * its `PanelKind`, with a `description` for the line under its name. Turned off, a strip's `+` opens a new thread again.
  */
 export const launcherPlugin = () =>

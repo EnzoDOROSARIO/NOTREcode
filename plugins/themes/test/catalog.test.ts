@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@effect/vitest'
-import { ThemeColors } from '@maocode/design/theme'
-import { themeNames } from '@maocode/design/tokens'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { ThemeColors } from '@notrecode/design/theme'
+import { themeNames } from '@notrecode/design/tokens'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import manifest from '../package.json' with { type: 'json' }
 import { themeCatalog } from '../src/index.ts'
@@ -55,7 +55,7 @@ describe('the themes catalog', () => {
   })
 
   it("draws every decoration from one of this package's ./ui exports, so the page can load it", () => {
-    const exported = new Set(Object.keys(manifest.exports).map(key => `@maocode/themes/${key.slice(2)}`))
+    const exported = new Set(Object.keys(manifest.exports).map(key => `@notrecode/themes/${key.slice(2)}`))
     const missing = themeCatalog.flatMap(theme =>
       schemes.flatMap(scheme => {
         const module = theme[scheme]?.decoration?.module

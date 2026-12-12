@@ -9,8 +9,8 @@ import {
   type ReplayWriteFailed,
   Scrub,
   startCapture,
-} from '@maocode/replay'
-import type { Connection } from '@maocode/sdk/client'
+} from '@notrecode/replay'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Option, Ref, SubscriptionRef } from 'effect'
 import type { Model, Msg } from '../app/model.ts'
 import type { Frame } from '../app/view.ts'

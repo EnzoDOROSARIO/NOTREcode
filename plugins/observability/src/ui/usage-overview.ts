@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { panelClasses } from '@maocode/web-plugin/panel'
+import { css } from '@notrecode/design/css'
+import { panelClasses } from '@notrecode/web-plugin/panel'
 import type { UsageDashboard, UsageTotals } from '../contracts.ts'
 import { UsageCharts } from './usage-charts.ts'
 import { UsageFormat } from './usage-format.ts'

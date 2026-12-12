@@ -1,4 +1,4 @@
-import { SelfImproveOptions } from '@maocode/self-improve/settings'
+import { SelfImproveOptions } from '@notrecode/self-improve/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -16,5 +16,5 @@ export const selfImproveBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: SelfImproveOptions,
     manifest: { tags: ['agents', 'experimental'], area: 'models', name: 'Self-improve', capabilities: { operations: ['improve.*'] } },
-    load: async config => [(await loadPlugin('@maocode/self-improve')).makeSelfImprovePlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/self-improve')).makeSelfImprovePlugin(config)],
   })

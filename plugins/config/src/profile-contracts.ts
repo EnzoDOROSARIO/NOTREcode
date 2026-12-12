@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, ProfileParts, UserProfileFile } from '@maocode/runtime'
+import { defineOperation } from '@notrecode/kernel'
+import { ActiveProfile, ProfileConfig, ProfileName, ProfileOverlayIncomplete, ProfileParts, UserProfileFile } from '@notrecode/runtime'
 import { Schema } from 'effect'
 import { Applied, ConfigConfirmationRequired, ConfigImportInvalid, ConfigScopeRefused, ConfigStoreFailure, ConfigValueInvalid } from './contracts.ts'
 import { ProfileDiff, ProfileDiffRow } from './profile-diff.ts'

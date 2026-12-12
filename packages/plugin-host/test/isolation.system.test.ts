@@ -1,5 +1,5 @@
 import { assert, describe, layer } from '@effect/vitest'
-import { denyNetworkWrapper, Host, layerNode } from '@maocode/host'
+import { denyNetworkWrapper, Host, layerNode } from '@notrecode/host'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Schedule } from 'effect'
 import { IsolatedPluginFault } from '../src/index.ts'
 import { born, explode, greet } from './fixtures.ts'

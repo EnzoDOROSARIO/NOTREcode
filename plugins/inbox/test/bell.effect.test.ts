@@ -2,7 +2,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { InboxItem } from '../src/contracts.ts'
 import { BellMessage, Configure, Count, InboxBellNoDeps, List, Write } from '../src/ui/bell.ts'
@@ -56,7 +56,7 @@ const mounted = (compact: boolean) =>
 
 describe('the inbox bell', () => {
   it('is the rail foot island the page loads from the inbox package', () => {
-    assert.deepStrictEqual(notificationsLauncher.source, { _tag: 'Island', module: '@maocode/inbox/ui/bell' })
+    assert.deepStrictEqual(notificationsLauncher.source, { _tag: 'Island', module: '@notrecode/inbox/ui/bell' })
     assert.strictEqual(notificationsLauncher.slot, 'shell.rail-foot')
   })
 

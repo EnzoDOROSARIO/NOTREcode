@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -19,7 +19,7 @@ export const workPanel = {
   params: ['thread', 'item'],
   instanceKey: 'thread',
   keywords: 'work workstream asks changelog landed queued board',
-  source: { _tag: 'Island', module: '@maocode/workstream/ui/work' },
+  source: { _tag: 'Island', module: '@notrecode/workstream/ui/work' },
 } satisfies UiContribution
 
 /**
@@ -54,7 +54,7 @@ export const threadWorkChip = {
   rank: 60,
   title: 'Linked work',
   requires: ['workstream.thread'],
-  source: { _tag: 'Island', module: '@maocode/workstream/ui/thread-work-chip' },
+  source: { _tag: 'Island', module: '@notrecode/workstream/ui/thread-work-chip' },
 } satisfies UiContribution
 
 /**

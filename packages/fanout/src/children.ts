@@ -1,6 +1,6 @@
-import { CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
-import { runsCancel, runsWatch, RunStates } from '@maocode/runs/contracts'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { runsCancel, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Stagger } from './stagger.ts'
 

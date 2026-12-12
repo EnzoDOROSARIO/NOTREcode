@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Thread } from '@maocode/threads/contracts'
-import type { UiCaller } from '@maocode/ui-control'
+import type { Thread } from '@notrecode/threads/contracts'
+import type { UiCaller } from '@notrecode/ui-control'
 import { Effect } from 'effect'
 import type { KeyPress } from '../src/input/keys.ts'
 import { KeyHelp } from '../src/app/key-help.ts'

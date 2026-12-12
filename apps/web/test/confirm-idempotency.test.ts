@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { accountsAdd } from '@maocode/ai-accounts/contracts'
-import { invitesCreate } from '@maocode/invites/contracts'
-import { leftoversAbandon, leftoversLand, leftoversRemove } from '@maocode/leftovers/contracts'
-import { runsApprove, runsReject } from '@maocode/runs/contracts'
-import { messagesSend } from '@maocode/threads/contracts'
+import { accountsAdd } from '@notrecode/ai-accounts/contracts'
+import { invitesCreate } from '@notrecode/invites/contracts'
+import { leftoversAbandon, leftoversLand, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { runsApprove, runsReject } from '@notrecode/runs/contracts'
+import { messagesSend } from '@notrecode/threads/contracts'
 
 /**
  * Owner 2026-12-11: every confirm button must be safe against a double submit, and the server must defend too. The

@@ -1,6 +1,6 @@
-# @maocode/federation
+# @notrecode/federation
 
-Federation for notrecode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@maocode/kernel`, `@maocode/threads`, `@maocode/storage-sqlite` and
+Federation for notrecode: independent installations share individual threads, agents and fleet workers without a central authority. Replaces the retired `poc/federation` spike, rebuilt on `@notrecode/kernel`, `@notrecode/threads`, `@notrecode/storage-sqlite` and
 Effect 4.
 
 An installation keeps its own Ed25519 key, its own sqlite file, its own HTTP port and its own kernel. A thread is named
@@ -10,15 +10,15 @@ and the host (the single writer) runs the same `messages.send` operation a local
 
 ## What it provides
 
-| Entry                           | Exports                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/federation`           | `loadInstallationIdentity` (the installation key on a `SqlClient`, applying federation's migrations: the relay signs with it whether federation is on or not), `federationPlugin` (setup needs `SqlClient`, `KeyIdentities`, `LocalInstallation`, `FederationEvents`, `HttpClient`, `SecureRandom`), `KeyIdentities`, `FederationEvents`, `LocalInstallation`, `makeFederationApp`, `bindFederationServer`, the two service layers |
-| `@maocode/federation/contracts` | Operation definitions, Schemas (`ResourceId`, `Capability`, `SignedCapability`, `HostRecord`, `SignedHostRecord`, `Invitation`, `ThreadBundle`, `SignedBundle`, `Revocation`), errors, `ResourceIds`, `FederatedOperations`, `FederatedRequest`                                                                                                                                                                                    |
-| `@maocode/federation/identity`  | `KeyIdentities`, `KeyIdentity`, `canonicalJson`: browser-safe (Effect and `effect/crypto` only); the relay's device keys and signed handshake use it                                                                                                                                                                                                                                                                               |
-| `@maocode/federation/node`      | `startInstallation` (one Node installation: sqlite file + key + port + kernel), `layerFederatedInstallation` (the same identity and services inside another composition root, port-free), `InstallationOptions`, `Installation`, `nodeFederationLayer`                                                                                                                                                                             |
+| Entry                             | Exports                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/federation`           | `loadInstallationIdentity` (the installation key on a `SqlClient`, applying federation's migrations: the relay signs with it whether federation is on or not), `federationPlugin` (setup needs `SqlClient`, `KeyIdentities`, `LocalInstallation`, `FederationEvents`, `HttpClient`, `SecureRandom`), `KeyIdentities`, `FederationEvents`, `LocalInstallation`, `makeFederationApp`, `bindFederationServer`, the two service layers |
+| `@notrecode/federation/contracts` | Operation definitions, Schemas (`ResourceId`, `Capability`, `SignedCapability`, `HostRecord`, `SignedHostRecord`, `Invitation`, `ThreadBundle`, `SignedBundle`, `Revocation`), errors, `ResourceIds`, `FederatedOperations`, `FederatedRequest`                                                                                                                                                                                    |
+| `@notrecode/federation/identity`  | `KeyIdentities`, `KeyIdentity`, `canonicalJson`: browser-safe (Effect and `effect/crypto` only); the relay's device keys and signed handshake use it                                                                                                                                                                                                                                                                               |
+| `@notrecode/federation/node`      | `startInstallation` (one Node installation: sqlite file + key + port + kernel), `layerFederatedInstallation` (the same identity and services inside another composition root, port-free), `InstallationOptions`, `Installation`, `nodeFederationLayer`                                                                                                                                                                             |
 
 Other plugins and apps import `contracts` only. `node` is the Node entry point; it pulls `SqlitePlatform.node` from
-`@maocode/storage-sqlite` and `@effect/platform-node`, so the plugin itself stays platform-neutral.
+`@notrecode/storage-sqlite` and `@effect/platform-node`, so the plugin itself stays platform-neutral.
 
 | Operation             | Kind     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | --------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -65,8 +65,8 @@ mcp plugin), so it is an agent tool, an MCP tool, a generated `notre` command wi
 `notre redaction preview`, …) and a palette action; recorded output in `apps/cli/artifacts/federation-*.txt`.
 
 `messages.send`, `messages.list` and `messages.watch` are not redefined: the plugin contributes a capability `admit`
-guard and a routing `impl` (strength `normal`, over `@maocode/threads`' `sqlite` impl) to those existing operations, so
-callers keep using `@maocode/threads/contracts` and location stays transparent. A plain thread id stays local; an
+guard and a routing `impl` (strength `normal`, over `@notrecode/threads`' `sqlite` impl) to those existing operations, so
+callers keep using `@notrecode/threads/contracts` and location stays transparent. A plain thread id stays local; an
 owner-keyed id resolves through `resources.resolve`, forwards when remote, and maps outputs back to the resource id.
 
 The runs of a shared thread follow the thread: `runs.list`, `runs.get`, `runs.watch`, `runs.approve`, `runs.reject`,
@@ -83,10 +83,10 @@ The owner checks that the run it is asked about belongs to that thread, runs the
 One installation on Node, and an invitation for a participant of another one:
 
 ```ts
-import { withInvocation } from '@maocode/kernel'
-import { ResourceIds, capabilitiesGrant, federatedOperations, identitiesEnsure, threadsCreate } from '@maocode/federation/contracts'
-import { startInstallation } from '@maocode/federation/node'
-import { messagesSend } from '@maocode/threads/contracts'
+import { withInvocation } from '@notrecode/kernel'
+import { ResourceIds, capabilitiesGrant, federatedOperations, identitiesEnsure, threadsCreate } from '@notrecode/federation/contracts'
+import { startInstallation } from '@notrecode/federation/node'
+import { messagesSend } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 
 const program = Effect.gen(function* () {
@@ -116,7 +116,7 @@ From then on that participant calls `messages.send` / `messages.list` / `message
 capability for, in the same `(updatedAt desc, id desc)` page as the local ones. A remote row keeps the owner-keyed
 `notre://…/thread/…` id (what `threads.get` already answers with) and has `project: null`: the project is the owner's.
 Paging uses the local store's own keyset cursor, so `next` walks local and remote rows with one cursor. The finalize sits
-in the `outermost` band, after `@maocode/members`' `policy` filter, so it cannot hand out a row another plugin dropped;
+in the `outermost` band, after `@notrecode/members`' `policy` filter, so it cannot hand out a row another plugin dropped;
 it never fails the list (a failure logs a warning and returns the local page), and a peer request never gets remote rows.
 Each remote row is a cached `threads.get` answer in `federation_remote_threads`, refreshed inside the list call when it is
 older than the TTL, with a bounded timeout; when the owner is unreachable the stale row is kept rather than dropped.
@@ -131,7 +131,7 @@ The options live under `federation.remoteThreads` in the installation file:
 
 **No public URL (VT8).** An installation behind NAT publishes the `relays://…/<did>` URL of its relay instead
 (`startInstallation({ publicUrl })`, or `federation.publicUrl` in a runtime); `HostUrl` accepts `relay(s)://`. Peers dial it
-with `@maocode/relay/peer` `makeRelayHttpClient` (`startInstallation({ peerHttpClient })`,
+with `@notrecode/relay/peer` `makeRelayHttpClient` (`startInstallation({ peerHttpClient })`,
 `layerFederatedInstallation({ peerHttpClient })`, both scoped; the runtime wraps federation's client with it), after pairing
 with `relay.pair`. The same signed routes run on the other side; see [relay: installation peers](../relay/README.md#installation-peers-vt8).
 Every peer app of one installation in a process (the HTTPS route, the relay channel) shares one nonce cache, keyed by the
@@ -152,7 +152,7 @@ HTTP client and platform services once.
 
 ### From a real installation
 
-`@maocode/runtime` hosts federation as a built-in when the installation file sets `federation.enabled`:
+`@notrecode/runtime` hosts federation as a built-in when the installation file sets `federation.enabled`:
 
 ```json
 { "server": { "port": 7340 }, "federation": { "enabled": true, "publicUrl": "http://192.168.1.10:7340" } }
@@ -253,7 +253,7 @@ too.
 1. **Self-certifying identities.** `KeyIdentities` wraps `effect/crypto` `Signature` (`NodeCrypto.layer`): Ed25519 keys,
    did:key ids (`did:key:z6Mk…`, multibase base58btc + multicodec `0xed01`). Verification needs no directory and no
    network. Seeds are 32 bytes in the installation's `identities` table, written through
-   `migrate({ plugin: 'federation' })` from `@maocode/storage-sqlite`.
+   `migrate({ plugin: 'federation' })` from `@notrecode/storage-sqlite`.
 2. **Owner-keyed resource ids.** `notre://<owner key>/thread/<id>` embeds the owner's public key. A host record only
    redirects a resource if the owner key signed it; a forged record is `InvalidRecord`. Moving changes the host record,
    never the resource id.
@@ -287,9 +287,9 @@ too.
    current host (`/federation/revoke` → `revocations.accept`). Revocations also travel with the move bundle. The host
    checks them on every federated call.
 
-## Transport: why not `@maocode/transport`
+## Transport: why not `@notrecode/transport`
 
-`@maocode/transport` authenticates a connection with a bearer token and exposes operations by id (`Exposure`); a
+`@notrecode/transport` authenticates a connection with a bearer token and exposes operations by id (`Exposure`); a
 federation call is signed **per request** over the operation id, its encoded input, audience, nonce and timestamp, and
 authorized by a per-resource capability. Its `Authenticate`/`Exposure` hooks cannot see that envelope, so this package
 serves its own `effect/http` app (`makeFederationApp`) with four routes: `/federation/call`, `/federation/watch`
@@ -297,7 +297,7 @@ serves its own `effect/http` app (`makeFederationApp`) with four routes: `/feder
 effects, so an installation may mount transport and federation on one `HttpServer` (path split) when the local UI also
 needs the token/WebSocket transport. The platform binary is bound by `bindFederationServer` with
 `NodeHttpServer.make(createServer, …)`; that is the single documented `node:http` import, as `@effect/platform-node`
-4.1.5 has no factory-free variant. `@maocode/transport` stays in this package's dependencies for the envelope hook
+4.1.5 has no factory-free variant. `@notrecode/transport` stays in this package's dependencies for the envelope hook
 above, but nothing here imports it today.
 
 ## Design carried from the retired spike
@@ -317,7 +317,7 @@ above, but nothing here imports it today.
 7. The peer app is mounted beside the token/WebSocket transport by the runtime's server profile: one `HttpServer`, one
    address, a path split (`/federation/…` first). `layerFederatedInstallation` exists so a composition root can provide the
    identity, key service and move feed without binding a second port.
-8. Threads moved from the spike's private thread contract to `@maocode/threads`; federation maps the host's local thread
+8. Threads moved from the spike's private thread contract to `@notrecode/threads`; federation maps the host's local thread
    id to the owner-keyed resource id on the way out, so callers never see a host-local id.
 9. On top of the spike: revocations propagate from a non-hosting owner to the current host, bundle replay cannot roll a
    thread back, and the allowlist/grant checks are enforced at both the request and capability layers.
@@ -429,12 +429,12 @@ installations with separate temp sqlite files and loopback ports (no mocks).
 1. Carry a typed peer-request slot on `Invocation` (e.g. `invocation.via?: { installation; credential }`) instead of the
    plugin-private `FederatedRequest` context service, so every guard and observe tap can see that a call came from a
    peer without importing federation.
-2. `@maocode/threads` should expose `threads.export` / `threads.import` (or a storage-neutral adopt seam). Today federation
+2. `@notrecode/threads` should expose `threads.export` / `threads.import` (or a storage-neutral adopt seam). Today federation
    reads and writes the `threads`/`messages` rows through `threads-mirror.ts`, a deliberate narrow coupling that breaks
    the "contracts, never internals" rule and would be deleted by that seam.
 3. A way for a transport plugin to add its own typed errors to an existing operation's error channel, so a remote
    `messages.send` can fail with a federation/transport error instead of being mapped onto `ThreadsStorageFailure`.
-4. A signed-request hook on `@maocode/transport` (`Envelope`/`Authenticate` over the whole request plus a redirect
+4. A signed-request hook on `@notrecode/transport` (`Envelope`/`Authenticate` over the whole request plus a redirect
    response), so federation can ride the same server and client instead of a second HTTP app.
 5. A first-class redirect/peer-message channel for subscriptions (the in-band `Moved` line is a protocol convention,
    not a kernel contract).

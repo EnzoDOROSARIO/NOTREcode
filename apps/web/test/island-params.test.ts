@@ -3,9 +3,9 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Exit, Option, Schema } from 'effect'
-import { IslandParams } from '@maocode/web-plugin'
-import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { LoadThreadDiff, ReviewMessage, ReviewNoDeps, reviewUrl } from '@maocode/reviews/ui/review'
+import { IslandParams } from '@notrecode/web-plugin'
+import { ThreadId, islandParams } from '@notrecode/web-plugin/island-params'
+import { LoadThreadDiff, ReviewMessage, ReviewNoDeps, reviewUrl } from '@notrecode/reviews/ui/review'
 
 /**
  * A panel's parameters are decoded once, by the island's own Schema (`islandParams`): a panel the host drew without its

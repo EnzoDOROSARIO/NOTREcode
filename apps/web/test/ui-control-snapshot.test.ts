@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { makeDialogHost } from '@maocode/ui-control/dialog'
-import { createRegistry } from '@maocode/docklayout/ui/body'
-import { decodeUiSnapshot, uiSnapshotFindings } from '@maocode/ui-control'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
+import { decodeUiSnapshot, uiSnapshotFindings } from '@notrecode/ui-control'
 import { Effect } from 'effect'
 import { WebItems, WebOverlays, webPlaceOf, webUiSnapshot } from '../src/web/ui-control/snapshot.ts'
 import { bootModel } from './fixtures/shell-root.ts'

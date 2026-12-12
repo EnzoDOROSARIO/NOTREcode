@@ -15,7 +15,7 @@
  * the user sees the first painted frame, while `ms` adds a frame of pure scheduling on a click that lands at a frame
  * start. A switch that never draws fails after 10 s instead of hanging (the page's guard, not the script's).
  */
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

@@ -1,5 +1,5 @@
-import { Host, type HostShape } from '@maocode/host'
-import { hotSinceVariable, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import { Host, type HostShape } from '@notrecode/host'
+import { hotSinceVariable, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Effect, FileSystem, Option, Path, Result } from 'effect'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
 

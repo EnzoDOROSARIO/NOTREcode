@@ -1,12 +1,12 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Path } from 'effect'
 import { draftsCreate, draftsList } from '../src/contracts.ts'
 import { DraftDocuments, draftsPlugin } from '../src/index.ts'
-import { human } from '@maocode/kernel-test/invocation'
+import { human } from '@notrecode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, scoped to the test that created it. */
 const database = temporaryDatabase('drafts.db')

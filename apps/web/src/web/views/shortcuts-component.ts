@@ -8,7 +8,7 @@ import { overlayStyles } from './overlay-styles.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { pageRegistry } from '../shell/page-registry.ts'
 import { bindingOf, pageShortcutGroups, type Shortcut, type ShortcutGroup } from './shortcuts-list.ts'
-import { closeGlyph, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
+import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 
 /**
  * The keyboard shortcut sheet (`plans/onboarding.md`, chunk G) as an Effect UI component: the bindings the shell really

@@ -1,4 +1,4 @@
-import { NotificationAction, type NotificationEvent, NotificationSeverity, NotificationSubject } from '@maocode/runtime-contracts/notifications'
+import { NotificationAction, type NotificationEvent, NotificationSeverity, NotificationSubject } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import type { AttentionKind } from '../contracts.ts'
 

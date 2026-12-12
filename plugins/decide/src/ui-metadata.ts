@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Decisions: the judge model, who asks the judge and the gates (`./ui/decisions.ts`, loaded when a person
@@ -13,5 +13,5 @@ export const decisionsSettingsSection = {
   category: 'models',
   keywords: 'judge decide.ask jev gates callers verdict model',
   icon: 'check',
-  source: { _tag: 'Island', module: '@maocode/decide/ui/decisions' },
+  source: { _tag: 'Island', module: '@notrecode/decide/ui/decisions' },
 } satisfies UiContribution

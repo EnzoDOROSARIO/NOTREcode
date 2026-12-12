@@ -1,13 +1,13 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { budgetsPlugin, type BudgetsOptions } from '@maocode/budgets'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { modelsPlugin, scriptedModels } from '@maocode/models'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { budgetsPlugin, type BudgetsOptions } from '@notrecode/budgets'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { modelsPlugin, scriptedModels } from '@notrecode/models'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { Prompt } from 'effect/ai'
 import type { AutoConsultMode } from '../src/auto-consult.ts'
@@ -190,7 +190,7 @@ describe('the advisor’s automatic consult on repeated tool failures', () => {
         assert.isDefined(entry)
         assert.strictEqual(entry.kind, 'notification')
         assert.strictEqual(entry.key, 'advisor:run-1')
-        assert.strictEqual(entry.source, '@maocode/advisor')
+        assert.strictEqual(entry.source, '@notrecode/advisor')
         assert.isTrue(entry.text.startsWith('advisor: '))
         assert.include(entry.text, 'the command is not installed')
         assert.isAtMost(entry.text.length, 600)

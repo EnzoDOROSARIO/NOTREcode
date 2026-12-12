@@ -1,5 +1,5 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 export default definePlugin({

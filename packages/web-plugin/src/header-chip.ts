@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * DSH's top-bar chip (owner round 5, r5-img6), as YumCSS class strings: the thread header's quiet 28 px control, an icon

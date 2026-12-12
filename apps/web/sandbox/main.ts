@@ -2,7 +2,7 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { sandboxIndex, buildSandbox } from './serve.ts'
 
 /**

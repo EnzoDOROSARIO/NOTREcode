@@ -1,4 +1,4 @@
-# @maocode/vision
+# @notrecode/vision
 
 Vision for blind models. A model that cannot read images (DeepSeek V4 Pro, a coder model, every text-only CLI runtime) asks one that can for a description of an image, or an answer to a question about it, through one operation: `vision.look`. Models that read images natively never see the tool.
 

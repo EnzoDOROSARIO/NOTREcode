@@ -1,4 +1,4 @@
-import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation, Kernel } from '@notrecode/kernel'
 import { Clock, Effect, Schema } from 'effect'
 import { ElsewhereCacheRow, type ElsewhereProbes, type ElsewhereReport, RunState } from './contracts.ts'
 import { type ElsewhereProbeBudgets, scheduleElsewhereProbes, shareProbeJob } from './elsewhere-probe.ts'

@@ -15,7 +15,7 @@ import {
   type PinRef,
   StreamStopped,
   WireError,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Cause, Deferred, Duration, Effect, Fiber, FiberMap, Latch, Option, Queue, Schema, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -441,7 +441,7 @@ const tracked = <A, E>(handle: ConnectionHandle | undefined, call: TrackedCall, 
 
 const incompatibleHint = (server: ProtocolRange, client: ProtocolRange) =>
   client.max < server.min
-    ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (notre upgrade, or @maocode/sdk to the server's version).`
+    ? `This server speaks transport protocol ${server.min}–${server.max} and the client at most ${client.max}: upgrade the client (notre upgrade, or @notrecode/sdk to the server's version).`
     : `This server speaks transport protocol ${server.min}–${server.max} and the client at least ${client.min}: upgrade the server (notre upgrade on that installation), or connect with an older client.`
 
 /** The contract fingerprints of every operation this participant may call: what the client compares its own against. */

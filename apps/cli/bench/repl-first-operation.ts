@@ -38,7 +38,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Queue, Ref, Result, Schedule, Schema, type Scope, Stdio, Stream } from 'effect'
 import { sharedServerSlots } from '../src/shared-server/attach.ts'

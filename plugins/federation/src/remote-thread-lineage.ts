@@ -8,8 +8,8 @@ import {
   type WireError,
   contribute,
   defineOperation,
-} from '@maocode/kernel'
-import { LineageVisibility } from '@maocode/threads'
+} from '@notrecode/kernel'
+import { LineageVisibility } from '@notrecode/threads'
 import {
   type Thread,
   ThreadDiff,
@@ -22,7 +22,7 @@ import {
   threadsDiff,
   threadsLink,
   threadsTree,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -88,7 +88,7 @@ const decodeOptional = <A>(codec: Schema.Codec<A, unknown>, json: Json): A | und
 const unreadableAnswer = (operation: string) => (message: string) =>
   new InvalidRecord({
     reason: `the answer of ${operation} does not decode: ${message}`,
-    hint: 'both installations must run the same @maocode/threads contract; update the lagging one and retry',
+    hint: 'both installations must run the same @notrecode/threads contract; update the lagging one and retry',
   })
 
 const asJson = (value: unknown): Effect.Effect<Json, InvalidRecord> =>

@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { PreferencesView } from '../src/contracts.ts'
 import { notificationRulesSection } from '../src/ui-metadata.ts'
@@ -57,7 +57,7 @@ describe('Settings › Notification rules', () => {
       plugin: 'notification-routing',
       title: 'Notification rules',
       category: 'general',
-      source: { _tag: 'Island', module: '@maocode/notification-routing/ui/settings' },
+      source: { _tag: 'Island', module: '@notrecode/notification-routing/ui/settings' },
     })
     assert.strictEqual(NotificationRulesIsland.component, NotificationRules)
   })

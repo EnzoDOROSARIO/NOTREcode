@@ -1,4 +1,4 @@
-import type { Kernel } from '@maocode/kernel'
+import type { Kernel } from '@notrecode/kernel'
 import { Clock, Duration, Effect, FileSystem, Option, Path, Result, Schema, Stream, type Types } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
 import { Bytes } from './bytes.ts'

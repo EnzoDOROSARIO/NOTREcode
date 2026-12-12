@@ -1,4 +1,4 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 import {
   CallerGrant,
@@ -11,11 +11,11 @@ import {
   Verdict,
   type WireError,
   withInvocation,
-} from '@maocode/kernel'
-import { runsPlugin } from '@maocode/runs'
-import { NotificationActionRefused, NotificationKinds, notifyAct, notifyPublish, notifyResolve } from '@maocode/runtime-contracts/notifications'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { runsPlugin } from '@notrecode/runs'
+import { NotificationActionRefused, NotificationKinds, notifyAct, notifyPublish, notifyResolve } from '@notrecode/runtime-contracts/notifications'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { makeInboxPlugin } from '../src/index.ts'

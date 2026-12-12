@@ -8,7 +8,7 @@ import { type TableColumn, table } from '../../../packages/cli-plugin/src/table.
  * 141 cells into a 80-cell terminal. The bounded table lays cells out in display cells, cuts prose with `…`, right-aligns a
  * declared number and stacks the rows when no honest column layout fits, keeping every id and command whole.
  *
- * The modules are imported by path: `@maocode/cli-plugin` exports no `table` subpath yet, and the package manifest belongs
+ * The modules are imported by path: `@notrecode/cli-plugin` exports no `table` subpath yet, and the package manifest belongs
  * to the integrator wiring the generated CLI adapter (OO2's `Own:` list leaves it out).
  */
 describe('cell widths', () => {

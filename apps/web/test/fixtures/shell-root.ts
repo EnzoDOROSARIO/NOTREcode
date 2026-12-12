@@ -1,7 +1,7 @@
 import { BrowserHost } from '@effect/ui/html'
-import { makeDialogHost } from '@maocode/ui-control/dialog'
-import { LayoutStore } from '@maocode/docklayout'
-import { createRegistry } from '@maocode/docklayout/ui/body'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
+import { LayoutStore } from '@notrecode/docklayout'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect, Layer, type Schema } from 'effect'
 import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../../src/web/kernel-client.ts'
@@ -31,13 +31,13 @@ export const shellRegistry = (): ShellRegistry => {
     title: 'Threads',
     plugin: 'threads',
     multiple: false,
-    body: () => import('@maocode/threads/ui/thread-list').then(module => module.default),
+    body: () => import('@notrecode/threads/ui/thread-list').then(module => module.default),
   })
   registry.registerSlotItem({
     slot: 'shell.phone-landing',
     id: 'threads:landing',
     plugin: 'threads',
-    body: () => import('@maocode/threads/ui/thread-list-landing').then(module => module.default),
+    body: () => import('@notrecode/threads/ui/thread-list-landing').then(module => module.default),
   })
   return registry
 }

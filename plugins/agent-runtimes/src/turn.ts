@@ -1,11 +1,11 @@
-import { Host } from '@maocode/host'
-import { type AgentEvent, postOnce } from '@maocode/agent-loop'
-import { questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@maocode/agent-loop/questions'
-import { type Invocation, type InvokeError, Kernel, withInvocation } from '@maocode/kernel'
-import type { TerminalNotification } from '@maocode/inbox/osc'
-import { usageRecord } from '@maocode/runtime-contracts/usage'
-import { reportHealth } from '@maocode/observability/health'
-import { activity, approvalDigest, awaitApproval, RunScope, runsRecord } from '@maocode/runs'
+import { Host } from '@notrecode/host'
+import { type AgentEvent, postOnce } from '@notrecode/agent-loop'
+import { questionsAsk, questionsList, QuestionStored, questionsWithdraw } from '@notrecode/agent-loop/questions'
+import { type Invocation, type InvokeError, Kernel, withInvocation } from '@notrecode/kernel'
+import type { TerminalNotification } from '@notrecode/inbox/osc'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { reportHealth } from '@notrecode/observability/health'
+import { activity, approvalDigest, awaitApproval, RunScope, runsRecord } from '@notrecode/runs'
 import {
   type MessagePart,
   type ModelChange,
@@ -15,9 +15,9 @@ import {
   remoteStallPartKind,
   threadsGet,
   threadsModel,
-} from '@maocode/threads/contracts'
-import { projectsList } from '@maocode/threads/projects'
-import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@maocode/tools-core/contracts'
+} from '@notrecode/threads/contracts'
+import { projectsList } from '@notrecode/threads/projects'
+import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Ref, Result, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -42,7 +42,7 @@ import {
   type ExternalSpent,
   vibeProtocolId,
   codexProtocolId,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import {
   externalStep,
   ExternalReceipt,

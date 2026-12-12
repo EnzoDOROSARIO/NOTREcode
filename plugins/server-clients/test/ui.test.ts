@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel } from '@maocode/kernel'
-import { makeServerClientsPlugin } from '@maocode/server-clients'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { makeKernel } from '@notrecode/kernel'
+import { makeServerClientsPlugin } from '@notrecode/server-clients'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer } from 'effect'
 
 /**

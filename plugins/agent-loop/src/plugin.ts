@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
   claimApprovalIssuer,
   contribute,
@@ -11,15 +11,22 @@ import {
   Verdict,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { runKind } from '@maocode/runs/authoring'
-import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@maocode/runs/contracts'
-import { messagesSend, type ThreadArchived, threadsArchiveHolds, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
-import { EventBus, EventTopic } from '@maocode/events-bus'
+} from '@notrecode/kernel'
+import { runKind } from '@notrecode/runs/authoring'
+import { runsApprove, runsCancel, runsGet, runsList, runsStart, type RunSummary } from '@notrecode/runs/contracts'
+import {
+  messagesSend,
+  type ThreadArchived,
+  threadsArchiveHolds,
+  type ThreadNotFound,
+  type ThreadsStorageFailure,
+  threadsGet,
+} from '@notrecode/threads/contracts'
+import { EventBus, EventTopic } from '@notrecode/events-bus'
 import { Cause, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { modelsRecommend } from '@maocode/models/contracts'
-import { memorySearch } from '@maocode/memory/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { modelsRecommend } from '@notrecode/models/contracts'
+import { memorySearch } from '@notrecode/memory/contracts'
 import { compactThread } from './compaction.ts'
 import { assemblePrompt, threadMessages } from './context.ts'
 import { contextReport } from './context-report.ts'

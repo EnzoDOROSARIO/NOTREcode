@@ -1,7 +1,7 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { connect } from '@maocode/transport/client'
+import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'

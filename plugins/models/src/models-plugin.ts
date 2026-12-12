@@ -1,8 +1,8 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { modelsSettingsSection } from './ui-metadata.ts'
-import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@maocode/kernel'
-import { usageRecord } from '@maocode/runtime-contracts/usage'
-import { reportHealth } from '@maocode/observability/health'
+import { contribute, definePlugin, invoke, type InvokeError, Kernel } from '@notrecode/kernel'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { reportHealth } from '@notrecode/observability/health'
 import { Cause, Clock, Context, Duration, Effect, ExecutionPlan, Exit, Option, Schema, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -28,7 +28,7 @@ import {
   providerOf,
   type RouteAttempt,
 } from './contracts.ts'
-import { renderOutput } from '@maocode/runtime-contracts/render'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { planRoutes } from './routes.ts'
 import { modelsPayers, modelsRoutes, type RouteAttemptPlan } from './routes-contracts.ts'
 import { type ModelProvider, modelsProviders } from './providers-contracts.ts'

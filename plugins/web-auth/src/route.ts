@@ -1,4 +1,4 @@
-import { CurrentInvocation, type Invocation, type InvokeError, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation, type InvokeError, type KernelShape } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { type HttpServerError, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { webRedeem, webRequestAccess, webRequestStatus } from './contracts.ts'

@@ -9,7 +9,7 @@ import {
   moveControls,
   type RegisteredOperation,
   planMoveExposures,
-} from '@maocode/fleet/move-exposures'
+} from '@notrecode/fleet/move-exposures'
 
 const owner: MoveActor = { _tag: 'Owner' }
 const entitledAdmin: MoveActor = { _tag: 'HomeAdmin', dataPlacement: true }

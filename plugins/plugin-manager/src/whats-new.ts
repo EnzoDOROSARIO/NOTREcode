@@ -1,4 +1,4 @@
-import { satisfiesRange } from '@maocode/runtime'
+import { satisfiesRange } from '@notrecode/runtime'
 import { Config, DateTime, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChangeNote, type NoteCursor, type PluginManagerError, PluginOperationFailed, type PluginSummary } from './contracts.ts'
 import { Store } from './store.ts'

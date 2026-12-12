@@ -56,7 +56,7 @@ existing textarea binding already edits text, and a preview uses `packages/dockl
 ## Server-side edits and co-editing
 
 `write`, `append`, `patch` and `restore` read the draft's CRDT state (`drafts.get`), apply a minimal diff to a `Y.Doc`
-(`@maocode/drafts/text-diff`) and send the delta through `drafts.update`. Yjs merges that delta with whatever a person's
+(`@notrecode/drafts/text-diff`) and send the delta through `drafts.update`. Yjs merges that delta with whatever a person's
 client sends, in any order, so neither side has to lock the page. `plugins/spaces/test/co-editing.test.ts` is the proof: a
 real Yjs client types while `append` and `patch` run, and both sides end on one text with all three edits.
 
@@ -167,6 +167,6 @@ unresolvable scope refuses the call.
 
 Nothing is ported. The behavior follows the space features of Amp and ChatGPT Spaces (a page tree, agent edits with a
 history, pins into context), reimplemented against notrecode contracts: operations, Effect Schema, drafts' CRDT, SQLite
-through `@maocode/storage-sqlite`. Yjs is adopted (MIT, the version drafts pins) for the same reasons drafts gives.
+through `@notrecode/storage-sqlite`. Yjs is adopted (MIT, the version drafts pins) for the same reasons drafts gives.
 Decisions and the remaining chunks are in the spaces plan: media, search, pins, links and the change feed (C5), then the
 web panel (C7).

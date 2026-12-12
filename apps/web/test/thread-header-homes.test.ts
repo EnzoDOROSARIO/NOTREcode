@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import * as AgentPlan from '@maocode/agent-plan/ui-metadata'
-import * as AiAccounts from '@maocode/ai-accounts/ui-metadata'
-import * as Processes from '@maocode/processes/ui-metadata'
-import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
-import { slotCatalog } from '@maocode/runtime-contracts/ui'
-import * as WorkspaceJj from '@maocode/workspace-jj/ui-metadata'
+import * as AgentPlan from '@notrecode/agent-plan/ui-metadata'
+import * as AiAccounts from '@notrecode/ai-accounts/ui-metadata'
+import * as Processes from '@notrecode/processes/ui-metadata'
+import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
+import { slotCatalog } from '@notrecode/runtime-contracts/ui'
+import * as WorkspaceJj from '@notrecode/workspace-jj/ui-metadata'
 import { contextPlace } from '../src/web/shell/thread/context-shown.ts'
 
 /**

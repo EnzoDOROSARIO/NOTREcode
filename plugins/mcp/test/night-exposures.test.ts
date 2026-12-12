@@ -8,7 +8,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { federationExposures } from '../../federation/src/exposures.ts'
 import type { Exposure } from '../src/contracts.ts'
 import { harnessExposures } from '../src/harness-exposures.ts'
-import { kebab } from '@maocode/runtime-contracts/kebab'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
 
 const merged: ReadonlyArray<Exposure> = [...harnessExposures, ...federationExposures]
 

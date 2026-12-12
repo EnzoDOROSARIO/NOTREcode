@@ -1,5 +1,5 @@
 import { Command, Component } from '@effect/ui'
-import type { BadgeCount } from '@maocode/docklayout/ui/view'
+import type { BadgeCount } from '@notrecode/docklayout/ui/view'
 import { Effect, Schema } from 'effect'
 import { deviceStore } from './device-store.ts'
 

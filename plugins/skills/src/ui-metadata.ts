@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Skills: the skills agents can load, searched, read and removed. Listed while skills is on. */
 export const skillsSettingsSection = {
@@ -12,7 +12,7 @@ export const skillsSettingsSection = {
   keywords: 'skills instructions import remove SKILL.md',
   description: 'The skills agents can load, and their instructions.',
   rank: 10,
-  source: { _tag: 'Island', module: '@maocode/skills/ui/skills' },
+  source: { _tag: 'Island', module: '@notrecode/skills/ui/skills' },
 } satisfies UiContribution
 
 /** The composer's `@skill:` (and the slash menu's skills): a skill the turn loads by name. */

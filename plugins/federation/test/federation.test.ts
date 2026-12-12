@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WireError } from '@maocode/kernel'
+import { WireError } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import {
   Invitation,
   ResourceId,

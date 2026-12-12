@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { runConformance, type UiController, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
+import { runConformance, type UiController, type UiControllerFixture, type UiControllerSignals } from '@notrecode/ui-control'
 import { Deferred, Effect } from 'effect'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { pageActions } from '../src/web/shell-actions.ts'

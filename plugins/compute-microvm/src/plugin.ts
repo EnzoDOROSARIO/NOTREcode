@@ -1,10 +1,10 @@
-import { type ComputeAdapter, notConfigured, registerAdapter } from '@maocode/compute/adapter'
-import { ComputeFailure, type ComputeSpec, type Isolation, type ProviderInfo } from '@maocode/compute/contracts'
-import { Shell } from '@maocode/compute/shell'
-import { Ssh } from '@maocode/compute/ssh'
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { reportHealth } from '@maocode/observability/health'
+import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/compute/adapter'
+import { ComputeFailure, type ComputeSpec, type Isolation, type ProviderInfo } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
+import { Ssh } from '@notrecode/compute/ssh'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { reportHealth } from '@notrecode/observability/health'
 import { Cause, Context, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, Schema, Semaphore } from 'effect'
 import { Digest } from 'effect/crypto'
 import { Base64 } from 'effect/encoding'
@@ -612,7 +612,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
       const imageFailure = (message: string, hint: string) => new ComputeFailure({ message, hint })
       /** The worker bundle once made: bundling takes seconds and its input does not change while the plugin is loaded. */
       let bundledWorker: string | undefined
-      /** The fleet worker as one ESM file: the configured bundle, else `@maocode/fleet/worker-main` bundled now. */
+      /** The fleet worker as one ESM file: the configured bundle, else `@notrecode/fleet/worker-main` bundled now. */
       const makeWorkerBundle = Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -628,9 +628,11 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               ),
             )
         const entry = yield* path
-          .fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main')))
+          .fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main')))
           .pipe(
-            Effect.mapError(() => imageFailure('cannot locate @maocode/fleet/worker-main', 'Reinstall notrecode, or set fleet.compute.microvm.workerBundle.')),
+            Effect.mapError(() =>
+              imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set fleet.compute.microvm.workerBundle.'),
+            ),
           )
         return yield* Effect.tryPromise({
           try: async () => {
@@ -670,7 +672,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           const init = yield* path.fromFileUrl(new URL('../guest/notrecode-guest-init.sh', import.meta.url)).pipe(
             Effect.flatMap(file => fs.readFileString(file)),
             Effect.mapError(() =>
-              imageFailure('cannot read the bundled guest init (guest/notrecode-guest-init.sh)', 'Reinstall @maocode/compute-microvm, then retry.'),
+              imageFailure('cannot read the bundled guest init (guest/notrecode-guest-init.sh)', 'Reinstall @notrecode/compute-microvm, then retry.'),
             ),
           )
           const worker = yield* workerBundle

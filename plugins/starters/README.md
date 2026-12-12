@@ -1,4 +1,4 @@
-# @maocode/starters
+# @notrecode/starters
 
 Three starter tasks for an empty thread (VISION §2.14), derived from the project the installation runs for. The empty
 page is where a person decides what to do first; instead of an empty composer, it offers three prompts drawn from the

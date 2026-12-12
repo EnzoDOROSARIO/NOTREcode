@@ -1,4 +1,4 @@
-import { ContentHash } from '@maocode/kernel/hash'
+import { ContentHash } from '@notrecode/kernel/hash'
 /**
  * What one chat binding may spend, and the kill switch in front of it. `budgets` owns the counter, the windows and the
  * UTC reset ([plugins/budgets/src/contracts.ts](../../budgets/src/contracts.ts)); this file only turns a

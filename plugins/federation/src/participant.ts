@@ -1,4 +1,4 @@
-import type { Participant } from '@maocode/kernel'
+import type { Participant } from '@notrecode/kernel'
 import type { FederatedParticipant } from './contracts.ts'
 
 /** Hops a request may vouch for beside its signed participant; bounds both wire mappings and the forged-chain check. */

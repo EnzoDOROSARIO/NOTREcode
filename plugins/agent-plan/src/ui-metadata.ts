@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The plan's pinned step in the composer's dock (DSH's todo panel, first in the stack above the card): "Step 2 of 5 ·
@@ -14,7 +14,7 @@ export const planStepChip = {
   before: ['goals.row'],
   when: [{ param: 'context', not: 'column' }],
   title: 'Plan',
-  source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan' },
+  source: { _tag: 'Island', module: '@notrecode/agent-plan/ui/plan' },
 } satisfies UiContribution
 
 /**
@@ -29,7 +29,7 @@ export const planProgressChip = {
   // The bar's start group is ordered by rank, so neither plugin names the other: plan 100, ports 200.
   rank: 100,
   title: 'Plan progress',
-  source: { _tag: 'Island', module: '@maocode/agent-plan/ui/plan-progress' },
+  source: { _tag: 'Island', module: '@notrecode/agent-plan/ui/plan-progress' },
 } satisfies UiContribution
 
 /**

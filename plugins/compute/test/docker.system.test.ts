@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { dockerComputePlugin } from '@maocode/compute-docker'
-import { fleetRun, fleetWorkers } from '@maocode/fleet'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { dockerComputePlugin } from '@notrecode/compute-docker'
+import { fleetRun, fleetWorkers } from '@notrecode/fleet'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Config, Deferred, Duration, Effect, Path, Random } from 'effect'
 import { computeGet, computeRelease } from '../src/index.ts'
 import { Shell } from '../src/shell.ts'
 import { boot, platformLayer, scratch } from './harness.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
  * A real container on the local docker daemon (Docker, OrbStack), placed by demand: no worker is connected, the compute

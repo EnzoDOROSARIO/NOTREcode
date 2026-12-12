@@ -6,7 +6,7 @@
  * and the same mock LLM, so a run measures the build, not the machine's provider latency. A scenario returns its samples;
  * `run.ts` keeps the median across them and every run.
  */
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Deferred, type Duration, Effect, FileSystem, Option, Path, Queue, Ref, Schema, type Scope, Stream } from 'effect'

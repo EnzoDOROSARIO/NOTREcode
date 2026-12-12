@@ -14,7 +14,7 @@ const jj = (args: ReadonlyArray<string>, cwd: string) =>
     Effect.gen(function* () {
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const child = yield* spawner.spawn(
-        ChildProcess.make('jj', [...args], { cwd, env: { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }, extendEnv: true }),
+        ChildProcess.make('jj', [...args], { cwd, env: { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }, extendEnv: true }),
       )
       const [stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(child.stderr)), child.exitCode], { concurrency: 'unbounded' })
       if (exitCode !== 0) return yield* Effect.fail(new Error(`jj ${args.join(' ')} failed: ${stderr}`))

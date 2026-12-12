@@ -1,5 +1,5 @@
 import { assert, it } from '@effect/vitest'
-import { OperationFailed } from '@maocode/kernel'
+import { OperationFailed } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { cliErrors } from '../src/errors.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'

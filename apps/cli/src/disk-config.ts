@@ -1,4 +1,4 @@
-import { loadConfig, loadInstallation, makeProjectTrust, runtimePaths } from '@maocode/runtime'
+import { loadConfig, loadInstallation, makeProjectTrust, runtimePaths } from '@notrecode/runtime'
 import { Effect } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 

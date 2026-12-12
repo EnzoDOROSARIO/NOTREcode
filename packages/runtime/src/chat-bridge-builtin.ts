@@ -1,7 +1,7 @@
-import { ChatBridgeConfig, unconfiguredHint } from '@maocode/chat-bridge/config'
-import type { ChatAdapter } from '@maocode/chat-bridge/contracts'
-import { Host } from '@maocode/host'
-import { definePlugin } from '@maocode/kernel'
+import { ChatBridgeConfig, unconfiguredHint } from '@notrecode/chat-bridge/config'
+import type { ChatAdapter } from '@notrecode/chat-bridge/contracts'
+import { Host } from '@notrecode/host'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Option, Ref, Stream } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -84,8 +84,8 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
     load: async config => {
       // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
       const [bridge, discord, fetchClient] = await Promise.all([
-        loadPlugin('@maocode/chat-bridge'),
-        loadPlugin('@maocode/chat-discord'),
+        loadPlugin('@notrecode/chat-bridge'),
+        loadPlugin('@notrecode/chat-discord'),
         import('effect/http/FetchHttpClient'),
       ])
       const { chatBridgePlugin, unconfiguredAdapter } = bridge

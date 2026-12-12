@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

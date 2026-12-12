@@ -1,5 +1,5 @@
-import { ContentHash } from '@maocode/kernel/hash'
-import type { Migration } from '@maocode/storage'
+import { ContentHash } from '@notrecode/kernel/hash'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Doc } from 'yjs'
@@ -7,7 +7,7 @@ import { composerDraftTitle, DraftInputInvalid, DraftLimitReached, DraftNotFound
 import { type DraftCrdt, DraftDocuments } from './document.ts'
 
 /**
- * Drafts in SQLite, following `@maocode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
+ * Drafts in SQLite, following `@notrecode/storage-sqlite`: one migration set owned by this plugin, WAL and a busy timeout
  * so several processes on one home share it.
  *
  * Three tables hold one draft: `draft_documents` (metadata, the log head and the compaction watermark),

@@ -1,6 +1,6 @@
-import { type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
+import { type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
 import { type AnyNoteScope, memoryNote } from '../src/contracts.ts'
 
 /** A fresh SQLite file per test. */

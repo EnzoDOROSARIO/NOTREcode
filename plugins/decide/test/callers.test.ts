@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { modelsPlugin, scriptedModels } from '@maocode/models'
+import { contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { DecisionCallers, decisionCallers } from '../../../packages/runtime-contracts/src/decision-advice.ts'
 import { Effect, Schema } from 'effect'
 import { decidePlugin } from '../src/index.ts'

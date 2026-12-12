@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
 import { layoutGet, layoutReset, layoutSet, layoutPresetsGet, layoutPresetsList, layoutPresetsRemove, layoutPresetsSave } from '../src/contracts.ts'
-import { contributeUi, uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
+import { contributeUi, uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
 import { emptyLayout, LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import { exposureBase, services } from './harness.ts'
@@ -36,7 +36,7 @@ describe('layout plugin', () => {
     }).pipe(Effect.provide(services)),
   )
 
-  it.effect('carries layouts and presets saved under the former @maocode/layout tables over', () =>
+  it.effect('carries layouts and presets saved under the former @notrecode/layout tables over', () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const text = JSON.stringify(Schema.encodeSync(LayoutDocument)(twoColumns()))

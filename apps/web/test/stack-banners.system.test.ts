@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
+import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

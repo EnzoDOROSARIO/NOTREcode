@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { themeCatalog } from '@maocode/themes'
-import type { TransportClient } from '@maocode/transport/client'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { themeCatalog } from '@notrecode/themes'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Deferred, Effect, Fiber } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'

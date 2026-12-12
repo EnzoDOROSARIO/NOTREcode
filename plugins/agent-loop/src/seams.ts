@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Context, Effect, Schema } from 'effect'
 
 /**
@@ -90,7 +90,7 @@ export class PresetResolveFailed extends Schema.TaggedError<PresetResolveFailed>
 }) {}
 
 /**
- * The preset a thread's next turn runs with. Defined here, implemented by a presets plugin (`@maocode/agent-presets`):
+ * The preset a thread's next turn runs with. Defined here, implemented by a presets plugin (`@notrecode/agent-presets`):
  * the loop asks it at `agent.run` when an implementation is loaded, and a thread bound to a preset that no longer
  * resolves fails the turn instead of silently running without the preset's limits.
  */

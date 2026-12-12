@@ -2,90 +2,90 @@
 
 /**
  * Every plugin package the core loads, and the module its root entry exports: what a built-in entry names instead of
- * writing `import('@maocode/threads')` itself. One generated list rather than 70 literals over 50 files, and
+ * writing `import('@notrecode/threads')` itself. One generated list rather than 70 literals over 50 files, and
  * `packages/runtime/distribution.json` decides what may be listed: a package it does not ship cannot appear here.
  */
 type PluginModules = {
-  '@maocode/activity': typeof import('@maocode/activity')
-  '@maocode/advisor': typeof import('@maocode/advisor')
-  '@maocode/agent-browser': typeof import('@maocode/agent-browser')
-  '@maocode/agent-mail': typeof import('@maocode/agent-mail')
-  '@maocode/agent-plan': typeof import('@maocode/agent-plan')
-  '@maocode/agent-presets': typeof import('@maocode/agent-presets')
-  '@maocode/artifacts': typeof import('@maocode/artifacts')
-  '@maocode/backlog': typeof import('@maocode/backlog')
-  '@maocode/backup': typeof import('@maocode/backup')
-  '@maocode/best-of': typeof import('@maocode/best-of')
-  '@maocode/budgets': typeof import('@maocode/budgets')
-  '@maocode/cache': typeof import('@maocode/cache')
-  '@maocode/carrier-iroh': typeof import('@maocode/carrier-iroh')
-  '@maocode/carrier-lan': typeof import('@maocode/carrier-lan')
-  '@maocode/chat-bridge': typeof import('@maocode/chat-bridge')
-  '@maocode/chat-discord': typeof import('@maocode/chat-discord')
-  '@maocode/compositions': typeof import('@maocode/compositions')
-  '@maocode/compute': typeof import('@maocode/compute')
-  '@maocode/compute-docker': typeof import('@maocode/compute-docker')
-  '@maocode/compute-hetzner': typeof import('@maocode/compute-hetzner')
-  '@maocode/compute-local': typeof import('@maocode/compute-local')
-  '@maocode/compute-microvm': typeof import('@maocode/compute-microvm')
-  '@maocode/compute-ssh': typeof import('@maocode/compute-ssh')
-  '@maocode/decide': typeof import('@maocode/decide')
-  '@maocode/delegation': typeof import('@maocode/delegation')
-  '@maocode/discovery': typeof import('@maocode/discovery')
-  '@maocode/drafts': typeof import('@maocode/drafts')
-  '@maocode/dsh-compat': typeof import('@maocode/dsh-compat')
-  '@maocode/external-hooks': typeof import('@maocode/external-hooks')
-  '@maocode/federation': typeof import('@maocode/federation')
-  '@maocode/fleet': typeof import('@maocode/fleet')
-  '@maocode/goals': typeof import('@maocode/goals')
-  '@maocode/handoff': typeof import('@maocode/handoff')
-  '@maocode/inbox': typeof import('@maocode/inbox')
-  '@maocode/integration-queue': typeof import('@maocode/integration-queue')
-  '@maocode/invites': typeof import('@maocode/invites')
-  '@maocode/keep-awake': typeof import('@maocode/keep-awake')
-  '@maocode/launcher': typeof import('@maocode/launcher')
-  '@maocode/leftovers': typeof import('@maocode/leftovers')
-  '@maocode/mcp': typeof import('@maocode/mcp')
-  '@maocode/members': typeof import('@maocode/members')
-  '@maocode/notification-os': typeof import('@maocode/notification-os')
-  '@maocode/notification-routing': typeof import('@maocode/notification-routing')
-  '@maocode/observability': typeof import('@maocode/observability')
-  '@maocode/pairing': typeof import('@maocode/pairing')
-  '@maocode/participants': typeof import('@maocode/participants')
-  '@maocode/plans': typeof import('@maocode/plans')
-  '@maocode/policies': typeof import('@maocode/policies')
-  '@maocode/pools': typeof import('@maocode/pools')
-  '@maocode/portals': typeof import('@maocode/portals')
-  '@maocode/pr-steward': typeof import('@maocode/pr-steward')
-  '@maocode/presence': typeof import('@maocode/presence')
-  '@maocode/project-checks': typeof import('@maocode/project-checks')
-  '@maocode/prompt-stash': typeof import('@maocode/prompt-stash')
-  '@maocode/references': typeof import('@maocode/references')
-  '@maocode/relay': typeof import('@maocode/relay')
-  '@maocode/reviews': typeof import('@maocode/reviews')
-  '@maocode/runs': typeof import('@maocode/runs')
-  '@maocode/secret-stores': typeof import('@maocode/secret-stores')
-  '@maocode/secret-vaults': typeof import('@maocode/secret-vaults')
-  '@maocode/self-improve': typeof import('@maocode/self-improve')
-  '@maocode/server-clients': typeof import('@maocode/server-clients')
-  '@maocode/share-links': typeof import('@maocode/share-links')
-  '@maocode/side-chat': typeof import('@maocode/side-chat')
-  '@maocode/skills': typeof import('@maocode/skills')
-  '@maocode/spaces': typeof import('@maocode/spaces')
-  '@maocode/starters': typeof import('@maocode/starters')
-  '@maocode/task-collab': typeof import('@maocode/task-collab')
-  '@maocode/team': typeof import('@maocode/team')
-  '@maocode/thread-notify': typeof import('@maocode/thread-notify')
-  '@maocode/threads': typeof import('@maocode/threads')
-  '@maocode/toolchain': typeof import('@maocode/toolchain')
-  '@maocode/triggers': typeof import('@maocode/triggers')
-  '@maocode/tui-mcp': typeof import('@maocode/tui-mcp')
-  '@maocode/ui-kit': typeof import('@maocode/ui-kit')
-  '@maocode/web-app': typeof import('@maocode/web-app')
-  '@maocode/web-auth': typeof import('@maocode/web-auth')
-  '@maocode/web-tools': typeof import('@maocode/web-tools')
-  '@maocode/whiteboard': typeof import('@maocode/whiteboard')
-  '@maocode/workflows': typeof import('@maocode/workflows')
+  '@notrecode/activity': typeof import('@notrecode/activity')
+  '@notrecode/advisor': typeof import('@notrecode/advisor')
+  '@notrecode/agent-browser': typeof import('@notrecode/agent-browser')
+  '@notrecode/agent-mail': typeof import('@notrecode/agent-mail')
+  '@notrecode/agent-plan': typeof import('@notrecode/agent-plan')
+  '@notrecode/agent-presets': typeof import('@notrecode/agent-presets')
+  '@notrecode/artifacts': typeof import('@notrecode/artifacts')
+  '@notrecode/backlog': typeof import('@notrecode/backlog')
+  '@notrecode/backup': typeof import('@notrecode/backup')
+  '@notrecode/best-of': typeof import('@notrecode/best-of')
+  '@notrecode/budgets': typeof import('@notrecode/budgets')
+  '@notrecode/cache': typeof import('@notrecode/cache')
+  '@notrecode/carrier-iroh': typeof import('@notrecode/carrier-iroh')
+  '@notrecode/carrier-lan': typeof import('@notrecode/carrier-lan')
+  '@notrecode/chat-bridge': typeof import('@notrecode/chat-bridge')
+  '@notrecode/chat-discord': typeof import('@notrecode/chat-discord')
+  '@notrecode/compositions': typeof import('@notrecode/compositions')
+  '@notrecode/compute': typeof import('@notrecode/compute')
+  '@notrecode/compute-docker': typeof import('@notrecode/compute-docker')
+  '@notrecode/compute-hetzner': typeof import('@notrecode/compute-hetzner')
+  '@notrecode/compute-local': typeof import('@notrecode/compute-local')
+  '@notrecode/compute-microvm': typeof import('@notrecode/compute-microvm')
+  '@notrecode/compute-ssh': typeof import('@notrecode/compute-ssh')
+  '@notrecode/decide': typeof import('@notrecode/decide')
+  '@notrecode/delegation': typeof import('@notrecode/delegation')
+  '@notrecode/discovery': typeof import('@notrecode/discovery')
+  '@notrecode/drafts': typeof import('@notrecode/drafts')
+  '@notrecode/dsh-compat': typeof import('@notrecode/dsh-compat')
+  '@notrecode/external-hooks': typeof import('@notrecode/external-hooks')
+  '@notrecode/federation': typeof import('@notrecode/federation')
+  '@notrecode/fleet': typeof import('@notrecode/fleet')
+  '@notrecode/goals': typeof import('@notrecode/goals')
+  '@notrecode/handoff': typeof import('@notrecode/handoff')
+  '@notrecode/inbox': typeof import('@notrecode/inbox')
+  '@notrecode/integration-queue': typeof import('@notrecode/integration-queue')
+  '@notrecode/invites': typeof import('@notrecode/invites')
+  '@notrecode/keep-awake': typeof import('@notrecode/keep-awake')
+  '@notrecode/launcher': typeof import('@notrecode/launcher')
+  '@notrecode/leftovers': typeof import('@notrecode/leftovers')
+  '@notrecode/mcp': typeof import('@notrecode/mcp')
+  '@notrecode/members': typeof import('@notrecode/members')
+  '@notrecode/notification-os': typeof import('@notrecode/notification-os')
+  '@notrecode/notification-routing': typeof import('@notrecode/notification-routing')
+  '@notrecode/observability': typeof import('@notrecode/observability')
+  '@notrecode/pairing': typeof import('@notrecode/pairing')
+  '@notrecode/participants': typeof import('@notrecode/participants')
+  '@notrecode/plans': typeof import('@notrecode/plans')
+  '@notrecode/policies': typeof import('@notrecode/policies')
+  '@notrecode/pools': typeof import('@notrecode/pools')
+  '@notrecode/portals': typeof import('@notrecode/portals')
+  '@notrecode/pr-steward': typeof import('@notrecode/pr-steward')
+  '@notrecode/presence': typeof import('@notrecode/presence')
+  '@notrecode/project-checks': typeof import('@notrecode/project-checks')
+  '@notrecode/prompt-stash': typeof import('@notrecode/prompt-stash')
+  '@notrecode/references': typeof import('@notrecode/references')
+  '@notrecode/relay': typeof import('@notrecode/relay')
+  '@notrecode/reviews': typeof import('@notrecode/reviews')
+  '@notrecode/runs': typeof import('@notrecode/runs')
+  '@notrecode/secret-stores': typeof import('@notrecode/secret-stores')
+  '@notrecode/secret-vaults': typeof import('@notrecode/secret-vaults')
+  '@notrecode/self-improve': typeof import('@notrecode/self-improve')
+  '@notrecode/server-clients': typeof import('@notrecode/server-clients')
+  '@notrecode/share-links': typeof import('@notrecode/share-links')
+  '@notrecode/side-chat': typeof import('@notrecode/side-chat')
+  '@notrecode/skills': typeof import('@notrecode/skills')
+  '@notrecode/spaces': typeof import('@notrecode/spaces')
+  '@notrecode/starters': typeof import('@notrecode/starters')
+  '@notrecode/task-collab': typeof import('@notrecode/task-collab')
+  '@notrecode/team': typeof import('@notrecode/team')
+  '@notrecode/thread-notify': typeof import('@notrecode/thread-notify')
+  '@notrecode/threads': typeof import('@notrecode/threads')
+  '@notrecode/toolchain': typeof import('@notrecode/toolchain')
+  '@notrecode/triggers': typeof import('@notrecode/triggers')
+  '@notrecode/tui-mcp': typeof import('@notrecode/tui-mcp')
+  '@notrecode/ui-kit': typeof import('@notrecode/ui-kit')
+  '@notrecode/web-app': typeof import('@notrecode/web-app')
+  '@notrecode/web-auth': typeof import('@notrecode/web-auth')
+  '@notrecode/web-tools': typeof import('@notrecode/web-tools')
+  '@notrecode/whiteboard': typeof import('@notrecode/whiteboard')
+  '@notrecode/workflows': typeof import('@notrecode/workflows')
 }
 
 /** A plugin package the core may load: one key of the generated table. */
@@ -95,86 +95,86 @@ export type PluginPackageName = keyof PluginModules
 type PluginLoaders = { [Name in PluginPackageName]: () => Promise<PluginModules[Name]> }
 
 export const pluginLoaders: PluginLoaders = {
-  '@maocode/activity': () => import('@maocode/activity'),
-  '@maocode/advisor': () => import('@maocode/advisor'),
-  '@maocode/agent-browser': () => import('@maocode/agent-browser'),
-  '@maocode/agent-mail': () => import('@maocode/agent-mail'),
-  '@maocode/agent-plan': () => import('@maocode/agent-plan'),
-  '@maocode/agent-presets': () => import('@maocode/agent-presets'),
-  '@maocode/artifacts': () => import('@maocode/artifacts'),
-  '@maocode/backlog': () => import('@maocode/backlog'),
-  '@maocode/backup': () => import('@maocode/backup'),
-  '@maocode/best-of': () => import('@maocode/best-of'),
-  '@maocode/budgets': () => import('@maocode/budgets'),
-  '@maocode/cache': () => import('@maocode/cache'),
-  '@maocode/carrier-iroh': () => import('@maocode/carrier-iroh'),
-  '@maocode/carrier-lan': () => import('@maocode/carrier-lan'),
-  '@maocode/chat-bridge': () => import('@maocode/chat-bridge'),
-  '@maocode/chat-discord': () => import('@maocode/chat-discord'),
-  '@maocode/compositions': () => import('@maocode/compositions'),
-  '@maocode/compute': () => import('@maocode/compute'),
-  '@maocode/compute-docker': () => import('@maocode/compute-docker'),
-  '@maocode/compute-hetzner': () => import('@maocode/compute-hetzner'),
-  '@maocode/compute-local': () => import('@maocode/compute-local'),
-  '@maocode/compute-microvm': () => import('@maocode/compute-microvm'),
-  '@maocode/compute-ssh': () => import('@maocode/compute-ssh'),
-  '@maocode/decide': () => import('@maocode/decide'),
-  '@maocode/delegation': () => import('@maocode/delegation'),
-  '@maocode/discovery': () => import('@maocode/discovery'),
-  '@maocode/drafts': () => import('@maocode/drafts'),
-  '@maocode/dsh-compat': () => import('@maocode/dsh-compat'),
-  '@maocode/external-hooks': () => import('@maocode/external-hooks'),
-  '@maocode/federation': () => import('@maocode/federation'),
-  '@maocode/fleet': () => import('@maocode/fleet'),
-  '@maocode/goals': () => import('@maocode/goals'),
-  '@maocode/handoff': () => import('@maocode/handoff'),
-  '@maocode/inbox': () => import('@maocode/inbox'),
-  '@maocode/integration-queue': () => import('@maocode/integration-queue'),
-  '@maocode/invites': () => import('@maocode/invites'),
-  '@maocode/keep-awake': () => import('@maocode/keep-awake'),
-  '@maocode/launcher': () => import('@maocode/launcher'),
-  '@maocode/leftovers': () => import('@maocode/leftovers'),
-  '@maocode/mcp': () => import('@maocode/mcp'),
-  '@maocode/members': () => import('@maocode/members'),
-  '@maocode/notification-os': () => import('@maocode/notification-os'),
-  '@maocode/notification-routing': () => import('@maocode/notification-routing'),
-  '@maocode/observability': () => import('@maocode/observability'),
-  '@maocode/pairing': () => import('@maocode/pairing'),
-  '@maocode/participants': () => import('@maocode/participants'),
-  '@maocode/plans': () => import('@maocode/plans'),
-  '@maocode/policies': () => import('@maocode/policies'),
-  '@maocode/pools': () => import('@maocode/pools'),
-  '@maocode/portals': () => import('@maocode/portals'),
-  '@maocode/pr-steward': () => import('@maocode/pr-steward'),
-  '@maocode/presence': () => import('@maocode/presence'),
-  '@maocode/project-checks': () => import('@maocode/project-checks'),
-  '@maocode/prompt-stash': () => import('@maocode/prompt-stash'),
-  '@maocode/references': () => import('@maocode/references'),
-  '@maocode/relay': () => import('@maocode/relay'),
-  '@maocode/reviews': () => import('@maocode/reviews'),
-  '@maocode/runs': () => import('@maocode/runs'),
-  '@maocode/secret-stores': () => import('@maocode/secret-stores'),
-  '@maocode/secret-vaults': () => import('@maocode/secret-vaults'),
-  '@maocode/self-improve': () => import('@maocode/self-improve'),
-  '@maocode/server-clients': () => import('@maocode/server-clients'),
-  '@maocode/share-links': () => import('@maocode/share-links'),
-  '@maocode/side-chat': () => import('@maocode/side-chat'),
-  '@maocode/skills': () => import('@maocode/skills'),
-  '@maocode/spaces': () => import('@maocode/spaces'),
-  '@maocode/starters': () => import('@maocode/starters'),
-  '@maocode/task-collab': () => import('@maocode/task-collab'),
-  '@maocode/team': () => import('@maocode/team'),
-  '@maocode/thread-notify': () => import('@maocode/thread-notify'),
-  '@maocode/threads': () => import('@maocode/threads'),
-  '@maocode/toolchain': () => import('@maocode/toolchain'),
-  '@maocode/triggers': () => import('@maocode/triggers'),
-  '@maocode/tui-mcp': () => import('@maocode/tui-mcp'),
-  '@maocode/ui-kit': () => import('@maocode/ui-kit'),
-  '@maocode/web-app': () => import('@maocode/web-app'),
-  '@maocode/web-auth': () => import('@maocode/web-auth'),
-  '@maocode/web-tools': () => import('@maocode/web-tools'),
-  '@maocode/whiteboard': () => import('@maocode/whiteboard'),
-  '@maocode/workflows': () => import('@maocode/workflows'),
+  '@notrecode/activity': () => import('@notrecode/activity'),
+  '@notrecode/advisor': () => import('@notrecode/advisor'),
+  '@notrecode/agent-browser': () => import('@notrecode/agent-browser'),
+  '@notrecode/agent-mail': () => import('@notrecode/agent-mail'),
+  '@notrecode/agent-plan': () => import('@notrecode/agent-plan'),
+  '@notrecode/agent-presets': () => import('@notrecode/agent-presets'),
+  '@notrecode/artifacts': () => import('@notrecode/artifacts'),
+  '@notrecode/backlog': () => import('@notrecode/backlog'),
+  '@notrecode/backup': () => import('@notrecode/backup'),
+  '@notrecode/best-of': () => import('@notrecode/best-of'),
+  '@notrecode/budgets': () => import('@notrecode/budgets'),
+  '@notrecode/cache': () => import('@notrecode/cache'),
+  '@notrecode/carrier-iroh': () => import('@notrecode/carrier-iroh'),
+  '@notrecode/carrier-lan': () => import('@notrecode/carrier-lan'),
+  '@notrecode/chat-bridge': () => import('@notrecode/chat-bridge'),
+  '@notrecode/chat-discord': () => import('@notrecode/chat-discord'),
+  '@notrecode/compositions': () => import('@notrecode/compositions'),
+  '@notrecode/compute': () => import('@notrecode/compute'),
+  '@notrecode/compute-docker': () => import('@notrecode/compute-docker'),
+  '@notrecode/compute-hetzner': () => import('@notrecode/compute-hetzner'),
+  '@notrecode/compute-local': () => import('@notrecode/compute-local'),
+  '@notrecode/compute-microvm': () => import('@notrecode/compute-microvm'),
+  '@notrecode/compute-ssh': () => import('@notrecode/compute-ssh'),
+  '@notrecode/decide': () => import('@notrecode/decide'),
+  '@notrecode/delegation': () => import('@notrecode/delegation'),
+  '@notrecode/discovery': () => import('@notrecode/discovery'),
+  '@notrecode/drafts': () => import('@notrecode/drafts'),
+  '@notrecode/dsh-compat': () => import('@notrecode/dsh-compat'),
+  '@notrecode/external-hooks': () => import('@notrecode/external-hooks'),
+  '@notrecode/federation': () => import('@notrecode/federation'),
+  '@notrecode/fleet': () => import('@notrecode/fleet'),
+  '@notrecode/goals': () => import('@notrecode/goals'),
+  '@notrecode/handoff': () => import('@notrecode/handoff'),
+  '@notrecode/inbox': () => import('@notrecode/inbox'),
+  '@notrecode/integration-queue': () => import('@notrecode/integration-queue'),
+  '@notrecode/invites': () => import('@notrecode/invites'),
+  '@notrecode/keep-awake': () => import('@notrecode/keep-awake'),
+  '@notrecode/launcher': () => import('@notrecode/launcher'),
+  '@notrecode/leftovers': () => import('@notrecode/leftovers'),
+  '@notrecode/mcp': () => import('@notrecode/mcp'),
+  '@notrecode/members': () => import('@notrecode/members'),
+  '@notrecode/notification-os': () => import('@notrecode/notification-os'),
+  '@notrecode/notification-routing': () => import('@notrecode/notification-routing'),
+  '@notrecode/observability': () => import('@notrecode/observability'),
+  '@notrecode/pairing': () => import('@notrecode/pairing'),
+  '@notrecode/participants': () => import('@notrecode/participants'),
+  '@notrecode/plans': () => import('@notrecode/plans'),
+  '@notrecode/policies': () => import('@notrecode/policies'),
+  '@notrecode/pools': () => import('@notrecode/pools'),
+  '@notrecode/portals': () => import('@notrecode/portals'),
+  '@notrecode/pr-steward': () => import('@notrecode/pr-steward'),
+  '@notrecode/presence': () => import('@notrecode/presence'),
+  '@notrecode/project-checks': () => import('@notrecode/project-checks'),
+  '@notrecode/prompt-stash': () => import('@notrecode/prompt-stash'),
+  '@notrecode/references': () => import('@notrecode/references'),
+  '@notrecode/relay': () => import('@notrecode/relay'),
+  '@notrecode/reviews': () => import('@notrecode/reviews'),
+  '@notrecode/runs': () => import('@notrecode/runs'),
+  '@notrecode/secret-stores': () => import('@notrecode/secret-stores'),
+  '@notrecode/secret-vaults': () => import('@notrecode/secret-vaults'),
+  '@notrecode/self-improve': () => import('@notrecode/self-improve'),
+  '@notrecode/server-clients': () => import('@notrecode/server-clients'),
+  '@notrecode/share-links': () => import('@notrecode/share-links'),
+  '@notrecode/side-chat': () => import('@notrecode/side-chat'),
+  '@notrecode/skills': () => import('@notrecode/skills'),
+  '@notrecode/spaces': () => import('@notrecode/spaces'),
+  '@notrecode/starters': () => import('@notrecode/starters'),
+  '@notrecode/task-collab': () => import('@notrecode/task-collab'),
+  '@notrecode/team': () => import('@notrecode/team'),
+  '@notrecode/thread-notify': () => import('@notrecode/thread-notify'),
+  '@notrecode/threads': () => import('@notrecode/threads'),
+  '@notrecode/toolchain': () => import('@notrecode/toolchain'),
+  '@notrecode/triggers': () => import('@notrecode/triggers'),
+  '@notrecode/tui-mcp': () => import('@notrecode/tui-mcp'),
+  '@notrecode/ui-kit': () => import('@notrecode/ui-kit'),
+  '@notrecode/web-app': () => import('@notrecode/web-app'),
+  '@notrecode/web-auth': () => import('@notrecode/web-auth'),
+  '@notrecode/web-tools': () => import('@notrecode/web-tools'),
+  '@notrecode/whiteboard': () => import('@notrecode/whiteboard'),
+  '@notrecode/workflows': () => import('@notrecode/workflows'),
 }
 
 /** The packages `notre serve --hot` imported afresh since their source changed (`hot-plugins.ts`); empty otherwise. */

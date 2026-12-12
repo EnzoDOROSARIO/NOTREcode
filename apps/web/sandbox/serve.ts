@@ -81,7 +81,7 @@ const contentType = (fileName: string): string => {
 
 /** Builds the viewer and serves it on a free loopback port; closing the scope stops the server. */
 export const serveSandbox = Effect.fn('sandbox serve')(function* () {
-  const { makeNodeHttpServer } = yield* Effect.tryPromise({ try: () => import('@maocode/transport'), catch: buildFailed })
+  const { makeNodeHttpServer } = yield* Effect.tryPromise({ try: () => import('@notrecode/transport'), catch: buildFailed })
   const index = yield* sandboxIndex()
   const files = yield* buildSandbox(index)
   // No `websocket` factory: the viewer serves files, and the transport's WebSocketServer kept its listener open for

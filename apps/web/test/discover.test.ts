@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { afterEach, assert, describe, it } from '@effect/vitest'
-import type { MarketEntry, PluginAnatomy } from '@maocode/plugin-manager/contracts'
+import type { MarketEntry, PluginAnatomy } from '@notrecode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
   DiscoverGallery,

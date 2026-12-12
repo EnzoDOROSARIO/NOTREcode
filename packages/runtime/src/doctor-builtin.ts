@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -32,7 +32,7 @@ export const doctorBuiltin = (): BuiltinPlugin =>
     load: async settings => {
       const [{ doctorPlugin }, { toolchainExposures, toolchainOperations, toolchainPlugin }] = await Promise.all([
         import('./doctor-plugin.ts'),
-        loadPlugin('@maocode/toolchain'),
+        loadPlugin('@notrecode/toolchain'),
       ])
       return [
         doctorPlugin,

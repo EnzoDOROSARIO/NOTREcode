@@ -1,4 +1,4 @@
-import { KernelClient } from '@maocode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, Effect, Schema } from 'effect'
 
 /**

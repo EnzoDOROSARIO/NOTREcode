@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@maocode/kernel-test/child'
+import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { fill, notreCli, openSession, platform, press, pressKey, seeAttached, seeText, seeVisible, type Viewport } from './dev-session.ts'
@@ -21,9 +21,9 @@ const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
 }
 
 const git = (cwd: string, args: ReadonlyArray<string>) =>

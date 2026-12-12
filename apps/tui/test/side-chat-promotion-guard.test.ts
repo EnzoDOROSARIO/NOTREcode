@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@maocode/sdk'
+import { type Connection, localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, type Scope, type Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { sideChatAskExtension } from '../../../plugins/side-chat/src/contracts.ts'

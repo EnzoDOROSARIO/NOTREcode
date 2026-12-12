@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { openStorage, type StorageDriver, StorageDriverAmbiguous, StorageDriverUnknown } from '@maocode/storage'
-import { sqliteDriver } from '@maocode/storage-sqlite'
+import { openStorage, type StorageDriver, StorageDriverAmbiguous, StorageDriverUnknown } from '@notrecode/storage'
+import { sqliteDriver } from '@notrecode/storage-sqlite'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 

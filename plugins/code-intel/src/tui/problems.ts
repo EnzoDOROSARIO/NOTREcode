@@ -1,5 +1,5 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { Diagnostic } from '@maocode/tools-core/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Option, Schema } from 'effect'
 
 /**
@@ -8,7 +8,7 @@ import { Option, Schema } from 'effect'
  * `ui/problems.ts`.
  *
  * Which files: the ones the thread wrote. Each `fs.write`, `fs.edit` or `fs.applyPatch` it made answers with the
- * `diagnostics` code-intel's finalizer attached (`MutationFeedback` in `@maocode/tools-core/contracts`), and the agent loop
+ * `diagnostics` code-intel's finalizer attached (`MutationFeedback` in `@notrecode/tools-core/contracts`), and the agent loop
  * stores that answer as the tool result, so `messages.list` — an operation every installation has — holds what the servers
  * said. The last answer per file wins: a file written twice shows the second write's problems, and a clean write clears
  * the file. A file a shell command changed was never opened by the plugin: `notre code diagnostics <path>` reads it once.

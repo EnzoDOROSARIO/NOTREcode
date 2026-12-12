@@ -1,4 +1,4 @@
-import { CurrentInvocation, type Invocation } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation } from '@notrecode/kernel'
 import { Clock, Effect, type FileSystem, Option } from 'effect'
 
 /** What a file said on disk: a later stat compares it with this to detect someone else's change. */

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Shell } from '@maocode/compute/shell'
-import { Ssh } from '@maocode/compute/ssh'
+import { Shell } from '@notrecode/compute/shell'
+import { Ssh } from '@notrecode/compute/ssh'
 import { SshScripts } from '../src/index.ts'
 
 describe('compute-ssh scripts', () => {

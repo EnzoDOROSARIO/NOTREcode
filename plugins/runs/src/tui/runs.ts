@@ -1,5 +1,5 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@maocode/runs/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { RunState, RunTimeline, RunStates, RunWaits, WaitReason } from '@notrecode/runs/contracts'
 import { RunStateIcons } from '../state-icons.ts'
 import { Schema } from 'effect'
 

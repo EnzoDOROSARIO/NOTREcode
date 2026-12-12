@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/conformance",
+  "name": "@notrecode/conformance",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,14 +10,14 @@
     "./report": "./src/report.ts"
   },
   "dependencies": {
-    "@maocode/artifacts": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/plugin-host": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/plugin-host": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

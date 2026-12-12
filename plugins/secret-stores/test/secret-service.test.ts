@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Redacted, Ref, Schedule, type Scope } from 'effect'
 import { secretServiceBackend } from '../src/secret-service.ts'
-import type { SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import type { SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 
 /**
  * The Linux Secret Service through the real `secret-tool`: opt-in (`NOTRECODE_TEST_SECRET_TOOL=1`) and only with an

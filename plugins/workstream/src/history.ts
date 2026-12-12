@@ -1,4 +1,4 @@
-import { CurrentInvocation } from '@maocode/kernel'
+import { CurrentInvocation } from '@notrecode/kernel'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type HistoryEntry, WorkstreamFailure } from './contracts.ts'

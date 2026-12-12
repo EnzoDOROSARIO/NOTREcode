@@ -1,4 +1,4 @@
-# @maocode/cli
+# @notrecode/cli
 
 The `notre` command: an interactive REPL, a headless `notre -p` that speaks Claude Code's `-p` contract, and one-shot
 commands over operations, threads, durable runs, plugins, memory, workspaces, the transport server, fleet and
@@ -135,7 +135,7 @@ desktop monitor shows.
 | `notre serve [--port]`                                                                                                                                                     | the runtime's server profile                                                      | (long-running)                                                                                   |
 | `notre page tools --remote --pairing <id>` / `notre page call <tool> --remote --pairing <id> [--input <json>]`                                                             | `page.tools` / `page.call` (WebMCP over the tab's own paired reverse channel)     | `{page, tools}` / `{page, tool, text, structuredContent?}`                                       |
 | `notre fleet enroll\|workers [--url]`, `notre tests run <files…>`                                                                                                          | `fleet.*`, `tests.*` over the transport                                           | as the operation                                                                                 |
-| `notre worker join <url> --token <t>`                                                                                                                                      | `@maocode/fleet` worker daemon                                                    | (daemon)                                                                                         |
+| `notre worker join <url> --token <t>`                                                                                                                                      | `@notrecode/fleet` worker daemon                                                  | (daemon)                                                                                         |
 | `notre federation id`, `notre share <thread> --with <did>`, `notre accept <json>`                                                                                          | `installation.info`, `capabilities.*`                                             | as the operation                                                                                 |
 | `notre guide [chapter]`, `notre guide commands [group]`                                                                                                                    | static chapters / the command table                                               | `{chapter, text}` / `CommandEntry[]`                                                             |
 | `notre completions bash\|zsh\|fish`                                                                                                                                        | script text                                                                       | —                                                                                                |
@@ -519,7 +519,7 @@ approval a person gave. Consumers: `threads show|export|fork`, `workspaces integ
 
 ## Profiles and laziness
 
-Two profiles compose the runtime (`@maocode/runtime`) with the CLI's built-in entries:
+Two profiles compose the runtime (`@notrecode/runtime`) with the CLI's built-in entries:
 
 1. **Core** (`src/runtime.ts`'s `withCoreRuntime`): `local()` with the runtime's built-in plugins only — threads, runs,
    usage, decisions, `runtime.info`. `threads`, `runs`, `plugins` and the bare `notre` status use it.
@@ -567,7 +567,7 @@ starting work, so recovery can never resume a run this command just created.
 `server.host`/`server.port` (or `--url`) and authenticate with the first `server.tokens` entry's secret, then call
 `POST /invoke/<operation>` on the transport. Fleet and federation are installation settings (`fleet.enabled`,
 `federation.enabled`); a command run against an installation without them fails with the key to set instead of starting a
-private coordinator. `notre worker join` is the exception: it boots no runtime at all and only runs `@maocode/fleet`'s
+private coordinator. `notre worker join` is the exception: it boots no runtime at all and only runs `@notrecode/fleet`'s
 worker daemon.
 
 ## Chat and approvals
@@ -700,7 +700,7 @@ hook; deterministic, unlike the timings): `--version` 7 chunks / 562 KiB (effect
 first call instead of at every boot (`threads list` 2 587 838 → 2 578 307 bytes, same tree A/B).
 
 XState and `FetchHttpClient` are out of the shared chunks. The agent loop and the watchtower import their run-body helpers
-from `@maocode/runs/authoring`, not from the package index that also exports the engine, so the runs engine and its
+from `@notrecode/runs/authoring`, not from the package index that also exports the engine, so the runs engine and its
 state machine load only with the runs built-in. `start` no longer provides a fetch client: `invokeServer` (`--remote`)
 provides its own, and the profile imports `effect/http/FetchHttpClient` when a provider plugin sets up. Static import
 closure of the `profile` chunk, which every kernel command loads (same tree A/B, `--no-binaries`, 2026-11-25):
@@ -710,7 +710,7 @@ closure of the `profile` chunk, which every kernel command loads (same tree A/B,
 if either module comes back into the profile's static closure.
 
 The CLI detects a Bun runtime (`process.versions.bun`) and passes `SqlitePlatform.bun` from
-`@maocode/storage-sqlite`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
+`@notrecode/storage-sqlite`, because Bun's `node:sqlite` refuses the option the Node driver always passes. The Node
 bundle marks `bun:sqlite` external, so Node never imports it.
 
 Run from sources with `node apps/cli/src/main.ts …` (Node 24 strips the types). Install the bundle as `notre` with a
@@ -831,7 +831,7 @@ acts on the running binary, not on installation state, so it is not an operation
    a module under `/$bunfs/` (or no script and no checkout) is `bun-binary`, a script under `node_modules` outside a
    checkout is `npm` (pnpm when the path says so), a checkout above the module (sources or its `apps/cli/dist`) is
    `source`. Each kind prints its update command (`nix flake update notrecode` / `nix profile upgrade`, `npm|pnpm add
-   --global @maocode/cli@latest`, rebuild and copy the binary, `jj git fetch && jj rebase` + `pnpm install`).
+   --global @notrecode/cli@latest`, rebuild and copy the binary, `jj git fetch && jj rebase` + `pnpm install`).
 2. **Candidate.** In a checkout it builds `apps/cli/build.ts` into the LKG staging directory (a check builds the bundle
    only); `--from` takes a dist you already have, for any kind.
 3. **Preview.** The candidate runs `--version` and `plugins list --json` on an empty home; its migrations are compared
@@ -1107,7 +1107,7 @@ $ notre threads digest <thread>
 10. **Fleet and federation commands are transport clients, not local side doors.** The coordinator and the peer-facing
     HTTP app belong to `notre serve` (the runtime's server profile); a one-shot command connects to that process with the
     installation's own token, so there is exactly one coordinator, one identity and one key store per installation.
-    `notre worker join` stays standalone: it parses flags, calls `@maocode/fleet`'s `joinWorker` with Node's platform layers
+    `notre worker join` stays standalone: it parses flags, calls `@notrecode/fleet`'s `joinWorker` with Node's platform layers
     and writes `joined`/`lease`/`command` lines to stderr for scripts and tests.
 11. **One command table, read by everything** (wave 0). `effect/cli` stays the parser (adopt, not build): the table
     supplies descriptions and positional completion, `CommandSpec.resolve` supplies the parsed shape, and a test keeps
@@ -1226,7 +1226,7 @@ $ notre threads digest <thread>
 
 ## Runtime / kernel changes wanted (not made)
 
-1. **Operation contracts for `runs.drive` / `runs.body`** are not exported from `@maocode/runs`, so `notre ops` cannot list
+1. **Operation contracts for `runs.drive` / `runs.body`** are not exported from `@notrecode/runs`, so `notre ops` cannot list
    them (they are internal by design; a public `runsInternal` namespace or a `hidden` flag would make the choice
    explicit).
 2. **A per-command participant override** (`--participant`, scope flags) so the same installation can act as another

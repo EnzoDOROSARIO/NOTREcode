@@ -10,14 +10,14 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type Message, type MessagePart, messagesList, threadsCreate } from '@maocode/threads/contracts'
-import { AgentLoopSettings, agentRun, ThreadSettings, turnRunKind } from '@maocode/agent-loop'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
-import { type CheckDefinition, ProjectChecksOptions } from '@maocode/project-checks/contracts'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import { runsList, runsRetry, runsStart } from '@maocode/runs'
-import { builtin, builtinPlugins, local, type RuntimeServices } from '@maocode/runtime'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { type Message, type MessagePart, messagesList, threadsCreate } from '@notrecode/threads/contracts'
+import { AgentLoopSettings, agentRun, ThreadSettings, turnRunKind } from '@notrecode/agent-loop'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { type CheckDefinition, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import { runsList, runsRetry, runsStart } from '@notrecode/runs'
+import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode/runtime'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type PlanDefinition, plansStart } from '../src/index.ts'
@@ -129,7 +129,7 @@ const session = <A, E>(input: {
         enabledByDefault: true,
         config: AgentLoopSettings,
         threadSettings: ThreadSettings.fields,
-        load: async () => [(await import('@maocode/agent-loop')).agentLoopPlugin()],
+        load: async () => [(await import('@notrecode/agent-loop')).agentLoopPlugin()],
       }),
       builtin({
         id: 'project-checks',

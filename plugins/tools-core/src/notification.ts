@@ -1,4 +1,4 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
 import {
   type NotificationKind,
   NotificationKinds,
@@ -6,7 +6,7 @@ import {
   notificationOccurrenceKey,
   notificationText,
   type PublishReceipt,
-} from '@maocode/runtime-contracts/notifications'
+} from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
 /** The producer identity a shell command's terminal notification is published under. */

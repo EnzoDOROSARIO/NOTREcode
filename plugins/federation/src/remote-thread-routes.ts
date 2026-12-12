@@ -1,6 +1,6 @@
-import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@maocode/agent-loop/contracts'
-import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@maocode/kernel'
-import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs'
+import { AgentLoopFailure, agentEvents, agentInterrupt, agentSteer } from '@notrecode/agent-loop/contracts'
+import { type Contribution, CurrentInvocation, type Invocation, type InvokeError, Kernel, OperationDenied, type WireError, contribute } from '@notrecode/kernel'
+import { JournalError, type RunSummary, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs'
 import {
   ThreadArchived,
   ThreadNotFound,
@@ -14,7 +14,7 @@ import {
   threadsExport,
   threadsRename,
   threadsUnarchive,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Effect, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -249,7 +249,7 @@ export const remoteThreadContributions = (options: {
       if (Option.isNone(thread)) {
         return yield* new InvalidRecord({
           reason: `the answer of ${runsGet.id} for ${runId} does not name its thread`,
-          hint: 'both installations must run the same @maocode/runs contract; update the lagging one',
+          hint: 'both installations must run the same @notrecode/runs contract; update the lagging one',
         })
       }
       if (thread.value.threadId !== parsed.thread) {

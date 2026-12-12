@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { foldRecap, type TurnRow } from '@maocode/catch-up/fold'
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { foldRecap, type TurnRow } from '@notrecode/catch-up/fold'
+import type { Message, MessagePart } from '@notrecode/threads/contracts'
 
 /**
  * The recap after a reader's place: only what someone else posted after it counts, the turns are told apart by their

@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded, withInvocation } from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contribute, CurrentInvocation, definePlugin, Kernel, KernelHandle, type KernelShape, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { pastSessionsSettingsSection } from './ui-metadata.ts'
 import {
   type Message,
@@ -14,7 +14,7 @@ import {
   threadsList,
   threadsPurge,
   threadsRename,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Clock, Config, Effect, Option, Path, Schedule, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

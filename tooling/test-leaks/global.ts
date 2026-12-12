@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { testOwnerVariable } from '@maocode/host'
+import { testOwnerVariable } from '@notrecode/host'
 import { Effect, FileSystem, Option } from 'effect'
 import { TestLeaks, TestLeakScanFailed } from './leaks.ts'
 

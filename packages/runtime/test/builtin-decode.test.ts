@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

@@ -1,4 +1,4 @@
-import { QuoteMarks } from '@maocode/web-plugin/quote-marks'
+import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
 import { Effect } from 'effect'
 
 /** How long a reveal waits for the opened row to be drawn: the row opens through the timeline's facts, a frame or two. */

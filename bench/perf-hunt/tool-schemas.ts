@@ -8,7 +8,7 @@
  * palette, an agent's tool catalog. `raw` rebuilds each document per call; `cached` is `jsonSchemaOf`, which holds one
  * document per codec identity. JSON line, no timing assertion.
  */
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Option, Schema } from 'effect'
 import { jsonSchemaOf } from '../../plugins/mcp/src/catalog.ts'
 

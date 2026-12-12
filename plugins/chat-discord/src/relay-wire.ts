@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  * same handlers the Gateway listener feeds.
  */
 
-/** A person's message in a watched place: `ChatInbound` of `@maocode/chat-bridge/contracts`. */
+/** A person's message in a watched place: `ChatInbound` of `@notrecode/chat-bridge/contracts`. */
 const RelayInbound = Schema.Struct({
   id: Schema.String,
   place: Schema.String,

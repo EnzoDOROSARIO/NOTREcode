@@ -1,20 +1,20 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, agentRun, agentsGet } from '@maocode/agent-loop'
-import { ModelsConfig, modelsPlugin, scriptedModels } from '@maocode/models'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { threadsPlugin } from '@maocode/threads'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesGet } from '@maocode/workspace-jj/contracts'
+import { agentLoopPlugin, agentRun, agentsGet } from '@notrecode/agent-loop'
+import { ModelsConfig, modelsPlugin, scriptedModels } from '@notrecode/models'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { threadsPlugin } from '@notrecode/threads'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesGet } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 const parse = <A>(text: string): A => JSON.parse(text)
 

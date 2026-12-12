@@ -1,6 +1,6 @@
-import type { AudienceResolver } from '@maocode/inbox'
-import { Kernel } from '@maocode/kernel'
-import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
+import type { AudienceResolver } from '@notrecode/inbox'
+import { Kernel } from '@notrecode/kernel'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 
 /** A kernel failure on the way (the seam unreachable in this build): the same typed refusal, naming what stopped it. */

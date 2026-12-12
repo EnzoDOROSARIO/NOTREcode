@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, defineOperation, definePlugin, invoke, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Clock, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'

@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { InhibitorKind } from './contracts.ts'
@@ -46,7 +46,7 @@ export interface SleepInhibitorShape {
   readonly hold: (request: InhibitorRequest) => Effect.Effect<InhibitorHandle>
 }
 
-export const SleepInhibitor = Context.Service<SleepInhibitorShape>('@maocode/keep-awake/SleepInhibitor')
+export const SleepInhibitor = Context.Service<SleepInhibitorShape>('@notrecode/keep-awake/SleepInhibitor')
 
 /** The programs to run instead of the ones on PATH, by platform. */
 export interface InhibitorCommands {

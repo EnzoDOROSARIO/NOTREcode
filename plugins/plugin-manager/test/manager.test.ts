@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, Kernel } from '@maocode/kernel'
-import { builtin } from '@maocode/runtime'
-import { toolsList } from '@maocode/mcp/contracts'
+import { definePlugin, Kernel } from '@notrecode/kernel'
+import { builtin } from '@notrecode/runtime'
+import { toolsList } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   Lockfile,

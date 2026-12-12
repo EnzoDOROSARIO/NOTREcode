@@ -1,6 +1,6 @@
-import { ArtifactsOptions as ArtifactsConfig } from '@maocode/artifacts/options'
-import { Host } from '@maocode/host'
-import { definePlugin } from '@maocode/kernel'
+import { ArtifactsOptions as ArtifactsConfig } from '@notrecode/artifacts/options'
+import { Host } from '@notrecode/host'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Path } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
@@ -30,7 +30,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['artifacts.*'], permissions: ['fs', 'net'] },
     },
     load: async config => {
-      const { artifactsPlugin } = await loadPlugin('@maocode/artifacts')
+      const { artifactsPlugin } = await loadPlugin('@notrecode/artifacts')
       // A Node host can dial the address the guard approved (`node:http` with a guarded resolver); a host without one
       // keeps the guard-then-fetch order of the platform client.
       const { layerNodeHttpOptions } = await import('@effect/platform-node/NodeHttpClient')
@@ -38,7 +38,7 @@ export const artifactsBuiltin = (): BuiltinPlugin =>
         definePlugin({
           id: 'artifacts',
           version: '0.1.0',
-          operations: (await import('@maocode/artifacts/contracts')).operations,
+          operations: (await import('@notrecode/artifacts/contracts')).operations,
           setup: Effect.gen(function* () {
             const control = yield* PluginControl
             const path = yield* Path.Path

@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { toolsCorePlugin } from '@maocode/tools-core'
+import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -180,11 +180,11 @@ const creatingKernel = (verdict: Ref.Ref<Verdict | undefined>) =>
       git: { command: 'git' },
       environment: {
         JJ_USER: 'Recipe Trust',
-        JJ_EMAIL: 'recipe@maocode.test',
+        JJ_EMAIL: 'recipe@notrecode.test',
         GIT_AUTHOR_NAME: 'Recipe Trust',
-        GIT_AUTHOR_EMAIL: 'recipe@maocode.test',
+        GIT_AUTHOR_EMAIL: 'recipe@notrecode.test',
         GIT_COMMITTER_NAME: 'Recipe Trust',
-        GIT_COMMITTER_EMAIL: 'recipe@maocode.test',
+        GIT_COMMITTER_EMAIL: 'recipe@notrecode.test',
         GIT_ALLOW_PROTOCOL: 'file',
       },
     }),

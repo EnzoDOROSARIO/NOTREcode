@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Config, Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { spawnLongRunning } from './support/processes.ts'

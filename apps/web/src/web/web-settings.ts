@@ -1,12 +1,12 @@
-import type { TransportClient } from '@maocode/transport/client'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
+import type { TransportClient } from '@notrecode/transport/client'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Effect, Fiber, type Schema, Stream, SubscriptionRef } from 'effect'
 import { KernelClient } from './kernel-client.ts'
 
 /** The `web.*` settings by key, as `config.get { plugin: 'web' }` answers them (an unset one carries its default). */
 type WebSettings = ReadonlyMap<string, Schema.Json>
 
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** One read now and one after each `web.*` change; another plugin's setting reads nothing. */
 const follow = (client: TransportClient): Stream.Stream<WebSettings> =>

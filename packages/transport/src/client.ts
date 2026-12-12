@@ -13,7 +13,7 @@ import {
   type StreamKind,
   type UnaryKind,
   type WireError,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Latch, Option, Predicate, Queue, Schedule, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { contractFingerprint } from './contracts.ts'
@@ -495,7 +495,7 @@ export const connect = Effect.fn('client connect')(function* (
         `the server chose transport protocol ${version}, outside this client's ${range.min}–${range.max}`,
         version < range.min
           ? 'Upgrade the server (notre upgrade on that installation) to a version that speaks this protocol.'
-          : 'Upgrade the client (notre upgrade, or @maocode/sdk to the server version).',
+          : 'Upgrade the client (notre upgrade, or @notrecode/sdk to the server version).',
       )
     negotiated = version
     const limits = first.limits

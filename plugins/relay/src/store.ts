@@ -1,5 +1,5 @@
-import type { Migration } from '@maocode/storage'
-import { transaction } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
+import { transaction } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

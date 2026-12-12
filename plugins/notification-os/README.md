@@ -1,4 +1,4 @@
-# @maocode/notification-os
+# @notrecode/notification-os
 
 OS notifications with one-click actions for the person at this machine. Off by default: a popup interrupts the user
 and spawns a process. Enable it on the machine that runs `notre serve` inside a desktop session:

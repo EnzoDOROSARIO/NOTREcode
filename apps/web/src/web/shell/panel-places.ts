@@ -1,5 +1,5 @@
-import { type Layout, Layouts } from '@maocode/docklayout/tree'
-import { PanelPlacement } from '@maocode/runtime-contracts/ui'
+import { type Layout, Layouts } from '@notrecode/docklayout/tree'
+import { PanelPlacement } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { deviceStore } from './device-store.ts'
 

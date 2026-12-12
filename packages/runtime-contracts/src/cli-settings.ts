@@ -17,7 +17,7 @@ const CliAliases = Schema.Record(Schema.String, Schema.NullOr(Schema.String))
 
 /**
  * `<home>/config.json`'s `cli` section: what a terminal `notre` is, and how it reaches the shared server of this
- * installation. Kept in `@maocode/runtime-contracts` so an entry point can read it without importing `@maocode/runtime`
+ * installation. Kept in `@notrecode/runtime-contracts` so an entry point can read it without importing `@notrecode/runtime`
  * (which costs 400 ms of boot before the first prompt).
  */
 export const CliFileSettings = Schema.Struct({

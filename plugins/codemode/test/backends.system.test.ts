@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@maocode/kernel'
-import { agent as agentCaller } from '@maocode/kernel-test/invocation'
+import { ApprovalRequired, Kernel, withApproval, withInvocation } from '@notrecode/kernel'
+import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
 import { Effect, Ref } from 'effect'
 import { type CodemodeSettings, codeRun, type CodeRunOutput } from '../src/contracts.ts'
 import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'

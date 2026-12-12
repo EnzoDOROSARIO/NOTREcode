@@ -18,7 +18,7 @@ export default command
 `
 
 /** What a shim would look like: a plugin the build leaves out whose module *throws* if anything imports it. */
-const unshippedModule = `throw new Error('@maocode/b is not in the distribution and must not be imported')
+const unshippedModule = `throw new Error('@notrecode/b is not in the distribution and must not be imported')
 `
 
 const cliRow = (path: string, module: string) => ({
@@ -38,7 +38,7 @@ const writePlugin = (root: string, directory: string, path: string, moduleText: 
     yield* fs.makeDirectory(path_.join(folder, 'src', 'cli'), { recursive: true })
     yield* fs.writeFileString(path_.join(folder, 'src', 'cli', `${path}.ts`), moduleText)
     const manifest = {
-      name: `@maocode/${directory}`,
+      name: `@notrecode/${directory}`,
       exports: { [`./cli/${path}`]: `./src/cli/${path}.ts` },
       notrecode: { id: directory, cli: [cliRow(path, `./cli/${path}`)] },
     }
@@ -58,17 +58,17 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(path.join(root, 'packages', 'runtime', 'src'), { recursive: true })
   yield* fs.writeFileString(
     path.join(root, 'packages', 'runtime', 'src', 'builtins.ts'),
-    "export const loadA = () => loadPlugin('@maocode/a')\nexport const loadB = () => loadPlugin('@maocode/b')\n",
+    "export const loadA = () => loadPlugin('@notrecode/a')\nexport const loadB = () => loadPlugin('@notrecode/b')\n",
   )
   // The loader table reads the workspace, which classifies `apps/cli`'s dev dependencies as its test kit.
   yield* fs.makeDirectory(path.join(root, 'apps', 'cli'), { recursive: true })
-  yield* fs.writeFileString(path.join(root, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@maocode/cli', devDependencies: {} }))
+  yield* fs.writeFileString(path.join(root, 'apps', 'cli', 'package.json'), JSON.stringify({ name: '@notrecode/cli', devDependencies: {} }))
   yield* fs.writeFileString(
     path.join(root, 'packages', 'runtime', 'distribution.json'),
     JSON.stringify({
       format: 'notrecode.distribution',
       version: 1,
-      packages: ['@maocode/a'],
+      packages: ['@notrecode/a'],
       profile: { format: 'notrecode.profile', version: 1, name: 'fixture', config: {} },
     }),
   )
@@ -80,7 +80,7 @@ describe('a distribution scopes the generated tables', () => {
     Effect.gen(function* () {
       const root = yield* fixture
       const distribution = yield* readDistribution({ root })
-      assert.deepStrictEqual([...distribution.packages], ['@maocode/a'], 'the shipped packages are the distribution page')
+      assert.deepStrictEqual([...distribution.packages], ['@notrecode/a'], 'the shipped packages are the distribution page')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
@@ -93,7 +93,7 @@ describe('a distribution scopes the generated tables', () => {
       assert.notInclude(index, '"plugin":"b"', 'a plugin the distribution leaves out has no command row')
       assert.include(syntax, '["hello",', 'so no flag syntax either')
       assert.notInclude(syntax, '["bye",')
-      assert.include(loaders, "['hello', () => import('@maocode/a/cli/hello')")
+      assert.include(loaders, "['hello', () => import('@notrecode/a/cli/hello')")
       assert.notInclude(loaders, 'bye', 'and no lazy loader that would import it')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
@@ -103,9 +103,9 @@ describe('a distribution scopes the generated tables', () => {
       const root = yield* fixture
       const distribution = yield* readDistribution({ root })
       const { text, packages } = yield* renderPluginLoaders({ root, distribution })
-      assert.deepStrictEqual(packages, ['@maocode/a'], 'a shipped package the core loads is a row')
-      assert.include(text, "'@maocode/a': () => import('@maocode/a'),")
-      assert.notInclude(text, '@maocode/b', 'an omitted package is not a row, and naming it here is not an error')
+      assert.deepStrictEqual(packages, ['@notrecode/a'], 'a shipped package the core loads is a row')
+      assert.include(text, "'@notrecode/a': () => import('@notrecode/a'),")
+      assert.notInclude(text, '@notrecode/b', 'an omitted package is not a row, and naming it here is not an error')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

@@ -1,5 +1,5 @@
 import { type FleetExecInput, fleetExec } from '../../plugins/fleet/src/index.ts'
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import type { ShardTranscript } from './shards.ts'
 

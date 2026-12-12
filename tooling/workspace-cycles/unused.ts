@@ -4,7 +4,7 @@ import { WorkspaceGraph, type WorkspacePackage } from './cycles.ts'
 /**
  * Workspace dependencies no source of the package references. A dead edge costs install and link time and can close a
  * cycle for nothing (2026-11-25: `storage-sqlite → kernel`, `sessions → runtime` and six more were never imported).
- * Referenced means a source file names the package as a specifier (`'@maocode/x'`, `'@maocode/x/sub'`) or reaches into
+ * Referenced means a source file names the package as a specifier (`'@notrecode/x'`, `'@notrecode/x/sub'`) or reaches into
  * its directory by path (`apps/cli/src/main.ts` spawned or imported relatively). A nested test package's link to its
  * parent is the test-package convention, not checked.
  */

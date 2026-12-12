@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { VersionProvider } from './version-contract.ts'

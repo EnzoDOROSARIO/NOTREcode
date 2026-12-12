@@ -1,4 +1,4 @@
-import { bands, participantKinds, scopeLevels, strengths } from '@maocode/kernel'
+import { bands, participantKinds, scopeLevels, strengths } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**
@@ -118,7 +118,7 @@ export const parseComposition = (options: { readonly text: string; readonly file
         error =>
           new CompositionFormatError({
             message: `${options.file} is not a ${compositionFormat} document: ${error.message}`,
-            hint: `Start from \`{ "format": "${compositionFormat}", "version": 1 }\`; the README of @maocode/compositions documents every field.`,
+            hint: `Start from \`{ "format": "${compositionFormat}", "version": 1 }\`; the README of @notrecode/compositions documents every field.`,
           }),
       ),
     )

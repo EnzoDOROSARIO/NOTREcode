@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { BellMessage, Configure, Count, InboxBellNoDeps, rememberCounts } from '@maocode/inbox/ui/bell'
+import { BellMessage, Configure, Count, InboxBellNoDeps, rememberCounts } from '@notrecode/inbox/ui/bell'
 
 /**
  * Owner r70 #3: the bell's pill came 1–2 s after the bell, once `inbox.counts` answered. The bell draws the counts this

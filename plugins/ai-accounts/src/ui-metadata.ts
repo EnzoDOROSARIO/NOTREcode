@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** DSH's account chips in the status bar: each enabled account's quota at a glance, its cards on a press. */
 export const accountStatusChips = {
@@ -7,7 +7,7 @@ export const accountStatusChips = {
   slot: 'statusbar.items',
   id: 'ai-accounts.status',
   title: 'AI accounts',
-  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/status' },
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/status' },
 } satisfies UiContribution
 
 /**
@@ -26,7 +26,7 @@ export const routeChip = {
   // Owner round 38: the model stays in the header, on every thread, whether or not it has a composer: it is how a person
   // sees which model a thread ran on, and "+N" which others before. A phone keeps the provider's mark beside the title.
   pinned: true,
-  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/route-chip' },
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/route-chip' },
 } satisfies UiContribution
 
 /**
@@ -45,7 +45,7 @@ export const accountsPanel = {
   params: ['account'],
   paletteLabel: 'Open AI accounts',
   description: 'Accounts, their models, settings and usage',
-  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/panel' },
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/panel' },
 } satisfies UiContribution
 
 /**
@@ -65,7 +65,7 @@ export const accountsSettingsSection = {
   rank: 0,
   // A turn with no model, and the model picker with nothing to run, are fixed by adding an account here.
   fixes: ['AgentModelMissing'],
-  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/accounts' },
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/accounts' },
 } satisfies UiContribution
 
 /** Settings › Harnesses: the official CLIs on this machine and its fleet, their versions and the one update plan. */
@@ -80,5 +80,5 @@ export const harnessesSettingsSection = {
   keywords: 'cli update version fleet claude codex opencode',
   description: 'The provider CLIs on this machine and the fleet, and their updates.',
   rank: 1,
-  source: { _tag: 'Island', module: '@maocode/ai-accounts/ui/harnesses' },
+  source: { _tag: 'Island', module: '@notrecode/ai-accounts/ui/harnesses' },
 } satisfies UiContribution

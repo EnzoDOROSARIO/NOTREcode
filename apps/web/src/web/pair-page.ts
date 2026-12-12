@@ -1,7 +1,7 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { type PairingLink, pairDevice, relayCryptoLayer } from '@maocode/relay/client'
+import { type PairingLink, pairDevice, relayCryptoLayer } from '@notrecode/relay/client'
 import { Effect, Layer, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import { classes, inlineError, phoneTargets, settingsNote } from './design/common.ts'

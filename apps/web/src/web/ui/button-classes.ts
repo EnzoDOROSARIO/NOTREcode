@@ -1,1 +1,1 @@
-export { buttonClasses } from '@maocode/web-plugin/button-classes'
+export { buttonClasses } from '@notrecode/web-plugin/button-classes'

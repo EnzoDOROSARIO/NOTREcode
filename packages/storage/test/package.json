@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/storage-test",
+  "name": "@notrecode/storage-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,9 +8,9 @@
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

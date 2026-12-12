@@ -1,4 +1,4 @@
-import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
+import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**

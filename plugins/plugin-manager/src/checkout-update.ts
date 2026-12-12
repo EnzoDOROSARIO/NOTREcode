@@ -1,11 +1,11 @@
-import { captureProcess } from '@maocode/kernel/bounded-output'
-import { checkoutOf } from '@maocode/kernel/checkout'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
+import { checkoutOf } from '@notrecode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { notrecodeVersion, sourceRepository } from '@maocode/runtime-contracts/build-stamp'
+import { notrecodeVersion, sourceRepository } from '@notrecode/runtime-contracts/build-stamp'
 import type { IncomingRevision, InstallationVersion, UpdateApplied, UpdateCheckout, UpdateStatus } from './contracts.ts'
 import { Store } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Updating the NOTREcode checkout an installation runs from (owner round 9, ported from dshfiles' Settings › Update DSH):

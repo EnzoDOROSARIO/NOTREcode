@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UserProfileFile } from '@maocode/runtime'
+import { UserProfileFile } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 import { Catalog, type CatalogData, CatalogInvalid } from '../src/catalog.ts'
 import { type BuilderState, type JsonValue, ProfileBuilder } from '../src/profile-builder.ts'

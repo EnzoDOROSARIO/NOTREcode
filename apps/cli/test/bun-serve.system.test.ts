@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { threadsWatch } from '@maocode/threads/contracts'
-import { connect } from '@maocode/transport/client'
+import { threadsWatch } from '@notrecode/threads/contracts'
+import { connect } from '@notrecode/transport/client'
 import { Config, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -38,7 +38,7 @@ const sofar = (fiber: Fiber.Fiber<string, unknown>) =>
  * `POST /invoke/<id>` (200) and refused when it names nothing the config knows (401), and a live `threads.watch` whose
  * wake comes from a write made by a second Bun-side process, both on one home and one SQLite event bus.
  *
- * The client is the Node one (`@maocode/transport/client` in this process); the server and the writer are Bun. If Bun
+ * The client is the Node one (`@notrecode/transport/client` in this process); the server and the writer are Bun. If Bun
  * cannot boot the bundle the test fails with Bun's own exit code and stderr, because that is the finding, not a skip.
  */
 describe('bun dist/notre.mjs serve', () => {

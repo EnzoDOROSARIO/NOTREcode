@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape } from '@maocode/kernel'
+import { definePlugin, invoke, type KernelShape } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { activity, awaitApproval, runChild, runKind, runsGet, runsKinds, runsReject, runsRetry, runsStart, runsTimeline, runsWatch } from '../src/index.ts'

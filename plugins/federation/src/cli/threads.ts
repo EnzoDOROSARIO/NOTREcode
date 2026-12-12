@@ -1,5 +1,5 @@
-import { Caller, type CliFailure, defineCliCommand, isoTime, Output, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, type CliFailure, defineCliCommand, isoTime, Output, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import { capabilitiesList } from '../contracts.ts'
 import { federationOff, homeOf } from './federation-off.ts'

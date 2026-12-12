@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { contribute } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import { contribute } from '@notrecode/kernel'
 import { Effect, FileSystem, Option } from 'effect'
 import { ShellFailure, type ShellRunResult, shellRun } from './contracts.ts'
 import { resolvedPaths, sandboxExecCandidates, sandboxExecCommand, seatbeltProfile } from './sandbox-darwin.ts'

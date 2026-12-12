@@ -1,4 +1,4 @@
-# @maocode/compute
+# @notrecode/compute
 
 On-demand workers. A `ComputeProvider` contract as operations (`compute.adapter.create | start | destroy`, one `impl`
 per provider plugin, matched on the provider name), a durable provisioning run per machine, an XState lifecycle, a
@@ -61,17 +61,17 @@ marked `destructive`. The adapter seams are `Internal` exposures: the token neve
 
 ## Adapters
 
-| Plugin                                           | Provider  | State                                                                                                                                                                                                                                                    |
-| ------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@maocode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                                                                                              |
-| [`@maocode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
-| [`@maocode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                                                                                                  |
-| [`@maocode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
-| [`@maocode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
+| Plugin                                             | Provider  | State                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@notrecode/compute-local`](../compute-local)     | `local`   | A `worker-main.ts` OS process per machine (`localComputePlugin`), or an in-process fiber (`inProcessComputePlugin`, tests).                                                                                                                              |
+| [`@notrecode/compute-ssh`](../compute-ssh)         | `ssh`     | A directory and a worker on a configured host, through an absolute `ssh` path in BatchMode.                                                                                                                                                              |
+| [`@notrecode/compute-docker`](../compute-docker)   | `docker`  | A container per machine; loopback coordinator URLs rewritten to `host.docker.internal`.                                                                                                                                                                  |
+| [`@notrecode/compute-hetzner`](../compute-hetzner) | `hetzner` | A Hetzner Cloud server per machine; cloud-init starts the worker with the token; release deletes it.                                                                                                                                                     |
+| [`@notrecode/compute-microvm`](../compute-microvm) | `microvm` | MicroVMs on hosts you own (local or ssh): Firecracker, smolvm or microsandbox, else gVisor or (warned) docker; `Machine.isolation` says which; forks Firecracker (snapshot/restore), smolvm and microsandbox machines; builds Firecracker rootfs images. |
 
 A new provider is a plugin returning `registerAdapter(adapter)` with a `ComputeAdapter` (`info`, `create`, `start`,
 `destroy`); every step must be safe to repeat. `notConfigured(info)` makes a listed-but-refusing provider. An optional `fork` gives the adapter the `fork` capability (and `forkBatch` the `fork-batch` one); `create` and `fork` may answer `{ handle, isolation }` so the machine records what isolates it.
-`@maocode/compute/ssh` (`SshTarget`, `Ssh.run`) is the ssh layer compute-ssh and compute-microvm share; `@maocode/compute/shell` (`Shell.run`, `Shell.quote`, `Shell.workerFlags`, `Shell.containerRun`, …) runs CLIs by absolute path, never through
+`@notrecode/compute/ssh` (`SshTarget`, `Ssh.run`) is the ssh layer compute-ssh and compute-microvm share; `@notrecode/compute/shell` (`Shell.run`, `Shell.quote`, `Shell.workerFlags`, `Shell.containerRun`, …) runs CLIs by absolute path, never through
 a local shell.
 
 ## Configuration

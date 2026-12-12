@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it, vi } from '@effect/vitest'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { recordOutput, runCliIn, scratch, type Scratch, startCli } from './harness.ts'
 

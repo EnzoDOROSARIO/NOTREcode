@@ -1,4 +1,4 @@
-# @maocode/pairing
+# @notrecode/pairing
 
 How one person (and their agent) becomes a scoped, expiring, consented **device** of another installation, and how the
 owner of that installation sees who is asking, compares the code and lets them in. This plugin is the contract and the
@@ -6,7 +6,7 @@ seam only: it ships **no method**, so it is useful exactly as far as the methods
 
 A **method** is how an offer reaches the other side: a one-time link and its QR (`link`), a reusable door that presents a
 short code the owner compares (`code`), or a helper-minted one-liner (`invite`). Each one lives in the plugin that can run
-it — `link` and `code` in [`@maocode/relay`](../relay/README.md), `invite` in `@maocode/assist` — so this package never
+it — `link` and `code` in [`@notrecode/relay`](../relay/README.md), `invite` in `@notrecode/assist` — so this package never
 learns what a carrier is, and the kernel stays free of the domain concept (AGENTS architecture 4).
 
 The pairing itself ends in the devices registry: whichever method pairs, the device, its exposure, its expiry and its
@@ -44,7 +44,7 @@ still useless without the owner's `pairing.decide`.
 A method's join derives the code at its handshake, which is before the owner answers. `pairing.accept` returns it only
 when the decision is over, so a caller that prints it from the answer compares nothing: the person read it after the
 door was already open. A method that can show it earlier resolves the optional `PairingCodes` service (like
-`RelayCarriers` in `@maocode/relay`) and calls `show(sas)` the moment the handshake fixes it; the caller provides it and
+`RelayCarriers` in `@notrecode/relay`) and calls `show(sas)` the moment the handshake fixes it; the caller provides it and
 prints the code. `notre join` does, for both `link` and `code`; a remote caller that provides nothing still gets the code
 in the answer, after the decision.
 
@@ -88,10 +88,10 @@ node --run audit -- plugins/pairing
 
 ## What this package does not build
 
-1. **No method.** `link` and `code` land with `@maocode/relay` (lane R), `invite` with `@maocode/assist` (lane A).
+1. **No method.** `link` and `code` land with `@notrecode/relay` (lane R), `invite` with `@notrecode/assist` (lane A).
    Until then `pairing.methods` is empty and a method-scoped call refuses with `PairingUnknownMethod`.
 2. **No store.** Offers, requests and their expiry live with the method that mints them; this package holds no table and
    does no I/O, so it costs nothing at startup (AGENTS "the fast path stays fast").
 3. **No carriers.** `Reach`/`Path` are the vocabulary; carriers (`carriers.listen` / `carriers.dial`) and the path ladder
-   come with the relay refactor (lane R2) and `@maocode/carrier-iroh` (lane I2).
+   come with the relay refactor (lane R2) and `@notrecode/carrier-iroh` (lane I2).
 4. **No consent screen.** The y/N and the per-call approval of the paired device are the assist plugin's guard (lane A).

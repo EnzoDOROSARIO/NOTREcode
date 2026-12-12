@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WorkstreamCheck } from '@maocode/workstream'
+import { WorkstreamCheck } from '@notrecode/workstream'
 
 /**
  * `workstream.check` carries the ask rules too (WH30): a malformed ask line, a duplicated id and a `landed` ask whose

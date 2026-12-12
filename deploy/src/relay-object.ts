@@ -1,6 +1,6 @@
 import type { Response as WorkerResponse, WebSocketPair as WorkerWebSocketPair } from '@cloudflare/workers-types'
-import { relayCryptoLayer } from '@maocode/relay/client'
-import { makeRelayHub, Rendezvous, type RelayPeer } from '@maocode/relay/hub'
+import { relayCryptoLayer } from '@notrecode/relay/client'
+import { makeRelayHub, Rendezvous, type RelayPeer } from '@notrecode/relay/hub'
 import { Effect, ManagedRuntime, Option } from 'effect'
 import type { Digest, Signature } from 'effect/crypto'
 
@@ -21,7 +21,7 @@ const quietly = (action: () => void) => {
 
 /**
  * One relay room per rendezvous id: the installation and its devices meet here and the object forwards opaque strings
- * between them through the same hub as the Node relay (`@maocode/relay/hub`). It stores nothing, never sees a key, a
+ * between them through the same hub as the Node relay (`@notrecode/relay/hub`). It stores nothing, never sees a key, a
  * token or a plaintext frame, and keeps the sockets in memory for as long as they are open.
  */
 export class RelayRoom {

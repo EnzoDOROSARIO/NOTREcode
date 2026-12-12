@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { messageText } from '@maocode/threads/cli/message-text'
+import { messageText } from '@notrecode/threads/cli/message-text'
 import { Effect, Schema, type Scope } from 'effect'
 import { cellWidth } from '../../../packages/cli-plugin/src/cell-width.ts'
 import { type CliResult, recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'

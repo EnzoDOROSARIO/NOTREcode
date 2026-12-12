@@ -1,7 +1,7 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { migrate } from '@maocode/storage'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
@@ -28,8 +28,8 @@ import {
   workstreamThread,
   workstreamUnlink,
 } from './contracts.ts'
-import { questionBoardOf } from '@maocode/agent-loop/question-board'
-import { questionsBoard } from '@maocode/agent-loop/questions'
+import { questionBoardOf } from '@notrecode/agent-loop/question-board'
+import { questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
 import { type AskLine, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'

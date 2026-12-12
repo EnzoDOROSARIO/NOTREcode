@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { ExternalHooksSettings } from '@maocode/external-hooks/contracts'
+import { definePlugin } from '@notrecode/kernel'
+import { ExternalHooksSettings } from '@notrecode/external-hooks/contracts'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -20,7 +20,7 @@ export const externalHooksBuiltin = (): BuiltinPlugin =>
     config: ExternalHooksSettings,
     manifest: { tags: ['integrations'], area: 'plugins', name: 'External hooks', capabilities: { operations: ['hooks.*'], permissions: ['fs', 'process'] } },
     load: async settings => {
-      const { externalHooksPlugin, operations } = await loadPlugin('@maocode/external-hooks')
+      const { externalHooksPlugin, operations } = await loadPlugin('@notrecode/external-hooks')
       // One plugin object for the process: its run history and rewrite cache outlive generation refreshes.
       let plugin: ReturnType<typeof externalHooksPlugin> | undefined
       return [

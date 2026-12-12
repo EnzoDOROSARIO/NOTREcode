@@ -1,4 +1,4 @@
-# @maocode/team
+# @notrecode/team
 
 A team is a **signed peer roster** of installations working on the same repositories. There is no central server and no
 account: the installation that creates a team owns the roster, signs every version of it with its Ed25519 installation
@@ -88,7 +88,7 @@ Notrecode-Thread: notre://<installation key>/thread/<id>
 ```
 
 The owner-keyed id survives a thread move (the host records resolve it), so a pushed commit names the thread that made
-it with no server involved. The team plugin only fills the `trailers` input `@maocode/workspace-jj` already takes, and
+it with no server involved. The team plugin only fills the `trailers` input `@notrecode/workspace-jj` already takes, and
 `withTrailers` replaces a line with the same key, so a second integrate rewrites nothing.
 
 `team.commitTrailers` decides: on by default, switchable per installation, project and thread
@@ -114,7 +114,7 @@ wins over its project's row, and a scope with no row is `private`.
 Approving a run is never part of a level: `peers.thread.approve` needs its own grant, so the owner keeps it.
 
 A level is a preset of member rights — `team` is `read`, `steerable` is `read`, `queue` and `steer` — and the team hands
-them out through `threads.share` of `@maocode/members`, which also signs the federation capability a teammate's calls
+them out through `threads.share` of `@notrecode/members`, which also signs the federation capability a teammate's calls
 carry. Team rows are a signed roster, never a second copy of the grants.
 
 Shares are reconciled, never hand-issued. Whenever visibility, membership or a level changes, and every time a feed of a

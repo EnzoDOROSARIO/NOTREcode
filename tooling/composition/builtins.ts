@@ -12,7 +12,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
  * manifests, so the core names one module per package it ships and a build that leaves a package out has no row for it.
  *
  * Only a package whose built-in id the distribution's default profile names is carried: the profile is the ordered set a
- * release boots (`builtins.ts`), and a package a host appends itself (`@maocode/config`, `@maocode/plugin-manager`) is
+ * release boots (`builtins.ts`), and a package a host appends itself (`@notrecode/config`, `@notrecode/plugin-manager`) is
  * not the runtime's to add. The row names the export `<short name>Builtin`, by convention; a module that exports its
  * entry under another name fails typecheck the moment a profile starts naming it.
  */
@@ -59,7 +59,7 @@ interface CarriedEntry {
   readonly name: string
   /** The specifier the generated table imports: the package's `./builtin` subpath. */
   readonly module: string
-  /** The export its `./builtin` module declares, `<short name>Builtin` as `dropBuiltin` for `@maocode/drop`. */
+  /** The export its `./builtin` module declares, `<short name>Builtin` as `dropBuiltin` for `@notrecode/drop`. */
   readonly export: string
 }
 
@@ -71,10 +71,10 @@ export interface PackageManifestEntry {
   readonly directory: string
 }
 
-/** `@maocode/drop` → `drop`, the built-in id a package that carries an entry is named by. */
+/** `@notrecode/drop` → `drop`, the built-in id a package that carries an entry is named by. */
 const builtinIdOf = (name: string) => name.split('/')[1] ?? name
 
-/** The export a `./builtin` module declares: `@maocode/drop` → `dropBuiltin`, `@maocode/plugin-manager` → `pluginManagerBuiltin`. */
+/** The export a `./builtin` module declares: `@notrecode/drop` → `dropBuiltin`, `@notrecode/plugin-manager` → `pluginManagerBuiltin`. */
 const entryExportOf = (name: string) => `${builtinIdOf(name).replace(/-([a-z0-9])/gu, (_match, letter: string) => letter.toUpperCase())}Builtin`
 
 /**
@@ -132,9 +132,9 @@ const render = (entries: ReadonlyArray<CarriedEntry>): string =>
 export class CompositionBuiltins {
   /** The file the table is written to. */
   static readonly file = builtinEntriesFile
-  /** The built-in id a package that carries an entry is named by: `@maocode/drop` → `drop`. */
+  /** The built-in id a package that carries an entry is named by: `@notrecode/drop` → `drop`. */
   static readonly idOf = builtinIdOf
-  /** The export a `./builtin` module declares, by convention: `@maocode/drop` → `dropBuiltin`. */
+  /** The export a `./builtin` module declares, by convention: `@notrecode/drop` → `dropBuiltin`. */
   static readonly entryExportOf = entryExportOf
   static readonly carried = carriedEntries
   static readonly render = render

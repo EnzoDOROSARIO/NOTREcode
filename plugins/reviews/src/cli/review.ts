@@ -1,8 +1,8 @@
-import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, CliSettings, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Clock, Effect, Schema } from 'effect'
 import { type Envelope, envelopesList, ReviewStatus, reviewsComment, reviewsList, type ReviewSummary } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The `reviews.list` input with writable fields, so a filter is added only when its flag was passed. */
 type ReviewsListInput = { -readonly [Key in keyof typeof reviewsList.input.Type]: (typeof reviewsList.input.Type)[Key] }

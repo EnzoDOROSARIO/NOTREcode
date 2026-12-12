@@ -1,5 +1,5 @@
-import { CurrentInvocation, principalOf } from '@maocode/kernel'
-import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@maocode/runtime'
+import { CurrentInvocation, principalOf } from '@notrecode/kernel'
+import { ConfigLayers, InstallationConfigFile, ProjectConfigFile } from '@notrecode/runtime'
 import { Clock, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   type Applied,
@@ -33,7 +33,7 @@ import type { ConfigHistoryShape } from './history.ts'
 import { type SettingDefinition, SettingsCatalog, type SettingsRegistry } from './registry.ts'
 import { ConfigDocument, type FileLayer, type Layers, type ProfileLayer, resolveSetting, validateDocument } from './resolve.ts'
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A whole number written as text, as `notre config set` sends one. */
 const isDigitString = Schema.is(Schema.String.check(Schema.isPattern(/^-?\d+$/u)))

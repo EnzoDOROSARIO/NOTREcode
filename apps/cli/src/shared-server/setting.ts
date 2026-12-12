@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- the settings seam a pre-boot surface reads: the shared-server mode and the default interface, read by the same entry points; no class to nest through. */
-import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Config, Effect, type FileSystem, Option, Path, type PlatformError } from 'effect'
 
 type SharedServerMode = 'off' | 'attach' | 'auto'

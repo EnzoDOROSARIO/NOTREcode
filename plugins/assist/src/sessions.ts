@@ -1,4 +1,4 @@
-import { DeviceCredentials as DeviceCredentialsSchema } from '@maocode/relay/client'
+import { DeviceCredentials as DeviceCredentialsSchema } from '@notrecode/relay/client'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { AssistTool } from './contracts.ts'
 import { InviteScope } from './invite.ts'

@@ -68,7 +68,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['agents.send', 'agents.read', 'agents.mail', 'agents.mail.watch'] },
     },
-    load: async config => [(await loadPlugin('@maocode/agent-mail')).agentMailPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/agent-mail')).agentMailPlugin(config)],
   }),
   builtin({
     id: 'thread-notify',
@@ -81,7 +81,7 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs', 'agent-loop'] },
       capabilities: { operations: ['threads.subscribe', 'threads.unsubscribe'] },
     },
-    load: async config => [(await loadPlugin('@maocode/thread-notify')).threadNotifyPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/thread-notify')).threadNotifyPlugin(config)],
   }),
   builtin({
     id: 'task-collab',
@@ -96,6 +96,6 @@ export const collabBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs', 'backlog'] },
       capabilities: { operations: ['tasks.*'] },
     },
-    load: async config => [(await loadPlugin('@maocode/task-collab')).taskCollabPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/task-collab')).taskCollabPlugin(config)],
   }),
 ]

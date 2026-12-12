@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /** How one check ended. `skipped` is a check whose plugin is off: it is not a problem, so it never raises `worst`. */

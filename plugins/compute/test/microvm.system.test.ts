@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { microvmComputePlugin, type MicrovmComputeOptions, microvmExposures, microvmProbe } from '@maocode/compute-microvm'
-import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { renderOutput } from '@maocode/runtime-contracts/render'
-import { healthList, healthPlugin, healthReport, usageReport } from '@maocode/observability'
+import { microvmComputePlugin, type MicrovmComputeOptions, microvmExposures, microvmProbe } from '@notrecode/compute-microvm'
+import { fleetEnroll, fleetRun, fleetWorkers } from '@notrecode/fleet'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
+import { healthList, healthPlugin, healthReport, usageReport } from '@notrecode/observability'
 import { Cause, Config, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Shell } from '../src/shell.ts'
@@ -66,7 +66,7 @@ const mkfifo = (file: string) =>
     Effect.flatMap(outcome => Shell.requireSuccess(outcome, 'mkfifo', 'needs /usr/bin/mkfifo')),
   )
 
-const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main'))))
 
 /**
  * Whether this host's `/bin/sh` gives a background job a process group of its own, which is what the fake host's `ssh`
@@ -98,7 +98,7 @@ const guestProcessGroup = Effect.gen(function* () {
 })
 
 /**
- * Whether this host runs the guest the microVM tests stand in for: a real `@maocode/fleet/worker-main` process enrolling
+ * Whether this host runs the guest the microVM tests stand in for: a real `@notrecode/fleet/worker-main` process enrolling
  * on a real coordinator, exactly what the fake host's fake Firecracker, docker and smolvm start. A host where it never
  * enrolls proves nothing about the microVM lifecycle (the worker needs a language runtime it can load, a loopback socket
  * it may dial, and a process group that outlives the ssh client), so the file skips there with the reason instead of

@@ -1,4 +1,4 @@
-# @maocode/ui-control
+# @notrecode/ui-control
 
 One control layer for every surface: the web UI and the TUI are driven by the same commands, described by the same
 snapshot, and settled the same way. WebMCP, the TUI MCP, replay, Playwright tests and scene viewers are all _drivers_ of

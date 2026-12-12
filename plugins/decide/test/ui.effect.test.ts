@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import { decisionsSettingsSection } from '../src/ui-metadata.ts'
 import DecisionsIsland, { Decisions, DecisionsMessage, DecisionsNoDeps, decisionsUrl, LoadDecisions, SetJudgeModel } from '../src/ui/decisions.ts'
@@ -42,7 +42,7 @@ describe('Settings › Decisions', () => {
       plugin: 'decide',
       title: 'Decisions',
       category: 'models',
-      source: { _tag: 'Island', module: '@maocode/decide/ui/decisions' },
+      source: { _tag: 'Island', module: '@notrecode/decide/ui/decisions' },
     })
     assert.strictEqual(DecisionsIsland.component, Decisions)
   })

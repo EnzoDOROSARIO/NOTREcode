@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { chromium } from '@playwright/test'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import { runChild } from '@maocode/kernel-test/child'
+import { runChild } from '@notrecode/kernel-test/child'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput } from './harness.ts'
 

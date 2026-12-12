@@ -15,7 +15,7 @@ Two threads, and the scratch database was edited so the ages differ.
 | Question                                   | Asked                               | State                |
 | ------------------------------------------ | ----------------------------------- | -------------------- |
 | Which mockup should the settings card use? | 3 days ago                          | Open                 |
-| Rename the package to @maocode/app?        | 5 hours ago                         | Open                 |
+| Rename the package to @notrecode/app?        | 5 hours ago                         | Open                 |
 | Keep the old API for one release?          | 2 days ago                          | Answered (see below) |
 | Drop the legacy exporter?                  | 9 days ago                          | Withdrawn            |
 | Ship the composer behind a flag?           | 40 minutes ago, after the last read | Open                 |

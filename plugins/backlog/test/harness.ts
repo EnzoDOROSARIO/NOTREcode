@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin } from '@maocode/agent-loop'
-import { definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@maocode/kernel'
-import { instructionsPlugin } from '@maocode/instructions'
-import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
-import { envelopesPlugin, reviewsPlugin } from '@maocode/reviews'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin, type WorkspaceJjOptions } from '@maocode/workspace-jj'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { definePlugin, Kernel, type Participant, type Plugin, withInvocation } from '@notrecode/kernel'
+import { instructionsPlugin } from '@notrecode/instructions'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
+import { envelopesPlugin, reviewsPlugin } from '@notrecode/reviews'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin, type WorkspaceJjOptions } from '@notrecode/workspace-jj'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
@@ -42,7 +42,7 @@ export interface SessionOptions {
 }
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /**
  * One process lifetime on the local runtime profile: scripted models, tools-core, the agent loop, reviews (every gate

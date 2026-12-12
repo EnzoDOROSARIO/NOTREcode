@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { PluginSummary } from '@maocode/plugin-manager/contracts'
+import type { PluginSummary } from '@notrecode/plugin-manager/contracts'
 import { PluginGroups } from '../src/web/plugin-groups.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 

@@ -1,6 +1,6 @@
-import { contribute, CurrentInvocation, Kernel, whenLoaded } from '@maocode/kernel'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { shellEnvironment } from '@maocode/tools-core/contracts'
+import { contribute, CurrentInvocation, Kernel, whenLoaded } from '@notrecode/kernel'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Effect, type FileSystem, Option, type Path, Schema } from 'effect'
 import { workspaceRepos } from './contracts.ts'
 import type { Jj } from './jj.ts'
@@ -28,7 +28,7 @@ import type { WorkspaceStore } from './store.ts'
  * a git workspace keeps its environment untouched.
  */
 
-/** The trailer key and its two switches, owned by `@maocode/team` (`plugins/team/src/settings.ts`). A plugin may not import another plugin's module, so the three names are repeated here. */
+/** The trailer key and its two switches, owned by `@notrecode/team` (`plugins/team/src/settings.ts`). A plugin may not import another plugin's module, so the three names are repeated here. */
 const threadTrailerKey = 'Notrecode-Thread'
 const commitTrailersSetting = 'team.commitTrailers'
 const noTrailersEnv = 'NOTRECODE_NO_TRAILERS'

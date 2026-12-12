@@ -1,5 +1,5 @@
-import { Layouts, type Layout } from '@maocode/docklayout/tree'
-import { SettingsCategory, settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
+import { Layouts, type Layout } from '@notrecode/docklayout/tree'
+import { SettingsCategory, settingsCategoryTitles } from '@notrecode/runtime-contracts/settings-category'
 
 /**
  * Settings' section list, as data a unit test pins without a page (DSH's settings shell, VS Code's settings search):

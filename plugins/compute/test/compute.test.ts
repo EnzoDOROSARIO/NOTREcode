@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fleetEnroll, fleetRun, fleetWorkers, runWorker } from '@maocode/fleet'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { usageReport } from '@maocode/observability'
-import { runsGet, runsRecover } from '@maocode/runs'
+import { fleetEnroll, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { usageReport } from '@notrecode/observability'
+import { runsGet, runsRecover } from '@notrecode/runs'
 import { Deferred, Effect, Exit, Fiber, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

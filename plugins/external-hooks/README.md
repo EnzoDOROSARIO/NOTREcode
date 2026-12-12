@@ -1,4 +1,4 @@
-# @maocode/external-hooks
+# @notrecode/external-hooks
 
 Claude Code and Codex hooks run unmodified in NOTREcode (plan 01 §External hooks, `DECIDED` 2026-11-23). Each `hooks.json` handler becomes a typed contribution, so it gets ordering, conflict errors and `operations.explain` like any plugin; its command receives the same stdin JSON as in Claude Code and answers with the same exit codes and JSON.
 

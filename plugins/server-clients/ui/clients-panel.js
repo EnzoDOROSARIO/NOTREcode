@@ -365,7 +365,7 @@ const deviceText = (device, sessions) => {
   }
 }
 
-// The shared panel page (`@maocode/web-plugin/panel`) drawn with the page's tokens: this module styles inline.
+// The shared panel page (`@notrecode/web-plugin/panel`) drawn with the page's tokens: this module styles inline.
 const rootStyle = {
   display: 'flex',
   flexDirection: 'column',
@@ -611,7 +611,10 @@ const effectUi = api => {
         ? { ask: `Revoke ${name} (${revoke.target})? Its token stops working and its sessions close; pair it again to restore access.`, act: 'Revoke device' }
         : revoke.self
           ? { ask: `${name} is the browser you are using: revoking its login signs it out here.`, act: 'Sign out this browser' }
-          : { ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from notre web login lets it back in.`, act: 'Revoke login' }
+          : {
+              ask: `Revoke the login of ${name}? It signs it out and closes its sessions; a new link from notre web login lets it back in.`,
+              act: 'Revoke login',
+            }
     return [
       buttons,
       h.div

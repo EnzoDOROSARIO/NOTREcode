@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin } from '@maocode/agent-loop'
-import { CurrentInvocation, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@maocode/models'
-import type { ModelRequest } from '@maocode/models/contracts'
-import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { type Message, messagesList } from '@maocode/threads/contracts'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { CurrentInvocation, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { modelsPlugin, scriptedModels, type ScriptedTurn } from '@notrecode/models'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { type Message, messagesList } from '@notrecode/threads/contracts'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Queue, Schema, type Scope, Stream } from 'effect'
 import {
   type ChatAdapter,

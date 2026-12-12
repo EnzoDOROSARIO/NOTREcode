@@ -1,7 +1,7 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
-import { KeyboardList } from '@maocode/web-plugin/keyboard-list'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
+import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, Combobox, Menu, MenuTrigger } from '@effect/ui-kit'
 import {
@@ -17,30 +17,30 @@ import {
   threadsWatch,
 } from '../contracts.ts'
 import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, srOnly, truncate } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
+import { classes, inlineError, phoneTargets, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
 import { ThreadGlyph } from './thread-glyph.ts'
-import { shellChannel, ShellSnapshot, threadOrderChannel } from '@maocode/web-plugin/shell-channel'
-import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
-import { pageSlots, pageTurns } from '@maocode/web-plugin/page-sources'
-import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
-import { ReachEdge } from '@maocode/web-plugin/reach-edge'
-import { PanelParts } from '@maocode/web-plugin/panel'
-import { describeError } from '@maocode/web-plugin/errors'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { toasts } from '@maocode/web-plugin/toast'
-import { copyText } from '@maocode/web-plugin/clipboard'
-import { PageAddress } from '@maocode/web-plugin/page-address'
+import { shellChannel, ShellSnapshot, threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
+import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
+import { pageSlots, pageTurns } from '@notrecode/web-plugin/page-sources'
+import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
+import { PanelParts } from '@notrecode/web-plugin/panel'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { copyText } from '@notrecode/web-plugin/clipboard'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
 import { ListUrl, ThreadSort, ThreadFilter, ThreadGroup } from './list-url.ts'
 import { UrlSearch } from './search-writer.ts'
-import { viewer } from '@maocode/web-plugin/viewer'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import { ThreadRow, type ThreadProjectGroup } from './thread-list-helpers.ts'
 import { projectNames } from './project-names.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** t3code's Add project: the folder picker over the server's folders (lazy: a list nobody adds to never loads it). */
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-picker.ts').then(module => module.ProjectPicker))
@@ -49,7 +49,7 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
  * The sidebar's thread list as an Effect UI component (`plans/30-effect-ui.md`, phase 3): one `threads.list` page, more
  * on the bottom sentinel, a debounced search, project groups with row actions and the archive toast. A row a run is
  * working on sorts first inside its project and wears its state (`running`, `waiting`) beside the title. The shell reads the
- * thread it shows and the threads other panels hold open from its channel (`@maocode/web-plugin/shell-channel`), because a
+ * thread it shows and the threads other panels hold open from its channel (`@notrecode/web-plugin/shell-channel`), because a
  * root's props are fixed at mount; everything else the list reads through kernel operations itself.
  */
 
@@ -57,7 +57,7 @@ const ProjectPicker = Component.lazy('ProjectPicker', () => import('./project-pi
 const pageSize = 30
 
 /**
- * A row's facts (`@maocode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
+ * A row's facts (`@notrecode/threads/facts`), mirrored here so the model can hold them while the contract itself loads with
  * the first read.
  */
 const Facts = Schema.Struct({
@@ -79,7 +79,7 @@ const Facts = Schema.Struct({
 })
 type Facts = typeof Facts.Type
 
-/** The list's counts (`@maocode/threads/facts`, `threads.counts`), mirrored like the facts. */
+/** The list's counts (`@notrecode/threads/facts`, `threads.counts`), mirrored like the facts. */
 const Counts = Schema.Struct({
   all: Schema.Number,
   archived: Schema.Number,
@@ -1592,9 +1592,9 @@ const makeThreadList = (compact: boolean) =>
         Stream.tick('30 seconds').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => ThreadListMessage.Ticked({ now })))),
       ),
       // The shell's facts: a redraw publishes them, so the row of the thread the shell shows is marked current and an open
-      // thread never wears an unread badge, without a remount (`@maocode/web-plugin/shell-channel`).
+      // thread never wears an unread badge, without a remount (`@notrecode/web-plugin/shell-channel`).
       Subscription.make('shell', shellChannel.changes.pipe(Stream.map(snapshot => ThreadListMessage.ReceivedShell({ snapshot })))),
-      // `api.toast` for plugin UI (`@maocode/web-plugin/toast`): the list owns the one visible toast and its timer.
+      // `api.toast` for plugin UI (`@notrecode/web-plugin/toast`): the list owns the one visible toast and its timer.
       Subscription.make(
         'toasts',
         Stream.callback<ThreadListMessage>(queue =>

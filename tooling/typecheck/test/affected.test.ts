@@ -5,13 +5,13 @@ import { type IncludeDirectory, type PackageScope, expandInclude, plan } from '.
 
 /** A workspace: the plugin and package directories, and the include directories the root tsconfig selects. */
 const packages: ReadonlyArray<PackageScope> = [
-  { name: '@maocode/kernel', directory: 'packages/kernel', dependencies: [] },
-  { name: '@maocode/plugin-a', directory: 'plugins/a', dependencies: ['@maocode/kernel'] },
-  { name: '@maocode/plugin-b', directory: 'plugins/b', dependencies: ['@maocode/plugin-a', '@maocode/kernel'] },
-  { name: '@maocode/plugin-c', directory: 'plugins/c', dependencies: ['@maocode/kernel'] },
-  { name: '@maocode/plugin-a-test', directory: 'plugins/a/test', dependencies: ['@maocode/plugin-a'] },
-  { name: '@maocode/plugin-b-test', directory: 'plugins/b/test', dependencies: ['@maocode/plugin-b'] },
-  { name: '@maocode/plugin-c-test', directory: 'plugins/c/test', dependencies: ['@maocode/plugin-c'] },
+  { name: '@notrecode/kernel', directory: 'packages/kernel', dependencies: [] },
+  { name: '@notrecode/plugin-a', directory: 'plugins/a', dependencies: ['@notrecode/kernel'] },
+  { name: '@notrecode/plugin-b', directory: 'plugins/b', dependencies: ['@notrecode/plugin-a', '@notrecode/kernel'] },
+  { name: '@notrecode/plugin-c', directory: 'plugins/c', dependencies: ['@notrecode/kernel'] },
+  { name: '@notrecode/plugin-a-test', directory: 'plugins/a/test', dependencies: ['@notrecode/plugin-a'] },
+  { name: '@notrecode/plugin-b-test', directory: 'plugins/b/test', dependencies: ['@notrecode/plugin-b'] },
+  { name: '@notrecode/plugin-c-test', directory: 'plugins/c/test', dependencies: ['@notrecode/plugin-c'] },
 ]
 
 const include: ReadonlyArray<IncludeDirectory> = packages.flatMap(pkg => [
@@ -26,7 +26,7 @@ describe('affected scope', () => {
   it('covers the changed package and every package that depends on it, transitively', () => {
     const planned = scope(['plugins/a/src/x.ts'])
     assert.strictEqual(planned.mode, 'affected')
-    assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
+    assert.deepStrictEqual(planned.packages, ['@notrecode/plugin-a', '@notrecode/plugin-a-test', '@notrecode/plugin-b', '@notrecode/plugin-b-test'])
   })
 
   it('includes the directories of the affected packages only, so tsrs checks no more than the change can reach', () => {
@@ -59,7 +59,7 @@ describe('affected scope', () => {
       'tooling/land-queue/land-git.sh',
     ])
     assert.strictEqual(planned.mode, 'affected')
-    assert.deepStrictEqual(planned.packages, ['@maocode/plugin-a', '@maocode/plugin-a-test', '@maocode/plugin-b', '@maocode/plugin-b-test'])
+    assert.deepStrictEqual(planned.packages, ['@notrecode/plugin-a', '@notrecode/plugin-a-test', '@notrecode/plugin-b', '@notrecode/plugin-b-test'])
   })
 
   it('checks nothing when every changed file is one no program reads, rather than running the whole repository', () => {

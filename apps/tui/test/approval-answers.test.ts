@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ApprovalView } from '@maocode/runtime-contracts/ui'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { step } from '../src/app/loop.ts'
 import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'

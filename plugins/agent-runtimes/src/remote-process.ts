@@ -1,10 +1,10 @@
-import { Kernel, type WireError } from '@maocode/kernel'
-import { makeOscScanner } from '@maocode/inbox/osc'
+import { Kernel, type WireError } from '@notrecode/kernel'
+import { makeOscScanner } from '@notrecode/inbox/osc'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Option, Ref, Schema, Stream } from 'effect'
-import { type ExternalProcessResult, ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
+import { type ExternalProcessResult, ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
 import type { ProcessRequest } from './process.ts'
 import { readableEvents } from './readable-events.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** stderr kept for the run's reason line: enough for the CLI's own error, never the whole transcript. */
 const stderrLines = 20

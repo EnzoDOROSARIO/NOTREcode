@@ -1,7 +1,7 @@
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { healthList } from '@maocode/observability/health'
-import { pluginsHistory } from '@maocode/plugin-host/contracts'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { healthList } from '@notrecode/observability/health'
+import { pluginsHistory } from '@notrecode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { Dns, NetAddress } from 'effect/net'
 import { ChildProcessSpawner } from 'effect/process'
@@ -14,10 +14,10 @@ import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 import { runtimeInfo } from './runtime-plugin.ts'
 import { trustStatus } from './trust.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { aliasLevelOf, aliasWordPath, declaredAliasLetters, resolveAliasClaims } from '@maocode/runtime-contracts/cli-aliases'
-import { kebab } from '@maocode/runtime-contracts/kebab'
-import { LastQueryRoute, lastQueryRouteFile, readFileSettings, type QueryRouteReason } from '@maocode/runtime-contracts/cli-settings'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { aliasLevelOf, aliasWordPath, declaredAliasLetters, resolveAliasClaims } from '@notrecode/runtime-contracts/cli-aliases'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
+import { LastQueryRoute, lastQueryRouteFile, readFileSettings, type QueryRouteReason } from '@notrecode/runtime-contracts/cli-settings'
 
 const megabytes = (bytes: number) => Math.round(bytes / (1024 * 1024))
 
@@ -522,7 +522,7 @@ export const doctorPlugin = definePlugin({
     // The tools this build drives on the host, each against the floor the manifest declares: a machine can be broken in a
     // way no config file explains.
     const toolsCheck = Effect.fn('doctor tools')(function* () {
-      const { Toolchain } = yield* Effect.promise(() => loadPlugin('@maocode/toolchain'))
+      const { Toolchain } = yield* Effect.promise(() => loadPlugin('@notrecode/toolchain'))
       return yield* Toolchain.read({ spawner, project: config.project })
     })
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Clock, Effect, Exit, FileSystem, Path, Scope, Tracer } from 'effect'
 import {
   Invitation,

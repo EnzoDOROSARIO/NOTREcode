@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { SecretNotFound, Secrets } from '@maocode/runtime-contracts/secrets'
+import { SecretNotFound, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, FileSystem, Path, Redacted } from 'effect'
 import { makeGitHubForge } from '../src/github-forge.ts'
 import { decodeGitHubPulls, replayGitHub } from './github-replay.ts'

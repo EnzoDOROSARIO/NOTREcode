@@ -1,4 +1,4 @@
-import { defineBlock } from '@maocode/compositions/blocks'
+import { defineBlock } from '@notrecode/compositions/blocks'
 import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { HookEventSchema } from './format.ts'

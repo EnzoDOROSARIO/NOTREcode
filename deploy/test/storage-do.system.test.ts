@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { sqliteDriver } from '@maocode/storage-sqlite'
+import { sqliteDriver } from '@notrecode/storage-sqlite'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { unstable_startWorker } from 'wrangler'

@@ -13,8 +13,8 @@ export const panelKit: KitEntry = {
   id: 'panel',
   title: 'Panel parts',
   group: 'Layout',
-  source: "import { PanelParts, panelClasses, panelIcons } from '@maocode/web-plugin/panel'",
-  covers: ['@maocode/web-plugin/panel'],
+  source: "import { PanelParts, panelClasses, panelIcons } from '@notrecode/web-plugin/panel'",
+  covers: ['@notrecode/web-plugin/panel'],
   description:
     'One look for every panel (DSH): a page inset, a header with a title, a count and the actions, a toolbar of search and segmented filters, rows or cards, and the four states — loading, empty, failed, unknown.',
   keywords: ['header', 'toolbar', 'filter', 'list', 'row', 'card', 'empty state', 'error state', 'skeleton', 'chips'],

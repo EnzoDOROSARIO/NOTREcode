@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer } from 'effect'
 import { createRegistry } from '../src/ui/body.ts'
 import { LayoutMessage } from '../src/ui/model.ts'

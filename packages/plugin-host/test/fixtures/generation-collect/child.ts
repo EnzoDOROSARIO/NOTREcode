@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Console, Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type ReloadOutcome } from '../../../src/index.ts'
@@ -29,7 +29,7 @@ class CollectFailed extends Schema.TaggedError<CollectFailed>()('CollectFailed',
 
 /** The plugin a swap serves: one operation whose answer names the version that allocated it. */
 const pluginSource = (version: string, probeUrl: string) => `
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { probe } from '${probeUrl}'
 
@@ -76,7 +76,7 @@ const run = Effect.gen(function* () {
       hint: 'Run it with `node --expose-gc`; the child, never the process that starts it, is the one that needs the hook.',
     })
   const swaps = swapsOf(global.process.argv)
-  // Inside this package, so the plugin files resolve `@maocode/kernel` and `effect` like an installed plugin does.
+  // Inside this package, so the plugin files resolve `@notrecode/kernel` and `effect` like an installed plugin does.
   const root = path.join(import.meta.dirname, '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
   const source = path.join(root, 'installation')
   const file = path.join(source, 'collect.plugin.ts')

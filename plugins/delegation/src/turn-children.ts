@@ -1,7 +1,7 @@
-import type { Message } from '@maocode/threads/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { ToolViews } from '@maocode/runtime-contracts/tool-view'
-import type { ToolView } from '@maocode/runtime-contracts/ui'
+import type { Message } from '@notrecode/threads/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import type { ToolView } from '@notrecode/runtime-contracts/ui'
 import { Option, Schema } from 'effect'
 import type { SubagentStep, TurnChild } from './contracts.ts'
 

@@ -9,7 +9,7 @@ import {
   makeKernel as makeBareKernel,
   OperationDenied,
   type Participant,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { tuiCallOp, tuiPairOp, tuiToolsOp } from '../src/contracts.ts'

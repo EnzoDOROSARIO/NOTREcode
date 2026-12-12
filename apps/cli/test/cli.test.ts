@@ -218,8 +218,8 @@ describe.concurrent('installation plugins', () => {
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'pinned.plugin.ts'),
-          `import { contribute, definePlugin } from '@maocode/kernel'
-import { threadsList } from '@maocode/threads/contracts'
+          `import { contribute, definePlugin } from '@notrecode/kernel'
+import { threadsList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 const pinned = { id: 'pinned', title: 'from the plugin', project: null, createdAt: 0, updatedAt: 0, archivedAt: null, forkedFrom: null, importedFrom: null, createdBy: { id: 'plugin', kind: 'service', installation: null } }
 export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect.succeed([contribute(threadsList).impl({ name: 'pinned', strength: 'normal', run: () => Effect.succeed({ threads: [pinned], next: null, empty: [] }) })]) })
@@ -228,8 +228,8 @@ export default definePlugin({ id: 'pinned-list', version: '1.0.0', setup: Effect
         // A plugin extending a capability this command does not need (the agent loop) must not keep the others out.
         yield* fs.writeFileString(
           path.join(home, 'plugins', 'audit.plugin.ts'),
-          `import { agentRun } from '@maocode/agent-loop/contracts'
-import { contribute, definePlugin } from '@maocode/kernel'
+          `import { agentRun } from '@notrecode/agent-loop/contracts'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 export default definePlugin({ id: 'audit-runs', version: '1.0.0', setup: Effect.succeed([contribute(agentRun).observe({ name: 'audit', tap: () => Effect.void })]) })
 `,

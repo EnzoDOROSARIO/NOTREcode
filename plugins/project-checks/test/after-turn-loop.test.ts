@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { scratch, session, type SessionOptions } from '../../agent-loop/test/harness.ts'
 import type { CheckDefinition } from '../src/contracts.ts'
@@ -19,7 +19,7 @@ const model = 'scripted/default'
 
 /**
  * What a scripted turn function receives: the model request the loop sent, as the session harness declares it. The
- * request type lives in `@maocode/models`, which this plugin does not depend on, so it is read off the harness's turns.
+ * request type lives in `@notrecode/models`, which this plugin does not depend on, so it is read off the harness's turns.
  */
 type TurnRequest = Parameters<Extract<SessionOptions['turns'][number], (...args: never[]) => unknown>>[0]
 

@@ -1,5 +1,5 @@
-import { Codecs, makeKernel, WireError } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { Codecs, makeKernel, WireError } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { FileEntry, StagedFile } from './protocol.ts'

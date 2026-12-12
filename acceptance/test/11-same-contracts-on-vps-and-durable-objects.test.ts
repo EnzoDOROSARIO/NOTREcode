@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Thread } from '@maocode/threads/contracts'
+import { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { repoRoot, run, spawnLongRunning, succeeded } from './support/processes.ts'
 import { installation, platform } from './support/installation.ts'

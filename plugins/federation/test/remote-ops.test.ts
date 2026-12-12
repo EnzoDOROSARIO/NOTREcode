@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents, agentRun, agentSteer, agentInterrupt } from '@maocode/agent-loop/contracts'
-import { CurrentInvocation, OperationDenied } from '@maocode/kernel'
-import { membersPlugin, orgsCreate } from '@maocode/members'
-import { builtin } from '@maocode/runtime'
-import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@maocode/runs'
+import { agentEvents, agentRun, agentSteer, agentInterrupt } from '@notrecode/agent-loop/contracts'
+import { CurrentInvocation, OperationDenied } from '@notrecode/kernel'
+import { membersPlugin, orgsCreate } from '@notrecode/members'
+import { builtin } from '@notrecode/runtime'
+import { type RunSummary, runsApprove, runsGet, runsList, runsWatch } from '@notrecode/runs'
 import {
   messagesList,
   messagesSend,
@@ -13,7 +13,7 @@ import {
   threadsModel,
   threadsRename,
   threadsUnarchive,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'

@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@maocode/runtime-contracts/notifications'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, CurrentInvocation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { type NotificationEvent, notifyPublish, notifyResolve, type ResolveEvent } from '@notrecode/runtime-contracts/notifications'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

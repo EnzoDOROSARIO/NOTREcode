@@ -1,10 +1,10 @@
-import { type ActivityEntry, activityFailure, activityScan } from '@maocode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { type ActivityEntry, activityFailure, activityScan } from '@notrecode/activity/contracts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { type DecisionEntry, decisionsRecent } from './contracts.ts'
 import { type HealthEntry, healthList } from './health-contracts.ts'
 import { type TraceSummary, tracesList } from './traces-contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The observability kinds of the activity timeline, one bounded read each over a read this plugin already serves:

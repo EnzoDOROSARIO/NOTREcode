@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { EventBus, EventBuses } from '@maocode/events-bus'
-import { CurrentInvocation, makeKernel, withInvocation } from '@maocode/kernel'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
+import { CurrentInvocation, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Layer, Stream } from 'effect'
 import { messagesWatch, threadsWatch } from '../src/contracts.ts'
 import { threadsPlugin } from '../src/index.ts'

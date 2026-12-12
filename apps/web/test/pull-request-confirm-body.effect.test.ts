@@ -2,11 +2,11 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { LoadPullRequest, OpenPullRequest, PullRequestMessage, PullRequestNoDeps } from '@maocode/workspace-jj/ui/pull-request'
+import { LoadPullRequest, OpenPullRequest, PullRequestMessage, PullRequestNoDeps } from '@notrecode/workspace-jj/ui/pull-request'
 import { Effect } from 'effect'
 
 /**
- * The Pull request panel's confirmation (work order GG26, `@maocode/workspace-jj/ui/pull-request`): what the last step
+ * The Pull request panel's confirmation (work order GG26, `@notrecode/workspace-jj/ui/pull-request`): what the last step
  * before publishing shows. Review takes a snapshot of the trimmed title, the exact body and the thread; the confirmation
  * is that snapshot as readable text, with no field left to edit, and Confirm invokes it once. Back returns to the draft.
  *

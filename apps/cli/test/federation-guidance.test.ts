@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
@@ -112,7 +112,7 @@ describe('a pairing refusal names the next runnable command', () => {
 })
 
 /**
- * The facts a person copies out of a pairing, as the vocabulary in `@maocode/cli-plugin/presentation` prints them: the
+ * The facts a person copies out of a pairing, as the vocabulary in `@notrecode/cli-plugin/presentation` prints them: the
  * did and the url stay the first two lines (a script reads them there), and the two facts that qualify them follow as one
  * `keyValues` block; a share keeps stdout to the invitation alone so `notre share … > invitation.json` still works, and the
  * handover it prints is a `next:` line inside the terminal's 80 columns (CLI output, second pass).

@@ -1,14 +1,14 @@
-import type { AgentEvent } from '@maocode/agent-loop/contracts'
-import type { ApprovalButton } from '@maocode/runtime-contracts/approval-buttons'
-import type { PendingApproval } from '@maocode/runs/contracts'
-import { SlashArgv } from '@maocode/cli-plugin/argv'
-import { ComposerCommands } from '@maocode/cli-plugin/composer-commands'
-import { InboxActions, type InboxItem } from '@maocode/inbox/contracts'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
-import type { Message, Thread, ThreadsEvent } from '@maocode/threads/contracts'
-import { ThreadTitles } from '@maocode/threads/contracts'
-import type { DialogRequest, PendingDialog } from '@maocode/ui-control/dialog'
+import type { AgentEvent } from '@notrecode/agent-loop/contracts'
+import type { ApprovalButton } from '@notrecode/runtime-contracts/approval-buttons'
+import type { PendingApproval } from '@notrecode/runs/contracts'
+import { SlashArgv } from '@notrecode/cli-plugin/argv'
+import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { InboxActions, type InboxItem } from '@notrecode/inbox/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
+import type { Message, Thread, ThreadsEvent } from '@notrecode/threads/contracts'
+import { ThreadTitles } from '@notrecode/threads/contracts'
+import type { DialogRequest, PendingDialog } from '@notrecode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent, KeyPress } from '../input/keys.ts'
 import { ApprovalAnswers } from './approval-answers.ts'
@@ -792,7 +792,7 @@ type SkeletonValue = string | number | boolean | ReadonlyArray<never> | Record<s
 
 /**
  * The operation's input as JSON to edit, prefilled from its schema with the fields the CLI flags and the web form come
- * from (`@maocode/runtime-contracts/schema-fields`): each required field with an empty value of its type, the destructive opt-in set,
+ * from (`@notrecode/runtime-contracts/schema-fields`): each required field with an empty value of its type, the destructive opt-in set,
  * and the thread in hand in the field that names it (`thread`, `threadId`) — a form never asks for an id the sidebar
  * already shows.
  */

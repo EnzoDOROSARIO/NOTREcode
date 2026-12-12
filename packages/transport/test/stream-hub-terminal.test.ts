@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationFailed, type WireError } from '@maocode/kernel'
+import { OperationFailed, type WireError } from '@notrecode/kernel'
 import { Cause, Deferred, Effect, Exit, Fiber, Option, Queue, Ref, Stream } from 'effect'
 import { makeStreamHub, type SharedElement, StreamConsumerLagged } from '../src/stream-hub.ts'
 

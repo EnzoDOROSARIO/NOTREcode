@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 
 /**
- * Every test builds its fleet coordinator through `@maocode/fleet/testing`, which applies a 1 MiB free-disk floor. A test
+ * Every test builds its fleet coordinator through `@notrecode/fleet/testing`, which applies a 1 MiB free-disk floor. A test
  * worker reports the free disk of its temporary home, and a host whose `/tmp` is a tmpfs under the 8 GiB production
  * default (cachyos: 7.8 GB) refuses every such worker with PlacementFailed: on 2026-12-09 that turned 30 cases red on main.
  *
@@ -40,7 +40,7 @@ describe('fleet coordinators in tests', () => {
           const text = yield* fs.readFileString(path.join(root, file))
           if (direct.test(text)) offenders.push(file)
         }
-        assert.deepStrictEqual(offenders, [], 'build these coordinators with makeTestCoordinator or hostedTestFleetPlugin from @maocode/fleet/testing')
+        assert.deepStrictEqual(offenders, [], 'build these coordinators with makeTestCoordinator or hostedTestFleetPlugin from @notrecode/fleet/testing')
       }).pipe(Effect.provide(NodeServices.layer)),
     60_000,
   )

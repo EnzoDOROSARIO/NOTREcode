@@ -1,4 +1,4 @@
-# @maocode/mcp
+# @notrecode/mcp
 
 One declaration exposes an operation everywhere: plugins mark operations as **exposed tools** (and live state as
 **resources**); `tools.list` resolves the marks against the registry with JSON Schemas, and every channel reads it: the
@@ -49,7 +49,7 @@ operation that is neither as `unexposed-operation` (0 since 2026-11-24) and an `
 
 A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 
-1. `render` (`@maocode/runtime-contracts/render`, [render.ts](../../packages/runtime-contracts/src/render.ts)): how every channel shows the result as text. The CLI's
+1. `render` (`@notrecode/runtime-contracts/render`, [render.ts](../../packages/runtime-contracts/src/render.ts)): how every channel shows the result as text. The CLI's
    generated command prints it (`--json` still prints the encoded output), the TUI's operation result shows it, the web
    palette draws it (a `Table` as an HTML table). Three shapes:
    1. `{ _tag: 'Text', lines }`: templates (`{path}`, `{path|format:arg}`, optional `[[…]]`), `{ status: … }` lines
@@ -62,7 +62,7 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
    2. `{ _tag: 'Table', rows?, columns: [{ label, value }], empty?, after? }`.
    3. `{ _tag: 'Formatter', operation }`: another operation renders, taking `{ operation, input, output }` and answering
       `{ lines: [{ status, text }] }` (`RenderFormatterInput` / `RenderFormatterOutput`).
-2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@maocode/runtime-contracts/cli-naming`): how the generated `notre` command is spelled.
+2. `cli` ([cli-naming.ts](../../packages/runtime-contracts/src/cli-naming.ts), `@notrecode/runtime-contracts/cli-naming`): how the generated `notre` command is spelled.
    `path` replaces the id-derived path (`reviews.get` → `['review', 'show']`; one word is a top-level command);
    `aliases` are other paths to the same command, unlisted in help and completion (`[['reviews', 'get']]`, `[['ps']]`);
    `flags` maps a dotted input field to its flag name, or `{ name, aliases }` (`includeArchived: 'all'`,
@@ -83,14 +83,14 @@ A `Tool` entry may carry, besides `readOnly`, `destructive` and `title`:
 { _tag: 'Tool', operation: 'runs.kinds', render: { _tag: 'Text', lines: [{ each: '', lines: ['{kind}\t{description}'], empty: 'no run kind registered' }] } }
 ```
 
-[packages/runtime-contracts/src/schema-fields.ts](../../packages/runtime-contracts/src/schema-fields.ts) (`@maocode/runtime-contracts/schema-fields`) derives the fields of an input JSON Schema
+[packages/runtime-contracts/src/schema-fields.ts](../../packages/runtime-contracts/src/schema-fields.ts) (`@notrecode/runtime-contracts/schema-fields`) derives the fields of an input JSON Schema
 (scalars, choices, repeated arrays, dotted nested objects, JSON for the rest, the destructive opt-in): the CLI's flags,
 the web palette's form and the TUI's prefilled input all come from it.
 
 ## Use it
 
 ```ts
-import { exposeTools } from '@maocode/mcp/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
 
 // In a plugin's setup: offer two operations and a live list on every channel.
 return [
@@ -162,7 +162,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
 5. **Own stdio transport.** Effect's `McpClient.stdio` drops server notifications; `stdio-transport.ts` is the same
    newline-delimited JSON-RPC transport but keeps them (and answers `ping`), so list changes and resource updates reach
    the harness. Configured `subscribe` URIs are subscribed after connecting.
-6. **Fast path.** The runtime imports `@maocode/mcp/plugin` (~3–12 ms on this M-series Mac, `node` import timing); the
+6. **Fast path.** The runtime imports `@notrecode/mcp/plugin` (~3–12 ms on this M-series Mac, `node` import timing); the
    client modules load only when a server is configured, and the server modules (~140 ms) only for `notre mcp serve` or
    an enabled HTTP endpoint.
 
@@ -171,7 +171,7 @@ tokens. `tools.surface` ([src/surface.ts](src/surface.ts)) cuts it per channel, 
 `events.watch` is the trigger seam: every MCP notification is an event `{ seq, at, source: 'mcp:<server>', type:
 'notifications/…', subject: <uri or null>, data }`, and any plugin can `events.publish`. The hub outlives generations
 and retains the last `retainEvents` events, so a watch passing `after` resumes gap-free across reloads.
-[`@maocode/triggers`](../triggers/README.md)' `event` source subscribes with a filter (e.g.
+[`@notrecode/triggers`](../triggers/README.md)' `event` source subscribes with a filter (e.g.
 `{ sources: ['mcp:github'], types: ['notifications/resources/updated'] }`) and owns dedup and loop protection (plan 14
 D16/D17): `notre wake <thread> on event mcp:github --event notifications/resources/updated`. The hub's sequence restarts
 with the process, so that source is live-only.

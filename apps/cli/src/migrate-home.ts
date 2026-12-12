@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
-import { bootEntry } from '@maocode/host/compile-cache'
-import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
+import { Host, layerNode } from '@notrecode/host'
+import { bootEntry } from '@notrecode/host/compile-cache'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Console, Effect, FileSystem, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

@@ -1,4 +1,4 @@
-# @maocode/cli-plugin
+# @notrecode/cli-plugin
 
 The public API a plugin's `notre` command is written against. A plugin declares its commands in its own manifest (`notrecode.cli`), the CLI generates one lazy loader per row, and the module itself is imported only when a person runs that command — so `notre --help` never boots a plugin ([plan 13](../../plans/13-cli.md)).
 
@@ -7,8 +7,8 @@ The public API a plugin's `notre` command is written against. A plugin declares 
 ## Declaring a command
 
 ```ts
-// plugins/budgets/src/cli/budgets.ts, exported as `@maocode/budgets/cli/budgets`
-import { defineCliCommand, Output } from '@maocode/cli-plugin'
+// plugins/budgets/src/cli/budgets.ts, exported as `@notrecode/budgets/cli/budgets`
+import { defineCliCommand, Output } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 
 export const list = defineCliCommand({
@@ -76,7 +76,7 @@ A command that serves a program over its own stdin and stdout (`notre acp`, `not
 run: () =>
   Effect.flatMap(cliKernel, ({ kernel, project }) =>
     Effect.flatMap(
-      Effect.promise(() => import('@maocode/acp')),
+      Effect.promise(() => import('@notrecode/acp')),
       acp => acp.serveStdio({ kernel, project }),
     ),
   )
@@ -86,6 +86,6 @@ run: () =>
 
 ## Subpaths
 
-- `@maocode/cli-plugin` — everything above.
-- `@maocode/cli-plugin/presentation` — the vocabulary human output is drawn with (a key/value block, a status word, an empty state, an age), pure text in and out; `--json` never comes from here.
-- `@maocode/cli-plugin/tui` — the contract a plugin's `./tui/<screen>` module implements, loaded by the TUI only when its screen first opens.
+- `@notrecode/cli-plugin` — everything above.
+- `@notrecode/cli-plugin/presentation` — the vocabulary human output is drawn with (a key/value block, a status word, an empty state, an age), pure text in and out; `--json` never comes from here.
+- `@notrecode/cli-plugin/tui` — the contract a plugin's `./tui/<screen>` module implements, loaded by the TUI only when its screen first opens.

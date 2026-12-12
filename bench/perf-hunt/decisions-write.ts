@@ -10,7 +10,7 @@
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
-import { DecisionLog, Verdict } from '@maocode/kernel'
+import { DecisionLog, Verdict } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { sqlDecisionRing } from '../../plugins/observability/src/decisions-sql.ts'

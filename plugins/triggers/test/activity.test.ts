@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { activityPlugin } from '@maocode/activity'
-import { activityList } from '@maocode/activity/contracts'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { activityPlugin } from '@notrecode/activity'
+import { activityList } from '@notrecode/activity/contracts'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { hmacHex, macLayer, triggersCreate, triggersPlugin, triggersWebhook } from '../src/index.ts'
-import { human } from '@maocode/kernel-test/invocation'
+import { human } from '@notrecode/kernel-test/invocation'
 
 /** A fresh SQLite file per test, from a temp directory the scope removes. */
 const database = temporaryDatabase('notrecode.sqlite')

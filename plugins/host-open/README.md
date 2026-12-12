@@ -1,4 +1,4 @@
-# @maocode/host-open
+# @notrecode/host-open
 
 Open a thread's workspace folder in an editor installed on the machine notrecode runs on: the top bar's split button
 (Open · ⌄), the palette rows `Open in Zed`/`Open in VS Code`, the CLI (`notre host editors`, `notre host open <thread>

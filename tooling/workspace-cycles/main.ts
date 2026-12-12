@@ -17,7 +17,7 @@ class UnusedWorkspaceDependencies extends Schema.TaggedError<UnusedWorkspaceDepe
 }) {}
 
 /** The acceptance suite drives the built `notre` bundle; its manifest lists the plugins its criteria exercise end to end. */
-const usageExempt = new Set(['@maocode/acceptance'])
+const usageExempt = new Set(['@notrecode/acceptance'])
 
 const program = Effect.gen(function* () {
   const path = yield* Path.Path

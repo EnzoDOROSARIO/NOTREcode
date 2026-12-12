@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Schema, type Scope, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 /**
  * The Subagents screen (`agent.children` in the TUI): `/subagents` lists the subagents the open thread delegated to —

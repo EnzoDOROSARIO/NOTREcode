@@ -9,14 +9,14 @@ import {
   failure,
   Output,
   render,
-} from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { type PairingGrant, pairingOffer } from '@maocode/pairing/contracts'
+} from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { type PairingGrant, pairingOffer } from '@notrecode/pairing/contracts'
 import { Clock, Effect, Schema } from 'effect'
 import { describeCarrierPath } from '../carrier.ts'
 import { type Device, devicesConfirm, devicesList, devicesRevoke, devicesSelf, devicesTrust, relayStatus } from '../contracts.ts'
 import { PairOptions } from '../pair-options.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A disabled plugin explains how to enable it instead of answering "unknown operation". */
 const requireRelay = (caller: CallerShape) =>

@@ -1,5 +1,5 @@
-import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contribute, definePlugin, Kernel, KernelHandle, type Contribution, type EachContribution } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { tracesActivity } from './activity.ts'

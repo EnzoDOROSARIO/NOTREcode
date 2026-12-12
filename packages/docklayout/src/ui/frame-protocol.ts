@@ -1,4 +1,4 @@
-import { DialogDecision, DialogRequest } from '@maocode/ui-control/dialog'
+import { DialogDecision, DialogRequest } from '@notrecode/ui-control/dialog'
 import { Schema } from 'effect'
 
 /**

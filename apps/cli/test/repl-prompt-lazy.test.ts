@@ -9,7 +9,7 @@ import { pendingCalls, type ReplCalls } from '../src/turn.ts'
 import { scratch, type Scratch } from './harness.ts'
 
 /**
- * The REPL draws its prompt before `@maocode/runtime` loads. Three facts, none of them a wall clock:
+ * The REPL draws its prompt before `@notrecode/runtime` loads. Three facts, none of them a wall clock:
  *
  * - the static module graph of `commands/repl.ts` holds neither the runtime's barrel nor `../runtime.ts`, so `notre` can
  *   answer a keystroke while the boot is still a chunk nobody parsed;
@@ -112,7 +112,7 @@ const live = (name: string, test: (dirs: Scratch) => Effect.Effect<void, CliFail
 
 describe('the REPL prompt does not wait for the runtime', () => {
   it.effect(
-    'commands/repl.ts statically imports neither @maocode/runtime nor ../runtime.ts',
+    'commands/repl.ts statically imports neither @notrecode/runtime nor ../runtime.ts',
     () =>
       Effect.gen(function* () {
         const modules = yield* staticModules(`${import.meta.dirname}/../src/commands/repl.ts`)

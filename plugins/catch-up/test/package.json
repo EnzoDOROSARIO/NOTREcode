@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/catch-up-test",
+  "name": "@notrecode/catch-up-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,11 +7,11 @@
   "devDependencies": {
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/catch-up": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/catch-up": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

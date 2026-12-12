@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsQuota } from '../src/contracts.ts'

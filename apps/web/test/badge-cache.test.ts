@@ -1,6 +1,6 @@
-import { makeDialogHost } from '@maocode/ui-control/dialog'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry } from '@maocode/docklayout/ui/body'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect } from 'effect'
 import { readBadges, RememberBadges } from '../src/web/shell/badge-cache.ts'
 import { PanelBadgeCounts } from '../src/web/shell/panel-badges.ts'

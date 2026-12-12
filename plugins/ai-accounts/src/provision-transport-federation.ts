@@ -1,4 +1,4 @@
-import { contribute, defineOperation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { accountsProvisionReceive, ProvisionDelivery, ProvisionFailure, ProvisionState } from './provision-contracts.ts'
 import { readProvisionHeader } from './provision-seal.ts'
@@ -95,7 +95,7 @@ export type ProvisionPeerAuthority = Effect.Effect<ProvisionPeerCaller, Provisio
  * The witness this ingress provides while it runs the arrival: the one thing that says a copy got here over a signed
  * channel the target's owner granted, rather than from a local caller. Nothing else provides it.
  */
-export class ProvisionInbound extends Context.Service<ProvisionInbound, ProvisionInboundShape>()('@maocode/ai-accounts/ProvisionInbound') {}
+export class ProvisionInbound extends Context.Service<ProvisionInbound, ProvisionInboundShape>()('@notrecode/ai-accounts/ProvisionInbound') {}
 export interface ProvisionInboundShape {
   /** The `account-provision` resource the call was authorized on. */
   readonly resource: string

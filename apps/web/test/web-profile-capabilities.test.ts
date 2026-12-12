@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defaultAgentCatalog } from '@maocode/agent-loop/settings'
-import { serverCapabilities } from '@maocode/capability-builtins'
+import { defaultAgentCatalog } from '@notrecode/agent-loop/settings'
+import { serverCapabilities } from '@notrecode/capability-builtins'
 import { devAgent, webBuiltins } from '../src/server/profile.ts'
 
 /**

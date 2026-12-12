@@ -6,8 +6,8 @@ export const dialogChromeKit: KitEntry = {
   id: 'dialog-chrome',
   title: 'Dialog chrome',
   group: 'Overlays',
-  source: "import { dialogClasses, closeButton, closeGlyph } from '@maocode/web-plugin/dialog-chrome'",
-  covers: ['@maocode/web-plugin/dialog-chrome'],
+  source: "import { dialogClasses, closeButton, closeGlyph } from '@notrecode/web-plugin/dialog-chrome'",
+  covers: ['@notrecode/web-plugin/dialog-chrome'],
   description:
     'One frame for every dialog and sheet a view draws itself: the layer and its backdrop, the card, the title row with a ghost × in its corner, and the footer of actions. A bottom sheet on a phone.',
   keywords: ['modal', 'sheet', 'close', 'card', 'footer'],

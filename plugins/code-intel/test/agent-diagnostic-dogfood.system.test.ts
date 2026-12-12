@@ -8,7 +8,7 @@
 
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { fsEdit, fsRead } from '@maocode/tools-core/contracts'
+import { fsEdit, fsRead } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, type PlatformError } from 'effect'
 import { codeDiagnostics, type CodeIntelSettings } from '../src/contracts.ts'
 import { byTitle, type Issue, titleOf } from './fixtures/agent-diagnostic/issue.ts'

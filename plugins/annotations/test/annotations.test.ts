@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentContext } from '@maocode/agent-loop/context'
-import { agentRun } from '@maocode/agent-loop/contracts'
+import { agentContext } from '@notrecode/agent-loop/context'
+import { agentRun } from '@notrecode/agent-loop/contracts'
 import {
   annotationsAdd,
   annotationsList,
@@ -11,11 +11,11 @@ import {
   annotationsUpdate,
   annotationsWatch,
   type AnnotationEvent,
-} from '@maocode/annotations/contracts'
-import { agentQueueAdd, agentQueueRemove } from '@maocode/agent-loop/queue'
-import { contribute, defineOperation, definePlugin, Kernel, withInvocation } from '@maocode/kernel'
-import type { ModelRequest } from '@maocode/models/contracts'
-import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/annotations/contracts'
+import { agentQueueAdd, agentQueueRemove } from '@notrecode/agent-loop/queue'
+import { contribute, defineOperation, definePlugin, Kernel, withInvocation } from '@notrecode/kernel'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { Message, messagesList, messagesSend, messagesWatch, Quotes, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Queue, Schema, Stream } from 'effect'
 import { scratch, session } from './harness.ts'
 

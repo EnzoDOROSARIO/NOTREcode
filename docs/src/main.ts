@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Path, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeIgnoreCheck } from '../../tooling/agents-md/gitignore.ts'

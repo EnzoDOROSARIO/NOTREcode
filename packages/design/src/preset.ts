@@ -326,12 +326,12 @@ export const notrecodePreset = define.preset(
       ':where(input[type="checkbox"]):disabled': { opacity: 0.5, cursor: 'not-allowed' },
       'p:empty': { display: 'none' },
       '::selection': { backgroundColor: 'accent-subtle', color: 'fg' },
-      // Quoted passages (`@maocode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
+      // Quoted passages (`@notrecode/web-plugin/quote-marks`, CSS Custom Highlights): a draft annotation is underlined in
       // the accent, the one its pin or popover points at and a passage a quote reveals take the selection's wash.
       '::highlight(notre-quote)': { textDecorationLine: 'underline', textDecorationColor: 'accent', textDecorationThickness: '2px' },
       '::highlight(notre-quote-active)': { backgroundColor: 'accent-subtle', color: 'fg' },
       '::highlight(notre-quote-flash)': { backgroundColor: 'accent-subtle', color: 'fg' },
-      // Find in thread (`@maocode/web-plugin/find-marks`, CSS Custom Highlights): every occurrence of the query in a soft
+      // Find in thread (`@notrecode/web-plugin/find-marks`, CSS Custom Highlights): every occurrence of the query in a soft
       // amber, the one the bar points at in the accent, as a browser's find bar marks its matches.
       '::highlight(notre-find)': { backgroundColor: 'warning-subtle', color: 'warning-ink' },
       '::highlight(notre-find-current)': { backgroundColor: 'accent', color: 'accent-fg' },

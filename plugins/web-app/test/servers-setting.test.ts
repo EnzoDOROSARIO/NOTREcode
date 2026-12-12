@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { PairedServers, WebServer, WebUrl } from '@maocode/runtime-contracts/servers'
+import { PairedServers, WebServer, WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 
 /**
@@ -24,9 +24,9 @@ describe('the servers setting, read without the web app', () => {
       const path = yield* Path.Path
       const root = path.resolve(yield* path.fromFileUrl(new URL('../../../', import.meta.url)))
       const text = yield* fs.readFileString(path.join(root, 'apps/cli/src/servers-config.ts'))
-      const webApp = [...text.matchAll(/from '(?<specifier>[^']*@maocode\/web-app[^']*)'/gu)].map(match => match.groups?.specifier ?? '')
-      assert.deepStrictEqual(webApp, [], 'the setting is decoded from @maocode/runtime-contracts/servers: a `--server` call must not need the web app loaded')
-      assert.include(text, '@maocode/runtime-contracts/servers', 'and it decodes the shape from that one subpath')
+      const webApp = [...text.matchAll(/from '(?<specifier>[^']*@notrecode\/web-app[^']*)'/gu)].map(match => match.groups?.specifier ?? '')
+      assert.deepStrictEqual(webApp, [], 'the setting is decoded from @notrecode/runtime-contracts/servers: a `--server` call must not need the web app loaded')
+      assert.include(text, '@notrecode/runtime-contracts/servers', 'and it decodes the shape from that one subpath')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

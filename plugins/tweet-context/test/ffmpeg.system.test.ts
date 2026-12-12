@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { artifactIdOf, artifactsGet } from '@maocode/artifacts/contracts'
+import { artifactIdOf, artifactsGet } from '@notrecode/artifacts/contracts'
 import { Effect, FileSystem } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { HttpServerResponse } from 'effect/http'

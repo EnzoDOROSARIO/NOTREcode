@@ -5,8 +5,8 @@ export const switchKit: KitEntry = {
   id: 'switch',
   title: 'Switch',
   group: 'Forms',
-  source: "import { switchControl } from '@maocode/web-plugin/switch'",
-  covers: ['@maocode/web-plugin/switch'],
+  source: "import { switchControl } from '@notrecode/web-plugin/switch'",
+  covers: ['@notrecode/web-plugin/switch'],
   description: "DSH's settings switch, a 32 × 18 track with its words before or after it; a 44 px target on a phone.",
   keywords: ['toggle', 'on off', 'checkbox'],
   props: [

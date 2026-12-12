@@ -1,4 +1,4 @@
-# @maocode/presence
+# @notrecode/presence
 
 Who is watching a thread now: people in the web app or a terminal, paired devices, peers on another installation and the agent runs holding the thread. The thread header shows "3 watching" with each watcher's initials; `notre presence list <thread>` prints the same list. Closes VISION §6.6 ("there is no presence UI yet").
 

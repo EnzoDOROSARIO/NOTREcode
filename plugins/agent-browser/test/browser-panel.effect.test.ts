@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
 import { browserStatus } from '../src/contracts.ts'
 import { browserPlugin } from '../src/plugin.ts'
@@ -86,7 +86,7 @@ describe('the thread browser panel kind', () => {
             ]
           : [],
       )
-      assert.deepStrictEqual(panels, [['agent-browser', 'Thread browser', true, 'Island', '@maocode/agent-browser/ui/browser-panel']])
+      assert.deepStrictEqual(panels, [['agent-browser', 'Thread browser', true, 'Island', '@notrecode/agent-browser/ui/browser-panel']])
       // The contributed module is this package's own `./ui/browser-panel` export: a mountable component and its events.
       assert.isDefined(Island.component)
       assert.isDefined(Island.events)

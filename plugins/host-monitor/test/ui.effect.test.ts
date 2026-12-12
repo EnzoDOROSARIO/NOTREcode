@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { HostMetrics, HostProcess, HostTarget } from '../src/contracts.ts'
 import { hostPanel } from '../src/ui-metadata.ts'
@@ -100,7 +100,7 @@ const inProcess = (pid: number, inner: Parameters<typeof Locator.inside>[1]) => 
 
 describe('Host panel', () => {
   it('is an installation-wide panel kind loaded as its own island', () => {
-    assert.strictEqual(hostPanel.source.module, '@maocode/host-monitor/ui/host')
+    assert.strictEqual(hostPanel.source.module, '@notrecode/host-monitor/ui/host')
     assert.strictEqual(hostPanel.icon, 'activity')
     assert.isFalse('params' in hostPanel)
     assert.strictEqual(HostIsland.component, Host)

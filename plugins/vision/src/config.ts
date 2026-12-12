@@ -1,5 +1,5 @@
-import { ReasoningEffort } from '@maocode/models/contracts'
-import { settingKindKey, settingRequiresKey } from '@maocode/runtime-contracts/settings'
+import { ReasoningEffort } from '@notrecode/models/contracts'
+import { settingKindKey, settingRequiresKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /**

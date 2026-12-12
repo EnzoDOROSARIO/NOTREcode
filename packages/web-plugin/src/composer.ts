@@ -1,6 +1,6 @@
 import { Mount } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Schema, Stream } from 'effect'
 import type { KernelClient } from './client.ts'
 

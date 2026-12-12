@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * DSH's Inbox pill (owner round 9, r9-img12): how many things wait in a view, on its rail item, its tab, its launcher row

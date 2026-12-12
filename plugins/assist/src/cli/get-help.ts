@@ -8,16 +8,16 @@ import {
   Output,
   projectPath,
   readTerminalLine,
-} from '@maocode/cli-plugin'
-import { toolsList } from '@maocode/mcp/contracts'
-import { pairingDecide, pairingOffer, pairingRequests } from '@maocode/pairing/contracts'
-import { describeCarrierPath } from '@maocode/relay/carrier'
-import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@maocode/relay/client'
-import { RelayOptions } from '@maocode/relay/config'
-import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@maocode/relay/contracts'
-import { ConfigStores, type JsonObject, runtimePaths } from '@maocode/runtime'
-import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { connect } from '@maocode/transport/client'
+} from '@notrecode/cli-plugin'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { pairingDecide, pairingOffer, pairingRequests } from '@notrecode/pairing/contracts'
+import { describeCarrierPath } from '@notrecode/relay/carrier'
+import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@notrecode/relay/client'
+import { RelayOptions } from '@notrecode/relay/config'
+import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@notrecode/relay/contracts'
+import { ConfigStores, type JsonObject, runtimePaths } from '@notrecode/runtime'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { connect } from '@notrecode/transport/client'
 import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import {
@@ -632,7 +632,7 @@ const scopes = ['read', 'files', 'shell'] as const
 const toggle = (description: string) => Schema.optionalKey(Schema.Boolean.annotate({ description }))
 
 /**
- * `notre get-help`: the host's side of a help session. It is a contribution of `@maocode/assist`, so help, completion and the
+ * `notre get-help`: the host's side of a help session. It is a contribution of `@notrecode/assist`, so help, completion and the
  * typo guard read it from the manifest and the module loads only when someone runs it.
  */
 export const getHelpCommand = defineCliCommand({

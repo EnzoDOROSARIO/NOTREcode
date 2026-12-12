@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import type { ReplayRecord } from '../src/records.ts'
 import { replayConnection } from '../src/scheduler.ts'

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { InboxItem } from '@maocode/inbox/contracts'
+import type { InboxItem } from '@notrecode/inbox/contracts'
 import { Effect, Fiber } from 'effect'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
@@ -11,7 +11,7 @@ import { tuiRegions } from '../src/app/regions.ts'
 import { view } from '../src/app/view.ts'
 
 /**
- * A dialog is a request a surface draws and answers (`@maocode/ui-control/dialog`): the web panel and this terminal show
+ * A dialog is a request a surface draws and answers (`@notrecode/ui-control/dialog`): the web panel and this terminal show
  * the same `PendingDialog`, and a person's keys settle it as surely as a `dialog.answer` call does. Nothing here reaches a
  * kernel: the inbox's own confirmation is the one request the terminal asks itself, and every other one arrives from the
  * host the controller subscribes to.

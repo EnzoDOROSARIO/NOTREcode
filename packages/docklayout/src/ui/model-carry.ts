@@ -1,5 +1,5 @@
 import type { Component } from '@effect/ui'
-import { transientAnnotation } from '@maocode/web-plugin/transient'
+import { transientAnnotation } from '@notrecode/web-plugin/transient'
 import { Option, Schema, SchemaAST } from 'effect'
 
 declare global {
@@ -22,7 +22,7 @@ declare global {
  * new instance's first Model. When the decode fails (the Model changed shape) the instance starts from
  * its own init and the swap is reported, so the host can say which view started over.
  *
- * Nothing secret crosses: a top-level field that is a `Schema.Redacted`, or marked `transient` (`@maocode/web-plugin`),
+ * Nothing secret crosses: a top-level field that is a `Schema.Redacted`, or marked `transient` (`@notrecode/web-plugin`),
  * takes the new instance's own initial value, and a Model holding a `Schema.Redacted` deeper starts over. Only the Model
  * crosses: the new instance's init Commands and subscriptions still run, so it reads anew what it shows.
  *

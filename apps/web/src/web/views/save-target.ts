@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { PanelParts } from '@maocode/web-plugin/panel'
+import { PanelParts } from '@notrecode/web-plugin/panel'
 import { Effect, Option, Schema } from 'effect'
 import { inlineError } from '../design/common.ts'
 import { css } from '../design/css.ts'

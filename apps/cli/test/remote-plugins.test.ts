@@ -32,8 +32,8 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { PluginControl } from '@maocode/runtime'
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 export const configSchema = Schema.Struct({ greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))) })
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
@@ -50,7 +50,7 @@ export default definePlugin({
 }
 
 /**
- * A scratch installation whose plugins can resolve `@maocode/kernel`: the installed plugin files are copied under the
+ * A scratch installation whose plugins can resolve `@notrecode/kernel`: the installed plugin files are copied under the
  * package, so they import this package's `node_modules` (a home in the OS temp directory would not).
  */
 const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {

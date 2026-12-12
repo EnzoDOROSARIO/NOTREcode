@@ -1,4 +1,4 @@
-import { contributeEach, type EachContribution, invoke } from '@maocode/kernel'
+import { contributeEach, type EachContribution, invoke } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { workspaceRoot } from './contracts.ts'
 import type { ReadLedger, ReadReceipt } from './read-ledger.ts'
@@ -41,7 +41,7 @@ interface Change {
   readonly text: string
 }
 
-const source = '@maocode/tools-core'
+const source = '@notrecode/tools-core'
 /** The one key `agent.context.inject` this plugin answers to: the agent loop owns the contract. */
 const injectionOperationId = 'agent.context.inject'
 

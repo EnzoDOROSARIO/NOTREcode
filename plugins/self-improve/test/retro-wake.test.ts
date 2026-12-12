@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { improveRecord } from '../src/contracts.ts'

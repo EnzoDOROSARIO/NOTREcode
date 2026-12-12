@@ -105,7 +105,7 @@ const adapters = [
 ]
 
 /**
- * Every source file that reads the Node `process` global. `@maocode/host` (`Host`) covers what Effect has no service
+ * Every source file that reads the Node `process` global. `@notrecode/host` (`Host`) covers what Effect has no service
  * for; everything else is `Stdio`, `Config` or `effect/process`. Tests and the child scripts they spawn may use it.
  */
 const processReaders = [
@@ -234,7 +234,7 @@ const processReaders = [
 ]
 
 /**
- * The host adapters: `@maocode/host` carries what Effect has no service for, and [AGENTS.md](../../../AGENTS.md) names
+ * The host adapters: `@notrecode/host` carries what Effect has no service for, and [AGENTS.md](../../../AGENTS.md) names
  * each one so the allowlist above cannot grow undocumented.
  */
 const hostAdapters = [
@@ -380,7 +380,7 @@ describe('node:* imports', () => {
       ]
       const allowed = [
         "// Defaults to `@effect/platform-node`'s WebSocket server.",
-        "import * as Host from '@maocode/host'",
+        "import * as Host from '@notrecode/host'",
         "import { NodeSocket } from './node.ts'",
       ]
       assert.deepStrictEqual(
@@ -434,7 +434,7 @@ describe('node:* imports', () => {
 
     it('the import pattern sees a bare built-in, not only a `node:` name', () => {
       const flagged = [`node -p 'require("os").arch()'`, "import { readFileSync } from 'fs'", "const vm = require('vm')", "await import('node:path')"]
-      const allowed = ["import { readFile } from './fs.ts'", 'process.arch', "from '@maocode/host'"]
+      const allowed = ["import { readFile } from './fs.ts'", 'process.arch', "from '@notrecode/host'"]
       assert.deepStrictEqual(
         flagged.filter(text => text.match(nodeSpecifier) === null),
         [],

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/agent-browser",
+  "name": "@notrecode/agent-browser",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,11 +13,11 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "@playwright/test": "catalog:",
     "effect": "catalog:"
   },

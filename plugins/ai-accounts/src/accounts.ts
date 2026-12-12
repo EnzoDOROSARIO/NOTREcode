@@ -1,5 +1,5 @@
-import { CallerGrant, Kernel } from '@maocode/kernel'
-import { Secrets } from '@maocode/models'
+import { CallerGrant, Kernel } from '@notrecode/kernel'
+import { Secrets } from '@notrecode/models'
 import { Clock, Deferred, Effect, FileSystem, Option, Path, Duration, type Result, Schema, type Scope, Semaphore } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'

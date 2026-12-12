@@ -1,4 +1,4 @@
-# @maocode/tui
+# @notrecode/tui
 
 The full-screen terminal UI: sidebar threads with search, a timeline with Markdown and code blocks, compact tool rows that expand, inline approval and review cards, a composer that sends or steers, an agent/model picker, a palette listing every exposed operation, a `/review` screen listing a thread's changed files with its whole change set in the diff pager, an inbox badge and a status line with the run state and budget. It is one more channel: every read and write is a kernel operation through an SDK `Connection`, so the same TUI drives the local runtime or a remote server.
 
@@ -77,7 +77,7 @@ Typing `/` at the start of the composer opens a list above it, filtered as you t
 | `/compact` `/plan` `/fork` `/rewind` `/archive`…                                                        | The plugins' `ComposerCommand`s (`ui.contributions`, read with the tools; `terminal` where `run` drives the page): offered while the connection exposes the operation and the thread it needs is open. Enter runs it, or opens its form while a field is still to fill or words follow; `opens` moves to the thread the answer names. A screen or the TUI's own view of the same name (`/handoff`, `/usage`, `/inbox`) is listed first |
 | `/<operation id>`                                                                                       | Every exposed operation (`tools.list`, loaded on the first `/`). `threadId` is filled from the open thread; it runs at once when nothing else is required and it is not destructive, else its form opens                                                                                                                                                                                                                               |
 
-The TUI keeps its own table ([src/app/slash.ts](src/app/slash.ts)) with the REPL's names: `@maocode/cli` depends on `@maocode/tui`, so importing the REPL's table back would be a cycle.
+The TUI keeps its own table ([src/app/slash.ts](src/app/slash.ts)) with the REPL's names: `@notrecode/cli` depends on `@notrecode/tui`, so importing the REPL's table back would be a cycle.
 
 ## Mouse
 
@@ -144,7 +144,7 @@ OpenTUI wraps a one-line row by default and truncates with `...` where we end wi
 4. **Paste blocks** ([src/app/pastes.ts](src/app/pastes.ts)). A bracketed paste of four or more lines (or over 400 characters) inserts a `[pasted 42 lines]` marker in the composer and keeps the full text beside it. The view draws a `▸` header (or `▾` plus the text when expanded) and records the header row as a hit target; a click toggles it, Enter on a collapsed marker expands it, and submit always expands every surviving marker, so the message holds the full paste. Adapted from opencode's prompt paste summary (`[Pasted ~N lines]`, expanded on submit), with inline expansion instead of submit-only.
 5. **Input** ([src/input/raw.ts](src/input/raw.ts), [src/input/stdin.ts](src/input/stdin.ts)). `notre tui` reads raw stdin chunks and decodes them itself: the kitty keyboard protocol (modifier bitmask, functional keys, super for `cmd+←→`), xterm modifyOtherKeys, the legacy CSI/SS3 arrows/home/end/F-keys, C0 control bytes and meta-prefixed keys. Node's readline keypress parser drops the sequence of keys it cannot name (a kitty `ctrl+a` arrives as one unnamed key with no text), so it cannot carry these; the terminal service still provides size and display. Bracketed pastes are one event and SGR mouse reports are one event, and the composer's field model keeps an `anchor` so shift+arrows extend a selection that typing replaces. The palette moved from `ctrl+k` to `ctrl+p` (and `ctrl+k` now deletes to the line end, as in readline). Ported ideas, no code: opencode's TUI enables the kitty protocol through OpenTUI (`useKittyKeyboard: {}`) and copies selections on release (`src/app/selection.ts`).
 6. **Timeline rows** ([src/app/timeline.ts](src/app/timeline.ts), ported from the web's `timeline.ts`): user messages, prose, one row per tool call with its result folded in, and the running step's streamed text until its durable message (stamped `{ runId, step }`) arrives. Markdown blocks (`parseBlocks`, ported from the web) are drawn as rows: code blocks on a shaded background with their language, never wrapped.
-7. **Fast first frame.** `main.ts` imports neither the runtime nor the contracts: the first frame is drawn, then `app/commands.ts` (kernel contracts, transport client) and, locally, `@maocode/sdk`'s runtime are imported. A lazy `Connection` loads its target on the first call.
+7. **Fast first frame.** `main.ts` imports neither the runtime nor the contracts: the first frame is drawn, then `app/commands.ts` (kernel contracts, transport client) and, locally, `@notrecode/sdk`'s runtime are imported. A lazy `Connection` loads its target on the first call.
 8. **Resize-safe, 80×24.** Layout is computed from the size on every frame (`Layout.of`), shared with mouse hit-testing. The sidebar shows from 80 columns (24 wide, 32 from 120), hides below (ctrl+b shows it); the composer grows to 8 rows; below 40×10 the screen says what it needs.
 9. **Every action is a command** ([src/app/ui-control.ts](src/app/ui-control.ts)). The terminal publishes the same five pieces the web page does — commands, a frame, `run`, `settled()` and a log — so `tui.call`, a replay, a test and a key all end in the update's own Messages. A screen's own keys (claim, verify, revoke…) are `tui.screen.act { screen, key, row, confirm? }`, checked against the screen's declaration and refused with the keys and rows it does take; the frame lists the keys as its `screen.keys` rows beside the `screen:<screen>` rows an act names, and the second press a deciding key asks for is `tui.screen.confirm` (authority `human`) — an agent is refused it, `confirm: true` or not.
 
@@ -153,7 +153,7 @@ OpenTUI wraps a one-line row by default and truncates with `...` where we end wi
 The TUI draws the same design system as the web instead of a palette of its own. The values live in
 [packages/design/src/tokens.ts](../../packages/design/src/tokens.ts): the raw ramps, the spacing scale and every semantic
 color as a `[light, dark]` pair per built-in theme. The web preset and the TUI both read that file, and
-`@maocode/design/tokens` has no imports, so the TUI's startup path does not load YumCSS.
+`@notrecode/design/tokens` has no imports, so the TUI's startup path does not load YumCSS.
 
 [src/render/design-style.ts](src/render/design-style.ts) resolves a style written in that vocabulary into the renderer's
 `Style`:
@@ -218,18 +218,18 @@ label joins the one accent (the design system has no second accent), inline code
 
 The bundle is how `notre` ships (rolldown + compile cache); running the sources pays for the `effect` barrel and TypeScript stripping. Medians of 7 runs; the machine was loaded, so treat them as upper bounds.
 
-After moving the theme onto the shared tokens (2026-11-26), the TUI still draws its first frame in the same time: sources 433 ms (was 488 ms) and bundle 100–118 ms (was 82–134 ms), medians of 7 interleaved runs against a baseline worktree at `main@origin`; the spread is the machine's load, and `@maocode/design/tokens` imports nothing. The re-measurement is in [artifacts/startup.txt](artifacts/startup.txt).
+After moving the theme onto the shared tokens (2026-11-26), the TUI still draws its first frame in the same time: sources 433 ms (was 488 ms) and bundle 100–118 ms (was 82–134 ms), medians of 7 interleaved runs against a baseline worktree at `main@origin`; the spread is the machine's load, and `@notrecode/design/tokens` imports nothing. The re-measurement is in [artifacts/startup.txt](artifacts/startup.txt).
 
 ## Palette operations
 
-An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@maocode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `notre <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
+An exposed operation chosen in the palette opens with its JSON input prefilled from its schema (`@notrecode/runtime-contracts/schema-fields`, the fields the CLI's flags and the web form come from: each required field with an empty value of its type, the destructive opt-in set), the caret in the first empty string. Its result shows with the exposure's `render` spec (the text `notre <group> <verb>` prints; a formatter spec is one more call), else pretty JSON. Rows rank by what was typed: an exact label first, then labels starting with it, then labels containing it, then fuzzy matches on label and detail (`rankByLabel` in [src/app/fuzzy.ts](src/app/fuzzy.ts)), so `runs.kinds` picks `runs.kinds` and not a longer fuzzy hit such as `runs.diffRecords`. Proof: [test/operations.test.ts](test/operations.test.ts).
 
 ## Hook for `notre tui`
 
 The CLI owns `notre tui` (wired 2026-11-24: [apps/cli/src/commands/tui.ts](../cli/src/commands/tui.ts), and `cli.defaultInterface: tui` makes bare `notre` open it). Its command entry (`path: 'tui'`, `target: local('Full-screen terminal UI over the kernel operations')`, `repl: false`) runs:
 
 ```ts
-import { kernelConnection, parseArguments, runTui, usage } from '@maocode/tui'
+import { kernelConnection, parseArguments, runTui, usage } from '@notrecode/tui'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
 
 // argv: the words after `notre tui`; env: the process environment.
@@ -248,7 +248,7 @@ yield *
   )
 ```
 
-`src/main.ts` is the same wiring as a standalone binary (`notrecode-tui`), booting `@maocode/sdk`'s `localConnection` instead of the CLI's kernel.
+`src/main.ts` is the same wiring as a standalone binary (`notrecode-tui`), booting `@notrecode/sdk`'s `localConnection` instead of the CLI's kernel.
 
 ## Tests
 

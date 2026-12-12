@@ -1,4 +1,4 @@
-import { kitEntries } from '@maocode/web-plugin/kit-entries'
+import { kitEntries } from '@notrecode/web-plugin/kit-entries'
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import { KitCatalogs } from '../src/catalog.ts'
 import type { KitCatalog } from '../src/contracts.ts'
@@ -13,7 +13,7 @@ import { kitThemes, tokenGroups } from '../src/tokens.ts'
 
 const catalog: KitCatalog = {
   components: kitEntries
-    .map(entry => KitCatalogs.componentOf(entry, '@maocode/web-plugin/kit-entries'))
+    .map(entry => KitCatalogs.componentOf(entry, '@notrecode/web-plugin/kit-entries'))
     .sort((a, b) => a.group.localeCompare(b.group) || a.title.localeCompare(b.title)),
   tokens: tokenGroups(),
   themes: kitThemes,

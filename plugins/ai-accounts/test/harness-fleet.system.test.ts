@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, type KernelShape, withInvocation } from '@maocode/kernel'
+import { CallerGrant, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect, Exit } from 'effect'
 import {
   harnessFleetPlan,

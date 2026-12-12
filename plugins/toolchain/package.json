@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/toolchain",
+  "name": "@notrecode/toolchain",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,9 +10,9 @@
     "./toolchain": "./src/toolchain.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

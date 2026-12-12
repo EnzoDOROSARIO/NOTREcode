@@ -1,17 +1,17 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
-import { agentEvents, agentRun, agentSteer } from '@maocode/agent-loop/contracts'
-import { hostWhere } from '@maocode/host-open/contracts'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
-import { threadsAccess } from '@maocode/members/contracts'
-import { presenceList } from '@maocode/presence/contracts'
-import { usageThreadRoutes } from '@maocode/observability/contracts'
-import { runsGet, runsList } from '@maocode/runs/contracts'
-import { temporaryDatabaseFile } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
+import { agentEvents, agentRun, agentSteer } from '@notrecode/agent-loop/contracts'
+import { hostWhere } from '@notrecode/host-open/contracts'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { threadsAccess } from '@notrecode/members/contracts'
+import { presenceList } from '@notrecode/presence/contracts'
+import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { temporaryDatabaseFile } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
 import {
   type MessagesEvent,
   messagesList,
@@ -22,9 +22,9 @@ import {
   threadsGet,
   threadsList,
   threadsWatch,
-} from '@maocode/threads/contracts'
-import { threadsFacts } from '@maocode/threads/facts'
-import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
+} from '@notrecode/threads/contracts'
+import { threadsFacts } from '@notrecode/threads/facts'
+import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Clock, Effect, Exit, FileSystem, Layer, Option, Queue, Schedule, Scope, Stream } from 'effect'
 import { webServerTurns } from '../src/contracts.ts'
 import { webAppPlugin, webServers } from '../src/index.ts'

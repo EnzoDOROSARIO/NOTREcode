@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { SettingsCatalog, withConfigBuiltin } from '@maocode/config'
-import { builtinPlugins } from '@maocode/runtime'
+import { SettingsCatalog, withConfigBuiltin } from '@notrecode/config'
+import { builtinPlugins } from '@notrecode/runtime'
 
 /**
  * `notre config` and the web Settings page both render whatever `config.schema` serves, and that registry is built from

@@ -8,8 +8,8 @@ export const qrKit: KitEntry = {
   id: 'qr',
   title: 'QR code',
   group: 'Display',
-  source: "import { qrView } from '@maocode/web-plugin/qr'; import { encodeQr } from '@maocode/web-plugin/qr-encode'",
-  covers: ['@maocode/web-plugin/qr', '@maocode/web-plugin/qr-encode'],
+  source: "import { qrView } from '@notrecode/web-plugin/qr'; import { encodeQr } from '@notrecode/web-plugin/qr-encode'",
+  covers: ['@notrecode/web-plugin/qr', '@notrecode/web-plugin/qr-encode'],
   description:
     "The page's one QR code: square modules a whole number of pixels each, the four-module quiet zone a camera needs, dark modules on a light plate in both schemes. The encoder is its own module, loaded where a link is encoded.",
   keywords: ['pairing', 'invite', 'phone', 'scan', 'link'],

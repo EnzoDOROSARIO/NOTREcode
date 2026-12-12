@@ -1,10 +1,10 @@
-import { maxDraftCharacters } from '@maocode/drafts/contracts'
-import { defineOperation } from '@maocode/kernel'
+import { maxDraftCharacters } from '@notrecode/drafts/contracts'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**
  * A space is a titled tree of Markdown pages that people and agents edit at the same time. The tree is this plugin's;
- * each page body is a drafts document (`@maocode/drafts`), so an agent edit and a person typing merge in the same CRDT
+ * each page body is a drafts document (`@notrecode/drafts`), so an agent edit and a person typing merge in the same CRDT
  * instead of overwriting one another.
  *
  * This file is the wire contract: a page is addressed by uuid or by path (`launch/plan`), every body edit runs as a

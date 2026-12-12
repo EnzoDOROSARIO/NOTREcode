@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import type { Message, MessagePart } from '@notrecode/threads/contracts'
 import { type CompactionMarker, Conversation, partKinds } from '../src/history.ts'
 import { toolNameOf } from '../src/tools.ts'
 

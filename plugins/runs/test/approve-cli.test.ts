@@ -1,6 +1,17 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Caller, type CallerShape, CliFailure, CliSettings, Confirm, type ConfirmOptions, failure, Output, type OutputShape, Server } from '@maocode/cli-plugin'
-import { definePlugin, type KernelShape, WireError } from '@maocode/kernel'
+import {
+  Caller,
+  type CallerShape,
+  CliFailure,
+  CliSettings,
+  Confirm,
+  type ConfirmOptions,
+  failure,
+  Output,
+  type OutputShape,
+  Server,
+} from '@notrecode/cli-plugin'
+import { definePlugin, type KernelShape, WireError } from '@notrecode/kernel'
 import { Effect, Exit, Ref, Schema, Stream } from 'effect'
 import { runsApproveCommand } from '../src/cli/runs.ts'
 import { awaitApproval, runKind, runsGet, runsStart } from '../src/index.ts'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { activity, runKind, runsPlugin, runsStart, StepRecords } from '../src/index.ts'
 

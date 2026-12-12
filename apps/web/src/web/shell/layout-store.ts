@@ -1,9 +1,9 @@
-import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@maocode/docklayout'
+import { browserStore, kernelStore, LayoutStore, type LayoutStoreShape } from '@notrecode/docklayout'
 import { Effect, Layer, Option } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 import { applyThreadUrl } from '../layout-url.ts'
 import { PageUrl } from '../url-state.ts'
-import { viewer } from '@maocode/web-plugin/viewer'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import { LayoutDevice } from './layout-device.ts'
 import { ShellLayout } from './shell-layout.ts'
 

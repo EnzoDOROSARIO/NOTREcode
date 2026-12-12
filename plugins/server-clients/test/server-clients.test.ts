@@ -1,12 +1,12 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { inboxList } from '@maocode/inbox/contracts'
-import { makeInboxPlugin } from '@maocode/inbox'
-import { runsPlugin } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate, threadsGet, threadsRename } from '@maocode/threads/contracts'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@maocode/kernel'
+import { inboxList } from '@notrecode/inbox/contracts'
+import { makeInboxPlugin } from '@notrecode/inbox'
+import { runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate, threadsGet, threadsRename } from '@notrecode/threads/contracts'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, Verdict, withInvocation } from '@notrecode/kernel'
 import {
   clientsDisconnect,
   clientsRename,
@@ -16,17 +16,17 @@ import {
   serverClients,
   ServerConnections,
   serverHistory,
-} from '@maocode/server-clients'
-import { serverClientNotificationKinds } from '@maocode/server-clients/notification'
-import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@maocode/transport'
-import type { Participant } from '@maocode/kernel'
+} from '@notrecode/server-clients'
+import { serverClientNotificationKinds } from '@notrecode/server-clients/notification'
+import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { ClientFrame, ServerFrame, layerStaticTokens, makeConnectionRegistry, serveSocket } from '@notrecode/transport'
+import type { Participant } from '@notrecode/kernel'
 import { Cause, Clock, Deferred, Duration, Effect, Fiber, Layer, Option, Queue, Schedule, Schema, Stream } from 'effect'
 import type { NonEmptyReadonlyArray } from 'effect/Array'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'
-import { exposureOf } from '@maocode/runtime'
+import { exposureOf } from '@notrecode/runtime'
 
 const database = Layer.mergeAll(SqlitePlatform.node({ filename: ':memory:' }), NodeServices.layer)
 

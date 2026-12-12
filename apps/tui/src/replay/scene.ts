@@ -1,23 +1,23 @@
-import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@maocode/agent-loop/contracts'
-import { agentContext } from '@maocode/agent-loop/context'
-import { questionsList } from '@maocode/agent-loop/questions'
-import { budgetsStatus } from '@maocode/budgets/contracts'
-import { goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
-import { inboxCounts, inboxList, inboxWatch } from '@maocode/inbox/contracts'
-import { type AnyOperation, defineOperation } from '@maocode/kernel'
-import { modelsList } from '@maocode/models/contracts'
-import type { Projector } from '@maocode/replay'
-import { reviewsList } from '@maocode/reviews/contracts'
-import { runsList, runsWatch } from '@maocode/runs/contracts'
-import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
-import { tuiPairOp } from '@maocode/tui-mcp/contracts'
-import { StatusItemText } from '@maocode/runtime-contracts/status-items'
+import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@notrecode/agent-loop/contracts'
+import { agentContext } from '@notrecode/agent-loop/context'
+import { questionsList } from '@notrecode/agent-loop/questions'
+import { budgetsStatus } from '@notrecode/budgets/contracts'
+import { goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
+import { inboxCounts, inboxList, inboxWatch } from '@notrecode/inbox/contracts'
+import { type AnyOperation, defineOperation } from '@notrecode/kernel'
+import { modelsList } from '@notrecode/models/contracts'
+import type { Projector } from '@notrecode/replay'
+import { reviewsList } from '@notrecode/reviews/contracts'
+import { runsList, runsWatch } from '@notrecode/runs/contracts'
+import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
+import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
+import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { Schema } from 'effect'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`notre replay record`), the replay
  * player and the fixtures all read these two lists, so a recording is decoded through exactly the contracts that made it
- * and scrubbed by exactly the projector set the player assumes (`@maocode/replay`).
+ * and scrubbed by exactly the projector set the player assumes (`@notrecode/replay`).
  */
 
 /**

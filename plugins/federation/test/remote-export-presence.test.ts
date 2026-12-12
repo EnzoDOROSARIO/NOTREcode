@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CurrentInvocation, OperationDenied, contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { builtin } from '@maocode/runtime'
+import { CurrentInvocation, OperationDenied, contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { builtin } from '@notrecode/runtime'
 import {
   type MessagesEvent,
   ThreadExport,
@@ -12,7 +12,7 @@ import {
   threadsExport,
   threadsFork,
   threadsList,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { Invitation, capabilitiesAccept, capabilitiesGrant, capabilitiesRevoke, peersCall } from '../src/contracts.ts'
 import { nodeFederationLayer } from '../src/platform.ts'

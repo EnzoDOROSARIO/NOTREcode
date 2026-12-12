@@ -1,5 +1,5 @@
-import { CallerGrant, CallerOwner, CurrentInvocation } from '@maocode/kernel'
-import { makeResolver } from '@maocode/tools-core/workspace'
+import { CallerGrant, CallerOwner, CurrentInvocation } from '@notrecode/kernel'
+import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Effect, FileSystem, Path, Schema, type Types } from 'effect'
 import { AnimationModel, type SamplingWindow, type ScanSize, type SourceInfo } from './animation-model.ts'
 import { type AnimationFrames, AnimationFramesFailed, type AnimationFramesInput, AnimationLimits, type AnimationProblem } from './contracts.ts'

@@ -1,8 +1,8 @@
-import { titleProcess } from '@maocode/host'
-import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@maocode/runtime'
-import { sameAddress } from '@maocode/runtime-contracts/servers'
-import { hotSource, kernelConnection, mouseEnabled, parseArguments, processEditor, processInput, runTui, usage, type HotCandidate } from '@maocode/tui'
-import type { Connection } from '@maocode/sdk/client'
+import { titleProcess } from '@notrecode/host'
+import { loadInstallation, localInvocation, runtimePaths, Secrets } from '@notrecode/runtime'
+import { sameAddress } from '@notrecode/runtime-contracts/servers'
+import { hotSource, kernelConnection, mouseEnabled, parseArguments, processEditor, processInput, runTui, usage, type HotCandidate } from '@notrecode/tui'
+import type { Connection } from '@notrecode/sdk/client'
 import { Config, Effect, Option, Redacted, Schema, Stream } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { longLived } from '../long-lived.ts'
@@ -147,7 +147,7 @@ export const tui = (options: TuiOptions) =>
         'invalid_value',
       )
     if (url !== undefined) {
-      const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
+      const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
       const client = yield* Effect.tryPromise({
         try: () => sdk.connect(url, { token: settings.token ?? '', client: { kind: 'tui', name: 'notre tui' } }),
         catch: connectFailure(url),

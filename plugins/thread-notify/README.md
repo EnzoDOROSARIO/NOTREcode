@@ -1,16 +1,16 @@
-# @maocode/thread-notify
+# @notrecode/thread-notify
 
 An agent that started or prompted another thread hears each of its turns end: one compact notice with the status and a
 bounded answer, posted into the creating thread, which is then woken. Ported from dshfiles `thread-sidebar`'s creator
 notices (commit `5960579b3b8`, "threads an agent creates report back to it"): an agent that opened ~30 threads and left
 them running heard nothing about the ones that stopped to ask a question or did nothing. Delegated subagents already
-report through [`@maocode/delegation`](../delegation/README.md); every other thread an agent starts or prompts does not.
+report through [`@notrecode/delegation`](../delegation/README.md); every other thread an agent starts or prompts does not.
 
 ## What it provides
 
-| Entry                    | Exports                                                                                                                              |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@maocode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, and via contracts `threadsSubscriptions`, `threadsMute`, `threadsUnsubscribe` |
+| Entry                      | Exports                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@notrecode/thread-notify` | `threadNotifyPlugin(options?)`, `ThreadNotifyOptions`, and via contracts `threadsSubscriptions`, `threadsMute`, `threadsUnsubscribe` |
 
 A subscription is created by the two options below — `observe` contributions on operations the threads plugin already
 has, so the threads contracts stay the source of truth and this plugin can be switched off without changing them. Three
@@ -72,7 +72,7 @@ draws the same three actions for a terminal.
 ## Design decisions
 
 1. **The typed context-injection path, not `notifications.publish`.** The notice has to wake an agent turn; the neutral
-   notification contract (`NotificationKinds.publish`, [`@maocode/runtime-contracts`](../../packages/runtime-contracts/src/notifications.ts))
+   notification contract (`NotificationKinds.publish`, [`@notrecode/runtime-contracts`](../../packages/runtime-contracts/src/notifications.ts))
    targets a person's inbox and the receiver a UI renders, and it never enters a thread's prompt. The notice is therefore
    a thread message the agent loop already reads (a `Text` part) carrying a typed `Extension` part for anything that
    wants the data. If a delivery channel for agents is added to the notification contract later, this producer is the

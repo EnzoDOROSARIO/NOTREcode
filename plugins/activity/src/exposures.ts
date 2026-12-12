@@ -1,7 +1,7 @@
 /**
  * What `activity.list` offers each channel, as data. They live in this package so the timeline and its rendering are
  * described next to the operation they show, and the runtime built-in (which already depends on mcp) turns them into
- * contributions. Nothing here imports those packages, because `@maocode/runtime` wires them and this package may only
+ * contributions. Nothing here imports those packages, because `@notrecode/runtime` wires them and this package may only
  * depend on the kernel and Effect. The web panel is an Effect UI island of the page (`apps/web/src/web/effect-ui/
  * islands.ts`), not a panel module this package serves.
  */

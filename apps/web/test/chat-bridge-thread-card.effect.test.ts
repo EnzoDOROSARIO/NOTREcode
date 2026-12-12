@@ -3,7 +3,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { Decide, Message, Mount, ThreadCardNoDeps } from '@maocode/chat-bridge/ui/thread-card'
+import { Decide, Message, Mount, ThreadCardNoDeps } from '@notrecode/chat-bridge/ui/thread-card'
 import { Effect } from 'effect'
 
 const offer = { pause: null, offer: { through: '42', count: 2 } }

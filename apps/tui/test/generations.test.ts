@@ -1,14 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 
 /** A plugin file as a person drops one into the installation's plugin directory: the public API, nothing else. */
-const droppedPlugin = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
+const droppedPlugin = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'demo.ping', kind: 'query', description: 'Pings the dropped plugin.', input: Schema.Struct({}), output: Schema.String })

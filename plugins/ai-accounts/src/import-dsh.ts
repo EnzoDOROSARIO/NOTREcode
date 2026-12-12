@@ -1,6 +1,6 @@
-import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@maocode/kernel'
+import { CallerGrant, callerRootedAtOwner, CurrentInvocation, Kernel } from '@notrecode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type { Exposure } from '@maocode/mcp/contracts'
+import type { Exposure } from '@notrecode/mcp/contracts'
 import { AccountSlug } from './account-slug.ts'
 import { AccountKind, localHost } from './contracts.ts'
 import { dshRowAlias } from './dsh-credentials.ts'

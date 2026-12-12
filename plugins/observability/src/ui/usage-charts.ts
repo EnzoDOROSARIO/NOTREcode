@@ -1,6 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { UsageFormat } from './usage-format.ts'
 
 /**

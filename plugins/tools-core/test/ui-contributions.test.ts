@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { workspace } from './harness.ts'
 

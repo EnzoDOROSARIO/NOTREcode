@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
-import type { TransportClient } from '@maocode/transport/client'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema, Stream } from 'effect'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'
 

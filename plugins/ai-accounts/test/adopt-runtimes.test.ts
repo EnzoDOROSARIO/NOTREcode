@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { adoptRuntimes } from '../src/adopt-runtimes.ts'
 import { type Account, type AccountKind, accountsAdd, accountsAdopt, accountsStatus } from '../src/contracts.ts'

@@ -1,12 +1,12 @@
 import { assert, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { improvePatterns, improveRecord, improveSignals, type PatternObservation } from '../src/contracts.ts'
 import { patternKindOf } from '../src/patterns.ts'
 import { makeSelfImprovePlugin } from '../src/plugin.ts'
 import { database, inThread } from './harness.ts'
-import { agent } from '@maocode/kernel-test/invocation'
+import { agent } from '@notrecode/kernel-test/invocation'
 
 const cases: ReadonlyArray<{ good: PatternObservation; nearMiss: PatternObservation }> = [
   {

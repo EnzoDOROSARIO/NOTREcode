@@ -1,5 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
+import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import {
   defaultMaxSceneBytes,
@@ -59,7 +59,7 @@ export const whiteboardPlugin = (options: WhiteboardOptions = {}) =>
               return { format: 'png' as const, mimeType: 'image/png' as const, ...png }
             }),
         }),
-        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and the plugin never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

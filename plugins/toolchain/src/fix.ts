@@ -1,4 +1,4 @@
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'

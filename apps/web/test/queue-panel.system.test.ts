@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
+import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { ChildProcess } from 'effect/process'
 import { Effect, FileSystem, Path, Schema } from 'effect'
@@ -29,7 +29,7 @@ const viewports: ReadonlyArray<Viewport> = [
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
 
 /** jj needs an identity in a scratch repository, for the test's own commands and for the runtime's workspace commands. */
-const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** The app's own door, as the page's connection calls it: the fixtures are written through operations, never input. */
 const door = (page: Page) =>

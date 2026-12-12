@@ -1,10 +1,10 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { headerChip } from '@maocode/web-plugin/header-chip'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
 import { Schema } from 'effect'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * An image's right-click menu (DSH's, owner round 12, r12-img2): Copy image, Download and, when the server is this

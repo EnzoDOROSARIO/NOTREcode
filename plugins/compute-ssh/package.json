@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute-ssh",
+  "name": "@notrecode/compute-ssh",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,8 +9,8 @@
     "./options": "./src/options.ts"
   },
   "dependencies": {
-    "@maocode/compute": "workspace:*",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/compute": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

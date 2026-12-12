@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { deepseekProvider, modelsPlugin } from '@maocode/models'
-import { modelsProviders } from '@maocode/models/providers-contracts'
+import { deepseekProvider, modelsPlugin } from '@notrecode/models'
+import { modelsProviders } from '@notrecode/models/providers-contracts'
 import { Effect } from 'effect'
 import { accountsAdd, accountsList, accountsMarkRefused, accountsSelect } from '../src/contracts.ts'
 import {

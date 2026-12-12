@@ -1,5 +1,5 @@
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import type { Thread } from '@maocode/threads/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
 import { GoalActions } from './goals.ts'
 import type { Model } from './model.ts'

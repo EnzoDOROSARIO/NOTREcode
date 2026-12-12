@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents } from '@maocode/agent-loop/contracts'
-import { connect } from '@maocode/transport/client'
+import { agentEvents } from '@notrecode/agent-loop/contracts'
+import { connect } from '@notrecode/transport/client'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
@@ -60,8 +60,8 @@ const HealthEntries = Schema.fromJsonString(
 /** One plugin file as a person keeps one in the installation's plugin directory, answering `answer`. */
 const greetPlugin = (answer: string) =>
   [
-    "import { contribute, defineOperation, definePlugin } from '@maocode/kernel'",
-    "import { exposeTools } from '@maocode/mcp'",
+    "import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'",
+    "import { exposeTools } from '@notrecode/mcp'",
     "import { Effect, Schema } from 'effect'",
     '',
     "const say = defineOperation({ id: 'greet.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.Struct({ text: Schema.String }) })",
@@ -437,7 +437,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
           const metadata = yield* checkoutFile(launcherMetadata)
           const served = yield* servedHome({ args: ['--hot'] })
           const reported = Effect.map(
-            served.call('health.list', { source: 'hot:@maocode/launcher' }),
+            served.call('health.list', { source: 'hot:@notrecode/launcher' }),
             body => Schema.decodeUnknownSync(HealthEntries)(body).entries,
           )
           assert.isTrue(yield* contributionsSay(served.call, launcherDescription), 'the launcher as booted')
@@ -510,7 +510,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
           )
           assert.deepStrictEqual(
             (yield* reported).map(entry => entry.source),
-            ['hot:@maocode/workflows'],
+            ['hot:@notrecode/workflows'],
             'one entry, for the broken package only',
           )
           yield* workflows.write(workflows.original)
@@ -590,7 +590,7 @@ describe('notre serve: a plugin edit is live in the running server', () => {
           )
           const stderr = yield* served.serve.stderr
           assert.isAbove(stderr.split('web build ready').length, builds, 'the watcher rebuilt the web UI')
-          assert.notInclude(stderr, 'hot: reloaded @maocode/threads', 'a view the server never imports reloads no server code')
+          assert.notInclude(stderr, 'hot: reloaded @notrecode/threads', 'a view the server never imports reloads no server code')
         }).pipe(Effect.scoped),
       // The --hot server's first full web build, one rebuild and one browser.
       420_000,

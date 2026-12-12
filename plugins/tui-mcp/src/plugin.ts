@@ -1,5 +1,5 @@
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { makeTuiChannel } from './channel.ts'
 import { operations, TuiMcpOptions, TuiUnavailable, tuiCallOp, tuiPairOp, tuiToolsOp } from './contracts.ts'

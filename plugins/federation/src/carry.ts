@@ -1,5 +1,5 @@
-import { Kernel, type WireError } from '@maocode/kernel'
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import { Kernel, type WireError } from '@notrecode/kernel'
+import type { Message, MessagePart } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { CarriedAttachment, CarriedSetting, RedactedRule } from './contracts.ts'
 import { InvalidRecord } from './errors.ts'

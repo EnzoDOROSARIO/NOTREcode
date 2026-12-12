@@ -1,5 +1,5 @@
-import type { ModelMessage, ToolSpec, UserAttachment } from '@maocode/models/contracts'
-import { type Message, type MessagePart, ModelRef, Quotes } from '@maocode/threads/contracts'
+import type { ModelMessage, ToolSpec, UserAttachment } from '@notrecode/models/contracts'
+import { type Message, type MessagePart, ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import { StoredContextInjection } from './context-injection.ts'
 import { toolNameOf } from './tools.ts'

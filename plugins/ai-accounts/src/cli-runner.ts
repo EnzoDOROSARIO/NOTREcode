@@ -1,4 +1,4 @@
-import { Kernel, type WireError } from '@maocode/kernel'
+import { Kernel, type WireError } from '@notrecode/kernel'
 import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'

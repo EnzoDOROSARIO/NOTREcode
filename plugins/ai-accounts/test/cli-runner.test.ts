@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, makeKernel } from '@maocode/kernel'
+import { Kernel, makeKernel } from '@notrecode/kernel'
 import { Duration, Effect } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { CliRunners } from '../src/cli-runner.ts'

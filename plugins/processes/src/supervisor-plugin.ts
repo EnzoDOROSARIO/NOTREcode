@@ -1,5 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
-import { makeOwners } from '@maocode/leftovers'
+import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { makeOwners } from '@notrecode/leftovers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { makeAttention } from './attention.ts'
 import { Process, processesShutdown, supervisorOperations } from './contracts.ts'
@@ -46,7 +46,7 @@ export const processesSupervisorPlugin = (options: Pick<SupervisorClientOptions,
             }).pipe(Effect.withSpan('processes shutdown')),
         }),
         ...processLeftovers({ owners, client, attention }),
-        // Declared by id: `@maocode/plugin-manager` reaches this package through the runtime, so its contract cannot be imported.
+        // Declared by id: `@notrecode/plugin-manager` reaches this package through the runtime, so its contract cannot be imported.
         contributeEach({
           select: operation => operation.id === 'plugins.disable',
           build: () => ({

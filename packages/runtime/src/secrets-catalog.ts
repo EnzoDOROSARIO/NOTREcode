@@ -1,7 +1,7 @@
-import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, Verdict, whenLoaded } from '@maocode/kernel'
-import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsReveal, secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, Verdict, whenLoaded } from '@notrecode/kernel'
+import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 import { Effect, Option, Path, Schema } from 'effect'
 import { RuntimeConfig } from './config.ts'
 import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
@@ -344,8 +344,8 @@ export const secretsPlugin = definePlugin({
     const active = (yield* control.active).builtin
     const exposed = active.includes('mcp') ? [exposures] : []
     if (!active.includes('docklayout')) return [...contributions, ...exposed]
-    const { contributeUi } = yield* loadPluginEffect('@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui'))
-    const { serveUiFolder } = yield* loadPluginEffect('@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui'))
+    const { contributeUi } = yield* loadPluginEffect('@notrecode/runtime-contracts/ui', () => import('@notrecode/runtime-contracts/ui'))
+    const { serveUiFolder } = yield* loadPluginEffect('@notrecode/docklayout/serve-ui', () => import('@notrecode/docklayout/serve-ui'))
     const root = path.resolve(yield* path.fromFileUrl(new URL('..', import.meta.url)))
     return [
       ...contributions,

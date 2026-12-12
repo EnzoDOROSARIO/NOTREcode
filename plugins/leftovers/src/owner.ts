@@ -1,4 +1,4 @@
-import type { Invocation } from '@maocode/kernel'
+import type { Invocation } from '@notrecode/kernel'
 import type { LeftoverOwner } from './contracts.ts'
 
 /**

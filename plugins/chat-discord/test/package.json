@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/chat-discord-test",
+  "name": "@notrecode/chat-discord-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,8 +7,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/chat-bridge": "workspace:*",
-    "@maocode/chat-discord": "workspace:*",
+    "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-discord": "workspace:*",
     "effect": "catalog:"
   }
 }

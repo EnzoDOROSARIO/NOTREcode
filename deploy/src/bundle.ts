@@ -12,15 +12,15 @@ const repository = slashes(import.meta.dirname)
 
 /**
  * A module notrecode owns: `packages/<name>` or `plugins/<name>` under this checkout's two workspace roots, or an
- * installed `@maocode/<name>` (any `node_modules`, pnpm's store included).
+ * installed `@notrecode/<name>` (any `node_modules`, pnpm's store included).
  */
 const notrecode = (id: string) => {
   const file = slashes(id)
-  return file.startsWith(`${repository}/packages/`) || file.startsWith(`${repository}/plugins/`) || file.includes('/node_modules/@maocode/')
+  return file.startsWith(`${repository}/packages/`) || file.startsWith(`${repository}/plugins/`) || file.includes('/node_modules/@notrecode/')
 }
 
 /**
- * `@maocode/transport`'s barrel re-exports `serve`, which statically imports `node:http`. Notrecode packages have no
+ * `@notrecode/transport`'s barrel re-exports `serve`, which statically imports `node:http`. Notrecode packages have no
  * top-level side effects, so marking them side-effect-free lets rolldown drop every unused export — which is what keeps
  * `node:` out of a workerd bundle. Everything else (Effect, alchemy, rolldown helpers, a vendored tree) keeps its
  * declared side effects.

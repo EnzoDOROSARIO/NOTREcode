@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Schema, type Scope } from 'effect'
 import type { Readiness } from '../src/contracts.ts'
 import Island, { LoadReady, ReadyEvents, ReadyMessage, ReadyNoDeps } from '../src/ui/ready.ts'
@@ -86,8 +86,8 @@ describe('Ready work panel', () => {
             panels.map(panel => [panel.id, panel.title, panel.multiple ?? true, panel.source._tag, panel.source.module ?? panel.source.path]),
             // One Ready work panel and one board: a second of either would answer the same question with the same read.
             [
-              ['backlog.ready', 'Ready work', false, 'Island', '@maocode/backlog/ui/ready'],
-              ['backlog.board', 'Board', false, 'Island', '@maocode/backlog/ui/board'],
+              ['backlog.ready', 'Ready work', false, 'Island', '@notrecode/backlog/ui/ready'],
+              ['backlog.board', 'Board', false, 'Island', '@notrecode/backlog/ui/board'],
             ],
           )
           // The contributed module is this package's own `./ui/ready` export: a mountable component and the island's events.

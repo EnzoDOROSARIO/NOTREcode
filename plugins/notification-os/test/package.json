@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/notification-os-test",
+  "name": "@notrecode/notification-os-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,17 +7,17 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/notification-os": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/web-auth": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/notification-os": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-auth": "workspace:*",
     "effect": "catalog:"
   }
 }

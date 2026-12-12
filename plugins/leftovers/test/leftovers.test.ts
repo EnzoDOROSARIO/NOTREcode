@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions, uiModule } from '@maocode/runtime-contracts/ui'
-import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools, toolsExposed } from '@maocode/mcp/contracts'
+import { uiContributions, uiModule } from '@notrecode/runtime-contracts/ui'
+import { contribute, definePlugin, type KernelShape, makeKernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools, toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Ref, Schema } from 'effect'
 import { type Leftover, leftoversList, leftoversReap, leftoversRemove, leftoversScan, type Outcome } from '../src/contracts.ts'
 import { leftoversExposureEntries } from '../src/exposures.ts'
@@ -11,8 +11,8 @@ import { leftoversPanel, leftoversSettingsSection } from '../src/ui-metadata.ts'
 
 /**
  * What the runtime built-in contributes around the plugin (`packages/runtime/src/leftovers-builtin.ts`): the exposure
- * on mcp's seam, which lives outside `leftoversPlugin` because `@maocode/mcp` reaches this package through
- * `@maocode/runs`. The Settings section is the plugin's own (`src/plugin.ts`), so the layout's list starts empty here.
+ * on mcp's seam, which lives outside `leftoversPlugin` because `@notrecode/mcp` reaches this package through
+ * `@notrecode/runs`. The Settings section is the plugin's own (`src/plugin.ts`), so the layout's list starts empty here.
  */
 const runtimeFixture = definePlugin({
   id: 'leftovers-runtime-fixture',

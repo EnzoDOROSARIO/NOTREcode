@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the land's one cache seam: `gates.ts` keys, looks up, records and opens the store, and its test drives those same steps against a fixture store; folding them into a class would only add a level of nesting between a gate and its key. */
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient } from 'effect/http'

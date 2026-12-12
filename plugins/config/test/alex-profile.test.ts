@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, ProjectConfigFile, UserProfileFile } from '@maocode/runtime'
+import { builtinPlugins, ProjectConfigFile, UserProfileFile } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Result, Schema } from 'effect'
 
 /**

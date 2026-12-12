@@ -2,14 +2,14 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import type { Diagnostic } from '@maocode/tools-core/contracts'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import type { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, Schema } from 'effect'
 import { codeIntelPlugin } from '../src/plugin.ts'
 import { problemsPanel } from '../src/ui-metadata.ts'
 import problemsIsland, { CheckFiles, ListFiles, ProblemsEvents, ProblemsMessage, ProblemsNoDeps, ProblemRows, problemsUrl } from '../src/ui/problems.ts'
-import { IslandEvents } from '@maocode/web-plugin'
-import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 
 /**
  * The Problems panel (work order N6): the code-intel plugin's own Effect UI island, so the diagnostics the plugin already
@@ -69,7 +69,7 @@ describe('Problems panel', () => {
           panel.source._tag,
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
-        [['problems', 'Problems', true, ['threadId'], 'Island', '@maocode/code-intel/ui/problems']],
+        [['problems', 'Problems', true, ['threadId'], 'Island', '@notrecode/code-intel/ui/problems']],
       )
     }),
   )
@@ -102,7 +102,7 @@ describe('Problems panel', () => {
     Effect.sync(() => {
       assert.strictEqual(problemsIsland.events, ProblemsEvents)
       assert.deepStrictEqual(problemsIsland.urlParams?.fields['threadId'] === undefined ? [] : ['threadId'], ['threadId'])
-      assert.deepStrictEqual(problemsPanel.source, { _tag: 'Island', module: '@maocode/code-intel/ui/problems' })
+      assert.deepStrictEqual(problemsPanel.source, { _tag: 'Island', module: '@notrecode/code-intel/ui/problems' })
     }),
   )
 

@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { operationsExplain } from '@maocode/runtime'
-import { threadsCreate, threadsList } from '@maocode/threads/contracts'
+import { operationsExplain } from '@notrecode/runtime'
+import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { buildCli, client, installation, json, notreOk, platform, serve } from './support/installation.ts'
 
 /** Replaces `threads.list`: same storage (through `previous`), ordered by title instead of most recent first. */
-const byTitlePlugin = `import { contribute, definePlugin } from '@maocode/kernel'
-import { threadsList } from '@maocode/threads/contracts'
+const byTitlePlugin = `import { contribute, definePlugin } from '@notrecode/kernel'
+import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 
 export default definePlugin({
@@ -27,8 +27,8 @@ export default definePlugin({
 `
 
 /** Decorates `threads.create`: a prepare step that files every new thread under triage. */
-const triagePlugin = `import { contribute, definePlugin } from '@maocode/kernel'
-import { threadsCreate } from '@maocode/threads/contracts'
+const triagePlugin = `import { contribute, definePlugin } from '@notrecode/kernel'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 
 export default definePlugin({

@@ -1,5 +1,5 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Config, Console, Effect, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
@@ -7,7 +7,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
- * `npx @maocode/setup`: the same build a release binary is, fetched from the release archive, checked against the
+ * `npx @notrecode/setup`: the same build a release binary is, fetched from the release archive, checked against the
  * release's own `SHA256SUMS`, then run as `setup --web` with this terminal's stdio. It exists for a person who has Node
  * and no `notre`; what it runs is the asset the docs one-liner installs, not a second setup implementation.
  *

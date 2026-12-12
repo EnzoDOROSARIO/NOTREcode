@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelRequest } from '@maocode/models/contracts'
+import type { ModelRequest } from '@notrecode/models/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { chatBridgeChannelsAdd, chatBridgeChannelsSet, chatBridgeLinksList, chatBridgeLinksVerdict } from '../src/index.ts'
 import { serving, session } from './harness.ts'

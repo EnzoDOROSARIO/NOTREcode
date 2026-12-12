@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@maocode/agent-runtime-contracts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
 import { Clock, Effect } from 'effect'
 import { accountsAdd, accountsMarkRefused, accountsQuota, accountsStatus } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'

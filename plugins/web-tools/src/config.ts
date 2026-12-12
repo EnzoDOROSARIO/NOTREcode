@@ -1,5 +1,5 @@
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { maxBytesCeiling, maxSearchResults } from './contracts.ts'
 

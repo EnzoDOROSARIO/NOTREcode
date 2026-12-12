@@ -55,7 +55,7 @@ export interface RelayAppOptions {
 
 /**
  * The relay as an HTTP app: `GET /health`, and WebSocket upgrades on `/v1/rendezvous/<id>?role=host|client`. Mount it on
- * any `HttpServer`; `serveRelay` (`@maocode/relay/node`) binds it on Node. The Durable Object entry drives the same hub.
+ * any `HttpServer`; `serveRelay` (`@notrecode/relay/node`) binds it on Node. The Durable Object entry drives the same hub.
  */
 export const makeRelayApp = (options: RelayAppOptions = {}) => {
   const hub: RelayHub = makeRelayHub(options.limits ?? defaultRelayLimits)

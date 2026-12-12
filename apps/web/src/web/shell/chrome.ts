@@ -1,14 +1,14 @@
 import { Component, type View } from '@effect/ui'
-import { viewer } from '@maocode/web-plugin/viewer'
+import { viewer } from '@notrecode/web-plugin/viewer'
 import type { Html } from '@effect/ui/html'
-import type { BadgeCount, DockHeads } from '@maocode/docklayout/ui/view'
-import { CountBadge } from '@maocode/web-plugin/count-badge'
+import type { BadgeCount, DockHeads } from '@notrecode/docklayout/ui/view'
+import { CountBadge } from '@notrecode/web-plugin/count-badge'
 import { identity, type Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { css } from '../design/css.ts'
 import { scopedId } from '../id-scope.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { themeFacts } from '../views/theme-facts.ts'
 import { WebKeys } from '../ui-control/key-bindings.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
@@ -274,7 +274,7 @@ export const shellStyles = {
   }),
   // Narrow, the model's name keeps the room (`gpt-6.3… · Low`, QA rerun 2026-12-12 N7): the tip and the picker name the effort.
   chipEffort: css.class({ flex: 'none', whiteSpace: 'nowrap', phone: { display: 'none' }, paneNarrow: { display: 'none' }, paneTight: { display: 'none' } }),
-  /** A view drawn on the shared panel page (`@maocode/web-plugin/panel`) owns its inset, so the host adds none. */
+  /** A view drawn on the shared panel page (`@notrecode/web-plugin/panel`) owns its inset, so the host adds none. */
   panelPadding: css.class({
     boxSizing: 'border-box',
     height: '100%',

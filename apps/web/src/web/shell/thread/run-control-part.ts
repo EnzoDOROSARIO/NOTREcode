@@ -1,8 +1,8 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { agentInterrupt } from '@maocode/agent-loop/contracts'
-import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@maocode/runs/contracts'
-import { Intent } from '@maocode/web-plugin/client'
+import { agentInterrupt } from '@notrecode/agent-loop/contracts'
+import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@notrecode/runs/contracts'
+import { Intent } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
@@ -12,7 +12,7 @@ import type { RunControlEvents } from '../../views/run-control-component.ts'
 import { composerRequest } from '../../views/composer-requests.ts'
 import { Decided, type RunControlCall, runControlChannels, WaitingQuestion } from '../../views/run-control-facts.ts'
 import { pageCommandId } from '../../ui-control/palette-command.ts'
-import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
+import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const RunControl = Component.lazy('RunControl', () => import('../../views/run-control-component.ts').then(module => module.RunControl))

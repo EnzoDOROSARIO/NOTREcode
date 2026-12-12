@@ -14,14 +14,14 @@ export interface PluginPackage {
 }
 
 /**
- * What one import of an `@maocode` package is for, as plans/work/composition.md classifies it.
+ * What one import of an `@notrecode` package is for, as plans/work/composition.md classifies it.
  *
  * 1. `type-only`: erased at compile time, so it loads nothing (`import type`, or every named specifier written `type`).
  * 2. `contract`: a value import of a published contract surface: a `packages/*` library's API (the composition core), or
  *    a plugin's `contracts`/`settings`/`schemas` subpath.
  * 3. `runtime`: a value import of a plugin's implementation — its root entry or any subpath that is not a contract. This
  *    is what a distribution owns, and what the boundary test refuses without an allowlist entry.
- * 4. `test-kit`: a package the CLI declares in `devDependencies` (`@maocode/kernel-test`).
+ * 4. `test-kit`: a package the CLI declares in `devDependencies` (`@notrecode/kernel-test`).
  * 5. `built-in registry`: a `/builtin` or `/builtins` subpath: registry entries a profile lists, not a plugin's code.
  */
 export type ImportKind = 'type-only' | 'contract' | 'runtime' | 'test-kit' | 'built-in registry'
@@ -54,9 +54,9 @@ export interface DeclaredImport {
   /** The importing file, repository-relative. */
   readonly from: string
   readonly line: number
-  /** The whole specifier, `@maocode/threads/cli/threads`. */
+  /** The whole specifier, `@notrecode/threads/cli/threads`. */
   readonly specifier: string
-  /** `@maocode/threads`. */
+  /** `@notrecode/threads`. */
   readonly packageName: string
   /** `cli/threads`, or `''` for the package root. */
   readonly subpath: string
@@ -122,7 +122,7 @@ const lineAt = (starts: ReadonlyArray<number>, offset: number): number => {
   return low + 1
 }
 
-/** The package a specifier names: `@maocode/threads` for `@maocode/threads/cli/threads`, `effect` for `effect/Schema`. */
+/** The package a specifier names: `@notrecode/threads` for `@notrecode/threads/cli/threads`, `effect` for `effect/Schema`. */
 const packageOf = (specifier: string): string => {
   const segments = specifier.split('/')
   return specifier.startsWith('@') ? segments.slice(0, 2).join('/') : (segments[0] ?? specifier)
@@ -184,10 +184,10 @@ const declarationsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => {
   return found.filter(found => isBareSpecifier(found.specifier))
 }
 
-/** Every `@maocode` import one file writes: the composition scan that `allow.json` and the boundary test judge. */
-const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => declarationsIn(file).filter(entry => entry.packageName.startsWith('@maocode/'))
+/** Every `@notrecode` import one file writes: the composition scan that `allow.json` and the boundary test judge. */
+const importsIn = (file: SourceFile): ReadonlyArray<DeclaredImport> => declarationsIn(file).filter(entry => entry.packageName.startsWith('@notrecode/'))
 
-/** The plugin a specifier belongs to, longest name first so `@maocode/x-y` never matches `@maocode/x`. */
+/** The plugin a specifier belongs to, longest name first so `@notrecode/x-y` never matches `@notrecode/x`. */
 const pluginOf = (specifier: string, plugins: ReadonlyArray<PluginPackage>): PluginPackage | undefined =>
   [...plugins].sort((left, right) => right.name.length - left.name.length).find(plugin => specifier === plugin.name || specifier.startsWith(`${plugin.name}/`))
 
@@ -220,7 +220,7 @@ const crossingsIn = (options: { readonly files: ReadonlyArray<SourceFile>; reado
 const isAllowed = (crossing: RuntimeCrossing, allow: ReadonlyArray<AllowedRuntimeImport>): boolean =>
   allow.some(entry => entry.file === crossing.from && (entry.specifier === undefined || entry.specifier === crossing.specifier))
 
-/** `apps/cli/src/commands/logs.ts:1 imports @maocode/memory/redaction (a plugin's runtime code)`. */
+/** `apps/cli/src/commands/logs.ts:1 imports @notrecode/memory/redaction (a plugin's runtime code)`. */
 const describe = (crossing: RuntimeCrossing): string =>
   `${crossing.from}:${crossing.line} imports ${crossing.specifier} (${crossing.plugin} runtime code${crossing.dynamic ? ', dynamically' : ''})`
 
@@ -229,7 +229,7 @@ export class CompositionImports {
   static readonly of = importsIn
   static readonly contractSubpaths: ReadonlySet<string> = new Set([...contractSubpaths, ...registrySubpaths])
   static readonly bindsTypesOnly = bindsTypesOnly
-  /** Every package one file imports, `@maocode` or not: what a manifest's `dependencies` are classified from. */
+  /** Every package one file imports, `@notrecode` or not: what a manifest's `dependencies` are classified from. */
   static readonly declarations = declarationsIn
   static readonly classified = classified
   static readonly cross = crossingsIn

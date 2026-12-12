@@ -1,4 +1,4 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
 
 import { Effect, Layer } from 'effect'
@@ -6,7 +6,7 @@ import { SqlClient } from 'effect/sql'
 import { draftsGet, draftsList } from '../src/contracts.ts'
 import { draftsPlugin, makeDraftsPlugin } from '../src/index.ts'
 import { alice, clientFrom, createDraft, database, databaseAt, getDraft, openComposer, push, withDatabaseFile } from './harness.ts'
-import { human } from '@maocode/kernel-test/invocation'
+import { human } from '@notrecode/kernel-test/invocation'
 
 /** The composer rows one thread holds, read from SQLite rather than from an operation. */
 const composerRows = (thread: string) =>

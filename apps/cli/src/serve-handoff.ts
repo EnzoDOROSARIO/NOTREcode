@@ -1,8 +1,8 @@
-import { Host, titleProcess } from '@maocode/host'
-import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
-import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, type RuntimeShape } from '@maocode/runtime'
-import { RecoveryReport, runsStart } from '@maocode/runs/contracts'
-import { ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import { Host, titleProcess } from '@notrecode/host'
+import { contribute, CurrentInvocation, definePlugin, type KernelShape, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { bootRecovery, type NotrecodeConfig, recoveryConcurrency, type RuntimeShape } from '@notrecode/runtime'
+import { RecoveryReport, runsStart } from '@notrecode/runs/contracts'
+import { ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { Clock, Config, Deferred, Duration, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { OutputShape } from './output.ts'
@@ -15,7 +15,7 @@ import { serviceUnit } from './serve-unit.ts'
  *
  * The successor (`notre serve --restart`) boots its whole kernel, renames the home's `serve.lock` over with its pid, then
  * binds: the port is still the old server's, so it sends that pid SIGUSR2 and retries the bind until the old listener is
- * gone (`ServerHandoff` in `@maocode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
+ * gone (`ServerHandoff` in `@notrecode/runtime`). The old server closes its listener (open WebSockets get 1001, and a page
  * reconnects to the same address with its stream cursors), hands its external CLI turns to their keepers
  * (`agent.external.handover`), lets every other run finish the step it is in (`runs.handover`) and exits; past its drain
  * cap it interrupts the rest, which releases their leases, and the successor resumes them all from the journal once the

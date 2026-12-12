@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 export const TunnelProvider = Schema.Literals(['tailscale-funnel', 'cloudflared'])

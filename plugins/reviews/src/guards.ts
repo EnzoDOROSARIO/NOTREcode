@@ -1,4 +1,4 @@
-import { CurrentInvocation, Verdict } from '@maocode/kernel'
+import { CurrentInvocation, Verdict } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 /** Participant kinds that may never decide a review or approve an envelope; MCP callers go through the MCP server's own approval. */

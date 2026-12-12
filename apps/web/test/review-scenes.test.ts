@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { ThreadDiff, reviewsThreadDiff } from '@maocode/reviews/thread-diff'
-import { fsReadImage } from '@maocode/tools-core/contracts'
+import { ThreadDiff, reviewsThreadDiff } from '@notrecode/reviews/thread-diff'
+import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { Effect, Exit, Option, Schema } from 'effect'
 import scenes from '../../../plugins/reviews/ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'

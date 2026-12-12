@@ -1,4 +1,4 @@
-import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Effect, type FileSystem, Option, Path } from 'effect'
 import type * as Terminal from 'effect/Terminal'
 import { FirstFrame } from './app/first-frame.ts'

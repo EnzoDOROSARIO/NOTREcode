@@ -1,7 +1,7 @@
-import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@maocode/runtime'
+import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@notrecode/runtime'
 import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import {
   configChanges,

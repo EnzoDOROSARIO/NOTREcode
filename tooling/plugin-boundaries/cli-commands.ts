@@ -9,7 +9,7 @@ import { PluginImports, type SourceFile } from './imports.ts'
 export interface OffendingCommand {
   /** The module, relative to `apps/cli/src`: `commands/runs.ts`. */
   readonly command: string
-  /** A plugin whose `contracts` it imports: `@maocode/runs`. */
+  /** A plugin whose `contracts` it imports: `@notrecode/runs`. */
   readonly plugin: string
   readonly split: boolean
 }
@@ -46,11 +46,11 @@ const coreModules: ReadonlyArray<CoreModule> = [
 ]
 
 /**
- * The plugin a specifier names operations of, `@maocode/runs` for `@maocode/runs/contracts`, or `undefined` for anything
- * else: a package library's contract (`@maocode/runtime-contracts`) is not a plugin's, and an implementation subpath is
+ * The plugin a specifier names operations of, `@notrecode/runs` for `@notrecode/runs/contracts`, or `undefined` for anything
+ * else: a package library's contract (`@notrecode/runtime-contracts`) is not a plugin's, and an implementation subpath is
  * the other check's business (`imports.ts`), not this one's.
  */
-const contractsPattern = /^@maocode\/([a-z0-9-]+)\/contracts(?:\/|$)/
+const contractsPattern = /^@notrecode\/([a-z0-9-]+)\/contracts(?:\/|$)/
 
 const pluginOf = (specifier: string): string | undefined => contractsPattern.exec(specifier)?.[1]
 
@@ -69,7 +69,7 @@ const offendersIn = (options: { readonly files: ReadonlyArray<SourceFile> }): Re
     // A core command may import one plugin: moving it would move the installation's own wiring into a plugin.
     if (coreModules.some(core => core.module === file.path)) return []
     const plugins = pluginsOf(file)
-    return plugins.map(plugin => ({ command: file.path, plugin: `@maocode/${plugin}`, split: plugins.length > 1 }))
+    return plugins.map(plugin => ({ command: file.path, plugin: `@notrecode/${plugin}`, split: plugins.length > 1 }))
   })
 
 const describe = (offender: OffendingCommand): string =>

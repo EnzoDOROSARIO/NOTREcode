@@ -5,14 +5,14 @@ import { Component } from '@effect/ui'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { InboxActions, inboxList, InboxItem } from '@maocode/inbox/contracts'
+import { InboxActions, inboxList, InboxItem } from '@notrecode/inbox/contracts'
 import { Console, Effect, Exit, Layer, Option, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import scenes from '../../../plugins/inbox/ui/scenes.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { Link } from '../sandbox/model.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@maocode/inbox/ui/notifications'
+import { Decide, InboxMessage, Load, NotificationInboxNoDeps } from '@notrecode/inbox/ui/notifications'
 
 /**
  * The Notifications panel as a person meets it: one head per row that names what the row asks of them, the evidence in a

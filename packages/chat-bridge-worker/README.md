@@ -1,4 +1,4 @@
-# @maocode/chat-bridge-worker — the Discord bridge on a Cloudflare Durable Object
+# @notrecode/chat-bridge-worker — the Discord bridge on a Cloudflare Durable Object
 
 The chat bridge's Discord side without a Gateway socket ([decision and cost table](../../plans/work/chat-bots.md#cloudflare-polling-cadence-and-cost)):
 
@@ -16,7 +16,7 @@ The chat bridge's Discord side without a Gateway socket ([decision and cost tabl
    `Hello` with the relay token) pushes each event as the alarm queues it; `GET /relay/events` + `POST /relay` is the
    HTTP pull for hosts that cannot hold a socket. Events are acked after the server handled them and replayed otherwise.
 
-The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@maocode/chat-discord/relay`) feeds
+The events are the chat-bridge contracts' own shapes (`ChatInbound`, `ChatCommand`), so `RelayClient.run` (`@notrecode/chat-discord/relay`) feeds
 the same handlers the Gateway listener feeds.
 
 ## Layout
@@ -31,8 +31,8 @@ alchemy.run.ts       the deploy: Worker, Durable Object namespace, bindings (sec
 wrangler.jsonc       the local workerd config the system test runs (no secrets)
 ```
 
-The relay protocol (`@maocode/chat-discord/relay-wire`) and the server side that dials the object
-(`@maocode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
+The relay protocol (`@notrecode/chat-discord/relay-wire`) and the server side that dials the object
+(`@notrecode/chat-discord/relay`) live in chat-discord: the Worker already depends on it, and the server's listener is
 chat-discord's.
 
 ## Deploy (the owner)

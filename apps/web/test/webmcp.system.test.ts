@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageCallOp } from '@maocode/webmcp/contracts'
+import { pageCallOp } from '@notrecode/webmcp/contracts'
 import { pageCaller, pairedTools } from './paired-page.ts'
 import { Effect, Schema } from 'effect'
 import { click, openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'

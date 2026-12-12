@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelError, ModelId } from '@maocode/models/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelError, ModelId } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 
 /**

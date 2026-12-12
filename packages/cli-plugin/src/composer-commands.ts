@@ -1,5 +1,5 @@
-import { FieldPath, fieldOf } from '@maocode/runtime-contracts/status-items'
-import { kebab } from '@maocode/runtime-contracts/kebab'
+import { FieldPath, fieldOf } from '@notrecode/runtime-contracts/status-items'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Option, Result, Schema } from 'effect'
 
 const OperationRun = Schema.TaggedStruct('Operation', { operation: Schema.String, input: Schema.Record(Schema.String, Schema.Json) })

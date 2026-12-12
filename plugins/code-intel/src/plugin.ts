@@ -1,5 +1,5 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { claimApprovalIssuer, contribute, definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { claimApprovalIssuer, contribute, definePlugin } from '@notrecode/kernel'
 import { Digest } from 'effect/crypto'
 import { ChildProcessSpawner } from 'effect/process'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'

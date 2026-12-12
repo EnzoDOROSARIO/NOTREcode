@@ -1,4 +1,4 @@
-# @maocode/checkpoints
+# @notrecode/checkpoints
 
 Per-turn checkpoints and rewind of the **conversation and the files together** (plan 11 G4, plan 14 H6). A turn records
 where the thread stood — its newest message seq and the state of the directory it works in — so "undo the last two
@@ -6,10 +6,10 @@ turns" restores code and transcript as one reversible transition.
 
 ## What it provides
 
-| Entry                        | Exports                                                                                                              |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/checkpoints`       | `checkpointsPlugin(options?)`, `CheckpointsOptions`, and the operation contracts below                               |
-| `@maocode/checkpoints` (ops) | `checkpoints.create`, `checkpoints.list`, `checkpoints.diff`, `checkpoints.rewind` (contracts in `src/contracts.ts`) |
+| Entry                          | Exports                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/checkpoints`       | `checkpointsPlugin(options?)`, `CheckpointsOptions`, and the operation contracts below                               |
+| `@notrecode/checkpoints` (ops) | `checkpoints.create`, `checkpoints.list`, `checkpoints.diff`, `checkpoints.rewind` (contracts in `src/contracts.ts`) |
 
 The plugin defines its operations and needs these services in its setup (all from `NodeServices.layer` except SQLite):
 `SqlClient.SqlClient` (its own tables), `FileSystem.FileSystem`, `Path.Path`, `ChildProcessSpawner` (the `jj` adapter). It
@@ -17,10 +17,10 @@ builds its own SHA-256 digest service, so a content address is stable across pro
 
 Load it with:
 
-- `@maocode/runs` — the turn seam is an `around` contribution on `runs.start` matched on kind `agent.turn`;
-- `@maocode/threads` — messages, and `threads.fork` for the conversation half of a rewind;
-- `@maocode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
-- `@maocode/workspace-jj` (optional but recommended) — makes the file half cheap and exact.
+- `@notrecode/runs` — the turn seam is an `around` contribution on `runs.start` matched on kind `agent.turn`;
+- `@notrecode/threads` — messages, and `threads.fork` for the conversation half of a rewind;
+- `@notrecode/tools-core` — the fallback `workspace.root` when a thread has no JJ workspace;
+- `@notrecode/workspace-jj` (optional but recommended) — makes the file half cheap and exact.
 
 | Operation            | Kind     | Notes                                                                                                                                                                                                                         |
 | -------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -60,14 +60,14 @@ The CLI is generated from the contract: `notre checkpoints diff <thread> --since
 ## Use
 
 ```ts
-import { makeKernel } from '@maocode/kernel'
-import { runsPlugin } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { makeKernel } from '@notrecode/kernel'
+import { runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { checkpointsPlugin, checkpointsList, checkpointsRewind } from '@maocode/checkpoints'
+import { checkpointsPlugin, checkpointsList, checkpointsRewind } from '@notrecode/checkpoints'
 import { Effect, Layer } from 'effect'
 
 const kernel = Effect.gen(function* () {
@@ -91,7 +91,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
 ## How a checkpoint is taken
 
 1. **Seam.** An `around` contribution on `runs.start`, acting only when `kind === 'agent.turn'`, runs before the run body
-   starts: the same call @maocode/agent-loop's `follow` loop makes for every turn. A joined run (`agent.run` returning an
+   starts: the same call @notrecode/agent-loop's `follow` loop makes for every turn. A joined run (`agent.run` returning an
    already-active turn) starts nothing new and correctly records nothing.
 2. **Message seq and turn id.** The thread's newest message seq, read with `messages.list { order: 'desc', limit: 1 }`. A
    conversation rewind forks the thread at exactly that seq. When the caller named the run id (`runs.start { runId }`, as
@@ -140,7 +140,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
 2. **A fallback that refuses to be lossy.** Content-addressed blobs keep the plugin usable without JJ; the byte limits
    are explicit, a truncated capture is recorded as such, and a rewind of one is refused rather than deleting files it
    never saw.
-3. **Conversation rewind is a fork, never a delete.** Messages are append-only in `@maocode/threads`; a rewind creates
+3. **Conversation rewind is a fork, never a delete.** Messages are append-only in `@notrecode/threads`; a rewind creates
    the new thread the user continues on and leaves the abandoned branch intact.
 4. **Dedupe by (thread, seq).** The turn boundary and an explicit `checkpoints.create` share the same key, so a resume
    or a retried `runs.start` never doubles a row.
@@ -150,7 +150,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
    id per member and restores all of them in one `checkpoints.rewind`, the same way `workspaces.integrate` lands all of
    them in one call. A single JJ workspace keeps the original three-column, zero-row checkpoint.
 7. **Storage.** Own tables (`checkpoints`, `checkpoint_files`, `checkpoint_blobs`) through
-   `@maocode/storage-sqlite`'s `migrate`, so the plugin runs wherever the SQLite entry point does; the checkpoint insert,
+   `@notrecode/storage-sqlite`'s `migrate`, so the plugin runs wherever the SQLite entry point does; the checkpoint insert,
    its file list and its blobs land in one transaction.
 
 ## Tests
@@ -192,7 +192,7 @@ the thread's oldest checkpoints, their file lists and the blobs no other checkpo
    instead of restoring. Pinning checkpoints with a bookmark is possible but pollutes the repository, so it is not done.
 3. **Fallback fidelity.** The blob snapshot keeps file content only: executable bits, symlinks, empty directories and
    files over the limits are not restored. That is why JJ workspaces are the recommended setup.
-4. **No agent-loop end-to-end test here** because `@maocode/models` (the scripted provider) is not one of this package's
+4. **No agent-loop end-to-end test here** because `@notrecode/models` (the scripted provider) is not one of this package's
    dependencies. The seam under test is the exact `runs.start { kind: 'agent.turn' }` call the native loop makes.
 5. **No cleanup operation.** Checkpoints and blobs accumulate; there is no `checkpoints.remove`/retention policy yet
    (deleting blobs must respect sharing across checkpoints).

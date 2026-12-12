@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
@@ -83,11 +83,11 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
  * person that owns it (`leftovers.own`), and the `owned` kind lists those whose owner is gone. Removal of one of those
  * takes the proof the record carries: a command line that still matches, or a marker file inside the folder.
  *
- * This package depends on `@maocode/kernel`, `@maocode/host` and `effect` only: the exposure (`exposeTools`) lives in
- * the runtime built-in (`packages/runtime/src/leftovers-builtin.ts`), because `@maocode/mcp` reaches `@maocode/inbox` →
- * `@maocode/runs`, which depends on this package. Its Settings section needs no such indirection: the entry is plain
+ * This package depends on `@notrecode/kernel`, `@notrecode/host` and `effect` only: the exposure (`exposeTools`) lives in
+ * the runtime built-in (`packages/runtime/src/leftovers-builtin.ts`), because `@notrecode/mcp` reaches `@notrecode/inbox` →
+ * `@notrecode/runs`, which depends on this package. Its Settings section needs no such indirection: the entry is plain
  * data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the layout plugin
- * keeps the entry here instead of closing the cycle through `@maocode/docklayout`.
+ * keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
  */
 export const leftoversPlugin = (options: LeftoversOptions = {}) =>
   definePlugin({

@@ -8,13 +8,13 @@ import {
   type Participant,
   withInvocation,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { contributeUi, type UiContribution } from '@maocode/runtime-contracts/ui'
-import { modelsInvoke } from '@maocode/models/contracts'
-import { runsList } from '@maocode/runs/contracts'
-import { type Migration, migrate } from '@maocode/storage'
-import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { runsList } from '@notrecode/runs/contracts'
+import { type Migration, migrate } from '@notrecode/storage'
+import { type Message, messagesList, messagesSend, type Thread, threadsCreate, threadsGet, threadsLink } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { Brief } from './brief.ts'

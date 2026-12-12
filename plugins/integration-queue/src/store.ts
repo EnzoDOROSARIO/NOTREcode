@@ -1,5 +1,5 @@
-import type { Migration } from '@maocode/storage'
-import { ParticipantRef } from '@maocode/threads/contracts'
+import type { Migration } from '@notrecode/storage'
+import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { IntegrationEntry, IntegrationPhases, IntegrationStatus, IntegrationStorageFailure } from './contracts.ts'

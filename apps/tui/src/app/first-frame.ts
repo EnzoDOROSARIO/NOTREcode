@@ -1,5 +1,5 @@
-import { installationHomeOf } from '@maocode/runtime-contracts/cli-settings'
-import { Thread } from '@maocode/threads/contracts'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
+import { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import * as Terminal from 'effect/Terminal'

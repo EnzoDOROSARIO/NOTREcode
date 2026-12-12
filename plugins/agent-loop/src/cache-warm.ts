@@ -1,5 +1,5 @@
-import type { Invocation, Kernel } from '@maocode/kernel'
-import type { ModelRequest } from '@maocode/models/contracts'
+import type { Invocation, Kernel } from '@notrecode/kernel'
+import type { ModelRequest } from '@notrecode/models/contracts'
 import { Clock, Duration, Effect, FiberMap } from 'effect'
 import { callModel } from './engine.ts'
 

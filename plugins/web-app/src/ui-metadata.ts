@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * DSH's Copy URL for agents (owner round 10, the rail foot's link): this server's address onto the clipboard, read from
@@ -30,5 +30,5 @@ export const copyUrlLauncher = {
   title: 'Copy the NOTREcode URL',
   icon: 'link',
   rank: 540,
-  source: { _tag: 'Island', module: '@maocode/web-app/ui/copy-url' },
+  source: { _tag: 'Island', module: '@notrecode/web-app/ui/copy-url' },
 } satisfies UiContribution

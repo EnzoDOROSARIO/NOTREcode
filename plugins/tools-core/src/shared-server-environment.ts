@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation } from '@maocode/kernel'
-import type { SharedServerEnvironmentShape } from '@maocode/runtime-contracts/shared-server'
+import { contribute, CurrentInvocation } from '@notrecode/kernel'
+import type { SharedServerEnvironmentShape } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option, Schema } from 'effect'
 import { shellEnvironment } from './contracts.ts'
 

@@ -1,5 +1,5 @@
-import { whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { commentsAdd, commentsList, commentsResolve, commentsWatch } from './contracts.ts'
 
 const comments = {

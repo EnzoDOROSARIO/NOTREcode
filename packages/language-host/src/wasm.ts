@@ -52,7 +52,7 @@ export const startWasm = (options: WasmStart): Effect.Effect<{ readonly hello: H
     const extism = yield* Effect.tryPromise({
       try: () => import('@extism/extism'),
       catch: error =>
-        Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall notrecode: @extism/extism ships with @maocode/language-host.'),
+        Bind.fault(plugin, `the Extism runtime could not load: ${String(error)}`, 'Reinstall notrecode: @extism/extism ships with @notrecode/language-host.'),
     })
     let current: { readonly callbacks: Callbacks; readonly runtime: CallRuntime } | undefined
     /** A call outside a contribution call still answers, on a runtime that belongs to no call. */

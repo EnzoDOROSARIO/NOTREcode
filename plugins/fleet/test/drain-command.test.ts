@@ -11,8 +11,8 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
-} from '@maocode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@maocode/kernel'
+} from '@notrecode/cli-plugin'
+import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { fleetDrainCommand } from '../src/cli/drain.ts'
 import { fleetDrain, fleetWorkers } from '../src/contracts.ts'

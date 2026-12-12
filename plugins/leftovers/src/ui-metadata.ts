@@ -3,7 +3,7 @@
  * `SettingsSection` variants of `UiContribution`): the palette, the launcher and the TUI reach them without loading a
  * view.
  *
- * Local interfaces rather than values typed by `@maocode/docklayout/contracts`, because `plugins/leftovers` cannot
+ * Local interfaces rather than values typed by `@notrecode/docklayout/contracts`, because `plugins/leftovers` cannot
  * depend on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox →
  * observability → runs → leftovers → threads → docklayout. The kernel's `contributeEach` selects `ui.contributions` by id
  * in `plugin.ts` (the same seam `plugins/runs` uses), so a kernel without the layout plugin still loads this one.
@@ -53,7 +53,7 @@ export const leftoversPanel = {
   icon: 'trash',
   multiple: true,
   params: ['path'],
-  source: { _tag: 'Island', module: '@maocode/leftovers/ui/panel' },
+  source: { _tag: 'Island', module: '@notrecode/leftovers/ui/panel' },
 } satisfies LeftoversPanelEntry
 
 /**
@@ -70,5 +70,5 @@ export const leftoversSettingsSection = {
   keywords: 'cleanup worktrees processes grace period auto-scan',
   description: 'Grace period, the kinds to list, and auto-scan.',
   icon: 'trash',
-  source: { _tag: 'Island', module: '@maocode/leftovers/ui/settings' },
+  source: { _tag: 'Island', module: '@notrecode/leftovers/ui/settings' },
 } satisfies LeftoversSettingsEntry

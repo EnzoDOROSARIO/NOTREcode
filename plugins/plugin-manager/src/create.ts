@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type CreateInput, type CreateResult, PluginOperationFailed } from './contracts.ts'
@@ -37,7 +37,7 @@ const templateFiles = (options: { readonly id: string; readonly operation: strin
       2,
     )}\n`,
     'package.json': `${JSON.stringify({ name: `notrecode-plugin-${options.id}`, version: '0.1.0', private: true, type: 'module', description: options.description }, null, 2)}\n`,
-    'src/contract.ts': `import { defineOperation } from '@maocode/kernel'
+    'src/contract.ts': `import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 export const ${constant} = defineOperation({
@@ -54,7 +54,7 @@ import type { ${constant} } from './contract.ts'
 /** The behavior, kept apart from the wiring so it can change without touching the plugin. */
 export const ${name} = (input: typeof ${constant}.input.Type) => Effect.succeed({ greeting: \`Hello, \${input.name}!\` })
 `,
-    'src/plugin.ts': `import { contribute, definePlugin } from '@maocode/kernel'
+    'src/plugin.ts': `import { contribute, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { ${constant} } from './contract.ts'
 import { ${name} } from './impl.ts'
@@ -67,7 +67,7 @@ export default definePlugin({
 })
 `,
     [`test/${options.id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
-import { Kernel, layer } from '@maocode/kernel'
+import { Kernel, layer } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { ${constant} } from '../src/contract.ts'
 import plugin from '../src/plugin.ts'
@@ -95,11 +95,11 @@ Scaffolded by \`plugins.create\`. Operations: \`${options.operation}\` (\`src/co
 }
 
 /** Packages the scaffold imports, linked from the NOTREcode that created it so its test and plugin resolve them anywhere. */
-const linkedPackages = ['effect', '@maocode/kernel', 'vitest', '@effect/vitest']
+const linkedPackages = ['effect', '@notrecode/kernel', 'vitest', '@effect/vitest']
 
 /**
  * The provider scaffold also imports the runtime that drives its adapter and the contract suite it is checked against.
- * Neither is a dependency of this plugin, so they are looked for beside `@maocode/kernel` (the workspace layout holds
+ * Neither is a dependency of this plugin, so they are looked for beside `@notrecode/kernel` (the workspace layout holds
  * `packages/agent-runtime-contracts` and `plugins/agent-runtimes` there); when they cannot be found the scaffold is still
  * written, and its README names what to install.
  */
@@ -124,7 +124,7 @@ const packageDirectory = (name: string, anchors: ReadonlyArray<string> = []) =>
       }
       return Option.some(directory)
     }
-    // Not a dependency of this plugin: a sibling of one it does have, by the unscoped name (`@maocode/x` → `x`).
+    // Not a dependency of this plugin: a sibling of one it does have, by the unscoped name (`@notrecode/x` → `x`).
     for (const anchor of anchors) {
       const sibling = path.join(anchor, name.slice(name.indexOf('/') + 1))
       if (yield* exists(sibling)) return Option.some(sibling)
@@ -200,7 +200,7 @@ export const scaffold = Effect.fn('plugin scaffold')(function* (options: {
   }
   // The workspace layout (`packages/<name>`, `plugins/<name>`) beside the kernel this notrecode resolves: where the
   // provider template's two packages live when they are not dependencies of this plugin.
-  const kernel = yield* packageDirectory('@maocode/kernel')
+  const kernel = yield* packageDirectory('@notrecode/kernel')
   const anchors = Option.isNone(kernel) ? [] : [path.dirname(kernel.value), path.join(path.dirname(path.dirname(kernel.value)), 'plugins')]
   const packages = provider ? providerLinkedPackages : linkedPackages
   const resolved = yield* Effect.forEach(packages, name => Effect.map(packageDirectory(name, anchors), target => ({ name, target })))

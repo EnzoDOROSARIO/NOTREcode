@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { PluginOperationFailed } from './contracts.ts'
 import { Effect, Schema } from 'effect'
 

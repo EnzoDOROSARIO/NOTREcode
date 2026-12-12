@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { toasts } from '@maocode/web-plugin/toast'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect, Schema } from 'effect'
 import { type SavedPrompt } from '../src/contracts.ts'
 import { promptStashPlugin } from '../src/index.ts'
@@ -84,7 +84,7 @@ describe('Prompts panel', () => {
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
         // `multiple`: two Prompts panels are two independent views, which the last scene below proves.
-        [['prompts', 'Prompts', true, 'Island', '@maocode/prompt-stash/ui/prompts']],
+        [['prompts', 'Prompts', true, 'Island', '@notrecode/prompt-stash/ui/prompts']],
       )
     }).pipe(Effect.provide(database)),
   )
@@ -118,7 +118,7 @@ describe('Prompts panel', () => {
       assert.strictEqual(PromptsIsland.component, Prompts)
       assert.strictEqual(PromptsIsland.events, PromptsEvents)
       // The entry and the module name the same panel: a kind whose module the page cannot load draws nothing.
-      assert.deepStrictEqual(promptsPanel.source, { _tag: 'Island', module: '@maocode/prompt-stash/ui/prompts' })
+      assert.deepStrictEqual(promptsPanel.source, { _tag: 'Island', module: '@notrecode/prompt-stash/ui/prompts' })
     }),
   )
 

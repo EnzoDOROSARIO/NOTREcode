@@ -1,4 +1,4 @@
-import { BestOfOptions as BestOfConfig } from '@maocode/best-of/contracts'
+import { BestOfOptions as BestOfConfig } from '@notrecode/best-of/contracts'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -14,5 +14,5 @@ export const bestOfBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: BestOfConfig,
     manifest: { tags: ['agents', 'vcs'], area: 'models', requires: { plugins: ['threads', 'runs', 'workspace'] }, capabilities: { operations: ['bestof.*'] } },
-    load: async config => [(await loadPlugin('@maocode/best-of')).bestOfPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/best-of')).bestOfPlugin(config)],
   })

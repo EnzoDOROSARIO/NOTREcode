@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@maocode/kernel'
-import { IslandParams } from '@maocode/web-plugin'
-import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
+import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { IslandParams } from '@notrecode/web-plugin'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import { contributeUi, settingControls, uiContributions, UiContribution, type UiSource } from '@maocode/runtime-contracts/ui'
+import { contributeUi, settingControls, uiContributions, UiContribution, type UiSource } from '@notrecode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { layoutPlugin } from '../src/plugin.ts'
 import type { Invoke } from '../src/store.ts'
@@ -226,7 +226,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
     })
     const entries = [
       panel('cameras.panel', { _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js', style: 'ui/panel.css' }),
-      panel('cameras.bundled', { _tag: 'Island', module: '@maocode/cameras/ui/panel' }),
+      panel('cameras.bundled', { _tag: 'Island', module: '@notrecode/cameras/ui/panel' }),
     ]
     const sync = (version: string) =>
       PluginUi.syncContributions({ registry, versions: [{ id: 'cameras', version }], entries, builtins: {}, invoke: () => Effect.die('unused') })
@@ -324,13 +324,13 @@ describe('plugin UI sources on the Effect UI registry', () => {
       registry,
       entries: [
         { _tag: 'PanelKind', plugin: 'graph', id: 'graph.builtin', title: 'Builtin', source: { _tag: 'Builtin', id: 'missing' } },
-        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@maocode/graph/ui/view' } },
+        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } },
       ],
       builtins: {},
       invoke: () => Effect.die('unused'),
     })
     await expect(registry.load('graph.builtin')).rejects.toThrow('the page has no built-in view missing; update the web app')
-    await expect(registry.load('graph.island')).rejects.toThrow('this page cannot host island @maocode/graph/ui/view; update the web app')
+    await expect(registry.load('graph.island')).rejects.toThrow('this page cannot host island @notrecode/graph/ui/view; update the web app')
   })
 
   it.effect("registers ui.contributions entries with their plugin, icon and order, and draws a plugin's modules", () =>
@@ -371,7 +371,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
                 source: { _tag: 'Builtin', id: 'notes' },
               },
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js' } },
-              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@maocode/graph/ui/view' } },
+              { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } },
             ],
           }),
         ]),
@@ -405,7 +405,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
       expect(yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'graph.status' })))).toBe(notes)
       const islandLoaded = yield* Effect.promise(() => registry.load('graph.island'))
       expect(islandLoaded?.component).toBe(island.component)
-      expect(islandsAsked).toEqual([{ id: 'graph.island', module: '@maocode/graph/ui/view', panel: true }])
+      expect(islandsAsked).toEqual([{ id: 'graph.island', module: '@notrecode/graph/ui/view', panel: true }])
 
       const layout = openEach([{ kind: 'graph.clicks' }, { kind: 'graph.loader' }])
       const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
@@ -484,12 +484,12 @@ describe('plugin UI sources on the Effect UI registry', () => {
           return () => Effect.succeed(Message.Read({ text: `${params['tab'] ?? ''}/${params['topic'] ?? ''}` }))
         }),
       )
-      const { PluginUrl } = yield* Effect.promise(() => import('@maocode/web-plugin/url'))
+      const { PluginUrl } = yield* Effect.promise(() => import('@notrecode/web-plugin/url'))
       const urlParams = Schema.Struct({ tab: Schema.String, topic: Schema.String })
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({
         registry,
-        entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@maocode/graph/ui/view' } }],
+        entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } }],
         builtins: {},
         invoke: () => Effect.die('unused'),
         island: () => Promise.resolve({ component: Reader.pipe(ui.Component.provide([layer])), events: Events, urlParams }),

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/assist",
+  "name": "@notrecode/assist",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,21 +11,21 @@
     "./cli/get-help": "./src/cli/get-help.ts"
   },
   "dependencies": {
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/pairing": "workspace:*",
-    "@maocode/relay": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/pairing": "workspace:*",
+    "@notrecode/relay": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*"
   },
   "notrecode": {
     "id": "assist",

@@ -1,5 +1,5 @@
-import { artifactsOpen } from '@maocode/artifacts/contracts'
-import { CurrentInvocation, type KernelShape } from '@maocode/kernel'
+import { artifactsOpen } from '@notrecode/artifacts/contracts'
+import { CurrentInvocation, type KernelShape } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'

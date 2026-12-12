@@ -1,7 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { BestOfBatch, BestOfComparison, BestOfDiscard, bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofList } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Best of screen: one task fanned out to N attempts, each in its own thread, so a person can read the evidence side

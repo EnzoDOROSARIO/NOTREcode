@@ -2,8 +2,8 @@
 // `serve-manifest-reload.system.test.ts` needs: one exposed query, so `notre greet say` is a generated command. The test
 // copies this file into the watched directory as `greet.plugin.ts`; `.txt` because a `.ts` here would be a module of the
 // `apps/cli` workspace that no import reaches (knip's unused-file finding), while what the plugin host reads is text.
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const say = defineOperation({

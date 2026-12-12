@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Option, Queue, Ref, Scope, Semaphore, Schema, Stream } from 'effect'
-import { OperationFailed, StreamStopped, type WireError } from '@maocode/kernel'
+import { OperationFailed, StreamStopped, type WireError } from '@notrecode/kernel'
 import { defectCorrelationId } from './protocol.ts'
 
 /**

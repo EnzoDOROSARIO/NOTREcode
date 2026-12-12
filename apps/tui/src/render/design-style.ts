@@ -6,7 +6,7 @@
  * Unlike `yumcss/opentui`, which throws on a property it cannot represent, the vocabulary here simply has no
  * `borderRadius`, `fontSize` or grid property: passing one is a type error before any code runs.
  */
-import { semanticColors, spacingTokens, type OpaqueSemanticColor, type SpacingStep, type ThemeName } from '@maocode/design/tokens'
+import { semanticColors, spacingTokens, type OpaqueSemanticColor, type SpacingStep, type ThemeName } from '@notrecode/design/tokens'
 import { type ColorDepth, Colors, type Rgb, type Style } from './style.ts'
 
 /** One cell on the 4 px grid `yumcss/opentui` uses: 4 px of the spacing scale is one terminal column. */

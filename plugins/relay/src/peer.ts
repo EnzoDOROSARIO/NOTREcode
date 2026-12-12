@@ -1,4 +1,4 @@
-import type { KeyIdentity } from '@maocode/federation/identity'
+import type { KeyIdentity } from '@notrecode/federation/identity'
 import { Clock, Duration, Effect, Exit, Layer, Schedule, Schema, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest, HttpServerResponse } from 'effect/http'

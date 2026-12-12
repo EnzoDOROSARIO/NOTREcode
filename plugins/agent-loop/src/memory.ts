@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { memoryDigest } from '@maocode/memory/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { memoryDigest } from '@notrecode/memory/contracts'
 import { Effect } from 'effect'
 import { registered } from './registry.ts'
 

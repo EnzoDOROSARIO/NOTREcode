@@ -1,9 +1,9 @@
-import type { RunSummary } from '@maocode/runs/contracts'
-import type { Message, Thread } from '@maocode/threads/contracts'
-import { isoTime } from '@maocode/cli-plugin'
-import { type AuthorNames, messageText } from '@maocode/threads/cli/message-text'
+import type { RunSummary } from '@notrecode/runs/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
+import { isoTime } from '@notrecode/cli-plugin'
+import { type AuthorNames, messageText } from '@notrecode/threads/cli/message-text'
 import { Option, Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * A thread digest: who took part, one line per turn, tool and file counts, the final state and what needs attention.

@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Duration, Effect, Option, Queue, Ref } from 'effect'
 import { TestClock } from 'effect/testing'
 import { threadsArchive, threadsArchiveHolds, threadsHousekeeping } from '../src/contracts.ts'

@@ -3,12 +3,12 @@ import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { InstructionDocument, InstructionEntry, instructionsList, instructionsResolve } from '../contracts.ts'
 import { Effect, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * The Instructions section (`plans/work/ui-parity.md` §4.11): the AGENTS.md, CLAUDE.md and rule files that apply to this

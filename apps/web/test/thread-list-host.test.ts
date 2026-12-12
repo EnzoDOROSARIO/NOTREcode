@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { IslandEvents } from '@maocode/web-plugin'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Schema } from 'effect'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { bootModel, commandMessages, shellUpdate } from './fixtures/shell-root.ts'

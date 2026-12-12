@@ -1,6 +1,6 @@
-import { definePlugin, Kernel, KernelHandle, withInvocation } from '@maocode/kernel'
-import { activity, runKind } from '@maocode/runs/authoring'
-import { migrate } from '@maocode/storage'
+import { definePlugin, Kernel, KernelHandle, withInvocation } from '@notrecode/kernel'
+import { activity, runKind } from '@notrecode/runs/authoring'
+import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Effect, Exit, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { watchtowerReport, watchtowerScan, watchtowerSources, WatchtowerStorageFailure } from './contracts.ts'
@@ -107,7 +107,7 @@ const registerSchedule = (input: { readonly enabled: boolean; readonly cadence: 
 /**
  * Run kind `watchtower.weekly`: scan, then render (and optionally write) the report, each a journaled activity, so a
  * crash between them resumes at the report instead of scanning twice. It only calls watchtower operations, so it needs
- * `@maocode/runs` and `watchtowerPlugin` loaded beside it. With `schedule.enabled` the plugin registers its own `timer`
+ * `@notrecode/runs` and `watchtowerPlugin` loaded beside it. With `schedule.enabled` the plugin registers its own `timer`
  * trigger (`watchtowerScheduleId`) that starts it; without it, cron or launchd can (`notre op run runs.start
  * '{"kind":"watchtower.weekly","input":{}}'`), and the interval check makes a daily trigger cheap. Every run records a
  * receipt (`watchtower.runs`): started and finished, how many sources it scanned, what they added, the report path and why

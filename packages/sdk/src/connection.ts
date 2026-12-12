@@ -1,5 +1,5 @@
-import { InvalidInput, type GenerationInfo, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@maocode/kernel'
-import { connect as connectTransport, type ConnectOptions, encodedOperation } from '@maocode/transport/client'
+import { InvalidInput, type GenerationInfo, type OperationDef, type Participant, type StreamKind, type UnaryKind } from '@notrecode/kernel'
+import { connect as connectTransport, type ConnectOptions, encodedOperation } from '@notrecode/transport/client'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 import type { Socket } from 'effect/socket'
 import { asEncodedCallError, type Disconnected, type EncodedCallError, type ProtocolError, type SdkError, type Unauthenticated } from './errors.ts'
@@ -38,7 +38,7 @@ export const decodeJsonInput = (operationId: string, input: unknown) =>
     ),
   )
 
-/** The remote channel: one authenticated, auto-reconnecting `@maocode/transport` connection. Closing the scope disconnects. */
+/** The remote channel: one authenticated, auto-reconnecting `@notrecode/transport` connection. Closing the scope disconnects. */
 export const remoteConnection = (
   url: string,
   options: ConnectOptions,

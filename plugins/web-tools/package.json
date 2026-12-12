@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/web-tools",
+  "name": "@notrecode/web-tools",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,9 +13,9 @@
     "./pinned-lookup": "./src/pinned-lookup.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:",
     "parse5": "8.1.1"
   },

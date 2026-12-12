@@ -1,7 +1,7 @@
-import { contribute, defineOperation, definePlugin, invoke, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, invoke, withInvocation } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { type FinishedSpan, exportingTracer, usageRecord } from '../src/index.ts'
-import { agent } from '@maocode/kernel-test/invocation'
+import { agent } from '@notrecode/kernel-test/invocation'
 
 class ChatFailed extends Schema.TaggedError<ChatFailed>()('ChatFailed', { reason: Schema.String }) {}
 

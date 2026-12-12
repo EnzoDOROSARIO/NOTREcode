@@ -1,7 +1,7 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
- * The page's glyphs, shared with plugin islands (`@maocode/web-plugin/icons`, DESIGN.md "Icons"): 24-unit stroked outlines as CSS masks filled by `currentColor`, because `@effect/ui/html` has no SVG
+ * The page's glyphs, shared with plugin islands (`@notrecode/web-plugin/icons`, DESIGN.md "Icons"): 24-unit stroked outlines as CSS masks filled by `currentColor`, because `@effect/ui/html` has no SVG
  * tags. Each is decoration, so the control around it carries the name. The data URIs are written out because YumCSS
  * folds each `css.class` call at build time.
  */

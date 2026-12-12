@@ -1,4 +1,4 @@
-import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, type EachContribution, type KernelShape, whenLoaded } from '@notrecode/kernel'
 import { Effect, Option, type Redacted, Schema } from 'effect'
 import { type LocatedSecret, SecretNotFound, secretVariable } from './secrets.ts'
 import { RedactedString } from './redacted-string.ts'

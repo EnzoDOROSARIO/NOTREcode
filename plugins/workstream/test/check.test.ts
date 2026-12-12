@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WorkstreamCheck, WorkstreamMarkdown } from '@maocode/workstream'
+import { WorkstreamCheck, WorkstreamMarkdown } from '@notrecode/workstream'
 
 /**
  * The markdown is typed and checked (owner follow-up 2026-12-07): front matter and checklist lines decode through Effect

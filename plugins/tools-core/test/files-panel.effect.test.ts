@@ -1,4 +1,4 @@
-import { RevealActiveListRow } from '@maocode/web-plugin/keyboard-list'
+import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
 import { Subscription } from '@effect/ui'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
@@ -24,15 +24,15 @@ import FilesIsland, {
   StartFiles,
   WriteComments,
 } from '../src/ui/files.ts'
-import { CodeHighlight } from '@maocode/web-plugin/markdown'
+import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import { FileIcons } from '../src/ui/file-icons.ts'
 import { FilesPackage } from '../src/ui/files-package.ts'
 import { FilesText } from '../src/ui/files-text.ts'
 import { filesGoToFileCommand, filesMentionSource, filesOpenCommand, filesPanel, filesPathOpener } from '../src/ui-metadata.ts'
-import { IslandEvents } from '@maocode/web-plugin'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
-import { pathOpening } from '@maocode/web-plugin/path-openers'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { pathOpening } from '@notrecode/web-plugin/path-openers'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 
 /**
  * The Files panel (dshfiles' editor, `plans/work/dsh-gap-2026-12-04.md` row 4): the scenes drive the component one press
@@ -72,7 +72,7 @@ describe('the Files panel', () => {
   it('is a per-thread panel kind drawn by the tools-core island', () => {
     assert.deepInclude(filesPanel, { plugin: 'tools-core', id: 'files', multiple: true })
     assert.deepStrictEqual(filesPanel.params, ['threadId', 'path', 'line', 'goto'])
-    assert.deepStrictEqual(filesPanel.source, { _tag: 'Island', module: '@maocode/tools-core/ui/files' })
+    assert.deepStrictEqual(filesPanel.source, { _tag: 'Island', module: '@notrecode/tools-core/ui/files' })
     assert.strictEqual(FilesIsland.component, Files)
   })
 
@@ -120,7 +120,7 @@ describe('the Files panel', () => {
         .resolve(OpenFile, FilesMessage.Opened({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n', bytes: 24 }))
         .expect(Locator.attr('data-files-line'))
         .toHaveCount(2)
-        // The one highlighter the timeline's code blocks use (`@maocode/web-plugin/highlight`) colours the file in place.
+        // The one highlighter the timeline's code blocks use (`@notrecode/web-plugin/highlight`) colours the file in place.
         .expectExact(HighlightFile.make({ path: 'src/index.ts', text: 'const a = 1\nconst b = 2\n' }))
         .resolve(
           HighlightFile,

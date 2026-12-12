@@ -1,5 +1,5 @@
-import type { AnyOperation, Participant } from '@maocode/kernel'
-import { Archive, Codec, type ReplayMalformed, type ReplayManifest, type ReplayRecord, type ReplayUnsupported, VirtualTime } from '@maocode/replay'
+import type { AnyOperation, Participant } from '@notrecode/kernel'
+import { Archive, Codec, type ReplayMalformed, type ReplayManifest, type ReplayRecord, type ReplayUnsupported, VirtualTime } from '@notrecode/replay'
 import { Cause, Effect, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { runCommand, subscriptionStream } from '../app/commands.ts'
 import { step } from '../app/loop.ts'

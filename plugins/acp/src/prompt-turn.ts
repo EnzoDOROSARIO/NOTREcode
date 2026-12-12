@@ -1,14 +1,14 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
-import { type KernelShape } from '@maocode/kernel'
-import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@maocode/runs/contracts'
-import { type MessagePart, messagesSend } from '@maocode/threads/contracts'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
+import { type KernelShape } from '@notrecode/kernel'
+import { type PendingApproval, type RunSummary, runsApprove, runsGet, runsReject, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema, Semaphore, Stream } from 'effect'
 import { AcpRpcError, rpcErrorOf, type AcpPeer } from './json-rpc.ts'
 import { acpMethods, RequestPermissionResponse, type SessionUpdate, type StopReason, type ToolKind } from './schema.ts'
 
 /**
  * Adapted from `apps/cli/src/turn.ts` (`settle`, `runTurn`), retargeted to ACP `session/update`
- * notifications and `session/request_permission`. Extracting one shared turn driver into `@maocode/agent-loop` is
+ * notifications and `session/request_permission`. Extracting one shared turn driver into `@notrecode/agent-loop` is
  * tracked in plans/14 I10; until then the two copies move together.
  */
 

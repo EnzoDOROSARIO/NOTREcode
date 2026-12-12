@@ -1,4 +1,4 @@
-import { DiscordMessagePayload, isHumanMessage } from '@maocode/chat-discord/message'
+import { DiscordMessagePayload, isHumanMessage } from '@notrecode/chat-discord/message'
 import { Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import type { BucketState, PolledMessage } from './schedule.ts'

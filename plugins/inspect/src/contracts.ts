@@ -1,6 +1,6 @@
-import { defineOperation } from '@maocode/kernel'
-import { ResolvedSource } from '@maocode/runtime-contracts/config-resolve'
-import { SlotName } from '@maocode/runtime-contracts/ui'
+import { defineOperation } from '@notrecode/kernel'
+import { ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
+import { SlotName } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -39,7 +39,7 @@ const LayoutProvenance = Schema.Struct({
 export const ItemProvenance = Schema.Struct({
   itemId: Schema.String,
   title: Schema.NullOr(Schema.String),
-  /** Where its code comes from: `island @maocode/goals/ui/goal-row`, `command page.panel.open`. */
+  /** Where its code comes from: `island @notrecode/goals/ui/goal-row`, `command page.panel.open`. */
   loads: Schema.String,
   rank: Schema.NullOr(Schema.Number),
   plugin: PluginProvenance,

@@ -1,4 +1,4 @@
-import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, CallerSession, CurrentInvocation } from '@notrecode/kernel'
 import { Clock, Context, Effect, Option, Schema } from 'effect'
 import { fnv1a } from './fingerprint.ts'
 import { HarnessUpdateOutcome, HarnessUpdateTarget } from './harness-update-schema.ts'
@@ -19,7 +19,7 @@ import {
 } from './maintenance-contract.ts'
 import { GrantPolicy, type MaintenanceStore } from './maintenance-store.ts'
 import type { Provider } from './version-inventory.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The operations a fleet plan calls on another machine. Each one runs there, under that machine's own grant check. */
 export type MaintenancePeerOperation = 'harness.grants' | 'harness.updatePlan' | 'harness.update'

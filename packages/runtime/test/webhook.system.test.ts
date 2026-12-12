@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { hmacHex, macLayer, triggersCreate, triggersHistory } from '@maocode/triggers'
+import { Kernel } from '@notrecode/kernel'
+import { hmacHex, macLayer, triggersCreate, triggersHistory } from '@notrecode/triggers'
 import { Clock, Effect, Layer, Option } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { Runtime, server } from '../src/index.ts'

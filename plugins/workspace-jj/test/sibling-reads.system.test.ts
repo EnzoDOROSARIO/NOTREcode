@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { fsRead, fsWrite, workspaceReadRoots } from '@maocode/tools-core/contracts'
+import { withInvocation } from '@notrecode/kernel'
+import { fsRead, fsWrite, workspaceReadRoots } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { asThread, initRepo, services, workspaceKernel } from './harness.ts'

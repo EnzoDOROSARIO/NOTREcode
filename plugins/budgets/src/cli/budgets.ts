@@ -17,11 +17,11 @@ import {
   budgetsSet,
   budgetsStatus,
 } from '../contracts.ts'
-import { runsGet } from '@maocode/runs/contracts'
+import { runsGet } from '@notrecode/runs/contracts'
 import { Clock, Effect, Option, Schema, Terminal } from 'effect'
-import { Caller, type CallerShape, Output, defineCliCommand, failure, padToWidth, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { Caller, type CallerShape, Output, defineCliCommand, failure, padToWidth, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const amounts = {
   costMicros: value => `$${(value / 1_000_000).toFixed(value < 10_000_000 ? 4 : 2)}`,

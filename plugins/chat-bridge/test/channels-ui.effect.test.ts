@@ -2,7 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Combobox, ComboboxEvents } from '@effect/ui-kit'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { ChatChannel } from '../src/contracts.ts'
 import { AddChannels, ChannelsMessage, ChannelsNoDeps, LoadAvailable, LoadChannels, RemoveChannel, SetChannel } from '../src/ui/channels.ts'
@@ -34,7 +34,7 @@ const links = channel({ channel: 'c-2', name: 'links' })
 describe('Settings › Chat bridge', () => {
   it('contributes its section as an island from the plugin’s own module', () => {
     assert.strictEqual(chatBridgeSettingsSection._tag, 'SettingsSection')
-    assert.deepStrictEqual(chatBridgeSettingsSection.source, { _tag: 'Island', module: '@maocode/chat-bridge/ui/channels' })
+    assert.deepStrictEqual(chatBridgeSettingsSection.source, { _tag: 'Island', module: '@notrecode/chat-bridge/ui/channels' })
   })
 
   it.effect('lists the channels with their profile and mode; the configured one cannot be removed here', () =>

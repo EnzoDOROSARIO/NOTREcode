@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * The button as YumCSS classes (DESIGN.md, "Components"): one plain class string per variant and size, which an Effect UI

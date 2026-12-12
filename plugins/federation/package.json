@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/federation",
+  "name": "@notrecode/federation",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -17,16 +17,16 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

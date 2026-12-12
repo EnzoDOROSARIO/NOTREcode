@@ -3,7 +3,7 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { Load, Message, ProjectScriptsMenuNoDeps, Run, Stop } from '../src/ui/scripts-menu.ts'
 

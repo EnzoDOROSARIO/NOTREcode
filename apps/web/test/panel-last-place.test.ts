@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Schema } from 'effect'
 import { pageActions, panelOpenAction } from '../src/web/shell-actions.ts'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'

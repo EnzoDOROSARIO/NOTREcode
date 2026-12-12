@@ -1,5 +1,5 @@
-import { DecisionLog } from '@maocode/kernel'
-import { type Migration, migrate } from '@maocode/storage'
+import { DecisionLog } from '@notrecode/kernel'
+import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Layer, Queue, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { DecisionEntry } from './contracts.ts'

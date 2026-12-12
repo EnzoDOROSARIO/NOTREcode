@@ -1,5 +1,5 @@
-import { type AnyOperation, Codecs, InvalidInput, OperationFailed, type OperationDef, type Participant } from '@maocode/kernel'
-import type { EncodedCallError } from '@maocode/sdk/client'
+import { type AnyOperation, Codecs, InvalidInput, OperationFailed, type OperationDef, type Participant } from '@notrecode/kernel'
+import type { EncodedCallError } from '@notrecode/sdk/client'
 import { Effect, Ref, Schema, Stream } from 'effect'
 import type { ReplayRecord } from './records.ts'
 

@@ -8,7 +8,7 @@ import { Effect, Exit, Layer, Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { ActivityMessage, ActivityNoDeps, activityUrl, LoadActivity } from '../src/ui/activity.ts'
 
 /**
@@ -92,7 +92,7 @@ describe('the Activity panel from its scenes', () => {
         'decision:dec_5c1d notre traces list',
         'health:usage.record|the usage write failed health.list',
         'trigger:trg_nightly notre triggers history trg_nightly',
-        'plugin:@maocode/skills@3 notre plugins history',
+        'plugin:@notrecode/skills@3 notre plugins history',
         'session:srv_42 notre server history',
       ],
     )

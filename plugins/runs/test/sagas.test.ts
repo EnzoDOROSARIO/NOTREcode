@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, invoke, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, invoke, Kernel } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

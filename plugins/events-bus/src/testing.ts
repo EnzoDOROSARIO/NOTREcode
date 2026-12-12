@@ -1,4 +1,4 @@
-import { type KernelOptions, makeKernel, type Plugin } from '@maocode/kernel'
+import { type KernelOptions, makeKernel, type Plugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { EventBus, EventBuses } from './bus.ts'
 

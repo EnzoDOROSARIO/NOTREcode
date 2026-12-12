@@ -1,4 +1,4 @@
-# @maocode/memory
+# @notrecode/memory
 
 Durable notes, ranked search and prompt-ready digests over SQLite, behind operations in the kernel. It is the
 storage-and-retrieval half of the `@dshfiles/memory` prototype: the agent loop saves what a future thread could not
@@ -117,10 +117,10 @@ notre memory note "Deploys go through the VPS now, not Fly." --replaces 6f1c2a44
 screen shows `superseded by n:<id8>` on a note whose place in the digest was taken.
 
 ```ts
-import { type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { memoryDigest, memoryNote, memorySearch } from '@maocode/memory/contracts'
-import { memoryPlugin } from '@maocode/memory'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { memoryDigest, memoryNote, memorySearch } from '@notrecode/memory/contracts'
+import { memoryPlugin } from '@notrecode/memory'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect } from 'effect'
 
 const alice: Invocation = {
@@ -156,7 +156,7 @@ without `confirm: true` fails with `MemoryConfirmRequired` and changes nothing; 
 
 ## With the agent loop
 
-The loop is a consumer, not a dependency: `@maocode/agent-loop` checks `kernel.operation('memory.digest')`, so loading
+The loop is a consumer, not a dependency: `@notrecode/agent-loop` checks `kernel.operation('memory.digest')`, so loading
 this plugin is what appends the bounded digest after the system prompt and instructions, and what adds `memory.note` /
 `memory.search` to the default agent's allowlist. Without this plugin both stay off. The loop passes the thread and the
 thread's project explicitly and caps the block with its own `memory.maxBytes` setting (default 1200); a digest failure is

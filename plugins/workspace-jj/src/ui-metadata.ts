@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -25,7 +25,7 @@ export const pullRequestPanel = {
   multiple: true,
   // One thread workspace's pull request: the palette opens it on the focused thread, the launcher leaves it to threads.
   params: ['threadId'],
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/pull-request' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/pull-request' },
 } satisfies UiContribution
 
 /**
@@ -45,7 +45,7 @@ export const threadPrChip = {
   rank: 64,
   title: 'Pull request',
   requires: ['thread.pullRequest.list', 'workspaces.changes'],
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/thread-pr-chip' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/thread-pr-chip' },
 } satisfies UiContribution
 
 export const workspaceChip = {
@@ -57,7 +57,7 @@ export const workspaceChip = {
   placement: 'bar',
   before: ['invites.share'],
   when: [{ param: 'context', not: 'column' }],
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspace-chip' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/workspace-chip' },
 } satisfies UiContribution
 
 /**
@@ -73,7 +73,7 @@ export const turnLand = {
   when: [{ param: 'latest', equals: 'true' }],
   // What the turn did reads first, then what it left to land.
   after: ['turn-summary.footer'],
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/turn-land' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/turn-land' },
 } satisfies UiContribution
 
 /**
@@ -106,7 +106,7 @@ export const revisionChip = {
   slot: 'markdown.inline:jj',
   id: 'workspace-jj.revision',
   title: 'Revision',
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/revision-chip' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/revision-chip' },
 } satisfies UiContribution
 
 /**
@@ -122,7 +122,7 @@ export const workspacesPanel = {
   keywords: 'land landing merge ready stale blocked needs you projects jj',
   icon: 'folder',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/workspaces' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/workspaces' },
 } satisfies UiContribution
 
 /**
@@ -143,7 +143,7 @@ export const vcsHistoryPanel = {
   multiple: true,
   rail: true,
   threadLauncher: true,
-  source: { _tag: 'Island', module: '@maocode/workspace-jj/ui/vcs-history' },
+  source: { _tag: 'Island', module: '@notrecode/workspace-jj/ui/vcs-history' },
 } satisfies UiContribution
 
 /**

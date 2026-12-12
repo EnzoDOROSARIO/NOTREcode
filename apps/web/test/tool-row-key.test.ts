@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagePart } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage, MessagePart } from '@notrecode/threads/contracts'
 import { type Item, timelineItems, type TimelineInput } from '../src/web/timeline.ts'
 
 /**

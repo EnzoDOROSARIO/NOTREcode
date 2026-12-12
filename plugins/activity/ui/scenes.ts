@@ -79,7 +79,7 @@ const entries: ReadonlyArray<ActivityEntry> = [
     inspect: 'notre triggers history trg_nightly',
   }),
   entry({
-    id: 'plugin:@maocode/skills@3',
+    id: 'plugin:@notrecode/skills@3',
     kind: 'plugin',
     at: now - 500_000,
     level: 'info',

@@ -1,13 +1,13 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { classes } from '@maocode/web-plugin/design'
-import { describeError } from '@maocode/web-plugin/errors'
-import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes } from '@notrecode/web-plugin/design'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { Clock, Effect, Schema } from 'effect'
 import {
   type FeatureMap,
@@ -21,7 +21,7 @@ import {
   watchtowerSources,
 } from '../contracts.ts'
 import { Comparison } from '../render.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Watchtower panel, rebuilt after Feedly / Readwise Reader, GitHub's releases feed and Renovate's dependency dashboard

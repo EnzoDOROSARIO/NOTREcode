@@ -1,13 +1,13 @@
-import { agentChildren, agentDelegate, type ChildStatus, type DelegateTask } from '@maocode/delegation/contracts'
-import { CurrentInvocation, contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { runsWatch } from '@maocode/runs'
-import { threadsCreate, threadsGet } from '@maocode/threads/contracts'
-import { triggersDisable } from '@maocode/triggers'
+import { agentChildren, agentDelegate, type ChildStatus, type DelegateTask } from '@notrecode/delegation/contracts'
+import { CurrentInvocation, contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { runsWatch } from '@notrecode/runs'
+import { threadsCreate, threadsGet } from '@notrecode/threads/contracts'
+import { triggersDisable } from '@notrecode/triggers'
 import { Duration, Effect, Option, Schema, Stream } from 'effect'
 import { operations, WorkflowInvalid, type WorkflowStep, type WorkflowStepResult, workflowsRun } from './contracts.ts'
 import { exposures } from './exposures.ts'
 import { plan, renderPrompt } from './plan.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 export interface WorkflowsOptions {
   /**

@@ -1,9 +1,9 @@
-# @maocode/themes
+# @notrecode/themes
 
 Every theme of the owner's DSH plugins (dshfiles `@dshfiles/ui-styles`), as `Theme` UI contributions the web UI offers
 in Settings › Appearance next to its built-in ones (graphite, warm, high contrast). A theme is data: dshfiles' seventeen
 colour roles per scheme, where it comes from and under which licence, and an optional decoration drawn behind the
-conversation. `@maocode/design/theme` places the roles on NOTREcode's semantic colors and fits every text role to WCAG
+conversation. `@notrecode/design/theme` places the roles on NOTREcode's semantic colors and fits every text role to WCAG
 AA; turning the plugin off leaves the built-in themes.
 
 | Theme                                                                                                                    | Schemes     | Decoration                                |
@@ -18,7 +18,7 @@ AA; turning the plugin off leaves the built-in themes.
 
 ## Decorations
 
-A decoration is a `./theme/*` export whose default is `defineThemeDecoration` (`@maocode/web-plugin/theme-decoration`): the
+A decoration is a `./theme/*` export whose default is `defineThemeDecoration` (`@notrecode/web-plugin/theme-decoration`): the
 page hands it an element behind the conversation and loads the chunk only while its theme shows. It moves, as DSH's
 backdrops do, unless the person turns motion off (`web.theme.motion: false`) or the system asks for reduced motion: a
 scene then shows its resting picture (its own reduced-motion rules applied always), the night sky its stars at full
@@ -28,7 +28,7 @@ Moving, the resting picture shows first and a lazy chunk takes over, as dshfiles
 
 1. A scene (`theme/scene-motion.ts`) is compiled once from its SVG (each moving part a picture, each CSS animation a
    track) and a worker draws it on an `OffscreenCanvas` (`vendor/dshfiles-stage/worker.ts`, 3.8 kB gz).
-2. Koi Pond is an animated theme on NOTREcode's contract (`defineAnimatedTheme`, `@maocode/web-plugin/theme-scene`,
+2. Koi Pond is an animated theme on NOTREcode's contract (`defineAnimatedTheme`, `@notrecode/web-plugin/theme-scene`,
    [docs/guide/animated-themes.md](../../docs/guide/animated-themes.md)): koipond's WebGL2 water, fish, pads and petals
    drawn with three.js by a worker (`vendor/dshfiles-stage/pond-worker.ts`, 151 kB gz) on a canvas bounded to ~0.9
    megapixels. Without hardware WebGL2 the still picture stays.

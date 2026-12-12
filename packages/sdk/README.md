@@ -1,9 +1,9 @@
-# @maocode/sdk
+# @notrecode/sdk
 
 Drive notrecode from code. The SDK is one more channel beside the `notre` CLI, the MCP server, the web UI and agent tools: it calls the same kernel operations, under the same participants, guards, approvals and exposure rules, with one typed client over two connections.
 
 1. `connectLocal(options?)` boots the runtime in this process, lazily (on the first call), with the runtime's built-ins plus models, the agent loop, instructions and memory.
-2. `connect(url, { token })` dials a server (`notre serve`) over [`@maocode/transport`](../transport/README.md). Browser-safe from `@maocode/sdk/client`.
+2. `connect(url, { token })` dials a server (`notre serve`) over [`@notrecode/transport`](../transport/README.md). Browser-safe from `@notrecode/sdk/client`.
 
 Both return the same `NotrecodeClient`.
 
@@ -12,7 +12,7 @@ Both return the same `NotrecodeClient`.
 A local script (Node 24 runs it as is):
 
 ```ts
-import { connectLocal, errorHint } from '@maocode/sdk'
+import { connectLocal, errorHint } from '@notrecode/sdk'
 
 await using NOTREcode = connectLocal({ project: process.cwd() })
 try {
@@ -30,7 +30,7 @@ try {
 A remote server (token from `server.tokens` in its `config.json`; the operations used must be in its `server.expose`, e.g. `["@default", "agent.run", "agent.events", "tools.list"]`):
 
 ```ts
-import { connect } from '@maocode/sdk'
+import { connect } from '@notrecode/sdk'
 
 const notrecode = await connect('http://127.0.0.1:7340', { token: process.env.NOTRECODE_TOKEN ?? '' })
 const thread = await notrecode.threads.create({ title: 'Nightly triage' })
@@ -42,7 +42,7 @@ for await (const event of notrecode.messages.watch({ thread: thread.id })) {
 A browser (no Node module is imported; the global `WebSocket` is used):
 
 ```ts
-import { connect } from '@maocode/sdk/client'
+import { connect } from '@notrecode/sdk/client'
 
 const notrecode = await connect('wss://notrecode.example.com', { token })
 const { threads } = await notrecode.threads.list({})
@@ -52,15 +52,15 @@ The initial browser chunk is 221 466 B minified, 69 803 B gzip (Rolldown, 2026-1
 
 Effect programs use `client.effect` (or `localConnection` / `remoteConnection`): the same calls as `Effect` and `Stream` with the operation's typed error, plus `chatEffect`.
 
-### Bundled local mode: `@maocode/sdk/bundled`
+### Bundled local mode: `@notrecode/sdk/bundled`
 
-`pnpm --filter @maocode/sdk run build` writes `dist/index.mjs`: the Promise API (`connectLocal`, `connect`, `errorHint`, the error classes) as one self-contained Node bundle, Effect included. A script's first `connectLocal()` call retires ~1.9 G instructions from it against ~8.8 G from the sources (2026-11-25, Apple M4, [plans/20-build.md](../../plans/20-build.md)); keeping `effect` as an import would leave ~6.5 G, because most of the startup is Effect's module graph, not type stripping. Because the bundle carries its own Effect, its `connectLocal` takes no Effect values (`platform`, `plugins`, `builtins`), and `client.effect` values belong to that copy: Effect programs import `@maocode/sdk`. Types come from `src/bundled.ts`; build before running, as `dist/` is not checked in.
+`pnpm --filter @notrecode/sdk run build` writes `dist/index.mjs`: the Promise API (`connectLocal`, `connect`, `errorHint`, the error classes) as one self-contained Node bundle, Effect included. A script's first `connectLocal()` call retires ~1.9 G instructions from it against ~8.8 G from the sources (2026-11-25, Apple M4, [plans/20-build.md](../../plans/20-build.md)); keeping `effect` as an import would leave ~6.5 G, because most of the startup is Effect's module graph, not type stripping. Because the bundle carries its own Effect, its `connectLocal` takes no Effect values (`platform`, `plugins`, `builtins`), and `client.effect` values belong to that copy: Effect programs import `@notrecode/sdk`. Types come from `src/bundled.ts`; build before running, as `dist/` is not checked in.
 
 ## API
 
 | Member                                    | What                                                                                                                                                                                         |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `call(operation, input?)`                 | One unary call with a contract object (`threadsCreate` from `@maocode/threads/contracts`): decoded input and output types.                                                                   |
+| `call(operation, input?)`                 | One unary call with a contract object (`threadsCreate` from `@notrecode/threads/contracts`): decoded input and output types.                                                                 |
 | `call('<id>', input?)`                    | By id, with JSON values. Ids in `OperationRegistry` (generated, below) are typed; any other id takes and returns `Schema.Json`.                                                              |
 | `stream(operation \| '<id>', input?)`     | A stream or subscription as an `AsyncIterable`; leaving the loop cancels it on the server.                                                                                                   |
 | `threads.*`, `messages.*`, `presence.get` | `create get list search watch rename archive unarchive fork export import`; `send list watch`.                                                                                               |
@@ -94,7 +94,7 @@ pnpm run sdk:gen --home ~/.notrecode --project . --augment --out src/notrecode-o
 pnpm run sdk:gen --home ~/.notrecode --project . --only 'notes.*' --augment --out src/notrecode-operations.ts
 ```
 
-The `--augment` file adds the operations to `OperationRegistry` (`declare module '@maocode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project. Ids the SDK's own generated registry already declares are skipped — re-declaring one would fail the consumer compile with `TS2430` — and both the file's header and the command's output list them (`skipped N operation ids that @maocode/sdk already exposes: …`), so a stale SDK or an unexpected id is visible instead of silently missing.
+The `--augment` file adds the operations to `OperationRegistry` (`declare module '@notrecode/sdk/registry'`), so `client.call('notes.list', …)` is typed in that project. Ids the SDK's own generated registry already declares are skipped — re-declaring one would fail the consumer compile with `TS2430` — and both the file's header and the command's output list them (`skipped N operation ids that @notrecode/sdk already exposes: …`), so a stale SDK or an unexpected id is visible instead of silently missing.
 
 ## Design decisions
 
@@ -115,11 +115,11 @@ The `--augment` file adds the operations to `OperationRegistry` (`declare module
 4. `test/augment-compile.system.test.ts`: an `--augment` file generated **without `--only`** compiles in a temp consumer project with tsrs and types `client.call('notes.list', …)` while the ids the SDK already exposes are skipped (a re-declaration would be `TS2430`); a wrong input fails the compile.
 5. `test/browser-entry.test.ts`: the `/client` entry's import graph (walked with `oxc-parser`) has no `node:` specifier, no Node-only package and no Node global, and every bare import is on the reviewed browser-safe list. XState is not on it: a contract that reaches a state machine fails here. `pnpm run verify:periodic --only sdk/browser-bundle` bundles the same entry with rolldown for the browser.
 6. `test/browser-bundle-size.test.ts`: the `/client` entry bundled and minified by rolldown for the browser is one initial chunk under 73 000 B gzip. Contract compilation and the insecure-context SHA-256 fallback load on demand. No chunk includes `xstate` or `run-machine.ts`.
-7. `test/bundle.system.test.ts`: `build.ts --out-dir` writes `@maocode/sdk/bundled`; no chunk imports `effect`, `@effect/*` or `@maocode/*`, and a script run from a temp directory with no `node_modules` creates and lists a thread through it. Leaving `effect` external fails it.
+7. `test/bundle.system.test.ts`: `build.ts --out-dir` writes `@notrecode/sdk/bundled`; no chunk imports `effect`, `@effect/*` or `@notrecode/*`, and a script run from a temp directory with no `node_modules` creates and lists a thread through it. Leaving `effect` external fails it.
 
 ## Open
 
-1. The capability built-ins (`models`, `agent-loop`, `instructions`, `memory`) duplicate a subset of `apps/cli/src/profile.ts`; moving that list into `@maocode/runtime` (or a shared package) would let the CLI, the SDK and tests share one composition. Tools (`fs.*`, `shell.*`) are not included: pass them through `builtins`.
+1. The capability built-ins (`models`, `agent-loop`, `instructions`, `memory`) duplicate a subset of `apps/cli/src/profile.ts`; moving that list into `@notrecode/runtime` (or a shared package) would let the CLI, the SDK and tests share one composition. Tools (`fs.*`, `shell.*`) are not included: pass them through `builtins`.
 2. `chat` has no approval loop: a turn that parks (`state: 'waiting'`) resolves with that state and an `ApprovalNeeded` event; approve with `runs.approve` and wait on `runs.watch`.
 3. Promise rejections lose the error type at compile time; the Effect surface keeps it.
 4. The generated registry covers unary exposed operations (what `tools.list` lists); streams are typed through contract objects only.

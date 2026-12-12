@@ -53,7 +53,7 @@
     {
       "id": "driver-contract",
       "title": "One contract, two drivers",
-      "summary": "This package is the `sqlite` driver behind `@maocode/storage`: one `SqlClient` the plugins write SQL against, chosen by `storage.driver` at boot. The same plugin code and the same driver suite run on it and on a second driver that opens SQLite in memory, so the port is exercised by a driver that lives outside this package and imports nothing from it; both speak SQLite, so another engine stays unproven (verification debt CF2 in `plans/17-verification-debt.md`). An id no loaded driver claims stops the boot, naming the drivers that were loaded.",
+      "summary": "This package is the `sqlite` driver behind `@notrecode/storage`: one `SqlClient` the plugins write SQL against, chosen by `storage.driver` at boot. The same plugin code and the same driver suite run on it and on a second driver that opens SQLite in memory, so the port is exercised by a driver that lives outside this package and imports nothing from it; both speak SQLite, so another engine stays unproven (verification debt CF2 in `plans/17-verification-debt.md`). An id no loaded driver claims stops the boot, naming the drivers that were loaded.",
       "surfaces": ["server"],
       "operations": [],
       "settings": ["storage.driver"],

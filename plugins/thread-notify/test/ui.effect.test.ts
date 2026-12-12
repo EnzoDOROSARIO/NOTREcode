@@ -2,11 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
-import type { ScriptedTurn } from '@maocode/models'
-import type { ModelRequest } from '@maocode/models/contracts'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import type { ScriptedTurn } from '@notrecode/models'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 import type { SubscriptionEntry } from '../src/contracts.ts'
 import { LoadSubscriptions, LoadThreads, SetMuted, StopWatch, Subscribe, SubscriptionsMessage, SubscriptionsNoDeps } from '../src/ui/subscriptions.ts'
@@ -33,7 +33,7 @@ describe('Subscriptions panel', () => {
           const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'thread-notify' ? [entry] : []))
           assert.deepStrictEqual(
             panels.map(panel => [panel.id, panel.title, panel.source._tag, panel.source._tag === 'Island' ? panel.source.module : panel.source._tag]),
-            [['subscriptions', 'Subscriptions', 'Island', '@maocode/thread-notify/ui/subscriptions']],
+            [['subscriptions', 'Subscriptions', 'Island', '@notrecode/thread-notify/ui/subscriptions']],
           )
         }),
       )

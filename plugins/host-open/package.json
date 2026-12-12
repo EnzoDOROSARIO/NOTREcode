@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/host-open",
+  "name": "@notrecode/host-open",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -17,12 +17,12 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

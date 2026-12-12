@@ -1,5 +1,5 @@
-import { WebAuthOptions } from '@maocode/web-auth/settings'
-import { definePlugin } from '@maocode/kernel'
+import { WebAuthOptions } from '@notrecode/web-auth/settings'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
@@ -46,7 +46,7 @@ export const webAuthBuiltin = (): BuiltinPlugin =>
       },
     },
     load: async config => {
-      const auth = await loadPlugin('@maocode/web-auth')
+      const auth = await loadPlugin('@notrecode/web-auth')
       return [
         definePlugin({
           id: 'web-auth',

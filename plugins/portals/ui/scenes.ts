@@ -1,6 +1,6 @@
 import { defineScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { PortalListed } from '../src/contracts.ts'
-import type { Process } from '@maocode/processes/contracts'
+import type { Process } from '@notrecode/processes/contracts'
 
 /**
  * The Portals panel's scenes (`plugins/portals/src/ui/portals.ts`, plans/sandbox.md chunk A): no portal

@@ -140,7 +140,7 @@ describe('Settings › Improve on Effect UI', () => {
 describe('Settings › Improve is the self-improve plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(improveSettingsSection, { plugin: 'self-improve', id: 'improve', group: 'harness' })
-    assert.deepStrictEqual(improveSettingsSection.source, { _tag: 'Island', module: '@maocode/self-improve/ui/improve' })
+    assert.deepStrictEqual(improveSettingsSection.source, { _tag: 'Island', module: '@notrecode/self-improve/ui/improve' })
     assert.strictEqual(Island.component, Improve)
   })
 

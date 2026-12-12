@@ -1,14 +1,14 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { inlineError, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { describeError } from '@maocode/web-plugin/errors'
+import { css } from '@notrecode/design/css'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { inlineError, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
 import { BackupResult, installationBackup, installationRestore, installationRestorePreview, RestorePlan } from '../backup-contracts.ts'
 
@@ -374,5 +374,5 @@ export const Backup = BackupNoDeps.pipe(
   Component.provide([BackUp.layer, PreviewRestore.layer, Restore.layer, AskConfirm.layer.pipe(Layer.provide(PageDialog.layer))]),
 )
 
-/** The plugin island `@maocode/backup/ui/backup`: its component and the events it emits. */
+/** The plugin island `@notrecode/backup/ui/backup`: its component and the events it emits. */
 export default { component: Backup, events: BackupEvents } satisfies IslandModule

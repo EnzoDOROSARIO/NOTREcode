@@ -1,9 +1,9 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Packs panel the plugin manager contributes (`VISION.md` line 380): browsing packs, previewing one and installing
  * it belongs to this plugin, so its kind is declared next to the plugin and its component is the island the page fetches
- * from `@maocode/plugin-manager/ui/packs` when the panel is drawn — never with the page's first load.
+ * from `@notrecode/plugin-manager/ui/packs` when the panel is drawn — never with the page's first load.
  */
 export const packsPanel = {
   _tag: 'PanelKind',
@@ -12,7 +12,7 @@ export const packsPanel = {
   title: 'Packs',
   description: 'Plugin packs to install in one step.',
   icon: 'install',
-  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' },
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/packs' },
 } satisfies UiContribution
 
 /**
@@ -26,7 +26,7 @@ export const whatsNewPanel = {
   id: 'whats-new',
   title: "What's new",
   icon: 'bell',
-  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/whats-new' },
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/whats-new' },
 } satisfies UiContribution
 
 /**
@@ -43,7 +43,7 @@ export const pluginPanel = {
   description: 'One plugin: what it is, its settings, what it adds, what it needs and what it may do.',
   params: ['plugin'],
   needs: ['plugin'],
-  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/plugin' },
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/plugin' },
 } satisfies UiContribution
 
 /**
@@ -60,7 +60,7 @@ export const updatePanel = {
   multiple: false,
   description: 'The revisions the NOTREcode checkout is behind its remote branch, Check for updates and Update.',
   badge: { operation: 'installation.updates', field: 'behind' },
-  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
 } satisfies UiContribution
 
 /** The status bar's `Update · N` (DSH's chip): drawn only while the checkout is behind, it opens the panel above. */
@@ -70,7 +70,7 @@ export const updateChip = {
   slot: 'statusbar.items',
   id: 'notrecode-update.chip',
   title: 'Update NOTREcode',
-  source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' },
+  source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' },
 } satisfies UiContribution
 
 /**

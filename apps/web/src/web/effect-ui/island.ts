@@ -3,7 +3,7 @@ import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Schema, Scope } from 'effect'
 import type { KernelClient } from '../kernel-client.ts'
 
-export { IslandEvents, IslandParams } from '@maocode/web-plugin'
+export { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 
 declare global {
   /** The Vite environment this page reads; the repository has no `vite/client` types (`tsconfig` `types: ["node"]`). */

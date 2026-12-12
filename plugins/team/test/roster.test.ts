@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { FederatedRequest, peersAsk } from '@maocode/federation/contracts'
-import { startInstallation } from '@maocode/federation/node'
-import { type Participant, withInvocation } from '@maocode/kernel'
+import { FederatedRequest, peersAsk } from '@notrecode/federation/contracts'
+import { startInstallation } from '@notrecode/federation/node'
+import { type Participant, withInvocation } from '@notrecode/kernel'
 import { Duration, Effect, Exit, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { teamCreate, teamDemote, teamInvite, teamJoin, teamList, teamPeerRoster, teamPromote, teamRemove } from '../src/contracts.ts'
-import { makeMembersPlugin } from '@maocode/members'
+import { makeMembersPlugin } from '@notrecode/members'
 import { teamPlugin } from '../src/plugin.ts'
 
 /** Runs an operation as one participant: the shape `withInvocation` takes, so a Participant is never passed as an Invocation. */

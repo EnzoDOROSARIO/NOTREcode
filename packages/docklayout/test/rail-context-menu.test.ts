@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { emptyLayout, type Layout, Layouts, Rails } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'

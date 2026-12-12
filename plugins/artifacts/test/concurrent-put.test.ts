@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { artifactsList, artifactsPut } from '../src/contracts.ts'
 import { alice, artifactsKernel, pngBase64, scratch } from './harness.ts'

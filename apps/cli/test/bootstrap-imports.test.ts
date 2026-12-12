@@ -17,11 +17,11 @@ const setup = ['apps/cli/src/commands/setup.ts'] as const
 
 /**
  * The one plugin module `notre setup` names, reviewed: the guided walk itself is the plugin manager's
- * (`@maocode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` run one engine instead of two copies
+ * (`@notrecode/plugin-manager/cli/setup-walk`), so `notre setup` and `notre plugins add` run one engine instead of two copies
  * of the prompts. Everything else a bootstrap file imports stays a library's or a plugin's contract, and this list is
  * where a second one would have to be argued.
  */
-const reviewedSetupImports: ReadonlyArray<string> = ['@maocode/plugin-manager/cli/setup-walk']
+const reviewedSetupImports: ReadonlyArray<string> = ['@notrecode/plugin-manager/cli/setup-walk']
 
 /** One repository-relative source, read as the shared import scan wants it. */
 const read = (root: string, name: string): Effect.Effect<SourceFile, unknown, FileSystem.FileSystem | Path.Path> =>

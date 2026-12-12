@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { local, OnboardingEvaluation, type OnboardingStep } from '@maocode/runtime'
+import { Kernel } from '@notrecode/kernel'
+import { local, OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { capabilityBuiltins } from '../src/builtins.ts'
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { failedChecks, formatReport, runConformance, type SmokeCall } from '@maocode/conformance'
+import { failedChecks, formatReport, runConformance, type SmokeCall } from '@notrecode/conformance'
 import { Effect, type Path } from 'effect'
 import { type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
 import { demo, exampleSpec, exists, noGrant, platform } from './harness.ts'

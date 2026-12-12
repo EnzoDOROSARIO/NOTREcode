@@ -1,4 +1,4 @@
-import type { HistoryEntry } from '@maocode/plugin-host/contracts'
+import type { HistoryEntry } from '@notrecode/plugin-host/contracts'
 
 /**
  * A plugin file's recorded versions as Settings and the plugin panel read them from `plugins.history`: which file a

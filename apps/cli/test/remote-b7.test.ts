@@ -29,7 +29,7 @@ const greeterFiles = {
       },
     ],
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({ id: 'greet.say', kind: 'query', description: 'Greets.', input: Schema.Struct({ name: Schema.String }), output: Schema.String })
 export default definePlugin({
@@ -51,7 +51,7 @@ const vaultFiles = {
     entry: 'src/vault.ts',
     capabilities: { operations: ['vault.ping'], permissions: ['secrets', 'fs'], access: { secrets: ['TOKEN'], fs: { write: ['$data'] } } },
   }),
-  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const ping = defineOperation({ id: 'vault.ping', kind: 'query', description: 'Answers pong.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping], setup: Effect.succeed([contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') })]) })
@@ -59,7 +59,7 @@ export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping],
 }
 
 /**
- * A scratch installation whose plugins can resolve `@maocode/kernel`: the installed plugin files are copied under the
+ * A scratch installation whose plugins can resolve `@notrecode/kernel`: the installed plugin files are copied under the
  * package, so they import this package's `node_modules` (a home in the OS temp directory would not).
  */
 const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {

@@ -1,13 +1,13 @@
-# @maocode/prompt-stash
+# @notrecode/prompt-stash
 
 Saved prompt snippets over SQLite, migrated from [`@dshfiles/prompt-stash`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/prompt-stash) (MIT, plugin `0.1.0`): the shared prompt library that plugin kept on the Host, now behind three kernel operations.
 
 ## What it provides
 
-| Entry                             | Exports                                                                                                                                                                       |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/prompt-stash`           | `promptStashPlugin(options?)` (setup needs `SqlClient`), `PromptStashOptions`, operation contracts and Schemas                                                                |
-| `@maocode/prompt-stash/contracts` | The same contracts (`SavedPrompt`, `PromptLibrary`, `PromptMutation`, limits, `PromptInputInvalid`, `PromptStorageFailure`), for callers that never import the implementation |
+| Entry                               | Exports                                                                                                                                                                       |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/prompt-stash`           | `promptStashPlugin(options?)` (setup needs `SqlClient`), `PromptStashOptions`, operation contracts and Schemas                                                                |
+| `@notrecode/prompt-stash/contracts` | The same contracts (`SavedPrompt`, `PromptLibrary`, `PromptMutation`, limits, `PromptInputInvalid`, `PromptStorageFailure`), for callers that never import the implementation |
 
 | Operation        | Kind     | Notes                                                                                                                                                                         |
 | ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,10 +22,10 @@ The DSH plugin exposed these as Host API methods (`state`, `save`, `remove`) for
 ## Use
 
 ```ts
-import { makeKernel } from '@maocode/kernel'
-import { promptsSave, promptsList } from '@maocode/prompt-stash/contracts'
-import { promptStashPlugin } from '@maocode/prompt-stash'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { makeKernel } from '@notrecode/kernel'
+import { promptsSave, promptsList } from '@notrecode/prompt-stash/contracts'
+import { promptStashPlugin } from '@notrecode/prompt-stash'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect } from 'effect'
 
 const program = Effect.gen(function* () {
@@ -42,7 +42,7 @@ program.pipe(Effect.provide(SqlitePlatform.node({ filename: 'notrecode.sqlite' }
 ## Design
 
 1. **Operations, not API methods.** `state`/`save`/`remove` became `prompts.list`/`prompts.save`/`prompts.remove`. `prompts.list` reads the same search semantics the composer used, so a CLI or agent filters prompts the way the UI did; `prompts.watch` is not added because the library is small and mutations return the new snapshot in the same response.
-2. **Storage.** `setup` takes `SqlClient` and runs `migrate({ plugin: 'prompt-stash' })` from `@maocode/storage-sqlite`, so the plugin runs on Node, Bun and Durable Objects. Tables: `prompt_stash_prompts` (one row per prompt) and `prompt_stash_library` (the persisted library revision).
+2. **Storage.** `setup` takes `SqlClient` and runs `migrate({ plugin: 'prompt-stash' })` from `@notrecode/storage-sqlite`, so the plugin runs on Node, Bun and Durable Objects. Tables: `prompt_stash_prompts` (one row per prompt) and `prompt_stash_library` (the persisted library revision).
 3. **Revisions.** Each prompt carries a revision minted on every applied write; a caller that read one writes only at that revision, exactly like the DSH plugin's `writeIfCurrent`/`removeIfCurrent`. The library revision is monotone: it starts at the newest of the stored revision, the newest stored edit and the current clock, and every applied write increments it. **Delta from upstream:** the revision is persisted; the DSH plugin derived it from stored edits and the process start time, so a restart could serve a revision a reader had already seen.
 4. **Bounds.** At most 50 prompts, 20 000 characters per body, 100 per title, 450 000 title + body characters in total. The first two are contract checks (`InvalidInput` over the wire, `PromptInputInvalid` for a direct call); the library bounds return `limit` instead of dropping a stored prompt. The count and total can be narrowed by installation config; the per-field limits stay in the contract.
 5. **Titles.** A title is trimmed at the boundary. Omitted on a create, it becomes the first line of the body, cut to 100 characters with `…`; omitted on an update, the stored title is kept. The body is stored raw: markup and whitespace are never interpreted.

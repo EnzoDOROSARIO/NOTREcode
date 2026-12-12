@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import type { EditorKey } from '../src/line-editor.ts'
 import { pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
 import { recordOutput } from './harness.ts'

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/carrier-iroh",
+  "name": "@notrecode/carrier-iroh",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,16 +10,16 @@
     "./carrier": "./src/carrier.ts"
   },
   "dependencies": {
-    "@maocode/federation": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/relay": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/relay": "workspace:*",
     "@number0/iroh": "1.2.0",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/pairing": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/pairing": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*"
   },
   "optionalDependencies": {
     "@number0/iroh-darwin-arm64": "1.2.0",

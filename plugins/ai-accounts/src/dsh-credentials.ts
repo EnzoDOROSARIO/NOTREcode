@@ -1,4 +1,4 @@
-import { type SecretBackend, SecretBackendFailure } from '@maocode/runtime-contracts/secret-backends'
+import { type SecretBackend, SecretBackendFailure } from '@notrecode/runtime-contracts/secret-backends'
 import { Config, Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 import { parse } from 'yaml'
 

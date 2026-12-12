@@ -1,4 +1,4 @@
-import { channels } from '@maocode/kernel'
+import { channels } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { ApprovalMode } from './approval.ts'
 

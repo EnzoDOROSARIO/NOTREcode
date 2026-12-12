@@ -1,4 +1,4 @@
-import { ToolSurface } from '@maocode/mcp/contracts'
+import { ToolSurface } from '@notrecode/mcp/contracts'
 import { Schema } from 'effect'
 import type { NotrecodeConfig } from './config.ts'
 

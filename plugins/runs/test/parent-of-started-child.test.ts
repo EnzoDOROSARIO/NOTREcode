@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { runKind, runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
 import { RunScope } from '../src/run-scope.ts'

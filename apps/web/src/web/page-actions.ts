@@ -1,5 +1,5 @@
-import { layoutActions } from '@maocode/docklayout/actions'
-import { correlationPrefix, type PageAction, pageToolPrefix } from '@maocode/webmcp/contracts'
+import { layoutActions } from '@notrecode/docklayout/actions'
+import { correlationPrefix, type PageAction, pageToolPrefix } from '@notrecode/webmcp/contracts'
 import type { ShellMessage, ShellMessages, ShellModel } from './shell/shell-model.ts'
 import { pageActions } from './shell-actions.ts'
 import { WebCommands } from './ui-control/commands.ts'
@@ -9,7 +9,7 @@ export type ShellPageTool = PageAction<ShellMessage> & { readonly command?: stri
 
 /**
  * The page actions WebMCP registers: the shell's (`shell-actions.ts`, the list the command palette shows too) and the
- * layout's (`layoutActions`, @maocode/docklayout) lifted into the shell's `GotPanelsMessage`. A control drawn without
+ * layout's (`layoutActions`, @notrecode/docklayout) lifted into the shell's `GotPanelsMessage`. A control drawn without
  * a declaration is a gap: add it to `shell-actions.ts` next to the palette row. Loaded with the WebMCP bridge only.
  *
  * The shell's tool list is the command catalogue (`ui-control/commands.ts`) filtered to the commands an agent may run, so

@@ -1,5 +1,5 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { threadsFacts } from '@maocode/threads/facts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { threadsFacts } from '@notrecode/threads/facts'
 import { Effect } from 'effect'
 import { inboxList } from './contracts.ts'
 

@@ -1,4 +1,4 @@
-import { CurrentInvocation, defineOperation, Kernel, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { Drop, DropFailure, DropId, DropKind, SealedEnvelope, textLimitBytes } from './contracts.ts'
 import { publishDropNotice } from './notification.ts'

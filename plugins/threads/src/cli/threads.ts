@@ -1,9 +1,9 @@
-import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, projectPath, readInput, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, type CallerShape, CliSettings, defineCliCommand, failure, Output, projectPath, readInput, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { messagesList, ModelChanges, ThreadExport, threadsCreate, threadsGet, threadsImport, threadsModel } from '../contracts.ts'
 import { messageText } from './message-text.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The columns a human screen is drawn for when nothing reports a width: a pipe, a CI log. */
 const fallback = 80
@@ -25,7 +25,7 @@ const tildify = (value: string | null, home: string | undefined) => {
 
 /**
  * `runtime.info` carries the server's own project, which a remote `threads new` files the thread under: this plugin cannot
- * depend on `@maocode/runtime` (it depends on every built-in), so the call goes by id and this Schema reads the one field
+ * depend on `@notrecode/runtime` (it depends on every built-in), so the call goes by id and this Schema reads the one field
  * it needs.
  */
 const RuntimeProject = Schema.Struct({ project: Schema.NullOr(Schema.String) })

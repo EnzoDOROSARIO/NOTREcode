@@ -1,4 +1,4 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { fsApplyPatch, fsEdit, fsGlob, fsGrep, fsList, fsMentions, fsRead, fsReadImage, fsReadText, fsWatch, fsWrite, workspaceRoot } from './contracts.ts'
 import { fsContributions } from './fs-tools.ts'

@@ -7,12 +7,12 @@
  * once. A read whose label fills nothing (a thread with no title yet: the auto-title lands after its first answer) is
  * not kept, and the next draw asks again.
  */
-import type { Mention } from '@maocode/runtime-contracts/mention-tokens'
-import { type MentionChip, type MentionSource, uiContributions } from '@maocode/runtime-contracts/ui'
-import { AgentTones } from '@maocode/agents/agent-glyphs'
+import type { Mention } from '@notrecode/runtime-contracts/mention-tokens'
+import { type MentionChip, type MentionSource, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { AgentTones } from '@notrecode/agents/agent-glyphs'
 import { Clock, Effect, type Schema } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
-import { onServerMachine } from '@maocode/web-plugin/viewer'
+import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { type MentionLabel, type MentionLabels, MentionChips } from './mention-chips.ts'
 import { MentionTemplating } from './mention-templates.ts'
 

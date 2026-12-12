@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { type ProposalProof, type ProposalTarget, ProposalTarget as ProposalTargetSchema, type Signal } from './contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /*
  * Correction themes, credential patterns and the error signature are adapted from the user's dshfiles repository

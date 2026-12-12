@@ -1,5 +1,5 @@
-import { contribute, type Contribution, CurrentInvocation, type EachContribution, invoke } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { contribute, type Contribution, CurrentInvocation, type EachContribution, invoke } from '@notrecode/kernel'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Option, Path, Queue, Schema, Stream } from 'effect'
 import {
   Process,
@@ -19,8 +19,8 @@ import {
   type RestartPolicy,
   type TerminalSize,
 } from './contracts.ts'
-import { scanOsc } from '@maocode/inbox/osc'
-import { leftoversDisown, leftoversOwn, ownerOf } from '@maocode/leftovers'
+import { scanOsc } from '@notrecode/inbox/osc'
+import { leftoversDisown, leftoversOwn, ownerOf } from '@notrecode/leftovers'
 import type { Attention } from './attention.ts'
 import { readLogFrom, readLogTail } from './log.ts'
 import { threadFactsContribution } from './thread-facts.ts'

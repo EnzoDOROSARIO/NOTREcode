@@ -1,5 +1,5 @@
-import { agentStopCheck } from '@maocode/agent-loop/seams'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { agentStopCheck } from '@notrecode/agent-loop/seams'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
   contribute,
   contributeEach,
@@ -12,10 +12,10 @@ import {
   Verdict,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage'
-import { messagesList } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate } from '@notrecode/storage'
+import { messagesList } from '@notrecode/threads/contracts'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

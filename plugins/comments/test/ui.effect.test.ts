@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Comment } from '@maocode/comments/contracts'
+import type { Comment } from '@notrecode/comments/contracts'
 import { Effect } from 'effect'
 import { CommentsMessage, Configure, commentsComponent, Popover, WriteComment } from '../src/ui/message.ts'
 import { messageComments, pageCommands } from '../src/ui-metadata.ts'

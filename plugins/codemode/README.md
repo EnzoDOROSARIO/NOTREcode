@@ -1,4 +1,4 @@
-# @maocode/codemode
+# @notrecode/codemode
 
 Code mode: instead of N separate tool calls, the model writes one short TypeScript program against a typed API of the operations it may call, and the program runs in a sandbox that calls back into the kernel. Every call is an ordinary operation call as the same participant, so guards, approvals, read receipts and usage attribution apply exactly as for a direct tool call. Off by default: an agent opts in per `toolMode`.
 
@@ -18,7 +18,7 @@ Code mode: instead of N separate tool calls, the model writes one short TypeScri
 | `codemodePlugin(settings?, { nodePath? })`       | Plugin `codemode@0.1.0`: defines and implements `code.run` and `code.api`. Setup needs `SqlClient` (replay journal), `ChildProcessSpawner` and `Path`.                                                       |
 | `codemodeToolModePlugin(settings?)`              | Plugin `codemode-tool-mode`: the agent-loop integration, an `around` on `models.invoke` (band `outermost`, agent participants). Load it next to models and agent-loop.                                       |
 | `CodemodeSettings`, `ToolMode`, `CodemodeLimits` | Config Schemas: `{ toolMode?, agents?: { [agentId]: 'tools' \| 'codemode' \| 'both' \| 'hybrid' }, limits?, wrapper?, prestart?, backend?: 'process' \| 'psychoscript' \| 'quickjs', journalRetentionMs? }`. |
-| `codeRun`, `codeApi`, `codemodeOperations`       | Operation contracts (also `@maocode/codemode/contracts`), with `CodeRunInput/Output`, `ProgramError`, `ProgramCall`, `CodeApiInput/Output`, `SandboxUnavailable`.                                            |
+| `codeRun`, `codeApi`, `codemodeOperations`       | Operation contracts (also `@notrecode/codemode/contracts`), with `CodeRunInput/Output`, `ProgramError`, `ProgramCall`, `CodeApiInput/Output`, `SandboxUnavailable`.                                          |
 | `declarationsFor(operations)`                    | The TypeScript declarations of `api` for a set of operations (used by both operations and the prompt).                                                                                                       |
 | `codemodePrompt(declarations)`                   | The system-prompt section the tool mode appends.                                                                                                                                                             |
 
@@ -32,7 +32,7 @@ Code mode: instead of N separate tool calls, the model writes one short TypeScri
 ## Use
 
 ```ts
-import { codemodePlugin, codemodeToolModePlugin } from '@maocode/codemode'
+import { codemodePlugin, codemodeToolModePlugin } from '@notrecode/codemode'
 
 const settings = { agents: { coder: 'codemode' } } // others stay 'tools'
 const plugins = [codemodePlugin(settings), codemodeToolModePlugin(settings)]

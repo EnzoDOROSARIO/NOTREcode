@@ -9,7 +9,7 @@ import { WebMcpOptions } from './contracts.ts'
  * own served origins by default); `plugins disable webmcp` removes even the page's feature check.
  *
  * The entry lives in the package it loads rather than in the runtime's list: the runtime declares one row per package
- * that carries a `./builtin` module (`builtin-entries.gen.ts`), so a build without `@maocode/webmcp` starts without it.
+ * that carries a `./builtin` module (`builtin-entries.gen.ts`), so a build without `@notrecode/webmcp` starts without it.
  * It is a declaration, not a `BuiltinPlugin`: the runtime builds the registry entry from it with its own `builtin()`
  * helper, which is what keeps this module free of a runtime import — the runtime imports it.
  */

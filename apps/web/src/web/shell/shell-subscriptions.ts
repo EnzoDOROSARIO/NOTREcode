@@ -1,17 +1,17 @@
 import { Subscription } from '@effect/ui'
-import type { TransportClient } from '@maocode/transport/client'
-import type { DialogHost } from '@maocode/ui-control/dialog'
-import { agentsList } from '@maocode/agent-loop/contracts'
-import { accountsList } from '@maocode/ai-accounts/contracts'
-import { kernelStore } from '@maocode/docklayout'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { modelsList } from '@maocode/models/contracts'
-import { threadsList, threadsWatch } from '@maocode/threads/contracts'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { focusedThreadAttribute, followingAttribute } from '@maocode/web-plugin/page-focus'
-import { pageLayout } from '@maocode/web-plugin/page-sources'
-import { viewer } from '@maocode/web-plugin/viewer'
-import { threadOrderChannel } from '@maocode/web-plugin/shell-channel'
+import type { TransportClient } from '@notrecode/transport/client'
+import type { DialogHost } from '@notrecode/ui-control/dialog'
+import { agentsList } from '@notrecode/agent-loop/contracts'
+import { accountsList } from '@notrecode/ai-accounts/contracts'
+import { kernelStore } from '@notrecode/docklayout'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { modelsList } from '@notrecode/models/contracts'
+import { threadsList, threadsWatch } from '@notrecode/threads/contracts'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { focusedThreadAttribute, followingAttribute } from '@notrecode/web-plugin/page-focus'
+import { pageLayout } from '@notrecode/web-plugin/page-sources'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { threadOrderChannel } from '@notrecode/web-plugin/shell-channel'
 import { Clock, Effect, Option, Predicate, Queue, Schedule, Schema, Stream } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
 import { describeError } from '../errors.ts'
@@ -21,7 +21,7 @@ import { KernelClient } from '../kernel-client.ts'
 import { PageUrl, type UrlStash } from '../url-state.ts'
 import { loadPaletteTools } from '../views/palette-tools.ts'
 import { Picker } from '../views/picker.ts'
-import { ThreadRow } from '@maocode/threads/thread-row'
+import { ThreadRow } from '@notrecode/threads/thread-row'
 import { FleetCatalog } from './thread/fleet-link.ts'
 import { followWebSettings } from '../web-settings.ts'
 import { ChromeParts } from './chrome-parts.ts'
@@ -314,10 +314,10 @@ const threadsLeaving = Stream.unwrap(
   ),
 )
 
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** A read now and after every settings change; a page without the config plugin reads nothing. */
-const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@maocode/config/contracts')) => Effect.Effect<A, unknown>) =>
+const onConfig = <A>(read: (client: TransportClient, contracts: typeof import('@notrecode/config/contracts')) => Effect.Effect<A, unknown>) =>
   Stream.unwrap(
     configContracts.pipe(
       Effect.flatMap(contracts =>
@@ -377,7 +377,7 @@ const settingsIndex = onConfig((client, contracts) =>
   ),
 )
 
-const webmcpContracts = loadChunk(() => import('@maocode/webmcp/contracts'))
+const webmcpContracts = loadChunk(() => import('@notrecode/webmcp/contracts'))
 
 /** One `webmcp.page` read for this tab: whether it pairs on load (`webmcp.autoPair`), folded (`webmcp.strip`) or not. */
 const webmcpAutoCheck = Stream.fromEffect(
@@ -391,7 +391,7 @@ const webmcpAutoCheck = Stream.fromEffect(
 
 /** Turn off auto-pair: one `config.set` of `webmcp.autoPair: false`, the config contracts loaded with it. */
 const webmcpAutoPairOff = Stream.fromEffect(
-  loadChunk(() => import('@maocode/config/contracts')).pipe(
+  loadChunk(() => import('@notrecode/config/contracts')).pipe(
     Effect.flatMap(contracts => KernelClient.use(client => client.invoke(contracts.configSet, { key: 'webmcp.autoPair', value: false }))),
     Effect.as(ShellMessage.WebMcpAutoPairSaved({ error: '' })),
     Effect.catch(error =>

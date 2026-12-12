@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@maocode/kernel'
-import { contractManifest, ContractManifestSchema } from '@maocode/language-host/manifest'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, ResolutionError } from '@notrecode/kernel'
+import { contractManifest, ContractManifestSchema } from '@notrecode/language-host/manifest'
 import { Effect, FileSystem, Path, Ref, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { ApprovalMode, ConfiguredParticipant, PluginLoad, PluginSourceConfig, RuntimeConfig } from './config.ts'
@@ -10,9 +10,9 @@ import { OwnerTokens } from './owner-token.ts'
 import { OwnerTokenFailure, serverOwnerToken } from './owner-token-operation.ts'
 import { pluginSwitch } from './plugin-switch.ts'
 import { pluginsDisable, pluginsEnable, pluginsList } from './plugin-switch-contracts.ts'
-import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
-import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
-import { httpStreams, httpStreamsBase } from '@maocode/runtime-contracts/http-streams'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
+import { serveRestart, type ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
+import { httpStreams, httpStreamsBase } from '@notrecode/runtime-contracts/http-streams'
 
 export const Profile = Schema.Literals(['local', 'server', 'worker'])
 export type Profile = typeof Profile.Type

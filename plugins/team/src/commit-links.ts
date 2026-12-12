@@ -1,7 +1,7 @@
-import { ResourceIds } from '@maocode/federation/contracts'
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { workspacesIntegrate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
+import { ResourceIds } from '@notrecode/federation/contracts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { workspacesIntegrate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { Config, Effect, Option, Schema } from 'effect'
 import { commitTrailersSetting, noTrailersEnv, noTrailersRequested, threadTrailerKey } from './settings.ts'
 
@@ -11,7 +11,7 @@ import { commitTrailersSetting, noTrailersEnv, noTrailersRequested, threadTraile
  * The setting `team.commitTrailers` (on by default) is switchable per installation, project and thread, and
  * `NOTRECODE_NO_TRAILERS=1` turns it off for one shell: off means no trailer at all.
  *
- * The trailer rides the `trailers` input `@maocode/workspace-jj` already takes, so this plugin never writes a
+ * The trailer rides the `trailers` input `@notrecode/workspace-jj` already takes, so this plugin never writes a
  * description itself. Stamping is idempotent: `withTrailers` replaces a line with the same key, so a second integrate
  * over the same revision rewrites nothing.
  */
@@ -42,7 +42,7 @@ export class CommitLinks {
 
   /**
    * The two prepare steps, one per operation that writes a commit description. `whenLoaded` keeps them inert when
-   * `@maocode/workspace-jj` is not loaded: an installation that lands no workspace pays nothing.
+   * `@notrecode/workspace-jj` is not loaded: an installation that lands no workspace pays nothing.
    */
   static readonly contributions = (options: { readonly owner: string }) => {
     const prepare = <I extends Trailered>(input: I) =>

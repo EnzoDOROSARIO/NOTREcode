@@ -1,11 +1,11 @@
-import { encodedOperation } from '@maocode/transport/client'
+import { encodedOperation } from '@notrecode/transport/client'
 import { Effect } from 'effect'
-import { pageDialogs } from '@maocode/web-plugin/dialog'
-import { pageOperations } from '@maocode/web-plugin/page-sources'
+import { pageDialogs } from '@notrecode/web-plugin/dialog'
+import { pageOperations } from '@notrecode/web-plugin/page-sources'
 import { pluginEffectUi } from '../effect-ui/plugin-module.ts'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { toasts } from '@maocode/web-plugin/toast'
+import { toasts } from '@notrecode/web-plugin/toast'
 import type { ShellRegistry } from './shell-layout.ts'
 import { ViewTables } from '../view-tables.ts'
 
@@ -21,7 +21,7 @@ interface PluginVersions {
 }
 
 const importModules = () =>
-  Promise.all([import('@maocode/runtime-contracts/ui'), import('@maocode/plugin-manager/contracts'), import('@maocode/docklayout/sources')])
+  Promise.all([import('@notrecode/runtime-contracts/ui'), import('@notrecode/plugin-manager/contracts'), import('@notrecode/docklayout/sources')])
 
 export const makePluginContributions = (registry: ShellRegistry) => {
   // Fetched while the socket connects, not once it has: the first load waited on these chunks after connecting. A

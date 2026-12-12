@@ -1,7 +1,7 @@
-import { CurrentInvocation, type KernelHandleShape, type Participant } from '@maocode/kernel'
-import { notificationsTerminal } from '@maocode/inbox/contracts'
-import { scanOsc } from '@maocode/inbox/osc'
-import { ParticipantRef } from '@maocode/threads/contracts'
+import { CurrentInvocation, type KernelHandleShape, type Participant } from '@notrecode/kernel'
+import { notificationsTerminal } from '@notrecode/inbox/contracts'
+import { scanOsc } from '@notrecode/inbox/osc'
+import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Cause, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import { logWindow } from './protocol.ts'
 

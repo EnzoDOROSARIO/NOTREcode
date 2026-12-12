@@ -1,22 +1,22 @@
 import { assert, describe, it } from '@effect/vitest'
-import { browserPanel } from '@maocode/agent-browser/ui-metadata'
-import { boardLauncher } from '@maocode/backlog/ui-metadata'
-import { bestOfPanel } from '@maocode/best-of/ui-metadata'
-import { subagentsPanel } from '@maocode/delegation/ui-metadata'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
-import { dropsPanel } from '@maocode/drop/ui-metadata'
-import { notificationsLauncher, pushSettingsSection } from '@maocode/inbox/ui-metadata'
-import { leftoversPanel, leftoversSettingsSection } from '@maocode/leftovers/ui-metadata'
-import { poolsPanel } from '@maocode/pools/ui-metadata'
-import { promptsPanel } from '@maocode/prompt-stash/ui-metadata'
-import { pairLauncher } from '@maocode/webmcp/ui-metadata'
-import { pullRequestPanel } from '@maocode/workspace-jj/ui-metadata'
+import { browserPanel } from '@notrecode/agent-browser/ui-metadata'
+import { boardLauncher } from '@notrecode/backlog/ui-metadata'
+import { bestOfPanel } from '@notrecode/best-of/ui-metadata'
+import { subagentsPanel } from '@notrecode/delegation/ui-metadata'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { dropsPanel } from '@notrecode/drop/ui-metadata'
+import { notificationsLauncher, pushSettingsSection } from '@notrecode/inbox/ui-metadata'
+import { leftoversPanel, leftoversSettingsSection } from '@notrecode/leftovers/ui-metadata'
+import { poolsPanel } from '@notrecode/pools/ui-metadata'
+import { promptsPanel } from '@notrecode/prompt-stash/ui-metadata'
+import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
+import { pullRequestPanel } from '@notrecode/workspace-jj/ui-metadata'
 import { Schema } from 'effect'
 
 /**
  * `satisfies UiContribution` where both packages are visible, for the two entries that cannot say it at home:
  * `plugins/inbox` and `plugins/leftovers` are inside the layout package's own cycle (docklayout → mcp → tools-core →
- * inbox → … → leftovers → docklayout), so neither can depend on `@maocode/docklayout`. A field the contract gains or
+ * inbox → … → leftovers → docklayout), so neither can depend on `@notrecode/docklayout`. A field the contract gains or
  * renames fails this assignment, in the same typecheck that fails the six entries' own `satisfies`.
  */
 const againstContract = <Entry extends UiContribution>(entry: Entry): Entry => entry

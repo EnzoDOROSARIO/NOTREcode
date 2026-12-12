@@ -1,16 +1,16 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import { type CheckDefinition, checksGet, checksRuns, ProjectChecksOptions } from '@maocode/project-checks/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import { type CheckDefinition, checksGet, checksRuns, ProjectChecksOptions } from '@notrecode/project-checks/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { ConfigProvider, Effect, Fiber, FileSystem, Layer, Path, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -591,13 +591,13 @@ const executable = (name: string) =>
     return yield* Effect.die(new Error(`${name} is not installed on PATH`))
   }).pipe(Effect.provide(NodeServices.layer))
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

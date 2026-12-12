@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
 
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
-import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { agentExternalAccount, commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
 import { detailOf, live, scratch, spawns, threadWith, type Scratch } from './harness.ts'
@@ -47,7 +47,7 @@ const fixtureWorkspace = (options: { readonly root: string; readonly withoutThre
 
 /**
  * The account one `accounts.list` answers, in the fields this runtime reads. The real store belongs to
- * `@maocode/ai-accounts`, which this package does not depend on: the fixture declares the same operation id and answers it
+ * `@notrecode/ai-accounts`, which this package does not depend on: the fixture declares the same operation id and answers it
  * the way that package's list does, so the routing facts (kind, provider, host, enabled, secret) are the ones under test.
  */
 const AccountView = Schema.Struct({
@@ -66,7 +66,7 @@ type AccountView = typeof AccountView.Type
 const accountsListFixture = defineOperation({
   id: 'accounts.list',
   kind: 'query',
-  description: 'Lists the AI accounts this fixture holds; the real one is @maocode/ai-accounts.',
+  description: 'Lists the AI accounts this fixture holds; the real one is @notrecode/ai-accounts.',
   input: Schema.Struct({ kind: Schema.optionalKey(Schema.String), host: Schema.optionalKey(Schema.String), enabled: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(AccountView),
 })

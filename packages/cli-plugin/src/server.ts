@@ -1,4 +1,4 @@
-import type { OperationDef, UnaryKind } from '@maocode/kernel'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel'
 import { Context, type Effect } from 'effect'
 import type { CliFailure } from './errors.ts'
 

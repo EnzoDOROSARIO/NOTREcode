@@ -1,5 +1,5 @@
-import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvocation } from '@maocode/kernel'
-import { runsGet, runsList, runsSignal, runsStart } from '@maocode/runs'
+import { CurrentInvocation, type Invocation, Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { runsGet, runsList, runsSignal, runsStart } from '@notrecode/runs'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,

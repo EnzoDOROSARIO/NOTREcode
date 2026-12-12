@@ -1,4 +1,4 @@
-import { AgentPresetsOptions } from '@maocode/agent-presets/settings'
+import { AgentPresetsOptions } from '@notrecode/agent-presets/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -18,5 +18,5 @@ export const agentPresetsBuiltin = (): BuiltinPlugin =>
     config: AgentPresetsOptions,
     threadSettings: ['preset'],
     manifest: { tags: ['agents'], area: 'models', name: 'Agent presets', capabilities: { operations: ['agentPresets.*'] } },
-    load: async config => [(await loadPlugin('@maocode/agent-presets')).agentPresetsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/agent-presets')).agentPresetsPlugin(config)],
   })

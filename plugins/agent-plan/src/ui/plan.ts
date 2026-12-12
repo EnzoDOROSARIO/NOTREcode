@@ -1,13 +1,13 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { describeError } from '@maocode/web-plugin/errors'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { PlanView, todosGet } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The plan's pinned step in the composer's dock (`thread.composer.dock`): "Step 2 of 5 · Fix the rounding bug · 12s",

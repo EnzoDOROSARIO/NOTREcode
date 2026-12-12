@@ -1,13 +1,13 @@
-import { NavigateListRows } from '@maocode/web-plugin/list-keys'
+import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { type InboxItem, RepeatedAsks } from '../src/contracts.ts'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import Island, { InboxMessage, Load, NotificationInboxEvents, NotificationInboxNoDeps, RunAnswer } from '../src/ui/notifications.ts'
 import { notificationsPanel } from '../src/ui-metadata.ts'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 const holding = (className: string) => new RegExp(className.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u')
 
@@ -23,7 +23,7 @@ const retry = Locator.attr('data-part', 'retry')
 describe('the Notifications panel', () => {
   it('is the inbox plugin’s panel kind, drawn by its own island, counting the unread notices', () => {
     assert.deepInclude(notificationsPanel, { plugin: 'inbox', id: 'notification-inbox', multiple: false })
-    assert.deepStrictEqual(notificationsPanel.source, { _tag: 'Island', module: '@maocode/inbox/ui/notifications' })
+    assert.deepStrictEqual(notificationsPanel.source, { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' })
     assert.deepStrictEqual(notificationsPanel.badge, { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' })
     assert.strictEqual(Island.events, NotificationInboxEvents)
   })

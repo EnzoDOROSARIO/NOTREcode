@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { EmptyActions } from '../src/web/empty-actions.ts'
 import { OnboardingMessage } from '../src/web/shell/chrome-parts.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
-import { remoteView, viewer } from '@maocode/web-plugin/viewer'
+import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, until } from './fixtures/shell-root.ts'
 // @vitest-environment happy-dom

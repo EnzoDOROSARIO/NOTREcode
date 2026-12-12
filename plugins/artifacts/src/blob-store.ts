@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

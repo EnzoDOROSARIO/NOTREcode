@@ -1,10 +1,10 @@
 import { assert, describe, it } from '@effect/vitest'
-import { PromptLibrary, PromptMutation } from '@maocode/prompt-stash/contracts'
+import { PromptLibrary, PromptMutation } from '@notrecode/prompt-stash/contracts'
 import { Effect, Path, Schema } from 'effect'
 import { buildCli, installation, json, notreOk, platform } from './support/installation.ts'
 
 /** The whole installation step: one file that hands the migrated plugin to the plugin host. */
-const promptStashFile = `import { promptStashPlugin } from '@maocode/prompt-stash'
+const promptStashFile = `import { promptStashPlugin } from '@notrecode/prompt-stash'
 
 export default promptStashPlugin()
 `

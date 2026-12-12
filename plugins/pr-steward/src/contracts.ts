@@ -1,4 +1,4 @@
-import { defineOperation, OperationDenied } from '@maocode/kernel'
+import { defineOperation, OperationDenied } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /** What the steward watches and what it may do: plain data, so it is exported, diffed and edited like any setting. */

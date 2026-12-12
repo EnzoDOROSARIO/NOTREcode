@@ -1,5 +1,5 @@
 import { assert, it } from '@effect/vitest'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { hostingExport } from '../src/contracts.ts'
 import { startInstallation } from '../src/node.ts'

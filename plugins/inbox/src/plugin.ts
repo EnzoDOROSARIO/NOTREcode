@@ -9,13 +9,13 @@ import {
   type EachContribution,
   type Participant,
   withInvocation,
-} from '@maocode/kernel'
-import { reportHealth } from '@maocode/observability/health'
-import { ApprovalQuestions } from '@maocode/runtime-contracts/approval-buttons'
-import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
+} from '@notrecode/kernel'
+import { reportHealth } from '@notrecode/observability/health'
+import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
+import { type ApprovalView, ApprovalViews, contributeUi, type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
 import { notificationsLauncher, notificationsPanel, rowBadge } from './ui-metadata.ts'
-import { migrate } from '@maocode/storage'
+import { migrate } from '@notrecode/storage'
 import {
   type NotificationEvent,
   type NotificationKind,
@@ -25,7 +25,7 @@ import {
   notifyResolve,
   type PublishReceipt,
   type RouteRequest,
-} from '@maocode/runtime-contracts/notifications'
+} from '@notrecode/runtime-contracts/notifications'
 import {
   runsApprove,
   runsCancel,
@@ -38,9 +38,9 @@ import {
   runsStart,
   type RunState,
   type RunSummary,
-} from '@maocode/runs'
-import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@maocode/threads/contracts'
-import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
+} from '@notrecode/runs'
+import { type Message, messagesList, messagesSend, ParticipantRef, presenceGet, type Thread, threadsGet } from '@notrecode/threads/contracts'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
 import { Clock, Effect, Option, Result, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { effectiveCategories, routeFor } from './categories.ts'
@@ -86,7 +86,7 @@ import { executeAction, neutralRefusal } from './center/actions.ts'
 import { CenterModel } from './center/model.ts'
 import { type AudienceResolver, routeRequestOf } from './center/storage-contract.ts'
 import { type InboxChange, type InboxRemoval, InboxStoreIdentity, type ItemFilter, makeStore, migrations, type RecipientChange } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** What a mention comes from: a message or a comment, in a thread, by an author (who is never notified of it). */
 interface MentionSource {

@@ -1,19 +1,19 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { type MarkdownRefs, markdownNodes } from '@maocode/web-plugin/markdown'
-import { prose } from '@maocode/web-plugin/markdown-blocks'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, phoneTargets, truncate } from '@maocode/web-plugin/design'
-import { describeError } from '@maocode/web-plugin/errors'
-import { Highlight, type Tone } from '@maocode/web-plugin/highlight'
-import { RevealActiveListRow } from '@maocode/web-plugin/keyboard-list'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { PanelParts } from '@maocode/web-plugin/panel'
-import { SelectField } from '@maocode/web-plugin/select-field'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { type MarkdownRefs, markdownNodes } from '@notrecode/web-plugin/markdown'
+import { prose } from '@notrecode/web-plugin/markdown-blocks'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, phoneTargets, truncate } from '@notrecode/web-plugin/design'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { Highlight, type Tone } from '@notrecode/web-plugin/highlight'
+import { RevealActiveListRow } from '@notrecode/web-plugin/keyboard-list'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PanelParts } from '@notrecode/web-plugin/panel'
+import { SelectField } from '@notrecode/web-plugin/select-field'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { AnyEntry, FsEntry, fsBrowseRoots, fsList, fsMentions, fsOpen, fsReadImage, fsReadText, FsWatchEvent, fsWatch, fsWrite } from '../contracts.ts'
 import { FileIcons } from './file-icons.ts'
@@ -160,7 +160,7 @@ type RootsState = typeof RootsState.Type
 const idleRoots: RootsState = { status: 'idle', home: '', volumes: [], error: '' }
 const idleBrowse: BrowseState = { status: 'idle', entries: [], truncated: false, error: '' }
 
-/** The open file's text as the one highlighter coloured it: lines of tokens (`@maocode/web-plugin/highlight`). */
+/** The open file's text as the one highlighter coloured it: lines of tokens (`@notrecode/web-plugin/highlight`). */
 const HighlightedLines = Schema.Array(Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) })))
 
 /** VS Code's explorer keys the tree answers; Enter and Space stay the focused row button's own press. */

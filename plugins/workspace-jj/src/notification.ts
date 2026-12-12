@@ -1,6 +1,6 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@maocode/kernel'
-import { NotificationKinds, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
-import type { ParticipantRef } from '@maocode/threads/contracts'
+import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
+import type { ParticipantRef } from '@notrecode/threads/contracts'
 import { Clock, Effect, Schema } from 'effect'
 
 /** The producer an Auto landing is published under; the center accepts the kind from this owner only. */

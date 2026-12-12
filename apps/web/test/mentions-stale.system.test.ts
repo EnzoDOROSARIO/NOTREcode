@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { MentionCompletion } from '../src/web/views/mention-composer.ts'

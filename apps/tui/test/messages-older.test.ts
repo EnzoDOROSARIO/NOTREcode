@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message, MessagePart } from '@maocode/threads/contracts'
+import type { Message, MessagePart } from '@notrecode/threads/contracts'
 import { step } from '../src/app/loop.ts'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 

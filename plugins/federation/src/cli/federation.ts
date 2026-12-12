@@ -1,5 +1,5 @@
-import { Caller, type CallerShape, CliSettings, type CliSettingsShape, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, type CallerShape, CliSettings, type CliSettingsShape, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Clock, Effect, Schema } from 'effect'
 import {
   type FederatedOperationId,
@@ -29,7 +29,7 @@ const operationIdOf: Record<FederatedOperationName, string> = {
 
 /**
  * What `notre federation` reads of `config.get`: the effective value of one key. The switch is read through the caller, so
- * `--remote` reports the server's own federation setting; a plugin cannot import `@maocode/config` (the cycle this move
+ * `--remote` reports the server's own federation setting; a plugin cannot import `@notrecode/config` (the cycle this move
  * removes), so the slice is decoded here and `config.get` is named by id.
  */
 const ConfigAnswer = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.optionalKey(Schema.Json) })) })

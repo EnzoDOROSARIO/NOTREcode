@@ -1,4 +1,4 @@
-# @maocode/inbox
+# @notrecode/inbox
 
 Attention inbox and notifications: every run that needs a human, every mention, and every notification in one
 per-participant queue, plus a delivery contribution point. Rows are derived from real run and message events through
@@ -8,12 +8,12 @@ Ported from the first milestone's gap rows M6–M8 / G19 ([plan 14](../../plans/
 
 ## What it provides
 
-| Entry                      | Exports                                                                                                                                                                                                                                   |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                                            |
-| `@maocode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
-| `@maocode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
-| `@maocode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
+| Entry                        | Exports                                                                                                                                                                                                                                   |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/inbox`           | `inboxPlugin`, `makeInboxPlugin(options?)`, `parseMentions`, `resolveMentions`, every contract                                                                                                                                            |
+| `@notrecode/inbox/contracts` | Operation definitions, Schemas (`AttentionItem`, `InboxEvent`, `InboxCounts`, `AttentionKind`, `ItemStatus`, `NotificationSource`, `NotificationCategory`, `NotificationChannel`, `NotificationRoute`, `SoundName`), errors, `operations` |
+| `@notrecode/inbox/osc`       | `makeOscScanner`, `scanOsc`: the terminal notification escape parser (OSC 9, 99, 777) other plugins run over program output                                                                                                               |
+| `@notrecode/inbox/web-push`  | The `push.*` operation definitions and their views/errors, for a plugin implementing or exposing them                                                                                                                                     |
 
 Other plugins import `contracts` only; they never import the implementation. Delivery plugins observe
 `notifications.deliver`; mention routing can reuse `parseMentions`/`resolveMentions`.
@@ -101,16 +101,16 @@ What a route means:
 
 The routes are visible without guessing: `notifications.categories` lists them (CLI/MCP render one line per category) and
 `notifications.route` answers what one kind and source would take. `makeInboxPlugin({ categories })` takes the same list
-in code. The desktop channel has one delivery system, `@maocode/notification-os`; the inbox itself spawns nothing.
+in code. The desktop channel has one delivery system, `@notrecode/notification-os`; the inbox itself spawns nothing.
 
 ## Use
 
 ```ts
-import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { inboxCounts, inboxList, inboxMarkAllRead, inboxPlugin, inboxWatch, notificationsSend } from '@maocode/inbox'
+import { CurrentInvocation, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { inboxCounts, inboxList, inboxMarkAllRead, inboxPlugin, inboxWatch, notificationsSend } from '@notrecode/inbox'
 import { Effect, Stream } from 'effect'
 
 // The inbox observes `runs.*` and `messages.send`, so both plugins must be in the same generation.
@@ -140,7 +140,7 @@ snapshot replaces state, so nothing committed while disconnected is lost; deltas
 ### Mentions
 
 ```ts
-import { parseMentions, resolveMentions } from '@maocode/inbox'
+import { parseMentions, resolveMentions } from '@notrecode/inbox'
 
 parseMentions('hey @alice, ping @Claude.') // ['alice', 'Claude']
 resolveMentions({ text: '@Claude', candidates: [{ id: 'claude', kind: 'agent', name: 'Claude' }] }) // [{ id: 'claude', … }]
@@ -154,7 +154,7 @@ mentioned by name before it posts.
 ### Terminal notifications (OSC 9 / 99 / 777)
 
 Programs ask for attention with terminal escapes (cmux CM1): `ESC ] 9 ; body BEL` (iTerm2), `ESC ] 777 ; notify ; title ; body
-ST` (urxvt, Ghostty) and `ESC ] 99 ; i=id:d=0:p=title|body:e=1 ; payload ST` (kitty, chunked and base64). `@maocode/inbox/osc`
+ST` (urxvt, Ghostty) and `ESC ] 99 ; i=id:d=0:p=title|body:e=1 ; payload ST` (kitty, chunked and base64). `@notrecode/inbox/osc`
 parses them incrementally (a sequence split across chunks, even one byte at a time, is held until its terminator), strips
 them from the text and returns the notifications; every other escape (window titles, hyperlinks, colours, ConEmu
 `9;4` progress) passes through. A sequence over 8 KiB is passed through as text.
@@ -169,7 +169,7 @@ records nothing; the escapes are still stripped from what is displayed.
 
 ### Desktop notifications
 
-The inbox does not spawn a notifier. `@maocode/notification-os` is the one desktop delivery system: it observes
+The inbox does not spawn a notifier. `@notrecode/notification-os` is the one desktop delivery system: it observes
 `notifications.deliver` and shows a human recipient's row whose category routed it to the `desktop` channel, with the
 same title, body and routed sound. Enable it with `notre plugins enable notification-os`; with it off the row is still
 recorded and nothing errors.
@@ -196,7 +196,7 @@ undelivered message. The key resolves per send, so a rotated secret takes effect
 
 With it configured the `web-push` plugin joins the plan: Settings › Notifications gets a per-device switch
 (`src/ui/push.ts`, an Effect UI island that `src/ui-metadata.ts` contributes as a `SlotItem` with
-`source: { _tag: 'Island', module: '@maocode/inbox/ui/push' }`, so this package stays free of a layout dependency),
+`source: { _tag: 'Island', module: '@notrecode/inbox/ui/push' }`, so this package stays free of a layout dependency),
 `push.*` exists on every channel, and the inbox's delivery tap sends an item whose route names
 `push`:
 
@@ -339,7 +339,7 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
    [`EventBus`](../events-bus/README.md); with the default in-process bus a watcher only receives its own process's
    changes (a reconnect snapshots the database, so nothing is lost). A watcher that lags past the bus capacity gets a
    fresh `Snapshot` (`test/lag.test.ts`).
-3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@maocode/triggers`), e.g.
+3. **Agent wake-up.** A mention creates the row; waking an agent on it is a trigger (`@notrecode/triggers`), e.g.
    `notre wake <thread> on thread <thread> --match '@reviewer'` or a `thread` source with `mention: 'reviewer'`.
 4. **Snooze, dismiss, per-thread unread markers and an activity history view** are not operations yet. `status: "read"` is
    the whole read model, and rows are retained forever (`inbox_items` grows with activity).
@@ -351,9 +351,9 @@ only then): the blocked state Playwright's Chromium really reports, with the swi
 7. **Run state changes made in another process are not observed** (the derivation is an in-process `observe` tap). A run
    approved from a second process updates its rows only when that process's inbox observes it.
 8. **Presence is per process** and only counts open message subscriptions, so the "watching" check is best effort.
-9. **No delivery retries or queue.** A failed desktop popup (shown by `@maocode/notification-os`) is a logged warning;
+9. **No delivery retries or queue.** A failed desktop popup (shown by `@notrecode/notification-os`) is a logged warning;
    there is no outbox, and delivery order is best effort because observe taps are detached.
-10. **The desktop popup lives in `@maocode/notification-os`**, not here: notice-send on Linux, terminal-notifier or
+10. **The desktop popup lives in `@notrecode/notification-os`**, not here: notice-send on Linux, terminal-notifier or
     osascript on macOS, or a `forward` command. The inbox records the row and invokes `notifications.deliver`; this
     package spawns no process.
 11. **No per-thread authorization.** Any participant can list their own inbox only, but a plugin that records rows can name

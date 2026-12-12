@@ -1,5 +1,5 @@
-import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
-import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@maocode/models'
+import { contribute, definePlugin, type InvokeError, Kernel, whenLoaded } from '@notrecode/kernel'
+import { ModelError, type ModelPart, type ModelRequest, modelsAccount, modelsInvoke, modelsList, modelsPayers, providerOf } from '@notrecode/models'
 import { Effect, Option, Ref, Result, Stream } from 'effect'
 import { type Account, type AccountView, accountsList, accountsMarkRefused, accountsSelect, localHost } from './contracts.ts'
 

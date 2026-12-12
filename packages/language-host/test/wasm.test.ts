@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem } from 'effect'
 import { assembleWasm } from '../examples/wasm/build.ts'
 import { exampleSpec, noGrant, outcomeOf, platform, serve, tagOf } from './harness.ts'

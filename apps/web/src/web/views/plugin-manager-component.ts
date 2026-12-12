@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { HistoryEntry, pluginsHistory, pluginsRevert, ReloadOutcome } from '@maocode/plugin-host/contracts'
+import { HistoryEntry, pluginsHistory, pluginsRevert, ReloadOutcome } from '@notrecode/plugin-host/contracts'
 import {
   type FileChange,
   type GenerationChange,
@@ -22,24 +22,24 @@ import {
   pluginsList,
   pluginsRemove,
   PluginImpact,
-} from '@maocode/plugin-manager/contracts'
+} from '@notrecode/plugin-manager/contracts'
 import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, settingsNote, settingsPanel, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { segmented } from '../design/segmented.ts'
 import { PluginGroups, PluginTagFilter } from '../plugin-groups.ts'
 import { PageUrl, PluginOrigin, PluginStatusFilter } from '../url-state.ts'
-import { pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
-import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
-import { pluginSettings } from '@maocode/web-plugin/settings-form'
-import { disableCommand } from '@maocode/runtime-contracts/plugin-surface'
+import { pluginTagTitles } from '@notrecode/runtime-contracts/plugin-tag'
+import { PluginVersions } from '@notrecode/plugin-manager/plugin-versions'
+import { pluginSettings } from '@notrecode/web-plugin/settings-form'
+import { disableCommand } from '@notrecode/runtime-contracts/plugin-surface'
 
 /**
  * Settings › Plugins as an Effect UI island (`effect-ui/island.ts`): every plugin with its switch, a search, an info

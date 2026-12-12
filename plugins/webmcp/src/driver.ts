@@ -4,7 +4,7 @@ import type { Writable } from './contracts.ts'
 /**
  * The dev/test side of WebMCP: drives a page through its registered tools the way an agent does (`getTools`, then
  * `executeTool`), instead of CSS selectors. It takes anything with Playwright's `page.evaluate` shape, so a browser
- * test, a DevTools script (`@maocode/webmcp/devtools`), the `notre page` command or an agent harness can use it; the page
+ * test, a DevTools script (`@notrecode/webmcp/devtools`), the `notre page` command or an agent harness can use it; the page
  * needs native WebMCP (`--enable-blink-features=WebMCP`) or the MCP-B polyfill.
  */
 export interface Evaluates {

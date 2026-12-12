@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { IslandEvents } from '@maocode/web-plugin'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { processesPlugin } from '../src/index.ts'
 import { PreviewAddress } from '../src/preview-address.ts'
@@ -50,7 +50,12 @@ describe('the preview panel kind', () => {
       const kernel = yield* makeKernel([layout, processesPlugin({ home })], {}).pipe(Effect.provide(NodeServices.layer))
       const entries = yield* kernel.invoke(uiContributions, {})
       const panel = entries.find(entry => entry._tag === 'PanelKind' && entry.id === 'preview')
-      assert.deepInclude(panel, { params: ['threadId'], retargets: true, multiple: true, source: { _tag: 'Island', module: '@maocode/processes/ui/preview' } })
+      assert.deepInclude(panel, {
+        params: ['threadId'],
+        retargets: true,
+        multiple: true,
+        source: { _tag: 'Island', module: '@notrecode/processes/ui/preview' },
+      })
       const commands = entries.flatMap(entry => (entry._tag === 'PageCommand' && entry.plugin === 'processes' ? [[entry.id, entry.authority, entry.run]] : []))
       assert.deepStrictEqual(commands, [
         ['page.processes.preview.open', 'any', { _tag: 'OpenPanel', kind: 'preview', params: { threadId: '{threadId}', url: '{input.url}' } }],

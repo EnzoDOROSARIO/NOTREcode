@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { Effect } from 'effect'
 import type { CheckResult, CheckRun, TestFailure } from '../src/contracts.ts'
 import resultsCardIsland, {
@@ -33,7 +33,7 @@ const declared = {
   slot: 'timeline.card:checks.run',
   id: 'project-checks.results-card',
   title: 'Check results',
-  source: { _tag: 'Island', module: '@maocode/project-checks/ui/results-card' },
+  source: { _tag: 'Island', module: '@notrecode/project-checks/ui/results-card' },
 } as const
 
 /** One failing test, with the diff and the excerpt the reporter printed around it. */

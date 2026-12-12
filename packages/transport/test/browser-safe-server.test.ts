@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { assertBrowserSafe, repositoryRootOf } from '@maocode/kernel-test/browser-safe'
+import { assertBrowserSafe, repositoryRootOf } from '@notrecode/kernel-test/browser-safe'
 
 /**
- * `@maocode/transport/server` is the transport entry a page may import: the relay host code that runs in the browser
+ * `@notrecode/transport/server` is the transport entry a page may import: the relay host code that runs in the browser
  * takes the frame protocol from it, so it must not reach `node:http` (or any other `node:` builtin) through
  * `node-server.ts`. This walks the entry's import graph over the modules this repository owns and fails on the first
  * thing a browser cannot run — the same guard `packages/sdk/test/browser-entry.test.ts` puts on the SDK's `/client`
@@ -20,11 +20,11 @@ const browserSafe = new Set([
   'effect/http',
   // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
   'effect/crypto',
-  '@maocode/kernel',
+  '@notrecode/kernel',
 ])
 
 /** Node-only packages a plausible edit would pull in: the platform layer, the socket library, and the server-side ones. */
-const nodeOnly = new Set(['@effect/platform-node', 'ws', '@maocode/host', '@maocode/runtime', '@maocode/plugin-host'])
+const nodeOnly = new Set(['@effect/platform-node', 'ws', '@notrecode/host', '@notrecode/runtime', '@notrecode/plugin-host'])
 
 const PackageManifest = Schema.Struct({
   name: Schema.optionalKey(Schema.String),
@@ -68,7 +68,7 @@ describe('transport server entry', () => {
           './sha256': './src/sha256.ts',
         })
 
-        // Every existing `from '@maocode/transport'` keeps its `serve`/`makeNodeHttpServer`.
+        // Every existing `from '@notrecode/transport'` keeps its `serve`/`makeNodeHttpServer`.
         const root = yield* Effect.promise(() => import('../src/index.ts'))
         assert.isFunction(root.serve)
         assert.isFunction(root.makeNodeHttpServer)

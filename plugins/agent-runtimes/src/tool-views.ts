@@ -1,5 +1,5 @@
-import type { ExternalProtocol, ExternalToolView } from '@maocode/agent-runtime-contracts'
-import type { ApprovalView, ToolView } from '@maocode/runtime-contracts/ui'
+import type { ExternalProtocol, ExternalToolView } from '@notrecode/agent-runtime-contracts'
+import type { ApprovalView, ToolView } from '@notrecode/runtime-contracts/ui'
 
 /** The groups notrecode's own tools count in (tools-core), so a CLI's calls group with them: "Ran 2 commands". */
 export const cliActivity = {

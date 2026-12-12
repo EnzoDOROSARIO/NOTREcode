@@ -1,8 +1,8 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
-import { runsCancel, runsPlugin } from '@maocode/runs'
-import { threadsPlugin } from '@maocode/threads'
+import { contribute, definePlugin, withInvocation } from '@notrecode/kernel'
+import { runsCancel, runsPlugin } from '@notrecode/runs'
+import { threadsPlugin } from '@notrecode/threads'
 import { Effect, Queue } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

@@ -1,10 +1,10 @@
 import { Component, Mount, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design'
-import { slotWhenHolds } from '@maocode/runtime-contracts/slot-when'
-import { IslandInstance, IslandParams } from '@maocode/web-plugin'
-import { CountBadge } from '@maocode/web-plugin/count-badge'
-import { grabHandle, gripGlyph } from '@maocode/web-plugin/grip'
+import { css } from '@notrecode/design'
+import { slotWhenHolds } from '@notrecode/runtime-contracts/slot-when'
+import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
+import { CountBadge } from '@notrecode/web-plugin/count-badge'
+import { grabHandle, gripGlyph } from '@notrecode/web-plugin/grip'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { Layouts } from '../layout/ops.ts'
 import { Rail } from '../layout/rail.ts'
@@ -239,7 +239,7 @@ const styles = {
   // A panel action that cannot run now: dimmed in its place, its tip says why.
   actionDisabled: css.class({ opacity: 0.45, cursor: 'default' }),
   // Layout B: a zero-height band stuck to the body's top, so the view's actions sit on its own title row (the shared
-  // panel page's inset, `@maocode/web-plugin/panel`, which reserves their width) without pushing the view down.
+  // panel page's inset, `@notrecode/web-plugin/panel`, which reserves their width) without pushing the view down.
   titleActions: css.class({ position: 'sticky', top: 0, zIndex: 2, height: 0, display: 'flex', justifyContent: 'flex-end', pointerEvents: 'none' }),
   titleActionsRow: css.class({
     position: 'relative',
@@ -702,7 +702,7 @@ const styles = {
     fontSize: 'md',
     fontWeight: 'medium',
   }),
-  /** A view on the shared panel page (`@maocode/web-plugin/panel`) keeps a narrow inset here, and the dock's header is its title. */
+  /** A view on the shared panel page (`@notrecode/web-plugin/panel`) keeps a narrow inset here, and the dock's header is its title. */
   dockBody: css.class({
     position: 'relative',
     display: 'flex',
@@ -949,7 +949,7 @@ const ShowBody = Mount.make('LayoutShowBody', { args: { key: Schema.String } }, 
  * and lets the arrows step its entries, with the lazy key table, DOM reads and list keys.
  */
 const PlaceMenu = Mount.make('LayoutPlaceMenu', { args: {} }, (node: HTMLElement) =>
-  Effect.promise(() => Promise.all([import('../keys.ts'), import('../dom.ts'), import('@maocode/web-plugin/list-keys')])).pipe(
+  Effect.promise(() => Promise.all([import('../keys.ts'), import('../dom.ts'), import('@notrecode/web-plugin/list-keys')])).pipe(
     Effect.flatMap(([keys, dom, lists]) => {
       keys.KeyHints.labelMenu(node)
       dom.LayoutDom.placeMenu(node)

@@ -1,5 +1,5 @@
-import { CallerGrant, Kernel, withInvocation } from '@maocode/kernel'
-import { NotificationKinds, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, Kernel, withInvocation } from '@notrecode/kernel'
+import { NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 import { harnessUpdateActions, harnessUpdateAvailableKind, harnessUpdateDedupeKey, harnessUpdateProducer, providerLabels } from './notification.ts'
 import { type HarnessUpdateReport, harnessUpdatePlan } from './version-update-contract.ts'

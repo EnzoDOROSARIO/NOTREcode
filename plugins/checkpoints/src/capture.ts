@@ -1,7 +1,7 @@
-import { CurrentInvocation, type InvokeError, Kernel, withInvocation } from '@maocode/kernel'
-import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@maocode/workspace-jj/contracts'
+import { CurrentInvocation, type InvokeError, Kernel, withInvocation } from '@notrecode/kernel'
+import { messagesList, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { type WorkspaceRepo, workspacesGet, workspaceRepos } from '@notrecode/workspace-jj/contracts'
 import { Effect, Option } from 'effect'
 import { type BlobDeps, captureTree } from './blobs.ts'
 import {
@@ -55,7 +55,7 @@ const missingWorkspace = (threadId: string) =>
 const noRoot = (threadId: string) =>
   new CheckpointWorkspaceUnavailable({
     threadId,
-    hint: 'Load @maocode/workspace-jj (per-thread JJ workspaces) or @maocode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
+    hint: 'Load @notrecode/workspace-jj (per-thread JJ workspaces) or @notrecode/tools-core (workspace.root) so a checkpoint has a directory to cover.',
   })
 
 /** One repository's state: JJ metadata, or the commit a git working copy is at. */

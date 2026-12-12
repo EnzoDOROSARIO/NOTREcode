@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ReplayMarker } from '@maocode/threads/contracts'
+import type { ReplayMarker } from '@notrecode/threads/contracts'
 import { Scrub } from '../src/web/replay/scrub.ts'
 
 const minute = 60_000

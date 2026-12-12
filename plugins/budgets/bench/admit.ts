@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, makeKernel, Verdict } from '@maocode/kernel'
-import { sqlUsageStore, usagePlugin, usageRecord, usageReport } from '@maocode/observability'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, makeKernel, Verdict } from '@notrecode/kernel'
+import { sqlUsageStore, usagePlugin, usageRecord, usageReport } from '@notrecode/observability'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { budgetsPlugin } from '../src/index.ts'
 

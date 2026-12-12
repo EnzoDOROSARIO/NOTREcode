@@ -1,17 +1,17 @@
-import type { ContributedSlash } from '@maocode/cli-plugin/composer-commands'
-import type { RenderSpec } from '@maocode/runtime-contracts/render'
-import type { AgentEvent, AgentInfo } from '@maocode/agent-loop/contracts'
-import type { BudgetStatus } from '@maocode/budgets/contracts'
-import type { StatusItemText } from '@maocode/runtime-contracts/status-items'
-import type { ApprovalView } from '@maocode/runtime-contracts/ui'
-import type { Goal } from '@maocode/goals/contracts'
-import type { InboxCounts, InboxItem } from '@maocode/inbox/contracts'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import type { ModelInfo } from '@maocode/models/contracts'
-import type { ReviewSummary } from '@maocode/reviews/contracts'
-import type { PendingWait, RunState, RunSummary } from '@maocode/runs/contracts'
-import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@maocode/threads/contracts'
-import type { PendingDialog } from '@maocode/ui-control/dialog'
+import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
+import type { RenderSpec } from '@notrecode/runtime-contracts/render'
+import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
+import type { BudgetStatus } from '@notrecode/budgets/contracts'
+import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
+import type { Goal } from '@notrecode/goals/contracts'
+import type { InboxCounts, InboxItem } from '@notrecode/inbox/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ModelInfo } from '@notrecode/models/contracts'
+import type { ReviewSummary } from '@notrecode/reviews/contracts'
+import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
+import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@notrecode/threads/contracts'
+import type { PendingDialog } from '@notrecode/ui-control/dialog'
 import type { Schema } from 'effect'
 import type { InputEvent } from '../input/keys.ts'
 import type { Drafts } from './draft-history.ts'
@@ -69,7 +69,7 @@ export type Overlay =
   | { readonly _tag: 'Picker'; readonly query: Field; readonly index: number }
   | { readonly _tag: 'Inbox'; readonly index: number }
   /**
-   * A request asked as data (`@maocode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
+   * A request asked as data (`@notrecode/ui-control/dialog`): the question, and which button holds the keys (`0` is always
    * Cancel, then the request's own choices). The web panel draws the same `PendingDialog`, so the two surfaces cannot
    * disagree about what was asked or what was answered.
    */

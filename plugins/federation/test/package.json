@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/federation-test",
+  "name": "@notrecode/federation-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/agent-mail": "workspace:*",
-    "@maocode/artifacts": "workspace:*",
-    "@maocode/config": "workspace:*",
-    "@maocode/federation": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/instructions": "workspace:*",
-    "@maocode/members": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agent-mail": "workspace:*",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/config": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/instructions": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*"
   }
 }

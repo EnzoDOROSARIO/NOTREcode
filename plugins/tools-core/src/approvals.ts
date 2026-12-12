@@ -1,5 +1,5 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@maocode/kernel'
-import { DecisionAdvice, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, type Invocation, Kernel, type ParticipantKind, Verdict } from '@notrecode/kernel'
+import { DecisionAdvice, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import {
   type ApprovalMode,

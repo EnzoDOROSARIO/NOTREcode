@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, Mail } from '@maocode/agent-mail'
-import { membersPlugin, orgsCreate } from '@maocode/members'
-import { builtin } from '@maocode/runtime'
-import { withInvocation } from '@maocode/kernel'
-import { messagesList, threadsCreate } from '@maocode/threads/contracts'
+import { agentMailPlugin, agentsMail, agentsMailWatch, agentsSend, Mail } from '@notrecode/agent-mail'
+import { membersPlugin, orgsCreate } from '@notrecode/members'
+import { builtin } from '@notrecode/runtime'
+import { withInvocation } from '@notrecode/kernel'
+import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {
   agentsRemoteDescribe,
@@ -16,7 +16,7 @@ import {
   peersDiscover,
   ResourceIds,
 } from '../src/contracts.ts'
-import type { ModelRequest } from '@maocode/models/contracts'
+import type { ModelRequest } from '@notrecode/models/contracts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { startAgentInstallation } from './agent-installation.ts'
 import { as, startInstallation } from './harness.ts'

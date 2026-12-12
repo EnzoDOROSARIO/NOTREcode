@@ -1,8 +1,8 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { usageRecord } from '@maocode/runtime-contracts/usage'
-import { runsStart } from '@maocode/runs'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
+import { runsStart } from '@notrecode/runs'
 import { Clock, Effect, Option, type Schema } from 'effect'
 import {
   type AlertRecipients,

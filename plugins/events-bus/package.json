@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/events-bus",
+  "name": "@notrecode/events-bus",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,9 +10,9 @@
     "./testing": "./src/testing.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

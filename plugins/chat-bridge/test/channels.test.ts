@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+import { messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Stream } from 'effect'
 import { chatBridgeBind, chatBridgeBindings, chatBridgeMove } from '../src/index.ts'
 import { messagesOf, serving, session, textOf } from './harness.ts'

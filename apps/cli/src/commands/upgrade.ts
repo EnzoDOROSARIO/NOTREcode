@@ -1,5 +1,5 @@
-import { presentation, type KeyValue } from '@maocode/cli-plugin/presentation'
-import { Host } from '@maocode/host'
+import { presentation, type KeyValue } from '@notrecode/cli-plugin/presentation'
+import { Host } from '@notrecode/host'
 import { Config, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { LkgData } from '../lkg/data.ts'

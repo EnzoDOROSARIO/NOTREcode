@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
-import { applyChunks, parsePatch } from '@maocode/tools-core/patch'
+import { applyChunks, parsePatch } from '@notrecode/tools-core/patch'
 import type { FileChange } from '../src/workspace-edit.ts'
 import { WorkspacePaths } from '../src/workspace.ts'
 import {

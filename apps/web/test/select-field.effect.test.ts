@@ -3,7 +3,7 @@ import { Select, SelectEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect } from 'effect'
 
 /** The page's one select (owner round 3: no native select): ui-kit's Select with its own open state and one event. */

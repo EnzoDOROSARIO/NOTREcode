@@ -1,5 +1,5 @@
-import type { Connection } from '@maocode/sdk/client'
-import type { UiController } from '@maocode/ui-control'
+import type { Connection } from '@notrecode/sdk/client'
+import type { UiController } from '@notrecode/ui-control'
 import { Deferred, Effect, Fiber, PubSub, Queue, type Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import type * as Commands from './app/commands.ts'
@@ -60,7 +60,7 @@ export interface TuiOptions {
    * Every message the loop queues, with where it came from: `input` for what the user did (keys, pastes, clicks, a
    * resize, the input closing), `generated` for what an operation or a subscription answered. A recording writes the
    * two as different records (`ui-input` against `witness`), so a replay injects the first and checks the second
-   * instead of dispatching an answer twice (`@maocode/replay`).
+   * instead of dispatching an answer twice (`@notrecode/replay`).
    */
   readonly onMessage?: (msg: Msg, origin: 'input' | 'generated') => Effect.Effect<void>
   /** Called after the OSC 52 bytes for a copied selection were written (tests, recordings). */

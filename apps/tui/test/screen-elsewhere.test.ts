@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import type { Schema } from 'effect'
-import elsewhereScreen from '@maocode/runs/tui/elsewhere'
+import elsewhereScreen from '@notrecode/runs/tui/elsewhere'
 import { Effect, FileSystem, Path } from 'effect'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'

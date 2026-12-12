@@ -1,5 +1,5 @@
-import { installationHomeOf } from '@maocode/runtime-contracts/cli-settings'
-import { Host } from '@maocode/host'
+import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
+import { Host } from '@notrecode/host'
 import { ByteSize, Cause, Duration, Effect, FileSystem, Option, Path, Result, Schema, type PlatformError } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner, CommandLine } from 'effect/process'
@@ -45,7 +45,7 @@ export interface SharedServerOptions {
   readonly daemonEnv?: Readonly<Record<string, string>> | undefined
 }
 
-/** What resolving or starting a shared server needs. No runtime import: `notre` boots without `@maocode/runtime`. */
+/** What resolving or starting a shared server needs. No runtime import: `notre` boots without `@notrecode/runtime`. */
 export type SharedServerRequirements = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner | Output
 
 export type DaemonTarget = { readonly url: string; readonly token: string }

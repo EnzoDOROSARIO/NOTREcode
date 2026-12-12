@@ -1,4 +1,4 @@
-import { contributeEach, CurrentInvocation, type EachContribution } from '@maocode/kernel'
+import { contributeEach, CurrentInvocation, type EachContribution } from '@notrecode/kernel'
 import { Deferred, Duration, Effect, Ref } from 'effect'
 
 /**

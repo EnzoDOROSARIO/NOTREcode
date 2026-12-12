@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * A git-format patch drawn as DSH's Version control draws one under a revision: monospace lines, added ones green,

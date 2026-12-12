@@ -149,7 +149,7 @@ Scope: packages/{kernel,runtime,runtime-contracts,transport,host,plugin-host,lan
 
 ##### krt-6. `Effect.promise` around dynamic imports and user promises that can reject (impact: medium; category: Error)
 
-- Evidence: packages/runtime/src/compute-hosted.ts:19,30,34,38,42,56,59 — `Effect.promise(() => loadPlugin('@maocode/compute-…'))`
+- Evidence: packages/runtime/src/compute-hosted.ts:19,30,34,38,42,56,59 — `Effect.promise(() => loadPlugin('@notrecode/compute-…'))`
 - Evidence: packages/runtime/src/profiles.ts:164,188-190,533,542 — fleet/federation/relay/plugin-host/language-host imports
 - Evidence: packages/runtime/src/secrets-catalog.ts:252-253; packages/runtime/src/builtins.ts:576-577; packages/runtime/src/server.ts:255
 - Evidence: packages/runtime/src/plugin-api.ts:58 — `Effect.promise(registered)`: host-supplied loader, already has `PluginApiShimFailed` to map to
@@ -276,7 +276,7 @@ Scope: `plugins/[a-l]*/src`, tests and generated files excluded. The documented 
 ##### PAL-5. Defects used for domain and IO failures (`orDie`, `Effect.die`) (impact: medium; category: Error)
 
 - Evidence: `fleet/src/workspace-worker.ts:166-167` — a manifest path escaping the root (`Effect.die(new Error(...))`) and disk write errors (`Effect.orDie`), also at `:45,:114,:291`
-- Evidence: `federation/src/plugin.ts:1009,1120,1127,1153,1160` — `Effect.die('@maocode/federation requires @maocode/threads in the same kernel')`: a configuration error with no hint
+- Evidence: `federation/src/plugin.ts:1009,1120,1127,1153,1160` — `Effect.die('@notrecode/federation requires @notrecode/threads in the same kernel')`: a configuration error with no hint
 - Evidence: `federation/src/sharing.ts:407,415` — temp directory and peer-shipped file writes use `orDie`
 - Evidence: `code-intel/src/diagnostics.ts:190,208` — the whole `code.diagnostics` and `code.symbols` bodies end in `.pipe(Effect.orDie)`; `config/src/service.ts:101` decodes the user's config document with `orDie`
 - Evidence: `agent-mail/src/store.ts:163` (`Effect.die('mail … vanished')`), `handoff/src/plugin.ts:420`
@@ -356,7 +356,7 @@ Scope: `plugins/[a-l]*/src`, tests and generated files excluded. The documented 
 
 - Evidence: `drop/src/ui-metadata.ts:10` (`DropsPanelKind`), `best-of/src/ui-metadata.ts:10`, `delegation/src/ui-metadata.ts:14`, `leftovers/src/ui-metadata.ts:11`, `inbox/src/ui-metadata.ts:6`. Each copies `packages/docklayout/src/contracts.ts:57` (`Schema.TaggedStruct('PanelKind', …)`) by hand to avoid a dependency cycle (comment at `drop/src/ui-metadata.ts:2-5`).
 - Why it matters: a field renamed in the contract is not caught at compile time. The drift shows up only when the layout decodes the entry at page registration.
-- Fix: move the `PanelKind`/`SettingsSection` Schemas into a leaf contracts module with no layout runtime (for example `@maocode/ui-contracts`, or a `kernel` subpath) and type each entry with `satisfies typeof PanelKind.Encoded`.
+- Fix: move the `PanelKind`/`SettingsSection` Schemas into a leaf contracts module with no layout runtime (for example `@notrecode/ui-contracts`, or a `kernel` subpath) and type each entry with `satisfies typeof PanelKind.Encoded`.
 - Own: `packages/docklayout/src/contracts.ts`, the five `ui-metadata.ts` files above
 - Failing-first: type-level: `dropsPanel satisfies typeof PanelKind.Encoded` compiles, and adding a required field to the Schema breaks the five plugins.
 
@@ -390,7 +390,7 @@ Baseline counts (non-test, non-bench `src`): `as unknown as` 0, `as any` 0, `: a
 - Evidence: plugins/self-improve/src/plugin.ts:487,643,764; plugins/members/src/plugin.ts:285,294,372,393,429; plugins/team/src/grants.ts:89,141,153 — same pattern (~70 sites, 30 files)
 - Evidence: plugins/webmcp/src/bridge.ts:88-91 — `invoke(operation: string, input: Json) => Effect<unknown, unknown>`; `describeFailure` introspects `unknown`
 - Why it matters: a renamed op id or reshaped output in the owning plugin compiles fine and fails at runtime (often as a defect via `orDie`, or silently via `Effect.option`).
-- Fix: import the operation definition from the owner's `/contracts` subpath (already done for `modelsInvoke`, `triggersDisable`, `leftoversDisown`) and call `kernel.invoke(def, input)`; where a package dep would cycle, move the op definition into `@maocode/runtime-contracts`. Delete the local Schemas. For webmcp, type `KernelCall.invoke` error as the kernel's `InvokeError | WireError` union.
+- Fix: import the operation definition from the owner's `/contracts` subpath (already done for `modelsInvoke`, `triggersDisable`, `leftoversDisown`) and call `kernel.invoke(def, input)`; where a package dep would cycle, move the op definition into `@notrecode/runtime-contracts`. Delete the local Schemas. For webmcp, type `KernelCall.invoke` error as the kernel's `InvokeError | WireError` union.
 - Own: plugins/pools/src/plugin.ts, plugins/reviews/src/reviews-plugin.ts, plugins/starters/src/plugin.ts, plugins/self-improve/src/plugin.ts, plugins/members/src/plugin.ts, plugins/team/src/grants.ts, plugins/webmcp/src/bridge.ts (first batch; rest mechanical)
 - Failing-first: type-level: delete the local `FleetRunOutput`, reference `fleetRun.output` — a field rename in fleet contracts must break `tsrs` on pools; add a lint (ast-grep) `invokeEncoded\('[a-z]` with a ratchet cap.
 
@@ -460,15 +460,15 @@ Baseline counts (non-test, non-bench `src`): `as unknown as` 0, `as any` 0, `: a
 - Evidence: plugins/relay/src/plugin.ts:144-145,211,428,433; plugins/relay/src/client.ts:397; plugins/portals/src/attach.ts:163 — `Effect.provide(relayCryptoLayer)` per call
 - Evidence: plugins/members/src/plugin.ts:99, plugins/team/src/plugin.ts:78 — duplicate `hashCode` via `Effect.promise(crypto.subtle.digest)` bypassing `Digest`
 - Why it matters: crypto is a platform service (AGENTS: provide once at entry); per-call provide rebuilds layers and stops a host from swapping the crypto backend (workerd/test).
-- Fix: one `federationCryptoLayer` exported from `@maocode/federation`; plugins `yield* KeyIdentities`/`Digest` from R, provided once by the runtime; members/team use `Digest.digest(sha256)`.
+- Fix: one `federationCryptoLayer` exported from `@notrecode/federation`; plugins `yield* KeyIdentities`/`Digest` from R, provided once by the runtime; members/team use `Digest.digest(sha256)`.
 - Own: plugins/pools/src/plugin.ts, plugins/task-collab/src/plugin.ts, plugins/relay/src/plugin.ts, plugins/relay/src/channel.ts, plugins/members/src/plugin.ts, plugins/team/src/plugin.ts
 - Failing-first: type-level: remove `Effect.provide(cryptoLayer)` in pools setup → setup R must list `KeyIdentities | SecureRandom` and the runtime test layer must satisfy it.
 
 ##### PMZ-10. Local ui-metadata interfaces duplicate `UiContribution` (impact: low; category: TypeHole)
 
-- Evidence: plugins/pools/src/ui-metadata.ts:10, plugins/prompt-stash/src/ui-metadata.ts:10, plugins/workspace-jj/src/ui-metadata.ts:14 — hand-written `PanelKind` interfaces (10 other plugins use `UiContribution` from `@maocode/docklayout/contracts`)
+- Evidence: plugins/pools/src/ui-metadata.ts:10, plugins/prompt-stash/src/ui-metadata.ts:10, plugins/workspace-jj/src/ui-metadata.ts:14 — hand-written `PanelKind` interfaces (10 other plugins use `UiContribution` from `@notrecode/docklayout/contracts`)
 - Why it matters: contract drift (new required field, renamed tag) is not caught for these three panels.
-- Fix: move the `UiContribution` Schema to a cycle-free package (`@maocode/runtime-contracts/ui`) and `satisfies UiContribution` everywhere.
+- Fix: move the `UiContribution` Schema to a cycle-free package (`@notrecode/runtime-contracts/ui`) and `satisfies UiContribution` everywhere.
 - Own: the 3 ui-metadata files, packages/runtime-contracts (new `ui.ts`), plugins/docklayout/src/contracts.ts
 - Failing-first: type-level: `satisfies UiContribution` on `poolsPanel`.
 
@@ -580,7 +580,7 @@ Clean: no `as any`/`as unknown as`/explicit `any`; the 4 real `as` casts (portal
 - Evidence: apps/setup/src/bridge-client.ts:54,75,97,151 — `const answer: JsonValue = yield* attempt(() => response.json())` (Promise<any> → JsonValue, unchecked)
 - Evidence: apps/setup/src/bridge-client.ts:39,49,67 — `fetch: typeof globalThis.fetch` threaded as an argument instead of `HttpClient`
 - Why it matters: a defect renders "undefined" hint; no tag to branch on; transport not substitutable.
-- Fix: `SetupBridgeFailure` Schema.TaggedError in @maocode/discover-ui/adapters; main.ts uses `Cause.findErrorOption` + defect fallback `{message, hint:'Reload…'}`; client requires `HttpClient` (FetchHttpClient.layer at main.ts entry) and `HttpClientResponse.schemaBodyJson`.
+- Fix: `SetupBridgeFailure` Schema.TaggedError in @notrecode/discover-ui/adapters; main.ts uses `Cause.findErrorOption` + defect fallback `{message, hint:'Reload…'}`; client requires `HttpClient` (FetchHttpClient.layer at main.ts entry) and `HttpClientResponse.schemaBodyJson`.
 - Own: apps/setup/src/bridge-client.ts, apps/setup/src/main.ts, packages/discover-ui/src/adapters (SetupFailure def)
 - Failing-first: `run(Effect.die(new Error('x')))` → expect `failure.hint` defined; today undefined.
 
@@ -642,7 +642,7 @@ Clean: no `node:*` imports in slice source; no `as any` / `as unknown as` / expl
 - Evidence: packages/docklayout/src/ui/sources.ts:31,49 — `invoke: (operation: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>`
 - Evidence: packages/web-plugin/src/errors.ts:16-29,53 — `explainError(error: unknown)` re-discovers tags by string (`'TransportError'`, `'OperationDenied'`…) because the type was erased upstream
 - Why it matters: callers cannot `catchTag`; remedies keyed by string tags drift silently when a tag is renamed; store failures are pre-rendered prose, not data.
-- Fix: `Invoke` → `Effect.Effect<O, E | ClientError>` (import `ClientError` from `@maocode/transport/client`); store/preset methods fail with `LayoutStorageFailure | LayoutPresetMissing` and the UI maps to text in `ui/update.ts`; plugin `invoke` fails with `WireError | ClientError`; `remedies` keyed by `ClientError['_tag'] | WireError tags` union (typed `Record<Tag, string>`).
+- Fix: `Invoke` → `Effect.Effect<O, E | ClientError>` (import `ClientError` from `@notrecode/transport/client`); store/preset methods fail with `LayoutStorageFailure | LayoutPresetMissing` and the UI maps to text in `ui/update.ts`; plugin `invoke` fails with `WireError | ClientError`; `remedies` keyed by `ClientError['_tag'] | WireError tags` union (typed `Record<Tag, string>`).
 - Own: packages/docklayout/src/store.ts, packages/docklayout/src/preset-calls.ts, packages/docklayout/src/browser-store.ts, packages/docklayout/src/ui/update.ts, packages/docklayout/src/ui/sources.ts, packages/web-plugin/src/errors.ts
 - Failing-first: type-level: `kernelStore(...).load.pipe(Effect.catchTag('LayoutStorageFailure', …))` compiles only after the fix; runtime: a store test asserting `Exit` failure `_tag === 'LayoutStorageFailure'`.
 

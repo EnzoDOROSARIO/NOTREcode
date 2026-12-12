@@ -1,5 +1,5 @@
-import type { PluginEffectUi } from '@maocode/docklayout/sources'
-import { loadPluginModuleEffectUi } from '@maocode/web-plugin/module'
+import type { PluginEffectUi } from '@notrecode/docklayout/sources'
+import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 
 /**
  * The page's half of the plugin UI API (docs/guide/plugin-author.md §4b): a `Module` body draws an Effect UI

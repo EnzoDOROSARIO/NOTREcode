@@ -1,7 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Revision, Workspace, WorkspaceRepoDiff } from '../contracts.ts'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** `workspaces.status` as this screen reads it: the workspace, its base, and the revisions above it. */
 const WorkspaceStatus = Schema.Struct({

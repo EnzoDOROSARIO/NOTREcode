@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { configResolve } from '@maocode/runtime-contracts/config-resolve'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { makeTailscalePlugin, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from '@maocode/tailscale'
+import { makeTailscalePlugin, tailscaleServeStart, tailscaleServeStatus, tailscaleServeStop } from '@notrecode/tailscale'
 import { fakeTailscale } from './fake-tailscale.ts'
 
 /**

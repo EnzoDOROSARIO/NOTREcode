@@ -4,7 +4,7 @@ const base58 = '[1-9A-HJ-NP-Za-km-z]'
 const resourcePattern = new RegExp(`^notre://(z${base58}+)/([a-z][a-z0-9-]{0,31})/([A-Za-z0-9_:.-]+)$`)
 const threadPattern = new RegExp(`^notre://(z${base58}+)/thread/([A-Za-z0-9_-]+)$`)
 const didPattern = new RegExp(`^did:key:z${base58}+$`)
-// `relays://` reaches an installation with no public URL through its end-to-end encrypted relay (`@maocode/relay` PeerUrls).
+// `relays://` reaches an installation with no public URL through its end-to-end encrypted relay (`@notrecode/relay` PeerUrls).
 const hostUrlPattern = /^(?:https?|relays?):\/\/[^\s]+$/
 const threadIdPattern = /^[A-Za-z0-9_-]+$/
 

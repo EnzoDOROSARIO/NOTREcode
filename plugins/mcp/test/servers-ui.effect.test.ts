@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import type { ServerStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import {
@@ -379,7 +379,7 @@ describe('MCP servers on Effect UI', () => {
 describe('the mcp plugin’s MCP servers view', () => {
   it('is Settings › MCP servers and the composer’s /mcp-servers quick panel, one island in both', () => {
     assert.deepInclude(mcpServersSettingsSection, { plugin: 'mcp', id: 'mcp-servers', group: 'harness' })
-    assert.deepStrictEqual(mcpServersSettingsSection.source, { _tag: 'Island', module: '@maocode/mcp/ui/servers' })
+    assert.deepStrictEqual(mcpServersSettingsSection.source, { _tag: 'Island', module: '@notrecode/mcp/ui/servers' })
     assert.deepStrictEqual(mcpServersPopover.source, mcpServersSettingsSection.source)
     assert.deepStrictEqual(mcpServersPopover.when, [{ param: 'popover', equals: mcpServersPopover.id }])
     assert.deepStrictEqual(mcpServersCommand.run, { _tag: 'Page', command: 'page.composer.popover', input: { item: 'mcp.servers' } })

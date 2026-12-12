@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Stream, Tracer } from 'effect'
 import { memoryUsageStore, tracingPlugin, usagePlugin, usageReport } from '../src/index.ts'
 import { asBuilder, chatInvoke, chatPlugin, chatStream, recordingTracer } from './fixtures.ts'

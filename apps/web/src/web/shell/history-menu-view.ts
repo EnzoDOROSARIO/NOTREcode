@@ -1,7 +1,7 @@
 import { type Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'

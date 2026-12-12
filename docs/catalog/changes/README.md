@@ -1,7 +1,7 @@
 # Authored change notes
 
 One file per plugin, `<id>.md`, named after the plugin id in `notre plugins list`. `plugins.whatsNew` reads them, the What's
-new panel (`@maocode/plugin-manager/ui/whats-new`) draws the ones this user has not read, and
+new panel (`@notrecode/plugin-manager/ui/whats-new`) draws the ones this user has not read, and
 `plugins.whatsNewAck` marks them read. `notre plugins whats-new` answers the same list on the command line, and an agent
 calls the same operation.
 

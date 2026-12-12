@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Codec } from '@maocode/replay'
+import { Codec } from '@notrecode/replay'
 import { Effect, FileSystem, Path } from 'effect'
 import { threadErrorArchive, threadTurnArchive } from './replay-fixtures.ts'
 

@@ -1,4 +1,4 @@
-import { RunScope } from '@maocode/runs/authoring'
+import { RunScope } from '@notrecode/runs/authoring'
 import { Deferred, Effect } from 'effect'
 
 export interface ToolSlot {

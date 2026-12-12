@@ -88,7 +88,7 @@
       "plugin": "plugins/spaces",
       "verdict": "keep",
       "concerns": ["space store", "search", "text operations"],
-      "reason": "Memory spaces are one store with a full-text index and the edits that write it; checkpoints already live in `@maocode/checkpoints`."
+      "reason": "Memory spaces are one store with a full-text index and the edits that write it; checkpoints already live in `@notrecode/checkpoints`."
     },
     {
       "plugin": "plugins/triggers",
@@ -112,7 +112,7 @@
       "plugin": "plugins/drop",
       "verdict": "keep",
       "concerns": ["drop store", "target resolution", "sealing"],
-      "reason": "A file drop has one authorization path (the existing policies in `targets.ts`) and one sealed store; the target kinds are policies of `@maocode/members`, not adapters of this plugin."
+      "reason": "A file drop has one authorization path (the existing policies in `targets.ts`) and one sealed store; the target kinds are policies of `@notrecode/members`, not adapters of this plugin."
     },
     {
       "plugin": "plugins/members",

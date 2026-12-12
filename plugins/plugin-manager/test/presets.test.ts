@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { AgentLoopSettings } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
-import { toolsList } from '@maocode/mcp/contracts'
-import { builtin } from '@maocode/runtime'
+import { AgentLoopSettings } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { builtin } from '@notrecode/runtime'
 import { Effect, FileSystem, Path } from 'effect'
 import {
   type PackDocument,

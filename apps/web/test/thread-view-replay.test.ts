@@ -1,6 +1,6 @@
 import type { Command } from '@effect/ui'
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, ReplayMarker } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage, ReplayMarker } from '@notrecode/threads/contracts'
 import { ScrubberEvents } from '../src/web/replay/scrub.ts'
 import { ThreadReplayEvent } from '../src/web/replay/thread-replay.ts'
 import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'

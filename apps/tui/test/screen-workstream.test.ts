@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { type Connection, localConnection } from '@maocode/sdk'
+import { type Connection, localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -155,7 +155,7 @@ describe('the workstream screen', () => {
 
   it('wires the close and the decline to the answer that records the person words', () =>
     Effect.gen(function* () {
-      const screen = (yield* Effect.promise(() => import('@maocode/workstream/tui/work'))).default
+      const screen = (yield* Effect.promise(() => import('@notrecode/workstream/tui/work'))).default
       const row = (action: 'close' | 'decide') => ({
         key: '/p:ak000004',
         label: 'The comment popover idea is loved',

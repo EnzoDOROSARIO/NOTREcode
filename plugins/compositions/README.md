@@ -1,4 +1,4 @@
-# @maocode/compositions
+# @notrecode/compositions
 
 Configuring how operations compose is itself an operation (plan 01 §Product consequences 3, plan 08 floor 6): enable or disable a contribution, move it (band, `before`, `after`), change an implementation's strength, `overrides` or scope, and set per-operation options, all as data validated against the live registry. Compositions are versioned (history, diff, rollback), can be written as JSON/YAML files, and agents propose them for a person to approve.
 
@@ -18,7 +18,7 @@ messages.send
 
 ## How it works
 
-1. **Kernel seam.** `arrangeContributions(spec)` (`@maocode/kernel`) lets a plugin named in `KernelOptions.arrangers` rearrange the generation being built. The runtime names only `compositions` (`contributionArrangers`). Each generation build runs this plugin's setup, which reads every layer and hands the kernel one arrangement; the kernel applies it after every setup ran, validates the result like any generation (a cycle, a dangling constraint or an impl conflict rejects it and the previous generation keeps serving), puts the arrangement's identity into the pin identity, and reports it in `explain` (`placedBy: ["arranged:composition store v3", …]`, disabled contributions in `skipped` with the reason).
+1. **Kernel seam.** `arrangeContributions(spec)` (`@notrecode/kernel`) lets a plugin named in `KernelOptions.arrangers` rearrange the generation being built. The runtime names only `compositions` (`contributionArrangers`). Each generation build runs this plugin's setup, which reads every layer and hands the kernel one arrangement; the kernel applies it after every setup ran, validates the result like any generation (a cycle, a dangling constraint or an impl conflict rejects it and the previous generation keeps serving), puts the arrangement's identity into the pin identity, and reports it in `explain` (`placedBy: ["arranged:composition store v3", …]`, disabled contributions in `skipped` with the reason).
 2. **A change is a refresh.** `operations.configure` validates the changes against the registry, previews each touched operation's plan with the next arrangement (`kernel.explain(op, …, { arrangement })`, nothing swaps), appends a version, then `kernel.refresh({ strict: true })`: make-before-break. A rejected generation drops the version again and fails with why.
 3. **Layers and provenance.** In order, later wins per field: the stored version (`store vN`), installation files `<home>/compositions/*.{json,yaml,yml}`, then the trusted project's `.notrecode/compositions/*` (untrusted: listed with `notre trust grant`, not loaded). `compositions.resolve` lists every layer (loaded or why not) and every resolved value with the layer that set it; `operations.options` returns an operation's options the same way.
 

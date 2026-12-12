@@ -10,7 +10,7 @@
 // so a bench here cannot start `runsPlugin`. `scheduleTools` reads `mode` from the scope and forwards `settleSkip`;
 // every other member belongs to `activity`, which this script does not call, so reaching one dies loudly.
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { RunScope, type RunScopeShape } from '@maocode/runs/scope'
+import { RunScope, type RunScopeShape } from '@notrecode/runs/scope'
 import { Clock, Console, Effect, FileSystem, Stdio } from 'effect'
 import { scheduleTools } from '../src/tool-scheduler.ts'
 

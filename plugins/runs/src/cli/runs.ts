@@ -1,5 +1,5 @@
-import { Caller, Confirm, defineCliCommand, failure, Output, render, renderElement } from '@maocode/cli-plugin'
-import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
+import { Caller, Confirm, defineCliCommand, failure, Output, render, renderElement } from '@notrecode/cli-plugin'
+import { presentation, type StatusRole } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema, Stream } from 'effect'
 import {
   type RunDetail,
@@ -14,7 +14,7 @@ import {
   RunStates,
 } from '../contracts.ts'
 import type { ApprovalRequest } from '../run-schemas.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { RunStateIcons } from '../state-icons.ts'
 
 /** A stamp as a clock reads it, in this machine's zone: `18:29:27`. An ISO stamp is data, not a line a person reads. */

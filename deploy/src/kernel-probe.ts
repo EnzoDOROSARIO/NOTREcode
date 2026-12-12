@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, PlanDrift, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel, OperationDenied, PlanDrift, Verdict } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, Schema, Stream } from 'effect'
 
 /**

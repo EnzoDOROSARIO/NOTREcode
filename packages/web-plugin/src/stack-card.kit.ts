@@ -6,8 +6,8 @@ export const stackCardKit: KitEntry = {
   id: 'stack-card',
   title: 'Stack card',
   group: 'Feedback',
-  source: "import { stackCard, stackRow, stackIcons, stackText } from '@maocode/web-plugin/stack-card'",
-  covers: ['@maocode/web-plugin/stack-card'],
+  source: "import { stackCard, stackRow, stackIcons, stackText } from '@notrecode/web-plugin/stack-card'",
+  covers: ['@notrecode/web-plugin/stack-card'],
   description:
     "DSH's stack above the composer: a thin bordered card per live row — the fold, a spinner, the word that says what it is, a mono line cut to one line, its duration, an open link — unfolding into an output tail and a foot of actions.",
   keywords: ['working', 'process', 'progress', 'running', 'composer'],

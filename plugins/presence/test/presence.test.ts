@@ -1,15 +1,15 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { makeMembersPlugin } from '@maocode/members'
-import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@maocode/members/contracts'
-import { makeParticipantsPlugin, participantsSetFor } from '@maocode/participants'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { makeMembersPlugin } from '@notrecode/members'
+import { membersAdd, orgsCreate, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { makeParticipantsPlugin, participantsSetFor } from '@notrecode/participants'
 import {
   makePresencePlugin,
   presenceChanged,
@@ -19,11 +19,11 @@ import {
   presenceVisibility,
   presenceWatch,
   presenceWhereabouts,
-} from '@maocode/presence'
-import { migrate } from '@maocode/storage'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { messagesSend, messagesWatch, threadsCreate } from '@maocode/threads/contracts'
+} from '@notrecode/presence'
+import { migrate } from '@notrecode/storage'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Option, Path, Queue, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

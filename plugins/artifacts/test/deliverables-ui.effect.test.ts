@@ -1,7 +1,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { Artifact } from '../src/contracts.ts'
 import { deliverablesPanel } from '../src/ui-metadata.ts'
@@ -71,7 +71,7 @@ describe('Deliverables on Effect UI', () => {
         description: 'Files agents stored or a message attached, with a preview of each.',
         icon: 'package',
         multiple: true,
-        source: { _tag: 'Island', module: '@maocode/artifacts/ui/deliverables' },
+        source: { _tag: 'Island', module: '@notrecode/artifacts/ui/deliverables' },
       }),
     ),
   )

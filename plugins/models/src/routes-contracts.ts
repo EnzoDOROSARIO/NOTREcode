@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { Count, ModelRoute } from './contracts.ts'
 
@@ -20,7 +20,7 @@ export type Payer = typeof Payer.Type
 
 /**
  * Every account that can pay for a provider's models on this installation, best first: what an "any account" route
- * tries, in order. The default reads `models.accounts` in its order; an account plugin (`@maocode/ai-accounts`)
+ * tries, in order. The default reads `models.accounts` in its order; an account plugin (`@notrecode/ai-accounts`)
  * contributes a stronger impl that ranks by quota and skips signed-out and spent accounts. Ids only, never a key.
  */
 export const modelsPayers = defineOperation({

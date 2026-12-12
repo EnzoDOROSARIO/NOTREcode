@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { makeTailscalePlugin, tailscaleMachines } from '@maocode/tailscale'
+import { makeTailscalePlugin, tailscaleMachines } from '@notrecode/tailscale'
 import { fakeTailscale, type FakeTailscale } from './fake-tailscale.ts'
 
 /**

@@ -5,8 +5,8 @@ import 'effect/schema/SchemaJITCompiler/enable'
 import * as NodeFileSystem from '@effect/platform-node/NodeFileSystem'
 import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
-import { Host, silenceWarnings } from '@maocode/host'
-import { BootTrace } from '@maocode/kernel'
+import { Host, silenceWarnings } from '@notrecode/host'
+import { BootTrace } from '@notrecode/kernel'
 import { Cause, Config, Console, Context, Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Scope, Stdio, Stream, Terminal } from 'effect'
 import * as ChildProcessSpawner from 'effect/process/ChildProcessSpawner'
 import { runMain } from './cli.ts'
@@ -14,14 +14,14 @@ import { errorCodes } from './errors.ts'
 import { stdioOutput } from './output.ts'
 
 /**
- * The public API a plugin file may import (`@maocode/kernel`, `effect`, …) is this process's own copies, written as
+ * The public API a plugin file may import (`@notrecode/kernel`, `effect`, …) is this process's own copies, written as
  * `node_modules` shims beside the plugin files before they load. The list loads on first use and never through a static
  * import: kept in the runtime instead, its `effect` namespace sits in the chunk graph of every client that boots a
  * runtime, and a thin terminal client must not carry the effect barrel (apps/cli/test/thin-import-graph.test.ts).
  */
 const registerPluginApi = Effect.promise(async () => {
-  const { registerPluginApiModules } = await import('@maocode/runtime/plugin-api-registry')
-  registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+  const { registerPluginApiModules } = await import('@notrecode/runtime/plugin-api-registry')
+  registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 })
 
 const variable = (name: string) =>

@@ -1,4 +1,4 @@
-# @maocode/gate-cache
+# @notrecode/gate-cache
 
 Do not redo a gate's work when nothing it reads changed. A gate declares the globs its answer depends on; this module
 hashes the content of every file they select, and skips the run when the hash matches the key of its last green run.

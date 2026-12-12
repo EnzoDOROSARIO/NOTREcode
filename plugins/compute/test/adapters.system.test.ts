@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { dockerComputePlugin } from '@maocode/compute-docker'
-import { localComputePlugin } from '@maocode/compute-local'
-import { sshComputePlugin } from '@maocode/compute-ssh'
-import { fleetEnroll, fleetRun, fleetWorkers } from '@maocode/fleet'
-import { contribute, definePlugin, type KernelShape } from '@maocode/kernel'
+import { dockerComputePlugin } from '@notrecode/compute-docker'
+import { localComputePlugin } from '@notrecode/compute-local'
+import { sshComputePlugin } from '@notrecode/compute-ssh'
+import { fleetEnroll, fleetRun, fleetWorkers } from '@notrecode/fleet'
+import { contribute, definePlugin, type KernelShape } from '@notrecode/kernel'
 import { Effect, FileSystem, Path, Ref } from 'effect'
 import { computeProvision, computeRelease } from '../src/index.ts'
 import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'
@@ -25,7 +25,7 @@ const tokenTap = (tokens: Ref.Ref<ReadonlyArray<string>>) =>
     ]),
   })
 
-const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+const workerMain = Effect.flatMap(Path.Path, path => path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main'))))
 
 /** The provider's whole life on real OS processes: provision, run a command on the machine by label, release. */
 const lifecycle = (kernel: KernelShape, provider: string, workspace: string) =>

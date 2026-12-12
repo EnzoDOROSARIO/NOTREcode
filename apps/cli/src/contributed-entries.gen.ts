@@ -4,6 +4,6 @@ import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.t
 // One row per `notrecode.entries` module a shipped plugin declares, by the name the manifest gives it.
 // oxfmt-ignore
 export const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([
-  ['keeper', () => import('@maocode/agent-runtimes/keeper/keeper-main')],
-  ['supervisor', () => import('@maocode/processes/supervisor/daemon')],
+  ['keeper', () => import('@notrecode/agent-runtimes/keeper/keeper-main')],
+  ['supervisor', () => import('@notrecode/processes/supervisor/daemon')],
 ])

@@ -1,4 +1,4 @@
-import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
+import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 
 /**
@@ -129,7 +129,7 @@ export const leftoverKinds = ['process', 'workspace', 'jj-workspace', 'run', 'ar
 
 /**
  * The read half of the seam. Each owner contributes an `impl` matched on the kind key and lists only its own leftover
- * state; the operation is internal (`@maocode` plugins call it, `leftovers.list` fans out over it).
+ * state; the operation is internal (`@notrecode` plugins call it, `leftovers.list` fans out over it).
  */
 export const leftoversScan = defineOperation({
   id: 'leftovers.scan',

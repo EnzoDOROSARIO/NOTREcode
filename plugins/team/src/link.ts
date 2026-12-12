@@ -1,4 +1,4 @@
-import { HostUrl, ResourceIds } from '@maocode/federation/contracts'
+import { HostUrl, ResourceIds } from '@notrecode/federation/contracts'
 import { Option, Result, Schema } from 'effect'
 import { TeamFailure } from './contracts.ts'
 

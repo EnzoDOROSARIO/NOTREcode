@@ -1,5 +1,5 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { type ReplayMarker, threadsReplay } from '@maocode/threads/contracts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { type ReplayMarker, threadsReplay } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { runsList, runsTimeline } from './contracts.ts'
 

@@ -1,8 +1,8 @@
-import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { agent, human } from '@maocode/kernel-test/invocation'
-import { awaitApproval, runKind, runsApprove, runsStart } from '@maocode/runs'
-import { type MessagePart, messagesSend, type MessagesEvent, messagesWatch, type ParticipantRef, threadsCreate } from '@maocode/threads/contracts'
+import { CurrentInvocation, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { agent, human } from '@notrecode/kernel-test/invocation'
+import { awaitApproval, runKind, runsApprove, runsStart } from '@notrecode/runs'
+import { type MessagePart, messagesSend, type MessagesEvent, messagesWatch, type ParticipantRef, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { type AttentionKind, type InboxEvent, inboxCounts, inboxList, inboxWatch, notificationsSend } from '../src/contracts.ts'
 

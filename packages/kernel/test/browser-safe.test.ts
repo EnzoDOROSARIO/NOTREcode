@@ -14,7 +14,7 @@ const fixture = Effect.gen(function* () {
     Effect.gen(function* () {
       const directory = path.join(root, 'packages', name)
       yield* fs.makeDirectory(path.join(directory, 'src'), { recursive: true })
-      yield* fs.writeFileString(path.join(directory, 'package.json'), `${JSON.stringify({ name: `@maocode/${name}`, exports: { '.': './src/index.ts' } })}\n`)
+      yield* fs.writeFileString(path.join(directory, 'package.json'), `${JSON.stringify({ name: `@notrecode/${name}`, exports: { '.': './src/index.ts' } })}\n`)
       return directory
     })
   const safe = yield* packageOf('safe')

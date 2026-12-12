@@ -1,4 +1,4 @@
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { emptyLive, timelineItems, type TimelineInput } from '../../apps/tui/src/app/timeline.ts'
 
 const count = Number(process.argv[2] ?? 1000)

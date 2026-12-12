@@ -1,18 +1,18 @@
 {
-  "name": "@maocode/plans-test",
+  "name": "@notrecode/plans-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
-    "@maocode/agent-plan": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/plans": "workspace:*",
-    "@maocode/project-checks": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
+    "@notrecode/agent-plan": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/plans": "workspace:*",
+    "@notrecode/project-checks": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:"
   }
 }

@@ -1,5 +1,5 @@
-import type { Notice, NoticesShape } from '@maocode/kernel'
-import { runtimePaths } from '@maocode/runtime'
+import type { Notice, NoticesShape } from '@notrecode/kernel'
+import { runtimePaths } from '@notrecode/runtime'
 import { Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import { Output, sinkRenderContext } from './output.ts'
 import { CliSettings } from './settings.ts'

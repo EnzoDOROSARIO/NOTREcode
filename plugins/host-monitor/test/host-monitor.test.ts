@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
 import { Effect, Exit, Ref, Schema } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { KillRefused } from '../src/contracts.ts'

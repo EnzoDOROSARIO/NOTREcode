@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Agent toolkit panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it
@@ -16,8 +16,8 @@ export const toolkitPanel = {
   id: 'agent-toolkit',
   title: 'Agent toolkit',
   description: 'The tools, plugins, MCP servers, skills and memory a thread’s agent can use.',
-  // A name from the page's own outline set (`@maocode/web-plugin/icons`).
+  // A name from the page's own outline set (`@notrecode/web-plugin/icons`).
   icon: 'wrench',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/agent-toolkit/ui/toolkit' },
+  source: { _tag: 'Island', module: '@notrecode/agent-toolkit/ui/toolkit' },
 } satisfies UiContribution

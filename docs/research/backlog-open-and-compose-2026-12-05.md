@@ -52,6 +52,6 @@ column: properties as rows under the title.
 | Space peeks                     | Linear   | **copy**: an overlay on the right, 50 % / 400–640 px, shadow; the board does not move; j/k follow                |
 | Item page layout                | Linear   | **copy**: main column + 280 px properties sidebar; one column under 720 px                                       |
 | Phone                           | Linear   | **copy**: both are full screen                                                                                   |
-| Capture, feed and comment boxes | DSH      | **copy**: the page lends its thread composer to plugin islands (`@maocode/web-plugin/composer`)                  |
+| Capture, feed and comment boxes | DSH      | **copy**: the page lends its thread composer to plugin islands (`@notrecode/web-plugin/composer`)                  |
 | Capture grammar painting        | dshfiles | **adapt**: keep the parsed chips under the field; drop the painted copy (it is what broke selection)             |
 | Attachments                     | dshfiles | **skip for now**: needs an item file store; `@f:` mentions a project file meanwhile                              |

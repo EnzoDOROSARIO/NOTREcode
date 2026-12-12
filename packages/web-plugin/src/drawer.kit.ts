@@ -1,7 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Drawer } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import { buttonClasses } from './button-classes.ts'
 import { phoneTargets } from './design.ts'

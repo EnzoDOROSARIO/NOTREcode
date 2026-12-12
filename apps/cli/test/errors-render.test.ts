@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationFailed, resolutionError } from '@maocode/kernel'
+import { OperationFailed, resolutionError } from '@notrecode/kernel'
 import { Cause, Effect, Schema, type Scope } from 'effect'
 import { type CliFailure, cliErrors } from '../src/errors.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'

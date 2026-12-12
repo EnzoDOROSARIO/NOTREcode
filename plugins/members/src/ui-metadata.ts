@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Members: the organizations of this installation, their members and roles, and the invitations. Listed while members is on. */
 export const membersSettingsSection = {
@@ -12,7 +12,7 @@ export const membersSettingsSection = {
   keywords: 'members roles invite organization people',
   description: 'Who can use this installation.',
   rank: 10,
-  source: { _tag: 'Island', module: '@maocode/members/ui/members' },
+  source: { _tag: 'Island', module: '@notrecode/members/ui/members' },
 } satisfies UiContribution
 
 /**
@@ -29,5 +29,5 @@ export const threadApprovalsPanel = {
   params: ['threadId'],
   description: 'Whose agent changes in this thread wait for the owner.',
   keywords: 'approval approve permission share people agents owner',
-  source: { _tag: 'Island', module: '@maocode/members/ui/approvals' },
+  source: { _tag: 'Island', module: '@notrecode/members/ui/approvals' },
 } satisfies UiContribution

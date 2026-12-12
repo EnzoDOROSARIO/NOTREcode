@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
-import { leftoversList } from '@maocode/leftovers/contracts'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import { leftoversList } from '@notrecode/leftovers/contracts'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -13,8 +13,8 @@ const session = <A, E>(options: { readonly home: string; readonly profile?: Prof
 /**
  * The leftovers built-in's channels: the exposure the mcp seam gets, the Settings section the plugin contributes as an
  * Effect UI island (drawn in `plugins/leftovers/test/ui.effect.test.ts`), and the preview `leftovers.list` it reads. The
- * plugin package holds the operation and its view; the exposure's wiring lives in the runtime because `@maocode/mcp`
- * reaches `@maocode/runs`, which depends on the plugin.
+ * plugin package holds the operation and its view; the exposure's wiring lives in the runtime because `@notrecode/mcp`
+ * reaches `@notrecode/runs`, which depends on the plugin.
  */
 describe('the leftovers built-in', () => {
   it.live(
@@ -50,7 +50,7 @@ describe('the leftovers built-in', () => {
               keywords: 'cleanup worktrees processes grace period auto-scan',
               description: 'Grace period, the kinds to list, and auto-scan.',
               icon: 'trash',
-              source: { _tag: 'Island', module: '@maocode/leftovers/ui/settings' },
+              source: { _tag: 'Island', module: '@notrecode/leftovers/ui/settings' },
             })
 
             // The ownership ledger and the runs and artifacts built-ins are on by default: their kinds answer `ok` (the

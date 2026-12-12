@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import {
   makeParticipantsPlugin,
   operations,
@@ -14,10 +14,10 @@ import {
   participantsResolve,
   participantsSet,
   participantsSetFor,
-} from '@maocode/participants'
-import { settingsOf } from '@maocode/participants/settings'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { agent, human } from '@maocode/kernel-test/invocation'
+} from '@notrecode/participants'
+import { settingsOf } from '@notrecode/participants/settings'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Base64 } from 'effect/encoding'
 import { SqlClient } from 'effect/sql'

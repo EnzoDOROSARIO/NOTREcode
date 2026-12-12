@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import healthScreen from '@maocode/observability/tui/health'
+import healthScreen from '@notrecode/observability/tui/health'
 import { Schema } from 'effect'
 import scenes from '../../../plugins/observability/ui/scenes.ts'
 import type { Model, Msg } from '../src/app/model.ts'

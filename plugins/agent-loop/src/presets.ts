@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, type Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
 import { registered } from './registry.ts'

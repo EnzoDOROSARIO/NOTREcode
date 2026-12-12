@@ -1,4 +1,4 @@
-import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
 import {
   type Invocation,
   type KernelShape,
@@ -11,15 +11,15 @@ import {
   resolveIdPrefix,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import type { Participant } from '@maocode/kernel'
-import { eventsPublish } from '@maocode/mcp/contracts'
-import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@maocode/project-checks/contracts'
-import { activity, type RunControl, RunScope, runKind } from '@maocode/runs/authoring'
-import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@maocode/runs/contracts'
-import { migrate } from '@maocode/storage'
-import { messagesSend, type ParticipantRef, threadsGet } from '@maocode/threads/contracts'
-import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@maocode/workspace-jj/contracts'
+} from '@notrecode/kernel'
+import type { Participant } from '@notrecode/kernel'
+import { eventsPublish } from '@notrecode/mcp/contracts'
+import { type CheckRun, CheckIsolationUnavailable, checksDone, checksList, checksRun, NoChecksDeclared } from '@notrecode/project-checks/contracts'
+import { activity, type RunControl, RunScope, runKind } from '@notrecode/runs/authoring'
+import { type ActivityTimedOut, runsCancel, runsGet, runsReconcile, runsStart, type RunSummary, type SkipRejected } from '@notrecode/runs/contracts'
+import { migrate } from '@notrecode/storage'
+import { messagesSend, type ParticipantRef, threadsGet } from '@notrecode/threads/contracts'
+import { workspacesGet, workspacesIntegrate, workspacesStack, workspacesStackDrop, workspacesStackLand } from '@notrecode/workspace-jj/contracts'
 import { Cause, Clock, Effect, FileSystem, Option, Path, PubSub, Schedule, Schema, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

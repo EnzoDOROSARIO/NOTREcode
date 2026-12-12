@@ -2,7 +2,7 @@
  * The child program that runs one DSH/Cordis plugin, unmodified, for notrecode. It embeds the plugin's own copy of real
  * Cordis (`@deepseek-ai/cordis` from the plugin's `node_modules`), provides the Cordis services notrecode can stand in for
  * (`tools`, `settings`, `connection`, `commands`, `systemPrompt`), applies the plugin, and then speaks the language
- * host's JSON-lines protocol 1 (`@maocode/language-host`): its tools become operations, its tool guards `admit`
+ * host's JSON-lines protocol 1 (`@notrecode/language-host`): its tools become operations, its tool guards `admit`
  * contributions, its events `events.publish` callbacks. The language host spawns it confined (Seatbelt on macOS, empty
  * environment), so the DSH plugin runs isolated like every other third-party plugin.
  *
@@ -68,7 +68,7 @@ const provided: ReadonlyArray<string> = ['tools', 'settings', 'connection', 'com
 /** What a plugin hands the runner is untyped: one JSON-ish object, read per field where it is used. */
 const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** What the runner writes: protocol 1 frames (`@maocode/language-host` `PluginFrame`) and the `--describe` report. */
+/** What the runner writes: protocol 1 frames (`@notrecode/language-host` `PluginFrame`) and the `--describe` report. */
 type Frame =
   | { readonly t: 'hello' | 'report'; readonly [key: string]: Json }
   | { readonly t: 'result'; readonly id: number; readonly value: unknown }

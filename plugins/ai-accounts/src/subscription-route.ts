@@ -1,5 +1,5 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
-import { type ModelRecommendation, modelsRecommend } from '@maocode/models'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
+import { type ModelRecommendation, modelsRecommend } from '@notrecode/models'
 import { Effect, Option, Schema } from 'effect'
 import type { AccountKind, AccountView, AuthState } from './contracts.ts'
 import { drivers } from './drivers.ts'

@@ -4,8 +4,8 @@ import * as NodePath from '@effect/platform-node/NodePath'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeStdio from '@effect/platform-node/NodeStdio'
 import * as NodeTerminal from '@effect/platform-node/NodeTerminal'
-import { Host } from '@maocode/host'
-import type { Connection } from '@maocode/sdk/client'
+import { Host } from '@notrecode/host'
+import type { Connection } from '@notrecode/sdk/client'
 import { Console, Deferred, Effect, Layer, Option, Path, Stdio, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { mouseEnabled, parseArguments, type TuiArguments, usage } from './arguments.ts'
@@ -15,7 +15,7 @@ import type { Frame } from './app/view.ts'
 import { processEditor } from './editor.ts'
 import { processInput } from './input/stdin.ts'
 import { lazyConnection, TuiConnectFailed } from './lazy-connection.ts'
-import { installationHomeOf, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { rememberFrames } from './remember-frames.ts'
 import { type HotCandidate } from './hot/swap.ts'
 import { hotSource } from './hot/vite-source.ts'
@@ -47,7 +47,7 @@ const connectionFor = (options: TuiArguments): Connection => {
       channel: 'remote',
       load: Effect.tryPromise({
         try: () =>
-          import('@maocode/sdk/client')
+          import('@notrecode/sdk/client')
             .then(sdk => sdk.connect(url, { token: options.token ?? '', client: { kind: 'tui', name: 'notre tui' } }))
             .then(client => client.effect),
         catch: error => remoteUnreachable(url, error),
@@ -60,7 +60,7 @@ const connectionFor = (options: TuiArguments): Connection => {
   return lazyConnection({
     channel: 'local',
     load: Effect.tryPromise({
-      try: () => import('@maocode/sdk').then(sdk => sdk.localConnection({ ...local, config: true })),
+      try: () => import('@notrecode/sdk').then(sdk => sdk.localConnection({ ...local, config: true })),
       catch: error => localUnreachable(error),
     }),
   })

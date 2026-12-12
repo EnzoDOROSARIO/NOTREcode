@@ -1,12 +1,12 @@
 {
-  "name": "@maocode/poc-interop",
+  "name": "@notrecode/poc-interop",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   }
 }

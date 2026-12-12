@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Result, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 // The products' own sources: a tooling directory links no workspace package, so the real plugins are reached by path.

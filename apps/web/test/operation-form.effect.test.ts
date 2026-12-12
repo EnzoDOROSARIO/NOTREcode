@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { OperationFormEvents } from '@maocode/web-plugin/operation-form'
+import { OperationFormEvents } from '@notrecode/web-plugin/operation-form'
 import { Effect } from 'effect'
 import { LoadTool, OperationForm, OperationFormMessage } from '../src/web/views/operation-form-component.ts'
 import { loadPaletteTools, type PaletteTool } from '../src/web/views/palette-tools.ts'

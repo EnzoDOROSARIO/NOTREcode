@@ -4,7 +4,7 @@ import { Option, Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { FollowTagMemory, type FollowTagSpot } from './follow-tag-memory.ts'
 
 /**

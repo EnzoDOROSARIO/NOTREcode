@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Cause, Console, Effect } from 'effect'
 import { recoverFromBootFailure } from './launcher.ts'
 

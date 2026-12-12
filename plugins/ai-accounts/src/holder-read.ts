@@ -1,4 +1,4 @@
-import { contribute, defineOperation, Kernel } from '@maocode/kernel'
+import { contribute, defineOperation, Kernel } from '@notrecode/kernel'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { type Account, AuthStatus, accountsList, accountsQuota, accountsStatus, localHost, Quota, type QuotaWindow } from './contracts.ts'
 

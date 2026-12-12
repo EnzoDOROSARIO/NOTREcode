@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option } from 'effect'
 import { HostReadings } from '../src/host-reading.ts'
 import { live } from './cluster.ts'

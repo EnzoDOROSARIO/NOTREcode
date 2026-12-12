@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@maocode/kernel-test/child'
+import { runChild } from '@notrecode/kernel-test/child'
 import { ConfigProvider, Deferred, Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { exposedManifest } from '../src/exposed/manifest.ts'
@@ -14,8 +14,8 @@ const Stamp = Schema.fromJsonString(Schema.Struct({ format: Schema.Number, key: 
  * A hot-added exposed operation, as a plugin file writes one: a query marked as a tool, so `tools.list` names it and the
  * generated-command manifest carries it.
  */
-const greeter = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+const greeter = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 const greet = defineOperation({
   id: 'greeter.greet',

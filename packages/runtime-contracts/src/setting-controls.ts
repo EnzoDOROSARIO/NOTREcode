@@ -4,7 +4,7 @@
  *
  * Its own module, not a `ui.ts` export: the shell registers its setting controls while the page boots, and importing
  * `ui.ts` for these two strings dragged its schemas, kernel contributions and status items into the initial chunk (web
- * bundle budget). `ui.ts` re-exports it, so plugin authors still read it from `@maocode/runtime-contracts/ui`.
+ * bundle budget). `ui.ts` re-exports it, so plugin authors still read it from `@notrecode/runtime-contracts/ui`.
  */
 export const settingControls = {
   /** The slot a `SettingControl` of `kind` registers in: what the settings form looks up for a field of that kind. */

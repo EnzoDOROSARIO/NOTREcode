@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { inboxWatch } from '@maocode/inbox/contracts'
-import { threadsWatch } from '@maocode/threads/contracts'
-import { connect } from '@maocode/transport/client'
+import { inboxWatch } from '@notrecode/inbox/contracts'
+import { threadsWatch } from '@notrecode/threads/contracts'
+import { connect } from '@notrecode/transport/client'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Queue, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

@@ -1,4 +1,4 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'

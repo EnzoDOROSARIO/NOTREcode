@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 
 /** A fresh SQLite file per test, with the Node platform services the plugin's setup and the tests use. */

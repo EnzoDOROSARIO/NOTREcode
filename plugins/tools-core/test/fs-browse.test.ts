@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Fiber, Queue, Stream } from 'effect'
 import { fsList, fsMentions, fsReadText, fsWatch, fsWrite, workspaceRoot } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'

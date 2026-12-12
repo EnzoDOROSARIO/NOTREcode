@@ -1,4 +1,4 @@
-import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { defineThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 
 /**
  * Dracula's night sky behind the conversation, ported from dshfiles `plugin-ui/src/theme/dracula.ts` (MIT): a fixed star

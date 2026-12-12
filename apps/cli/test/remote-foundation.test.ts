@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runtimeInfo } from '@maocode/runtime'
+import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { withCaller } from '../src/caller.ts'

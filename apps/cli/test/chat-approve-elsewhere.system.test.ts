@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { scratch } from './harness.ts'

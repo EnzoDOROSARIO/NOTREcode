@@ -1,5 +1,5 @@
-import { AgentInfo } from '@maocode/agent-loop/contracts'
-import { ModelInfo } from '@maocode/models/contracts'
+import { AgentInfo } from '@notrecode/agent-loop/contracts'
+import { ModelInfo } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 
 /** An account as the picker shows it: who pays, and whether it can pay right now. */

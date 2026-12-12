@@ -1,4 +1,4 @@
-# @maocode/disk
+# @notrecode/disk
 
 What this installation's threads and shared caches cost on disk, what reclaiming them would really free, and a preview a
 person confirms first. Researched in

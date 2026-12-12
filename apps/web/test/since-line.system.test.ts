@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
+import { invokeOperation } from '@notrecode/kernel-test/child'
 import { Effect, Path, Schedule, Schema } from 'effect'
 import { fill, notreCli, openSession, platform, press, seeText, type Viewport } from './dev-session.ts'
 

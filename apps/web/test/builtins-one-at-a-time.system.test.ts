@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { local } from '@maocode/runtime'
-import { pluginsDisable, pluginsEnable } from '@maocode/runtime/plugin-switch-contracts'
+import { Kernel } from '@notrecode/kernel'
+import { local } from '@notrecode/runtime'
+import { pluginsDisable, pluginsEnable } from '@notrecode/runtime/plugin-switch-contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { webBuiltins } from '../src/server/profile.ts'
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { serversSuggest, webAppPlugin } from '../src/index.ts'
 

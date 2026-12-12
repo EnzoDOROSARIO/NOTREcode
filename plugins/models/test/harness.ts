@@ -1,5 +1,5 @@
-import { type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
-import { memoryUsageStore, usagePlugin } from '@maocode/observability'
+import { type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Effect, Layer, Stream, Tracer } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { modelsConfig } from '../src/config.ts'

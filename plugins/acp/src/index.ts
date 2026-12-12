@@ -1,4 +1,4 @@
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@notrecode/kernel'
 import { Deferred, Effect, Path, Stdio } from 'effect'
 import { makeAgentHandlers } from './agent.ts'
 import { makePeer, type AcpPeer } from './json-rpc.ts'

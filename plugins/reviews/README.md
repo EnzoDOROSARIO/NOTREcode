@@ -1,4 +1,4 @@
-# @maocode/reviews
+# @notrecode/reviews
 
 Review gates and approval envelopes. A run that is configured to be reviewed ends in **review** instead of `completed`: it shows what changed (the thread workspace diff, the files touched, the commands and tests it ran, the agent's summary) and waits for a human, or a reviewer agent, to **accept** (the run completes, optionally integrating the workspace), **request changes** (the text and the line comments go to the agent and its turn continues) or **reject** (the turn ends, nothing is integrated). Separately, an **approval envelope** lets a human approve a scope once for a thread or a run; calls inside it that would ask are admitted, calls outside still ask.
 
@@ -6,14 +6,14 @@ Provenance ([plans/15-inspiration.md](../../plans/15-inspiration.md)): Paperclip
 
 ## What it provides
 
-| Export                                          | What                                                                                                                                              |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reviewsPlugin(options?)`                       | The gate (`reviews@0.1.0`): `reviews.*`, a `prepare`/`finalize` pair on `messages.send` for line comments, and the review card message.           |
-| `envelopesPlugin`                               | Approval envelopes (`envelopes@0.1.0`): `envelopes.*`. Its plugin id is in the runtime's `approvalIssuers`, so its setup holds the kernel issuer. |
-| `ReviewsSettings` (`@maocode/reviews/settings`) | The config Schema; the runtime built-in `reviews` decodes it from `plugins.builtin.reviews.config`.                                               |
-| `parseGitPatch`, `anchorExists`                 | `--git` patch → files, hunks, numbered lines; whether a `file:line` is a line the diff shows.                                                     |
-| `EnvelopeScopes`                                | Scope matching: operation patterns (`fs.*`, `!fs.applyPatch`), path globs (`src/**`) and command globs (`pnpm test*`) over a call's input.        |
-| contracts (`@maocode/reviews/contracts`)        | Every operation, `Review`, `ReviewComment`, `ChangeSet`, `Envelope`, errors (each with a `hint`).                                                 |
+| Export                                            | What                                                                                                                                              |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviewsPlugin(options?)`                         | The gate (`reviews@0.1.0`): `reviews.*`, a `prepare`/`finalize` pair on `messages.send` for line comments, and the review card message.           |
+| `envelopesPlugin`                                 | Approval envelopes (`envelopes@0.1.0`): `envelopes.*`. Its plugin id is in the runtime's `approvalIssuers`, so its setup holds the kernel issuer. |
+| `ReviewsSettings` (`@notrecode/reviews/settings`) | The config Schema; the runtime built-in `reviews` decodes it from `plugins.builtin.reviews.config`.                                               |
+| `parseGitPatch`, `anchorExists`                   | `--git` patch → files, hunks, numbered lines; whether a `file:line` is a line the diff shows.                                                     |
+| `EnvelopeScopes`                                  | Scope matching: operation patterns (`fs.*`, `!fs.applyPatch`), path globs (`src/**`) and command globs (`pnpm test*`) over a call's input.        |
+| contracts (`@notrecode/reviews/contracts`)        | Every operation, `Review`, `ReviewComment`, `ChangeSet`, `Envelope`, errors (each with a `hint`).                                                 |
 
 ### Operations
 

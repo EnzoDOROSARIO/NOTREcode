@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { PortalsOptions } from '@maocode/portals/settings'
+import { definePlugin } from '@notrecode/kernel'
+import { PortalsOptions } from '@notrecode/portals/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -30,7 +30,7 @@ export const portalsBuiltin = (): BuiltinPlugin =>
     },
     // Imported only when the entry is enabled, so a boot that leaves it off never evaluates the plugin.
     load: async config => {
-      const { portalsPlugin } = await loadPlugin('@maocode/portals')
+      const { portalsPlugin } = await loadPlugin('@notrecode/portals')
       const base = portalsPlugin(config)
       return [
         definePlugin({

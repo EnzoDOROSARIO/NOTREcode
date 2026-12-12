@@ -1,4 +1,4 @@
-import { type UiContribution, contributeUi } from '@maocode/runtime-contracts/ui'
+import { type UiContribution, contributeUi } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Landing queue panel as data: the palette, the layout and the TUI reach it without loading a view (`ui-metadata`
@@ -18,7 +18,7 @@ const queuePanel: UiContribution = {
   multiple: true,
   // The integrations still in flight, read again on each queue change.
   badge: { operation: 'integrations.list', input: { status: ['queued', 'running'], limit: 100 }, watch: 'integrations.watch' },
-  source: { _tag: 'Island', module: '@maocode/integration-queue/ui/queue' },
+  source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/queue' },
 }
 
 /**
@@ -36,7 +36,7 @@ export const fleetQueuePanel: UiContribution = {
   description: 'The lead’s land queue, read from its files: what runs on which lane, what waits, and why the last attempt refused.',
   icon: 'merge',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/integration-queue/ui/landing-fleet' },
+  source: { _tag: 'Island', module: '@notrecode/integration-queue/ui/landing-fleet' },
 }
 
 /** Every UI entry this plugin contributes: the two queue panels, each drawn by its own island. */

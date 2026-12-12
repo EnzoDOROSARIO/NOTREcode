@@ -10,8 +10,8 @@ import {
   contributeEach,
   definePlugin,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type Message,
   type MessagesEvent,
@@ -28,8 +28,8 @@ import {
   threadsList,
   threadsSearch,
   threadsWatch,
-} from '@maocode/threads/contracts'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/threads/contracts'
+import { migrate } from '@notrecode/storage'
 import { Cause, Clock, Deferred, Effect, FileSystem, Option, Path, PubSub, Queue, Ref, Result, Schedule, Schema, Stream } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest, type HttpClientResponse } from 'effect/http'
@@ -102,7 +102,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import { Records } from './records.ts'
-import { ThreadPages } from '@maocode/threads/page-merge'
+import { ThreadPages } from '@notrecode/threads/page-merge'
 import { SharedThread } from './remote-thread-list.ts'
 import { ResourceIds } from './resources.ts'
 import { type FederationDeps, RemoteThreads } from './remote.ts'
@@ -119,13 +119,13 @@ const decodeFederationError = Schema.decodeUnknownOption(
 const asThreadsFailure = (error: FederationStorageFailure) => new ThreadsStorageFailure({ message: error.message, hint: error.hint })
 
 /**
- * Federation routes every thread and message call, so the local half of a route needs `@maocode/threads` in the same
+ * Federation routes every thread and message call, so the local half of a route needs `@notrecode/threads` in the same
  * kernel. A missing plugin is a configuration an operator can fix, never a defect: a defect would trip plugin probation
  * and hide the recovery path.
  */
 const requiresThreads = () =>
   new ThreadsStorageFailure({
-    message: '@maocode/federation needs @maocode/threads in the same kernel to answer a local thread or message call',
+    message: '@notrecode/federation needs @notrecode/threads in the same kernel to answer a local thread or message call',
     hint: 'Load the threads plugin in this installation (`notre plugins enable threads`) and retry; nothing was changed.',
   })
 
@@ -135,10 +135,10 @@ const decodeCachedTitle = Schema.decodeUnknownOption(Schema.Struct({ title: Sche
 const decodeThread = Schema.decodeUnknownEffect(Schema.toCodecJson(Thread))
 const encodeThread = Schema.encodeSync(Schema.toCodecJson(Thread))
 
-/** `@maocode/threads` `defaultPageSize`: the page size `threads.list` uses when the caller names none. */
+/** `@notrecode/threads` `defaultPageSize`: the page size `threads.list` uses when the caller names none. */
 const defaultThreadPageSize = 50
 
-/** `@maocode/threads` `defaultSearchLimit`: the hit count `threads.search` uses when the caller names none. */
+/** `@notrecode/threads` `defaultSearchLimit`: the hit count `threads.search` uses when the caller names none. */
 const defaultSearchLimit = 20
 
 /** How many of a shared thread's newest messages one remote search reads: a bound per thread, never on a local one. */

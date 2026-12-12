@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import { opaqueSemanticColorNames, semanticColors, themeNames, type OpaqueSemanticColor, type SpacingStep } from '@maocode/design/tokens'
+import { opaqueSemanticColorNames, semanticColors, themeNames, type OpaqueSemanticColor, type SpacingStep } from '@notrecode/design/tokens'
 import { type DesignResolveOptions, resolveDesignStyle } from '../src/render/design-style.ts'
 import { type ColorDepth, Colors } from '../src/render/style.ts'
 

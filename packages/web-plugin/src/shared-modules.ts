@@ -1,17 +1,17 @@
 /**
  * The modules the page lends a prebuilt plugin island (`UiSource.Island` with a `path`): a view written against the
- * page's own `effect`, `@effect/ui`, `@maocode/web-plugin` and `@maocode/design` must run on the same instances, or its
- * `KernelClient`, `IslandParams` and Schema classes would not be the page's. `@maocode/web/island-build` leaves these
+ * page's own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` must run on the same instances, or its
+ * `KernelClient`, `IslandParams` and Schema classes would not be the page's. `@notrecode/web/island-build` leaves these
  * imports out of the island and reads them from the page at load time; the page's table of them is generated from this
  * one (`tooling/plugin-islands`, `apps/web/src/web/plugin-web-api.gen.ts` and `lent-members.gen.ts`).
  *
  * A lent module keeps every export it lends in the page's first load, so a module is lent whole (`'module'`) only when
  * that costs nothing; otherwise by named export, and a costly namespace by member: the `effect` barrel doubled the vendor
  * chunk (131 kB → 286 kB gzip) and `Stream` alone is 13.6 kB, measured 2026-12-08, while `Effect`, `Option` and `Schema`
- * cost nothing (the Module API already hands them over). `@maocode/design/css` is never lent: the island build folds every
+ * cost nothing (the Module API already hands them over). `@notrecode/design/css` is never lent: the island build folds every
 `css()` call into class names, and lending it would put the runtime `css()` back in the page. Each entry grows with what a
 view needs and its measured cost;
- * `@maocode/web/island-build` refuses an island that uses anything else.
+ * `@notrecode/web/island-build` refuses an island that uses anything else.
  */
 const lent = {
   effect: {
@@ -28,30 +28,30 @@ const lent = {
   '@effect/ui-kit': { Dialog: 'all' },
   'effect/encoding': { Base64: 'all' },
   // A view's own contracts define its operations and read the page's contract helpers.
-  '@maocode/kernel': { defineOperation: 'all' },
-  '@maocode/runtime-contracts/page-commands': { PageCommands: 'all' },
-  '@maocode/runtime-contracts/redacted-string': { RedactedString: 'all' },
+  '@notrecode/kernel': { defineOperation: 'all' },
+  '@notrecode/runtime-contracts/page-commands': { PageCommands: 'all' },
+  '@notrecode/runtime-contracts/redacted-string': { RedactedString: 'all' },
   // The thread list's own reads and helpers, for a view that redraws the list (a layout plugin's channels).
-  '@maocode/threads/contracts': { threadsWatch: 'all' },
-  '@maocode/threads/facts': { ThreadCounts: 'all', threadsCounts: 'all' },
-  '@maocode/threads/list-url': { ListUrl: 'all', ThreadFilter: 'all' },
-  '@maocode/threads/project-picker': { ProjectPicker: 'all' },
-  '@maocode/threads/projects': { byPlacement: 'all', projectsList: 'all', projectsMove: 'all' },
-  '@maocode/threads/thread-list-helpers': { ThreadRow: 'all' },
+  '@notrecode/threads/contracts': { threadsWatch: 'all' },
+  '@notrecode/threads/facts': { ThreadCounts: 'all', threadsCounts: 'all' },
+  '@notrecode/threads/list-url': { ListUrl: 'all', ThreadFilter: 'all' },
+  '@notrecode/threads/project-picker': { ProjectPicker: 'all' },
+  '@notrecode/threads/projects': { byPlacement: 'all', projectsList: 'all', projectsMove: 'all' },
+  '@notrecode/threads/thread-list-helpers': { ThreadRow: 'all' },
   // The island's own services (`IslandParams`, `KernelClient`) and the page's shared parts (panel, buttons, icons, fields).
-  '@maocode/web-plugin': 'module',
-  '@maocode/web-plugin/button-classes': 'module',
-  '@maocode/web-plugin/client': 'module',
-  '@maocode/web-plugin/count-badge': { CountBadge: 'all' },
-  '@maocode/web-plugin/design': { classes: 'all', phoneTargets: 'all', truncate: 'all' },
-  '@maocode/web-plugin/dialog-chrome': { closeButton: 'all', dialogClasses: 'all' },
-  '@maocode/web-plugin/errors': 'module',
-  '@maocode/web-plugin/icons': 'module',
-  '@maocode/web-plugin/page-sources': { pageTurns: 'all' },
-  '@maocode/web-plugin/panel': 'module',
-  '@maocode/web-plugin/select-field': 'module',
-  '@maocode/web-plugin/switch': { switchControl: 'all' },
-  '@maocode/web-plugin/viewer': { viewer: 'all' },
+  '@notrecode/web-plugin': 'module',
+  '@notrecode/web-plugin/button-classes': 'module',
+  '@notrecode/web-plugin/client': 'module',
+  '@notrecode/web-plugin/count-badge': { CountBadge: 'all' },
+  '@notrecode/web-plugin/design': { classes: 'all', phoneTargets: 'all', truncate: 'all' },
+  '@notrecode/web-plugin/dialog-chrome': { closeButton: 'all', dialogClasses: 'all' },
+  '@notrecode/web-plugin/errors': 'module',
+  '@notrecode/web-plugin/icons': 'module',
+  '@notrecode/web-plugin/page-sources': { pageTurns: 'all' },
+  '@notrecode/web-plugin/panel': 'module',
+  '@notrecode/web-plugin/select-field': 'module',
+  '@notrecode/web-plugin/switch': { switchControl: 'all' },
+  '@notrecode/web-plugin/viewer': { viewer: 'all' },
 } as const satisfies Readonly<Record<string, 'module' | Readonly<Record<string, 'all' | ReadonlyArray<string>>>>>
 
 /** What the page lends of one module: all of it, its named exports (each whole or by member), or nothing. */
@@ -82,7 +82,7 @@ declare global {
 
 /**
  * Installs the page's lent modules once: `loaders` is the page's generated table. A specifier outside it is refused
- * naming the list, so an island built against a newer `@maocode/web-plugin` says what to update.
+ * naming the list, so an island built against a newer `@notrecode/web-plugin` says what to update.
  */
 const lendModules = (loaders: Readonly<Record<string, () => Promise<object>>>): void => {
   globalThis.__notrecodeWebApi ??= {
@@ -91,7 +91,7 @@ const lendModules = (loaders: Readonly<Record<string, () => Promise<object>>>): 
       return load === undefined
         ? Promise.reject(
             new Error(
-              `this page does not lend ${specifier} to plugin islands (see @maocode/web-plugin/shared-modules); update the web app or rebuild the island against it`,
+              `this page does not lend ${specifier} to plugin islands (see @notrecode/web-plugin/shared-modules); update the web app or rebuild the island against it`,
             ),
           )
         : load()

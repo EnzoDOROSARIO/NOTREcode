@@ -1,7 +1,7 @@
-import type { OperationDef, StreamKind, UnaryKind } from '@maocode/kernel'
-import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@maocode/kernel'
-import type { CaptureGap, ReplayProjectors } from '@maocode/replay'
-import type { Connection } from '@maocode/sdk/client'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel'
+import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel'
+import type { CaptureGap, ReplayProjectors } from '@notrecode/replay'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Exit, Option, Schema, Stream } from 'effect'
 import type { TuiRecordWriter } from './writer.ts'
 

@@ -1,4 +1,4 @@
-import { SshTarget } from '@maocode/compute/contracts'
+import { SshTarget } from '@notrecode/compute/contracts'
 import { Schema } from 'effect'
 
 export const SshHost = Schema.Struct({

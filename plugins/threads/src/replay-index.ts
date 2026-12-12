@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { type Message, messagesList, type ReplayMarker, type ThreadReplay } from './contracts.ts'
 import { ModelChanges } from './model-changes.ts'

@@ -1,14 +1,14 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { type Brand, BrandMarks } from '@maocode/web-plugin/provider-icon'
-import { switchControl } from '@maocode/web-plugin/switch'
+import { css } from '@notrecode/design/css'
+import { type Brand, BrandMarks } from '@notrecode/web-plugin/provider-icon'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { type AccountKind, type AccountView, noLocalProfile } from '../contracts.ts'
 import type { AccountModelRow } from '../panel-contracts.ts'
 
 /**
- * The AI accounts panel's parts any page can draw (`@maocode/ai-accounts/ui-parts`; not under `./ui/`, which the shell loads as islands): the provider mark, an account's
+ * The AI accounts panel's parts any page can draw (`@notrecode/ai-accounts/ui-parts`; not under `./ui/`, which the shell loads as islands): the provider mark, an account's
  * status, the account card of DSH's account rail, a model row a page shows to pick a model for a
  * setting, and the switch. Each takes the page's `h` and the message a press sends, so the page keeps its own state.
  * Ported from `@dshfiles/ai-accounts` 0.1.0 (MIT): `panel-primitives.tsx` (`ProviderGlyph`), `account-group.tsx`,

@@ -1,5 +1,5 @@
-import { type Migration, migrate } from '@maocode/storage'
-import { Thread } from '@maocode/threads/contracts'
+import { type Migration, migrate } from '@notrecode/storage'
+import { Thread } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

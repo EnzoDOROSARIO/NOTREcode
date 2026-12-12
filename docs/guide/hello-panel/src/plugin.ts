@@ -1,6 +1,6 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { definePlugin } from '@maocode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Path } from 'effect'
 
 /**

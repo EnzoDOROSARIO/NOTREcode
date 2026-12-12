@@ -37,7 +37,7 @@ class BenchFailed extends Schema.TaggedError<BenchFailed>()('WorkspaceCreateBenc
 }) {}
 
 /** JJ has no identity on a fresh machine: the fixture's child processes get one explicitly. */
-const jjEnvironment = { JJ_USER: 'Notrecode Bench', JJ_EMAIL: 'bench@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Bench', JJ_EMAIL: 'bench@notrecode.local' }
 
 const recipe = { copy: ['vendor/**'], setup: ['printf ready > setup.txt'] }
 

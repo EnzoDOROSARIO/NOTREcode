@@ -1,11 +1,11 @@
-import type { KernelNotReady, KernelShape } from '@maocode/kernel'
-import type { Migration } from '@maocode/storage'
+import type { KernelNotReady, KernelShape } from '@notrecode/kernel'
+import type { Migration } from '@notrecode/storage'
 import { Cause, Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { SignalKind } from './contracts.ts'
 import { Friction, type Thresholds } from './signals.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /*
  * A watched failure wakes the retro thread. Once a recorded key turns recurring (the rule `improve.signals` applies),
@@ -25,7 +25,7 @@ import { TextKit } from '@maocode/runtime-contracts/text'
  * ambiguous outcome (the wake died) leaves the claim in place, because the wake may already have been posted, and the
  * cooldown — the same window — is what bounds a claim nobody completed.
  *
- * No dependency on `@maocode/triggers`: an installation without the triggers plugin records the signal and skips the
+ * No dependency on `@notrecode/triggers`: an installation without the triggers plugin records the signal and skips the
  * wake, and nothing is marked woken until a wake is accepted, so loading the plugin later wakes it.
  */
 

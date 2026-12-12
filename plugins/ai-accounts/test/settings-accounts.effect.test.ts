@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { AddFound, CheckAccount, CopyShell, LoadAccounts, AccountsEvents, AccountsMessage, AccountsNoDeps } from '../src/ui/settings-accounts.ts'
 
-type View = import('@maocode/ai-accounts/contracts').AccountView
+type View = import('@notrecode/ai-accounts/contracts').AccountView
 type ImportRow = import('../src/import-contracts.ts').ImportRow
 const account = (id: string, kind: 'claude' | 'codex' | 'api', patch: Partial<Pick<View, 'auth' | 'quota'>> = {}) => ({
   account: {

@@ -1,10 +1,10 @@
-# @maocode/instructions
+# @notrecode/instructions
 
 Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rule files apply to work in a directory and to the files touched so far, in a fixed order, with the reason each one loaded. There was no PoC; the design ports opencode's `instruction-discovery` / `config/plugin/instruction.ts` walk and Claude Code's memory rules (imports, path-scoped rules), against notrecode contracts.
 
 ## Provides
 
-1. Operations (contracts in `@maocode/instructions/contracts`, re-exported from `.`):
+1. Operations (contracts in `@notrecode/instructions/contracts`, re-exported from `.`):
    1. `instructions.resolve` (query): `{ cwd, paths?, workspaceRoot? }` → `{ workspaceRoot, documents }`. Each document is `{ path, scope: global | project | directory, content, reason, hash, applyTo?, matched? }`.
    2. `instructions.list` (query): same input → `{ workspaceRoot, entries, diagnostics }`. Every file considered, without content, with status `Loaded`, `NotApplicable` (an `applyTo` rule nothing matched) or `Skipped { problem, recovery }`, plus frontmatter, hash, size and `fromCache`.
    3. Error `InstructionsError { message, hint }` for a relative or missing `cwd`, or a `cwd` outside `workspaceRoot`.
@@ -15,8 +15,8 @@ Instruction-file discovery (plan 11, G1): which `AGENTS.md`, `CLAUDE.md` and rul
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { describeReason, instructionsPlugin, instructionsResolve } from '@maocode/instructions'
+import { makeKernel } from '@notrecode/kernel'
+import { describeReason, instructionsPlugin, instructionsResolve } from '@notrecode/instructions'
 import { Effect } from 'effect'
 
 const program = Effect.gen(function* () {

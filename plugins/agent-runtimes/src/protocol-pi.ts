@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, piProtocolId } from '@maocode/agent-runtime-contracts'
+import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, piProtocolId } from '@notrecode/agent-runtime-contracts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 /**

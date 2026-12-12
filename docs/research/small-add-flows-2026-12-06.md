@@ -57,7 +57,7 @@ a short add launched from a control stays where the control is, so the person ke
    `views/add-flow-drafts.ts`) and a pairing clears it. Pictures: `apps/web/artifacts/add-machine-{suggestions,checks}-{desktop,phone}.png`.
 2. `plugins/workspace-jj/src/ui/clone-dialog.ts`: Clone a repository… in the same container, hanging from the folder
    chip (the Setup page's folder picker there); the repository and a typed folder survive a dismissal
-   (`threadView.cloneDraft`). The container's classes live once in `@maocode/web-plugin/design` (`anchoredPanel`);
+   (`threadView.cloneDraft`). The container's classes live once in `@notrecode/web-plugin/design` (`anchoredPanel`);
    the MCP servers popover still carries its own copy (moving it would retake its scene captures: a follow-up).
    Pictures: `apps/web/artifacts/tabs/{desktop-launcher-new-project,phone-clone-sheet}.png`.
 3. The tailscale parse failure the dialog showed (r37-img8) was the CLI wrapper keeping only the last 4 KB of a 15 KB

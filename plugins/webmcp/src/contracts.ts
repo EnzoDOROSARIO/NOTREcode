@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ToolSurface } from '@maocode/mcp/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ToolSurface } from '@notrecode/mcp/contracts'
 import { Result, Schema } from 'effect'
 
 /**
@@ -332,7 +332,7 @@ export const operations = [webmcpPage, webmcpPairings, pageToolsOp, pageCallOp, 
 /**
  * A UI-only action, declared once next to the Messages it sends: the bridge registers it as the tool `page.<name>`
  * with `input` as its JSON Schema. `messages` decodes the agent's JSON and returns the Messages the page dispatches,
- * as if the user had clicked, or the reason the input was refused. `@maocode/docklayout` declares its own with the
+ * as if the user had clicked, or the reason the input was refused. `@notrecode/docklayout` declares its own with the
  * same shape (`layoutActions`), without depending on this plugin.
  */
 /** A contract with writable members, so a builder adds a key only when its flag was given. */

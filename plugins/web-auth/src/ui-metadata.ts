@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Pair a phone (owner round 9, dshfiles' sidebar QR): a one-time sign-in link to this server's web UI as a QR code a
@@ -13,7 +13,7 @@ export const pairPhonePanel = {
   icon: 'qr',
   multiple: false,
   description: 'A one-time QR code that signs a phone in to this notrecode.',
-  source: { _tag: 'Island', module: '@maocode/web-auth/ui/pair-phone' },
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/pair-phone' },
 } satisfies UiContribution
 
 /**
@@ -29,7 +29,7 @@ export const accessRequestsPanel = {
   multiple: false,
   description: 'People asking to join, to approve or refuse.',
   badge: { operation: 'web.accessRequests', field: 'requests', watch: 'inbox.watch' },
-  source: { _tag: 'Island', module: '@maocode/web-auth/ui/access-requests' },
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/access-requests' },
 } satisfies UiContribution
 
 /**
@@ -45,7 +45,7 @@ export const pairPhoneLauncher = {
   title: 'Pair a phone',
   icon: 'qr',
   rank: 550,
-  source: { _tag: 'Island', module: '@maocode/web-auth/ui/pair-phone-popover' },
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/pair-phone-popover' },
 } satisfies UiContribution
 
 /**
@@ -63,7 +63,7 @@ export const signOutTimerSettingsSection = {
   keywords: 'session sign out expiry idle extend timer',
   description: 'How long a browser stays signed in while idle.',
   rank: 10,
-  source: { _tag: 'Island', module: '@maocode/web-auth/ui/sign-out-timer' },
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/sign-out-timer' },
 } satisfies UiContribution
 
 /** Settings › Signed-in browsers: the browsers signed in to this installation, and this device's own sign-out. */
@@ -78,5 +78,5 @@ export const browsersSettingsSection = {
   keywords: 'sessions browsers devices sign out revoke',
   description: 'The browsers signed in to this installation.',
   rank: 11,
-  source: { _tag: 'Island', module: '@maocode/web-auth/ui/browsers' },
+  source: { _tag: 'Island', module: '@notrecode/web-auth/ui/browsers' },
 } satisfies UiContribution

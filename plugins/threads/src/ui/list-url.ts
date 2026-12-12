@@ -1,4 +1,4 @@
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /**

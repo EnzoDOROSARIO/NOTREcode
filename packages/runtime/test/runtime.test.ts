@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, Kernel, Verdict, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { decisionsRecent } from '@maocode/observability'
-import { runsKinds, runsStart } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { contribute, defineOperation, definePlugin, type Invocation, Kernel, Verdict, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { decisionsRecent } from '@notrecode/observability'
+import { runsKinds, runsStart } from '@notrecode/runs'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import { clientOperations, local, operationsContracts, operationsExplain, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, fixtureStep, platform, scratch, shoutPlugin } from './harness.ts'
@@ -280,7 +280,7 @@ describe('local profile', () => {
       yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
       yield* fs.writeFileString(
         path.join(home, 'plugins', 'hello.plugin.ts'),
-        `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+        `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const hello = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [hello], setup: Effect.succeed([contribute(hello).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })

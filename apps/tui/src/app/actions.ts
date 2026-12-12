@@ -1,4 +1,4 @@
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import { Option, Result, Schema } from 'effect'
 import { Canvas } from '../render/screen.ts'
 import { FieldEdit } from './field.ts'
@@ -12,7 +12,7 @@ import type { Frame } from './view.ts'
 /**
  * The terminal's own actions, declared once as data: the things a paired agent may do to a running `notre tui`, next
  * to the Messages each one sends. The same list is what `tui.tools` describes and `tui.call` runs, so the channel needs
- * no code the terminal does not already run for a key. (`@maocode/webmcp` makes the same bet on the page's `PageAction`.)
+ * no code the terminal does not already run for a key. (`@notrecode/webmcp` makes the same bet on the page's `PageAction`.)
  *
  * A person's decisions stay out of it: the palette's approve, reject, steer, interrupt and quit rows are refused here,
  * exactly as the web channel refuses an approval, a review and the send, so an agent cannot answer a parked gate.

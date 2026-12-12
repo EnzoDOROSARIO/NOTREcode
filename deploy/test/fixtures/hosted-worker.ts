@@ -1,5 +1,5 @@
 import type { DurableObjectState } from '@cloudflare/workers-types'
-import { promptStashPlugin } from '@maocode/prompt-stash'
+import { promptStashPlugin } from '@notrecode/prompt-stash'
 import { makeWorkerApp, workerExposedOperations } from '../../src/worker-app.ts'
 import type { WorkerEnv } from '../../src/worker.ts'
 

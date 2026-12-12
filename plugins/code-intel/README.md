@@ -1,4 +1,4 @@
-# @maocode/code-intel
+# @notrecode/code-intel
 
 Code intelligence as decorations, never forks: format-on-write and language-server diagnostics arrive in the result of
 the file mutation that caused them, so the agent sees the errors it just introduced without a separate typecheck.
@@ -8,7 +8,7 @@ machinery to any caller.
 
 ## What it provides
 
-### Operations (`@maocode/code-intel`)
+### Operations (`@notrecode/code-intel`)
 
 | Operation            | Kind     | What it does                                                                                                                                                                                                                                        |
 | -------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,9 +36,9 @@ point. Servers are started lazily, kept per workspace root and plugin scope, and
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { codeIntelPlugin } from '@maocode/code-intel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { makeKernel } from '@notrecode/kernel'
+import { codeIntelPlugin } from '@notrecode/code-intel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Layer } from 'effect'
 
 const program = Effect.gen(function* () {

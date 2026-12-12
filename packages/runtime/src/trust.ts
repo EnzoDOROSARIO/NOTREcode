@@ -1,5 +1,5 @@
-import { type FileChangeStamp, FileStamp, sameFileStamp } from '@maocode/host'
-import { CurrentInvocation, defineOperation } from '@maocode/kernel'
+import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
+import { CurrentInvocation, defineOperation } from '@notrecode/kernel'
 import { Cause, Clock, Config, Context, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { isInstallationHome, PluginSourceName } from './config.ts'

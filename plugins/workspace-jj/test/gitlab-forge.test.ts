@@ -1,6 +1,6 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { SecretNotFound, type SecretsShape, Secrets } from '@maocode/runtime-contracts/secrets'
+import { SecretNotFound, type SecretsShape, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Layer, Redacted } from 'effect'
 import { FetchHttpClient, HttpClient, HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { makeGitLabForge } from '../src/gitlab-forge.ts'

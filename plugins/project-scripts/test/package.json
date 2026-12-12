@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/project-scripts-test",
+  "name": "@notrecode/project-scripts-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,12 +9,12 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/processes": "workspace:*",
-    "@maocode/project-scripts": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/processes": "workspace:*",
+    "@notrecode/project-scripts": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

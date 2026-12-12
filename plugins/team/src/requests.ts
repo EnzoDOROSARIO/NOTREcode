@@ -1,5 +1,5 @@
-import { allowPeerOperations, type PeerError, type PeerOperation, peersAsk } from '@maocode/federation/contracts'
-import { definePlugin, type InvokeError, type KernelShape, OperationFailed, whenLoaded } from '@maocode/kernel'
+import { allowPeerOperations, type PeerError, type PeerOperation, peersAsk } from '@notrecode/federation/contracts'
+import { definePlugin, type InvokeError, type KernelShape, OperationFailed, whenLoaded } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { TeamFailure } from './contracts.ts'
 
@@ -38,7 +38,7 @@ const asTeamFailure = (operation: string, error: PeerError | InvokeError | Opera
         failure(
           'unreachable',
           `${operation} is not served there: ${JSON.stringify(error.error).slice(0, 300)}`,
-          'That installation must load membership (@maocode/members) and answer join requests, or ask an admin of the organization to add you (notre members add).',
+          'That installation must load membership (@notrecode/members) and answer join requests, or ask an admin of the organization to add you (notre members add).',
         ),
       onSome: refused => refused,
     })
@@ -71,7 +71,7 @@ const asTeamFailure = (operation: string, error: PeerError | InvokeError | Opera
       return failure(
         'invalid',
         `${operation} is not served here: ${JSON.stringify(error).slice(0, 300)}`,
-        'Load membership (@maocode/members) on the installation that hosts the organization, then retry.',
+        'Load membership (@notrecode/members) on the installation that hosts the organization, then retry.',
       )
   }
 }

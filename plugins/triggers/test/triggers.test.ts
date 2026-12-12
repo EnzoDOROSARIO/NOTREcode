@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { runsGet, runsStart, runsWatch } from '@maocode/runs'
+import { runsGet, runsStart, runsWatch } from '@notrecode/runs'
 import { Clock, Effect, Option, Queue, Ref, type Schema, Stream } from 'effect'
 import {
   hmacHex,

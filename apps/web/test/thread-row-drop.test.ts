@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { makeDialogHost } from '@maocode/ui-control/dialog'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { Effect } from 'effect'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'

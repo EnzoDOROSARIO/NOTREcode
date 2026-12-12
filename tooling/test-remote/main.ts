@@ -1,7 +1,7 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel, type KernelShape } from '@maocode/kernel'
+import { makeKernel, type KernelShape } from '@notrecode/kernel'
 import { Config, Console, Effect, FileSystem, Layer, Path, type PlatformError, Stdio, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'

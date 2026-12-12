@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentLoopPlugin, agentRun } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
-import { modelsPlugin, scriptedModels } from '@maocode/models'
-import { builtin, builtinPlugins, local } from '@maocode/runtime'
+import { agentLoopPlugin, agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
+import { modelsPlugin, scriptedModels } from '@notrecode/models'
+import { builtin, builtinPlugins, local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { agentsMail, agentsRead, agentsSend } from '../src/index.ts'
 

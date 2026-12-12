@@ -1,4 +1,4 @@
-# @maocode/project-checks
+# @notrecode/project-checks
 
 Declared project checks (typecheck, lint, test…) run on demand or when an agent turn is about to stop; each run is a receipt, so "done" means the checks passed on the workspace as it is now. Ported from [`@dshfiles/project-checks`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/project-checks) 0.1.0 (trusted actions, completion receipts, verify-before-complete) and the results card of [`@dshfiles/test-runs`](https://github.com/astahmer/dshfiles/tree/main/plugins/%40dshfiles/test-runs) 0.1.0, MIT, astahmer/dshfiles ([plans/23-dshfiles-review.md](../../plans/23-dshfiles-review.md) top-10 #4, [plans/22-dsh-ports.md](../../plans/22-dsh-ports.md) #5 and #9).
 

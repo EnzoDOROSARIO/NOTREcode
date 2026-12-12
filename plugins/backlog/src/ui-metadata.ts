@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -24,7 +24,7 @@ export const readyPanel = {
     { id: 'new', title: 'New item', icon: 'plus', command: 'page.palette.tool', input: { operation: 'backlog.create' }, primary: true },
     { id: 'board', title: 'Open the board', icon: 'kanban', command: 'page.panel.open', input: { kind: 'backlog.board' }, primary: true },
   ],
-  source: { _tag: 'Island', module: '@maocode/backlog/ui/ready' },
+  source: { _tag: 'Island', module: '@notrecode/backlog/ui/ready' },
 } satisfies UiContribution
 
 /**
@@ -45,7 +45,7 @@ export const boardPanel = {
   /** `item`: the card whose sheet opens with the board (the palette's Backlog row); omitted opens the board alone. */
   params: ['item'],
   paletteLabel: 'Open the board',
-  source: { _tag: 'Island', module: '@maocode/backlog/ui/board' },
+  source: { _tag: 'Island', module: '@notrecode/backlog/ui/board' },
 } satisfies UiContribution
 
 /**
@@ -60,7 +60,7 @@ export const threadItemChip = {
   rank: 62,
   title: 'Backlog item',
   requires: ['backlog.list'],
-  source: { _tag: 'Island', module: '@maocode/backlog/ui/thread-item-chip' },
+  source: { _tag: 'Island', module: '@notrecode/backlog/ui/thread-item-chip' },
 } satisfies UiContribution
 
 /**

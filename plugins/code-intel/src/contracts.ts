@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { Diagnostic, fsApplyPatch } from '@maocode/tools-core/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { Diagnostic, fsApplyPatch } from '@notrecode/tools-core/contracts'
 import { Schema } from 'effect'
 
 const Positive = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))

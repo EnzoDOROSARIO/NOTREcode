@@ -2,7 +2,7 @@
  * The vocabulary this runtime registers with the kernel: notrecode's scope levels and participant kinds (defined next to
  * the kernel as data, re-exported here), and the plugins trusted to turn a human's approval into a grant.
  */
-export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from '@maocode/kernel/vocabulary'
+export { coreScopeModel, participantKinds, scopeLevels, type CoreParticipantKind, type CoreScopeLevel } from '@notrecode/kernel/vocabulary'
 
 /**
  * Plugins whose setup may claim the kernel's approval issuer: the agent loop re-runs an approved tool call, code mode

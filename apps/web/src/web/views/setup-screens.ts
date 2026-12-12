@@ -1,4 +1,4 @@
-import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type { OnboardingReport, OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
 
 /**
  * The full-page setup flow's screens (`?setup`, Raycast's and Linear's first run: one decision per screen), as data a

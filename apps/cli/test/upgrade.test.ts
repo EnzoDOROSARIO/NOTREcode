@@ -35,9 +35,9 @@ describe('notre upgrade: install kind', () => {
     {
       name: 'a global npm install, even when run inside a checkout',
       facts: {
-        script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
+        script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs',
         execPath: '/usr/bin/node',
-        moduleUrl: 'file:///usr/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
+        moduleUrl: 'file:///usr/lib/node_modules/@notrecode/cli/dist/chunks/upgrade.mjs',
         checkout: undefined,
       },
       kind: 'npm',
@@ -46,9 +46,9 @@ describe('notre upgrade: install kind', () => {
     {
       name: 'a global npm install run by a node from the nix store',
       facts: {
-        script: '/home/me/.npm-global/lib/node_modules/@maocode/cli/dist/notre.mjs',
+        script: '/home/me/.npm-global/lib/node_modules/@notrecode/cli/dist/notre.mjs',
         execPath: '/nix/store/def-nodejs-24/bin/node',
-        moduleUrl: 'file:///home/me/.npm-global/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
+        moduleUrl: 'file:///home/me/.npm-global/lib/node_modules/@notrecode/cli/dist/chunks/upgrade.mjs',
         checkout: undefined,
       },
       kind: 'npm',
@@ -86,12 +86,12 @@ describe('notre upgrade: install kind', () => {
 
   it('pnpm global installs get the pnpm command', () => {
     const installation = detectInstallation({
-      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
+      script: '/home/me/.local/share/pnpm/global/5/node_modules/@notrecode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
-      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
+      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@notrecode/cli/dist/notre.mjs',
       checkout: undefined,
     })
-    expect(installation.update).toEqual(['pnpm add --global @maocode/cli@latest'])
+    expect(installation.update).toEqual(['pnpm add --global @notrecode/cli@latest'])
   })
 
   it('orders versions numerically and ignores pre-release suffixes', () => {
@@ -106,19 +106,19 @@ describe('notre upgrade: install kind', () => {
 describe('notre upgrade --run', () => {
   it('names one runnable command per kind; a checkout and an unknown install have none', () => {
     const npm = detectInstallation({
-      script: '/usr/lib/node_modules/@maocode/cli/dist/notre.mjs',
+      script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
-      moduleUrl: 'file:///usr/lib/node_modules/@maocode/cli/dist/chunks/upgrade.mjs',
+      moduleUrl: 'file:///usr/lib/node_modules/@notrecode/cli/dist/chunks/upgrade.mjs',
       checkout: undefined,
     })
-    expect(npm.run).toEqual(['npm', 'install', '--global', '@maocode/cli@latest'])
+    expect(npm.run).toEqual(['npm', 'install', '--global', '@notrecode/cli@latest'])
     const pnpm = detectInstallation({
-      script: '/home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
+      script: '/home/me/.local/share/pnpm/global/5/node_modules/@notrecode/cli/dist/notre.mjs',
       execPath: '/usr/bin/node',
-      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@maocode/cli/dist/notre.mjs',
+      moduleUrl: 'file:///home/me/.local/share/pnpm/global/5/node_modules/@notrecode/cli/dist/notre.mjs',
       checkout: undefined,
     })
-    expect(pnpm.run).toEqual(['pnpm', 'add', '--global', '@maocode/cli@latest'])
+    expect(pnpm.run).toEqual(['pnpm', 'add', '--global', '@notrecode/cli@latest'])
     const nix = detectInstallation({ script: '/nix/store/abc-notrecode/lib/notre.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///x', checkout: undefined })
     expect(nix.run).toEqual(['nix', 'profile', 'upgrade', '--regex', '.*notrecode.*'])
     const binary = detectInstallation({ script: undefined, execPath: '/bin/notre', moduleUrl: 'file:///$bunfs/root/notre', checkout: undefined })

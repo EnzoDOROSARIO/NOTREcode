@@ -1,4 +1,4 @@
-# @maocode/decide
+# @notrecode/decide
 
 The decision seam: one yes-or-no question against written criteria and the evidence for it, answered with a verdict and
 a reason. A plan step's `Judge` condition asks through it instead of letting the agent that did the work grade itself;

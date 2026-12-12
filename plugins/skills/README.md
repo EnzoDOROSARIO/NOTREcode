@@ -1,4 +1,4 @@
-# @maocode/skills
+# @notrecode/skills
 
 Skills: a folder with a `SKILL.md` (front matter `name` and `description`, then the instructions) and the files it refers to. An agent sees them only when it needs them: it finds one with `skills.list` or `tools.search` ("skill …") and reads it with `skills.get`, so an installed skill costs no context until a task matches its description.
 
@@ -28,7 +28,7 @@ The first root holding a name wins: an installed skill shadows a project skill o
 
 1. **On demand, not in the system prompt.** The agent loop already defers its tool catalog behind `tools.search`; a skill catalog in every prompt would spend tokens on every turn. `skills.get` is a query tool the agent calls when a description matches (adopted from Claude Code skills and the DSH skill tool).
 2. **A skill is files, validated as a whole.** `files` is a record of relative paths: no `..`, no backslash, no absolute path, at most 64 files of 256 KiB each, and a `SKILL.md`. The keys are checked by one filter over the record, because a key Schema on a `Schema.Record` silently drops keys that fail instead of refusing them.
-3. **Front matter parsing is shared narrowly.** `@maocode/skills/frontmatter` (`Frontmatter.parse/text/list`) reads the YAML subset SKILL.md, Claude Code agents and commands use; the plugin manager's Claude Code adapter imports it instead of a copy.
+3. **Front matter parsing is shared narrowly.** `@notrecode/skills/frontmatter` (`Frontmatter.parse/text/list`) reads the YAML subset SKILL.md, Claude Code agents and commands use; the plugin manager's Claude Code adapter imports it instead of a copy.
 4. **Import is copy or link, and a link is a link.** `copy` writes the files (a snapshot: a later edit in the other harness does not show here); `link` makes a symbolic link to the source folder (an edit there shows here, and the skill costs no duplication). `skills.remove` reads the link first and removes it without recursing, so the other harness's folder always survives; `pack` says `link:<target>` so the result is visible from `skills.list`. A copy refuses a folder whose files exceed a skill's limits (64 files, 256 KiB, UTF-8) with a hint to use `link`, which needs only `SKILL.md`.
 
 ## Tests

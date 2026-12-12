@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 
 /**

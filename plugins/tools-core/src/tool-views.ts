@@ -1,4 +1,4 @@
-import type { ToolView, UiContribution } from '@maocode/runtime-contracts/ui'
+import type { ToolView, UiContribution } from '@notrecode/runtime-contracts/ui'
 import { bodyTools } from './ui/tool-body-data.ts'
 
 /**
@@ -45,7 +45,7 @@ export const toolBodies: ReadonlyArray<UiContribution> = bodyTools.map(tool => (
   slot: `timeline.tool.body:${tool}`,
   id: `tools-core.body.${tool}`,
   title: 'Tool call',
-  source: { _tag: 'Island', module: '@maocode/tools-core/ui/tool-body' },
+  source: { _tag: 'Island', module: '@notrecode/tools-core/ui/tool-body' },
 }))
 
 /** A plain chat's refused file or shell tool row: one click opens the thread's folder picker (`ui/folder-ask`). */
@@ -55,5 +55,5 @@ export const folderAsk: UiContribution = {
   slot: 'timeline.tool.meta',
   id: 'tools-core.folder-ask',
   title: 'Pick a folder',
-  source: { _tag: 'Island', module: '@maocode/tools-core/ui/folder-ask' },
+  source: { _tag: 'Island', module: '@notrecode/tools-core/ui/folder-ask' },
 }

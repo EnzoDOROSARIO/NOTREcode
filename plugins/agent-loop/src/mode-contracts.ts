@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelId } from '@maocode/models/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelId } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { AgentLoopFailure, AgentMode, AgentModelMissing, AgentNotFound, NothingToRun, ThreadErrors } from './contracts.ts'
 

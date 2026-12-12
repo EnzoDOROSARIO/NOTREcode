@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/language-host-test",
+  "name": "@notrecode/language-host-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,8 +7,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/conformance": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/language-host": "workspace:*"
+    "@notrecode/conformance": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/language-host": "workspace:*"
   }
 }

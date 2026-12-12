@@ -1,5 +1,5 @@
 import { chromium, type Browser } from '@playwright/test'
-import { Host, testOwnerEnv } from '@maocode/host'
+import { Host, testOwnerEnv } from '@notrecode/host'
 import { Deferred, Effect, FileSystem, Option, Path, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

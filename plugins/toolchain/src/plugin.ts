@@ -1,5 +1,5 @@
-import { contribute, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { toolchainPlan, toolchainRequirements, toolchainUpgrade } from './contracts.ts'

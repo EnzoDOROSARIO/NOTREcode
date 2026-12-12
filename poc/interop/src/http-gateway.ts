@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { isUnaryOperation, type KernelShape, WireError, withInvocation } from '@maocode/kernel'
+import { isUnaryOperation, type KernelShape, WireError, withInvocation } from '@notrecode/kernel'
 import { contractManifest } from './manifest.ts'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const

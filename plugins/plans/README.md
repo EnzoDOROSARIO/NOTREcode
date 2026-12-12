@@ -1,11 +1,11 @@
-# @maocode/plans
+# @notrecode/plans
 
 A plan is an ordered list of steps, each an instruction plus the win condition that makes it done (gap from
 `plans/32-plans-as-steps.md`). It runs as one durable `plan.run`, so it survives a restart, waits for a person or an
 event without a process holding the thread, and journals every round. On every channel: agent tool, MCP, `notre plans …`
 and the web palette, from one declaration (`exposures.ts`).
 
-A goal (`@maocode/goals`) stays its own plugin: it is the loop with prose as its stop rule, a plan is the loop with a
+A goal (`@notrecode/goals`) stays its own plugin: it is the loop with prose as its stop rule, a plan is the loop with a
 condition per step and a position in a sequence. A profile enables whichever it wants; nothing aliases one onto the
 other.
 

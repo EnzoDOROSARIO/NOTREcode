@@ -30,7 +30,7 @@ const projectWithWebPush = Effect.gen(function* () {
     `${JSON.stringify(
       {
         plugins: {
-          builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@maocode.test' } } } },
+          builtin: { inbox: { config: { webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@notrecode.test' } } } },
         },
       },
       null,

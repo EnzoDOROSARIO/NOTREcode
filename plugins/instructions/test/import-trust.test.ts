@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { type InstructionEntry, instructionsList, instructionsResolve } from '../src/contracts.ts'
 import { type InstructionsOptions, instructionsPlugin } from '../src/plugin.ts'

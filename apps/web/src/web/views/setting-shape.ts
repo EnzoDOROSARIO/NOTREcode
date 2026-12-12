@@ -1,4 +1,4 @@
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 import {
   SettingKind,
   settingFallbackKey,
@@ -7,7 +7,7 @@ import {
   settingRequiresKey,
   SettingSource,
   settingSourceKey,
-} from '@maocode/runtime-contracts/settings'
+} from '@notrecode/runtime-contracts/settings'
 import { Option, Schema } from 'effect'
 
 /**

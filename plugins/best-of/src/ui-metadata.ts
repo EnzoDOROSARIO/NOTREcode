@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Best-of panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
@@ -18,5 +18,5 @@ export const bestOfPanel = {
   description: 'One task run in several workspaces, compared to keep the best.',
   icon: 'branch',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/best-of/ui/best-of' },
+  source: { _tag: 'Island', module: '@notrecode/best-of/ui/best-of' },
 } satisfies UiContribution

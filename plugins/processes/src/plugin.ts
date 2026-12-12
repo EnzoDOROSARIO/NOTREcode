@@ -1,5 +1,5 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { definePlugin, KernelHandle } from '@maocode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { definePlugin, KernelHandle } from '@notrecode/kernel'
 import { Config, Effect, Option, Path, Schema } from 'effect'
 import { makeAttention, pollAttention } from './attention.ts'
 import { processOperations } from './contracts.ts'

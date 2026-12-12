@@ -15,9 +15,9 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { envSecrets } from '@maocode/models'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { makeKernel } from '@notrecode/kernel'
+import { envSecrets } from '@notrecode/models'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Config, Console, Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { accountsAdd, accountsAdopt, accountsQuota, accountsStatus, type AccountKind } from './src/contracts.ts'
 import { aiAccountsPlugin } from './src/plugin.ts'

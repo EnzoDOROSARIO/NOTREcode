@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { confinementFor } from '@maocode/language-host'
+import { Host } from '@notrecode/host'
+import { confinementFor } from '@notrecode/language-host'
 import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { DshCompatError } from './contracts.ts'

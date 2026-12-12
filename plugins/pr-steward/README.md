@@ -1,4 +1,4 @@
-# @maocode/pr-steward
+# @notrecode/pr-steward
 
 The flagship automation: a steward watches one GitHub PR for a thread. When a reviewer comments or requests changes, or
 CI starts failing, it posts the context to the thread and wakes the thread's agent; when the PR falls behind its base it

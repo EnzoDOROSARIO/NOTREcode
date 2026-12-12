@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import type { UiSnapshot } from '@maocode/ui-control'
+import type { UiSnapshot } from '@notrecode/ui-control'
 import { Effect } from 'effect'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
 import { pageActions } from '../src/web/shell-actions.ts'

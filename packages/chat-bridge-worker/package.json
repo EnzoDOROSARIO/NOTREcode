@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/chat-bridge-worker",
+  "name": "@notrecode/chat-bridge-worker",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,7 +10,7 @@
     "dev": "wrangler dev --port 0"
   },
   "dependencies": {
-    "@maocode/chat-discord": "workspace:*",
+    "@notrecode/chat-discord": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

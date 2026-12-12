@@ -1,5 +1,5 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The thread browser panel as data (`ui.contributions`): the live frame beside the thread the browser belongs to, the
@@ -21,7 +21,7 @@ export const browserPanel = {
   multiple: true,
   // The browser of one thread: the palette opens it on the focused thread, the launcher leaves it to threads.
   params: ['threadId'],
-  source: { _tag: 'Island', module: '@maocode/agent-browser/ui/browser-panel' },
+  source: { _tag: 'Island', module: '@notrecode/agent-browser/ui/browser-panel' },
 } satisfies UiContribution
 
 /**

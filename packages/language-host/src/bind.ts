@@ -8,9 +8,9 @@ import {
   type ObserveEvent,
   OperationDenied,
   Verdict,
-} from '@maocode/kernel'
-import { exposeTools, type Exposure, InternalExposure } from '@maocode/mcp/contracts'
-import { Codec, matchesOperation } from '@maocode/plugin-host'
+} from '@notrecode/kernel'
+import { exposeTools, type Exposure, InternalExposure } from '@notrecode/mcp/contracts'
+import { Codec, matchesOperation } from '@notrecode/plugin-host'
 import { Cause, type Duration, Effect, Exit, FiberSet, JsonSchema, Option, Schema, SchemaRepresentation, type Scope } from 'effect'
 import type { CallbackReply, CallExit, ContributionSpec, Hello, InvocationInfo, LanguageGrant, OperationSpec } from './protocol.ts'
 

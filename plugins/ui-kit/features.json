@@ -28,7 +28,7 @@
     {
       "id": "coverage",
       "title": "Every shared component has an example",
-      "summary": "A check lists every @effect/ui-kit component a view imports and every export of @maocode/web-plugin and @maocode/docklayout, and fails naming each one no kit entry covers with at least one example, unless it is listed with the reason it draws nothing of its own; entry and example ids are unique and every example has code to copy.",
+      "summary": "A check lists every @effect/ui-kit component a view imports and every export of @notrecode/web-plugin and @notrecode/docklayout, and fails naming each one no kit entry covers with at least one example, unless it is listed with the reason it draws nothing of its own; entry and example ids are unique and every example has code to copy.",
       "surfaces": [],
       "operations": [],
       "proof": [

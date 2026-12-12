@@ -1,4 +1,4 @@
-import { slotCatalog } from '@maocode/runtime-contracts/ui'
+import { slotCatalog } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The page's regions as Settings › General › Page regions shows them (r85 forms round): one entry per arrangeable region,

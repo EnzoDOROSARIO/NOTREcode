@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { AccountId } from './contracts.ts'
 import { CredentialKind, CredentialTransfer } from './provision-policy.ts'

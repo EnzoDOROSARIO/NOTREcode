@@ -1,10 +1,10 @@
 import { Component } from '@effect/ui'
-import { makeDialogHost } from '@maocode/ui-control/dialog'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { Story } from '@effect/ui/testing'
 import { afterEach, assert, describe, it, vi } from '@effect/vitest'
-import { browserStore, LayoutStore } from '@maocode/docklayout'
-import { createRegistry } from '@maocode/docklayout/ui/body'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { browserStore, LayoutStore } from '@notrecode/docklayout'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -18,7 +18,7 @@ import { makePlaceWriter } from '../src/web/shell/shell-subscriptions.ts'
 import { makeShellActions, makeShellUpdate, shellCommands } from '../src/web/shell/shell-update.ts'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { PageUrl } from '../src/web/url-state.ts'
-import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@maocode/threads/ui/thread-list'
+import { LoadThreadsPage, ReadClock, SearchThreads, ThreadListMessage, ThreadListNoDeps } from '@notrecode/threads/ui/thread-list'
 // @vitest-environment happy-dom
 
 /**

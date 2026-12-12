@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * The one provider brand set every page draws (owner round 18, r18-img8): Add account, the AI accounts panel and its

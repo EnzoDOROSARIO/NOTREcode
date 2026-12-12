@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { jj } from '@maocode/kernel-test/child'
+import { jj } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
@@ -120,7 +120,7 @@ describe('web: revisions and images an answer names', () => {
           assert.strictEqual(yield* Effect.promise(() => page.locator(chip).last().innerText()), 'feat(web): the turn rail, a pill of turns with cards')
 
           // A 360 px pane (owner r75, commit-id-wrap.webp): every short id stays one line, and it is nowrap by the shared
-          // id class (`@maocode/web-plugin/design`) rather than by a column wide enough for it, so no id can split.
+          // id class (`@notrecode/web-plugin/design`) rather than by a column wide enough for it, so no id can split.
           yield* Effect.promise(() => page.setViewportSize({ width: 360, height: 800 }))
           yield* Effect.promise(() => page.mouse.move(0, 0))
           yield* Effect.promise(() => page.locator(chip).last().hover())

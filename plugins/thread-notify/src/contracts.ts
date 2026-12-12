@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /** A subscription that would wake the two threads forever, or a thread watching itself: the pair is not recorded. */

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type FinishedSpan, exportingTracer } from '@maocode/observability'
+import { type FinishedSpan, exportingTracer } from '@notrecode/observability'
 import { Deferred, Effect, Fiber, FileSystem, Option, Path, Ref, Schema, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type DescriptorGuard, type DescriptorGuardOptions, Descriptors, DescriptorsExhausted } from '../src/descriptor-guard.ts'

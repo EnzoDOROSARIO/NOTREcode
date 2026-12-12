@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@maocode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
 import { cacheDelete, cacheGet, cachePut, cacheStats } from './contracts.ts'
 import { cacheEnroll } from './enroll.ts'
 

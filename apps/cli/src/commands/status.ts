@@ -1,5 +1,5 @@
-import { runtimeInfo } from '@maocode/runtime'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { runtimeInfo } from '@notrecode/runtime'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Clock, Config, Effect, Option, Schema } from 'effect'
 import type { Caller } from '../caller.ts'
 import { withCaller } from '../caller.ts'
@@ -7,8 +7,8 @@ import { contextVariables } from '../context-env.ts'
 import { Output, render } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { CliSettings } from '../settings.ts'
-import { StatusItemText } from '@maocode/runtime-contracts/status-items'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The `NOTRE_*` variables a turn exported into this shell, so `notre status` inside an agent's command says where it is. */
 const contextFromEnvironment = Effect.forEach(contextVariables, name =>

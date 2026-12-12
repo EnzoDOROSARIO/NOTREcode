@@ -1,4 +1,4 @@
-# @maocode/tweet-context
+# @notrecode/tweet-context
 
 Two agent tools for visual references: `tweets.context` reads a public X post (text, photos, quoted post, same-author thread, content-aware video stills) and `animations.frames` reads the timing and key frames of a local video or GIF so an agent can rebuild the animation in code. Every image is stored with `artifacts.put` and listed in the result's `images`, so the artifacts plugin attaches it to the next model request for vision models.
 

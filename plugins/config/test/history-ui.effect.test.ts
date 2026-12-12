@@ -111,7 +111,7 @@ describe('Settings › History', () => {
 
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(historySettingsSection, { plugin: 'config', id: 'history', title: 'History' })
-    assert.deepStrictEqual(historySettingsSection.source, { _tag: 'Island', module: '@maocode/config/ui/history' })
+    assert.deepStrictEqual(historySettingsSection.source, { _tag: 'Island', module: '@notrecode/config/ui/history' })
     assert.strictEqual(Island.component, ConfigHistory)
   })
 

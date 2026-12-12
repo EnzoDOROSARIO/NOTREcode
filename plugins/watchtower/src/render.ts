@@ -1,7 +1,7 @@
 import type { Cell, Commit, FeatureGroup, FeatureMap, FeatureRow, FeatureStatus, ProjectColumn, SourceDiff, StatusChange, WatchDiff } from './contracts.ts'
 import { Extractors } from './extract.ts'
 import type { Snapshot, StoredReport } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const glyphs = { yes: '✓', partial: '◐', no: '✗', unknown: '?' } satisfies Record<FeatureStatus, string>
 

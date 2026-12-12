@@ -1,8 +1,8 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › WebMCP: the switch for the MCP-B polyfill, an Effect UI island (`./ui/settings.ts`, loaded by the page
- * from `@maocode/webmcp/ui/settings`). The opt-in is this browser's own (`localStorage`), so the section runs in the
+ * from `@notrecode/webmcp/ui/settings`). The opt-in is this browser's own (`localStorage`), so the section runs in the
  * page rather than in a sandboxed frame; disabling the plugin removes it with the feature check.
  *
  * Plain data in the shape `ui.contributions` lists: `plugin.ts` contributes it with `contributeUi`.
@@ -14,7 +14,7 @@ export const settingsSection = {
   title: 'WebMCP',
   group: 'plugins',
   keywords: 'browser agent pair mcp-b',
-  source: { _tag: 'Island', module: '@maocode/webmcp/ui/settings' },
+  source: { _tag: 'Island', module: '@notrecode/webmcp/ui/settings' },
 } satisfies UiContribution
 
 /**

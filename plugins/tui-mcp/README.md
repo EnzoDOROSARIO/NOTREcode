@@ -1,6 +1,6 @@
-# @maocode/tui-mcp
+# @notrecode/tui-mcp
 
-Agents inspect and drive a running terminal: a paired `notre tui` registers the actions its own keys and palette already run, and `tui.tools` / `tui.call` (the agent tool, the MCP tool, `notre tui tools` / `notre tui call`) reach them — the terminal counterpart of [`@maocode/webmcp`](../webmcp/README.md). Built-in (`tui`), on by default: setup does no I/O and starts no fiber, and a terminal that never opens pays one operation call it never gets.
+Agents inspect and drive a running terminal: a paired `notre tui` registers the actions its own keys and palette already run, and `tui.tools` / `tui.call` (the agent tool, the MCP tool, `notre tui tools` / `notre tui call`) reach them — the terminal counterpart of [`@notrecode/webmcp`](../webmcp/README.md). Built-in (`tui`), on by default: setup does no I/O and starts no fiber, and a terminal that never opens pays one operation call it never gets.
 
 ## The authority model
 

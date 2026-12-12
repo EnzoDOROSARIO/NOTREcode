@@ -1,5 +1,5 @@
-import { temporaryDatabase, withDatabaseFile as withFreshDatabase } from '@maocode/kernel-test/database'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { temporaryDatabase, withDatabaseFile as withFreshDatabase } from '@notrecode/kernel-test/database'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, type FileSystem, Layer, type Path, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'

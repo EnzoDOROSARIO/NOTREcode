@@ -13,7 +13,7 @@ import { expectTag, platform } from './workspace.ts'
 const unenforced = { network: { allowUnenforced: true } } as const
 
 const conditionalSource = (options: { readonly id: string; readonly fixtures: string }) => `
-import { contribute, contributeEach, defineOperation, definePlugin, whenLoaded } from '@maocode/kernel'
+import { contribute, contributeEach, defineOperation, definePlugin, whenLoaded } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { exposedTools, uiEntries } from '${options.fixtures}'
 

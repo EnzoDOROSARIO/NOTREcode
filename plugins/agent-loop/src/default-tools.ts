@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 import { optionalDefaultTools, type ResolvedAgent } from './settings.ts'
 

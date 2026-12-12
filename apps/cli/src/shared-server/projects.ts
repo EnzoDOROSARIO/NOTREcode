@@ -1,6 +1,6 @@
-import { Kernel, type KernelShape } from '@maocode/kernel'
-import { type MountedApp, Runtime, type RuntimeShape } from '@maocode/runtime'
-import { layerStaticTokens, makeTransportApp } from '@maocode/transport'
+import { Kernel, type KernelShape } from '@notrecode/kernel'
+import { type MountedApp, Runtime, type RuntimeShape } from '@notrecode/runtime'
+import { layerStaticTokens, makeTransportApp } from '@notrecode/transport'
 import {
   Clock,
   Context,
@@ -147,7 +147,7 @@ const ListedRuns = Schema.Array(Schema.Unknown)
 
 /**
  * The runs plugin's two reads, by id. The daemon decides whether a project may unload, and it must not import the runs
- * plugin to ask: `@maocode/runtime` depends on every plugin, so a plugin specifier here closes a cycle and a daemon
+ * plugin to ask: `@notrecode/runtime` depends on every plugin, so a plugin specifier here closes a cycle and a daemon
  * shipped without `runs` could not boot. A shape this module does not know is a failed read, which counts as busy.
  */
 const readRuns = <A>(options: {

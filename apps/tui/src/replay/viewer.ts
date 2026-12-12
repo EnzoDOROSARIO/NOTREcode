@@ -1,4 +1,4 @@
-import { ReplayMalformed, type ReplayUnsupported } from '@maocode/replay'
+import { ReplayMalformed, type ReplayUnsupported } from '@notrecode/replay'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { makeInputDecoder } from '../input/keys.ts'

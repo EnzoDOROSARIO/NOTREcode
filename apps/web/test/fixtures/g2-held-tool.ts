@@ -1,7 +1,7 @@
-import { contribute, defineOperation, definePlugin, whenLoaded } from '@maocode/kernel'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, defineOperation, definePlugin, whenLoaded } from '@notrecode/kernel'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 /**

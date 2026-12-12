@@ -5,10 +5,10 @@
   "description": "The hello-world plugin of the NOTREcode plugin-author guide (docs/guide/plugin-author.md).",
   "type": "module",
   "peerDependencies": {
-    "@maocode/kernel": "*",
-    "@maocode/mcp": "*",
-    "@maocode/runtime": "*",
-    "@maocode/runtime-contracts": "*",
+    "@notrecode/kernel": "*",
+    "@notrecode/mcp": "*",
+    "@notrecode/runtime": "*",
+    "@notrecode/runtime-contracts": "*",
     "effect": "*"
   }
 }

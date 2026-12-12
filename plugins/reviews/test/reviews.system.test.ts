@@ -1,15 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate } from '@maocode/workspace-jj/contracts'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { reviewsAccept, reviewsComment, reviewsGet, reviewsList } from '../src/index.ts'
 import { scratch, session, startThread, untilState } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Runs `jj` in `cwd` and returns its stdout (the same `jj` the plugin spawns). */
 const jj = (cwd: string, args: ReadonlyArray<string>) =>

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/agents-test",
+  "name": "@notrecode/agents-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,14 +8,14 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/agents": "workspace:*",
-    "@maocode/config": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/agents": "workspace:*",
+    "@notrecode/config": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

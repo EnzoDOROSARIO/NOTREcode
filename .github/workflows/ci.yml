@@ -932,11 +932,11 @@ jobs:
       - name: Give git and jj an identity for the tests that spawn them
         run: |
           git config --global user.name "notrecode CI"
-          git config --global user.email "ci@maocode.invalid"
+          git config --global user.email "ci@notrecode.invalid"
           git config --global init.defaultBranch main
           git config --global commit.gpgsign false
           echo "JJ_USER=notrecode CI" >> "$GITHUB_ENV"
-          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@notrecode.invalid" >> "$GITHUB_ENV"
 
       # `--bail=1`: a red suite reports its first failing file in minutes instead of paying for the other 190. `--shard`
       # gives this job its third of the files; `--passWithNoTests` keeps a shard green if its third came out empty.
@@ -1031,11 +1031,11 @@ jobs:
       - name: Give git and jj an identity for the tests that spawn them
         run: |
           git config --global user.name "notrecode CI"
-          git config --global user.email "ci@maocode.invalid"
+          git config --global user.email "ci@notrecode.invalid"
           git config --global init.defaultBranch main
           git config --global commit.gpgsign false
           echo "JJ_USER=notrecode CI" >> "$GITHUB_ENV"
-          echo "JJ_EMAIL=ci@maocode.invalid" >> "$GITHUB_ENV"
+          echo "JJ_EMAIL=ci@notrecode.invalid" >> "$GITHUB_ENV"
 
       # Six parallel test files each spawn several Node processes (a build, a server, two workers, a CLI call): on a
       # 4-vCPU runner that oversubscribed the box and the heavyweight files hit their per-test timeouts (02, 09, 10 and 11

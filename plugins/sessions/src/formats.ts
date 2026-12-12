@@ -1,4 +1,4 @@
-import type { MessagePart } from '@maocode/threads/contracts'
+import type { MessagePart } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { SessionRole } from './contracts.ts'
 

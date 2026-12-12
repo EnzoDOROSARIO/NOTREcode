@@ -50,7 +50,7 @@
         "tooling/whats-new/main.ts",
         // `node tooling/plugin-contracts/main.ts` regenerates the contract table `notre ops` lists.
         "tooling/plugin-contracts/main.ts",
-        // `node tooling/composition/inventory.ts` prints the CLI's @maocode imports by kind, and its bundle's graph.
+        // `node tooling/composition/inventory.ts` prints the CLI's @notrecode imports by kind, and its bundle's graph.
         "tooling/composition/inventory.ts",
         // `node tooling/release-sign/main.ts sign <dist>` writes the release's `SHA256SUMS.sig`; `.github/workflows/release-cli.yml`
         // is the only caller, so nothing in the repository imports it.
@@ -165,7 +165,7 @@
   },
   // Workspace-to-workspace edges belong to tooling/workspace-cycles/unused.ts (`lint:cycles`), which knows the
   // test-package convention (a test package links its parent) and the acceptance suite's exemption.
-  "ignoreDependencies": ["^@maocode/"],
+  "ignoreDependencies": ["^@notrecode/"],
   // `pnpm run sdk:gen` emits one named type per operation shape for SDK callers; the operation Schema is the source.
   // `includeEntryExports` (above) reports the declarations of every entry file, and a file something
   // launches by path is imported by nothing: a plugin's `ui/*.js` module is loaded by name (`{ _tag: 'Module', path }`),
@@ -174,7 +174,7 @@
   "ignoreIssues": {
     "packages/sdk/src/generated/**": ["types"],
     // The SDK's entries are a consumer's API, and its README documents it; nothing in this tree imports it.
-    // `@maocode/sdk/bundled` exports its own copies of the error classes because the bundle carries its own Effect and
+    // `@notrecode/sdk/bundled` exports its own copies of the error classes because the bundle carries its own Effect and
     // kernel: a bundled script's `instanceof` must match the ones its own calls throw. `errors.ts` comes with them, as
     // both entries re-export it (`export *` from `remote.ts`).
     "packages/sdk/src/{index,bundled,errors}.ts": ["exports", "types"],

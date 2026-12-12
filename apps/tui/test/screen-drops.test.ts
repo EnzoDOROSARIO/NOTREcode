@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Layer, type Scope, Schema } from 'effect'
 import { KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64, Base64Url } from 'effect/encoding'

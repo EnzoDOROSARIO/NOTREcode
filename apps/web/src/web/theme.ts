@@ -5,7 +5,7 @@ import { Option, Schema } from 'effect'
  * plugin contributes: `ui.contributions` `Theme`), and whether its decoration may move. It is painted as two attributes
  * on `<html>` the preset's conditions read (`data-scheme`, `data-theme`), so every `--notre-*` variable and every class
  * follows at once; a contributed theme adds its own `--notre-color-*` rules for the same attributes
- * (`@maocode/design/theme`). Plugin frames get the new tokens through `notre.theme` (`@maocode/docklayout/sources`). The
+ * (`@notrecode/design/theme`). Plugin frames get the new tokens through `notre.theme` (`@notrecode/docklayout/sources`). The
  * installation's choice is `web.theme`; the last one painted, and a contributed theme's rules, are kept in
  * `localStorage` so the next load paints them before the first frame.
  */

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { backupOperations } from '@maocode/backup/contracts'
-import { Kernel } from '@maocode/kernel'
-import { builtinPlugins, local, type ProfileOptions, runtimeInfo, type Runtime } from '@maocode/runtime'
+import { backupOperations } from '@notrecode/backup/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { builtinPlugins, local, type ProfileOptions, runtimeInfo, type Runtime } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path } from 'effect'
 
 /** A fresh installation home. */

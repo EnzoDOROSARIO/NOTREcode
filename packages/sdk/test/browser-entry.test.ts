@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Path } from 'effect'
-import { assertBrowserSafe, repositoryRootOf } from '@maocode/kernel-test/browser-safe'
+import { assertBrowserSafe, repositoryRootOf } from '@notrecode/kernel-test/browser-safe'
 
 /**
- * `packages/sdk/README.md` says the `@maocode/sdk/client` entry is browser-safe ("no Node module is imported; the global
+ * `packages/sdk/README.md` says the `@notrecode/sdk/client` entry is browser-safe ("no Node module is imported; the global
  * `WebSocket` is used"), and nothing checked it. This walks the entry's import graph over the modules this repository
  * owns and fails on the first thing a browser cannot run: a `node:` builtin, a Node-only package, or a Node global.
  *
@@ -24,21 +24,21 @@ const browserSafe = new Set([
   'effect/sql',
   // Contract fingerprints hash with `Digest.layerWebCrypto`: the global WebCrypto every supported runtime has.
   'effect/crypto',
-  '@maocode/kernel',
-  '@maocode/transport/client',
+  '@notrecode/kernel',
+  '@notrecode/transport/client',
 ])
 
 /** Node-only packages a plausible edit would pull in: the platform layer, the socket library, and the server-side ones. */
 const nodeOnly = new Set([
   '@effect/platform-node',
   'ws',
-  '@maocode/runtime',
-  '@maocode/plugin-host',
-  '@maocode/models',
-  '@maocode/agent-loop',
-  '@maocode/instructions',
-  '@maocode/memory',
-  '@maocode/mcp',
+  '@notrecode/runtime',
+  '@notrecode/plugin-host',
+  '@notrecode/models',
+  '@notrecode/agent-loop',
+  '@notrecode/instructions',
+  '@notrecode/memory',
+  '@notrecode/mcp',
 ])
 
 describe('sdk browser entry', () => {

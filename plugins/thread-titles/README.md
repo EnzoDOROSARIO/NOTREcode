@@ -1,8 +1,8 @@
-# @maocode/thread-titles
+# @notrecode/thread-titles
 
 Generated thread titles. After the first answer in a thread a person started, the cheapest model this installation can call names the thread in a few words ("Fix the OAuth login redirect" instead of "the login page loops back to /login after the google…"). Ported from DSH's `dsh-session-title` with its first-prompt provider (MIT, © 2026 DeepSeek): the same instruction and answer parsing, adapted to read the start of the first answer too.
 
-A built-in, **off by default**: every new thread would spend a model call on its own. Turn it on with `notre plugins enable thread-titles` or its switch in Settings › Plugins. Until then every surface (web, TUI, `notre chat`, `notre -p`, the REPL) titles a new thread from its first message with the same rule, `ThreadTitles.fromMessage` in `@maocode/threads/titles`.
+A built-in, **off by default**: every new thread would spend a model call on its own. Turn it on with `notre plugins enable thread-titles` or its switch in Settings › Plugins. Until then every surface (web, TUI, `notre chat`, `notre -p`, the REPL) titles a new thread from its first message with the same rule, `ThreadTitles.fromMessage` in `@notrecode/threads/titles`.
 
 ## Operations
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type RenderSpec, renderOutput } from '@maocode/runtime-contracts/render'
+import { type RenderSpec, renderOutput } from '@notrecode/runtime-contracts/render'
 import { harnessExposures } from '../src/harness-exposures.ts'
 
 /**

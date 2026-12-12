@@ -39,10 +39,10 @@ interface SessionState {
 
 /**
  * What the `shell.environment` implementation reads: a thread's bound terminal environment, or the allowlist-only
- * environment of the session that booted a project. The tag is `@maocode/runtime-contracts`' because the implementation
+ * environment of the session that booted a project. The tag is `@notrecode/runtime-contracts`' because the implementation
  * is a plugin's: the daemon provides it here, from `SessionRegistry`.
  */
-export { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
+export { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
 
 export interface SessionRegistryShape {
   /** Records a terminal and returns its session id; the first session for a project fixes that project's tools fallback. */

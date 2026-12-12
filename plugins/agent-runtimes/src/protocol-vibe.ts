@@ -5,7 +5,7 @@ import {
   type ExternalProtocolArgs,
   type ExternalProtocolReport,
   vibeProtocolId,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { jsonOf, short } from './protocol-lines.ts'
 
 /**

@@ -1,4 +1,4 @@
-import { isoTime } from '@maocode/cli-plugin'
+import { isoTime } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 
 const Json = Schema.fromJsonString(Schema.Unknown)

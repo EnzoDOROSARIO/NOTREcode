@@ -1,9 +1,9 @@
-import { type CliFailure, failure, Output } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Option, Ref, Schema, Terminal } from 'effect'
 import { Prompt } from 'effect/cli'
 import { fillTemplate, onboardingSkip, onboardingStatus, type OnboardingReport, type OnboardingStepStatus } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The guided onboarding walk: the engine `notre setup` and the plugin manager's `add` share. It lives here, in the plugin

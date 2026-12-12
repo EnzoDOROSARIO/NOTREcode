@@ -1,5 +1,5 @@
-import { settingControls } from '@maocode/runtime-contracts/setting-controls'
-import { type SettingKind } from '@maocode/runtime-contracts/settings'
+import { settingControls } from '@notrecode/runtime-contracts/setting-controls'
+import { type SettingKind } from '@notrecode/runtime-contracts/settings'
 import type { ShellRegistry } from './shell-layout.ts'
 
 /**

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { dockerComputePlugin } from '@maocode/compute-docker'
+import { dockerComputePlugin } from '@notrecode/compute-docker'
 import { Effect, FileSystem, Path, Redacted } from 'effect'
 import { computeAdapterDestroy, computeAdapterStart, ComputeFailure } from '../src/index.ts'
 import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'

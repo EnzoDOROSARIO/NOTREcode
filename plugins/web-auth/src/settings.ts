@@ -1,4 +1,4 @@
-import { WebUrl } from '@maocode/runtime-contracts/servers'
+import { WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Effect, Schema } from 'effect'
 
 /**

@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { defineOperation } from '@notrecode/kernel'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Effect, Schema } from 'effect'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */

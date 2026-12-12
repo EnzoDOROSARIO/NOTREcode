@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/thread-titles",
+  "name": "@notrecode/thread-titles",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,11 +10,11 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

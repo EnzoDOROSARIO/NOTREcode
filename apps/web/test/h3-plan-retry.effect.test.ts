@@ -2,8 +2,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { LoadPlan, PlanStepMessage, PlanStepNoDeps } from '@maocode/agent-plan/ui/plan'
-import type { PlanView } from '@maocode/agent-plan/contracts'
+import { LoadPlan, PlanStepMessage, PlanStepNoDeps } from '@notrecode/agent-plan/ui/plan'
+import type { PlanView } from '@notrecode/agent-plan/contracts'
 import { Effect } from 'effect'
 
 /**

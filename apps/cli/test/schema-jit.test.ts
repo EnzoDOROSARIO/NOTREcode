@@ -3,7 +3,7 @@
 import '../src/start.ts'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { ClientFrame, Participant, ServerFrame } from '@maocode/transport'
+import { ClientFrame, Participant, ServerFrame } from '@notrecode/transport'
 import { Effect, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

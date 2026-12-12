@@ -1,4 +1,4 @@
-import type { ClientError } from '@maocode/transport/client'
+import type { ClientError } from '@notrecode/transport/client'
 import { Option, Schema } from 'effect'
 
 /**

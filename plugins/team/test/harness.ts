@@ -1,27 +1,27 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { contribute, definePlugin, type Invocation, type Plugin } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { human } from '@maocode/kernel-test/invocation'
+import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
+import { contribute, definePlugin, type Invocation, type Plugin } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { teamPlugin } from '../src/plugin.ts'
-import { NotificationAudienceUnsupported, notificationsAudience } from '@maocode/runtime-contracts/notifications'
+import { NotificationAudienceUnsupported, notificationsAudience } from '@notrecode/runtime-contracts/notifications'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

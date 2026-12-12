@@ -4,7 +4,7 @@
  * changes the trace (the end matches the crash-free run of the same seed), and a duplicate signal lands at most once.
  */
 import { assert, describe, it } from '@effect/vitest'
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { runsSimulate } from '../src/simulate.ts'
 import { platform, restart, scratch } from './fixtures.ts'

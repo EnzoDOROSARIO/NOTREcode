@@ -1,1 +1,1 @@
-export { css } from '@maocode/design/css'
+export { css } from '@notrecode/design/css'

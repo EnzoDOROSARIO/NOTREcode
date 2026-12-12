@@ -1,6 +1,6 @@
-import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
-import { defineOperation } from '@maocode/kernel'
-import { ConfigStoreFailure, PendingRestart, SettingApply } from '@maocode/runtime/schemas'
+import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
+import { defineOperation } from '@notrecode/kernel'
+import { ConfigStoreFailure, PendingRestart, SettingApply } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
 
 export { ConfigStoreFailure }

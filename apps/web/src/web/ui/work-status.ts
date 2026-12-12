@@ -1,4 +1,4 @@
-import type { RunState } from '@maocode/runs/contracts'
+import type { RunState } from '@notrecode/runs/contracts'
 import { css } from '../design/css.ts'
 
 /**

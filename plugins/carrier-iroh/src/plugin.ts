@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { RelayCarriers } from '@maocode/relay/carrier'
+import { definePlugin } from '@notrecode/kernel'
+import { RelayCarriers } from '@notrecode/relay/carrier'
 import { Effect, Option, Schema } from 'effect'
 import { type IrohCarrierOptions, makeIrohCarrier } from './carrier.ts'
 import { IrohOptions } from './config.ts'

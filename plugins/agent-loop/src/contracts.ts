@@ -1,8 +1,8 @@
-import { BusLagged } from '@maocode/events-bus'
-import { defineOperation, StreamStopped } from '@maocode/kernel'
-import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
-import { RunState, StoppedBy } from '@maocode/runs/contracts'
-import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { BusLagged } from '@notrecode/events-bus'
+import { defineOperation, StreamStopped } from '@notrecode/kernel'
+import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
+import { RunState, StoppedBy } from '@notrecode/runs/contracts'
+import { MessageAttachmentFailed, MessagePart, ThreadArchived, ThreadNotFound, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 import { agentContextInject } from './context-injection-contracts.ts'

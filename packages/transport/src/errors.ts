@@ -24,5 +24,5 @@ export class ProtocolError extends Schema.TaggedError<ProtocolError>()('Protocol
    * stream faster than it was consumed and the stream has no cursor to resume from. Absent: an undecodable frame or value.
    */
   kind: Schema.optional(Schema.Literals(['version', 'contract', 'overflow'])),
-  hint: hint("Run the same notrecode version on client and server (upgrade @maocode/sdk to the server's version)."),
+  hint: hint("Run the same notrecode version on client and server (upgrade @notrecode/sdk to the server's version)."),
 }) {}

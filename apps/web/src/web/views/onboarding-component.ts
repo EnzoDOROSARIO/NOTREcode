@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import {
   MarketEntry,
   OnboardingReport,
@@ -10,7 +10,7 @@ import {
   onboardingSkip,
   onboardingStatus,
   pluginsCatalog,
-} from '@maocode/plugin-manager/contracts'
+} from '@notrecode/plugin-manager/contracts'
 import { Context, Effect, Option, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
@@ -18,10 +18,10 @@ import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { Ui } from '../ui/parts.ts'
-import { Accounts } from '@maocode/ai-accounts/ui/accounts'
-import { configSet } from '@maocode/config/contracts'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { ProjectPicker } from '@maocode/threads/project-picker'
+import { Accounts } from '@notrecode/ai-accounts/ui/accounts'
+import { configSet } from '@notrecode/config/contracts'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { ProjectPicker } from '@notrecode/threads/project-picker'
 import { modeLabels, PageTheme, themeModes } from '../theme.ts'
 import { PageUrl } from '../url-state.ts'
 import { SetupFirstVisit } from '../setup-first-visit.ts'
@@ -29,7 +29,7 @@ import { type SetupScreen, SetupScreens } from './setup-screens.ts'
 import { ThemeCardView } from './theme-card-view.ts'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
 
-const CloneDialog = Component.lazy('CloneDialog', () => import('@maocode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
+const CloneDialog = Component.lazy('CloneDialog', () => import('@notrecode/workspace-jj/clone-dialog').then(module => module.CloneDialog))
 
 /**
  * The first-run screen (`plans/onboarding.md`, chunk F) as an Effect UI component: `onboarding.status` as a short

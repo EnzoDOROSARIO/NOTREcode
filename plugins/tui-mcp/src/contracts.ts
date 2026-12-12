@@ -1,10 +1,10 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**
  * The terminal channel: a running `notre tui` pairs itself over its own authenticated connection, and the calls that
  * follow reach the terminal's own actions — the ones `apps/tui/src/app/actions.ts` declares for the palette, the keys
- * and now an agent alike. `@maocode/webmcp` does the same for a web page. Schema-only, so the terminal, the CLI and an
+ * and now an agent alike. `@notrecode/webmcp` does the same for a web page. Schema-only, so the terminal, the CLI and an
  * agent read it without loading the plugin.
  */
 

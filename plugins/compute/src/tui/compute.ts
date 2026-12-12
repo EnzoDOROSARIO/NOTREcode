@@ -1,4 +1,4 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { type Machine, Machine as MachineSchema, type ProviderInfo, ProviderInfo as ProviderInfoSchema } from '../contracts.ts'
 

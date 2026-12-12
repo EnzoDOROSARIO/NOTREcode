@@ -1,4 +1,4 @@
-import type { KernelShape, Participant } from '@maocode/kernel'
+import type { KernelShape, Participant } from '@notrecode/kernel'
 import { Context, Effect } from 'effect'
 import { type CliFailure, failure } from './errors.ts'
 

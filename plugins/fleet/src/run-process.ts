@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Host } from '@notrecode/host'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 import type { TestResult } from './contracts.ts'
 

@@ -2,8 +2,8 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { HealthEntry } from '@maocode/observability/health'
-import { DoctorReport } from '@maocode/runtime/doctor-contracts'
+import { HealthEntry } from '@notrecode/observability/health'
+import { DoctorReport } from '@notrecode/runtime/doctor-contracts'
 import { Effect, Schema } from 'effect'
 import { CopyHint, HealthMessage, HealthNoDeps, LoadHealth, RunDoctor } from '../src/web/views/islands/health-component.ts'
 

@@ -1,4 +1,4 @@
-import { type Migration, transaction } from '@maocode/storage'
+import { type Migration, transaction } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type SessionRole, type SessionSource, sessionSources, SessionsStorageFailure, type SessionSummary } from './contracts.ts'

@@ -1,5 +1,5 @@
-import { activityFailure, activityScan, type ActivityEntry, type ActivityLevel } from '@maocode/activity/contracts'
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { activityFailure, activityScan, type ActivityEntry, type ActivityLevel } from '@notrecode/activity/contracts'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { type Fire, triggersHistory } from './contracts.ts'
 

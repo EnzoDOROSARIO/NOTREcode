@@ -1,13 +1,13 @@
 import { Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger } from '@effect/ui-kit'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { TurnScope, turnScopeLabels } from '../shell/thread/turn-scope.ts'
 import { Effect, Queue, Schema, Stream } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 
 /**
  * DSH's minimap as an Effect UI component (owner round 3, r3-img14), loaded with the first thread that has two turns: a

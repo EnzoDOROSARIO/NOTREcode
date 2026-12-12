@@ -1,11 +1,11 @@
-import { NavigateListRows } from '@maocode/web-plugin/list-keys'
+import { NavigateListRows } from '@notrecode/web-plugin/list-keys'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
-import { ContextCard, ContextCards } from '@maocode/runtime-contracts/context-cards'
+import { ContextCard, ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { questionBoardOf } from '../src/question-board.ts'
 import type { QuestionBoard, QuestionRow } from '../src/question-contracts.ts'
 import { questionsCard, questionsPanel } from '../src/ui-metadata.ts'
@@ -221,7 +221,7 @@ describe('the card and the panel agree on what is new', () => {
 describe('Questions panel', () => {
   it.effect('is a panel kind any number of times, drawn by its own island, and the thread card opens it on a row', () =>
     Effect.sync(() => {
-      assert.deepStrictEqual(questionsPanel.source, { _tag: 'Island', module: '@maocode/agent-loop/ui/questions' })
+      assert.deepStrictEqual(questionsPanel.source, { _tag: 'Island', module: '@notrecode/agent-loop/ui/questions' })
       assert.strictEqual(questionsPanel.multiple, true)
       assert.deepStrictEqual(questionsPanel.params, ['thread', 'item'])
       assert.deepStrictEqual(questionsCard.query, { operation: 'questions.board', input: { threadId: '{threadId}' } })

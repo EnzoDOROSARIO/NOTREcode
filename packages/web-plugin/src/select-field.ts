@@ -1,7 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Select } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import { iconMasks } from './icons.ts'
 

@@ -1,5 +1,5 @@
 import { assert, layer } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Clock, Context, Effect, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { recoverRuns } from '../src/index.ts'

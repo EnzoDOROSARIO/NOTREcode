@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsList } from '@maocode/threads/contracts'
+import { threadsList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'

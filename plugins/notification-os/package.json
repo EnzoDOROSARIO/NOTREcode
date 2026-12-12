@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/notification-os",
+  "name": "@notrecode/notification-os",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,10 +8,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@maocode/host": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   }
 }

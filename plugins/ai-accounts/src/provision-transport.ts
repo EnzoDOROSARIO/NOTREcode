@@ -1,4 +1,4 @@
-import type { InvokeError } from '@maocode/kernel'
+import type { InvokeError } from '@notrecode/kernel'
 import { Context, type Effect } from 'effect'
 import type { ProvisionDelivery, ProvisionFailure } from './provision-contracts.ts'
 
@@ -21,4 +21,4 @@ export interface ProvisionTransportShape {
   readonly deliver: (delivery: ProvisionDelivery) => Effect.Effect<void, ProvisionFailure | InvokeError>
 }
 
-export class ProvisionTransport extends Context.Service<ProvisionTransport, ProvisionTransportShape>()('@maocode/ai-accounts/ProvisionTransport') {}
+export class ProvisionTransport extends Context.Service<ProvisionTransport, ProvisionTransportShape>()('@notrecode/ai-accounts/ProvisionTransport') {}

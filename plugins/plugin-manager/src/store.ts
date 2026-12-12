@@ -1,7 +1,7 @@
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { IsolationGrant } from '@maocode/plugin-host'
-import { ConfigFile, type JsonObject } from '@maocode/runtime/config-file'
+import type { IsolationGrant } from '@notrecode/plugin-host'
+import { ConfigFile, type JsonObject } from '@notrecode/runtime/config-file'
 import { Lockfile, type LockEntry, PluginOperationFailed } from './contracts.ts'
 
 const { failed, readJsonObject, writeText, writeJson, snapshot, restore, pluginSettings, withPluginSetting, describeChange } = ConfigFile
@@ -68,7 +68,7 @@ const copyTree = (options: { readonly from: string; readonly to: string }) =>
   })
 
 const JsonText = Schema.fromJsonString(Schema.Json)
-export type { JsonObject } from '@maocode/runtime/config-file'
+export type { JsonObject } from '@notrecode/runtime/config-file'
 
 /** Removes `plugins.installed.<id>` entirely. */
 const withoutInstalled = (config: JsonObject, id: string): JsonObject =>

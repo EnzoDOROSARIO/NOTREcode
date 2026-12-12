@@ -1,4 +1,4 @@
-import { Message as ThreadMessageSchema } from '@maocode/threads/contracts'
+import { Message as ThreadMessageSchema } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /** A thread this panel showed: drawn at once when the panel opens it again, while its watch catches up. */

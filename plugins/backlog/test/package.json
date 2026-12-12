@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/backlog-test",
+  "name": "@notrecode/backlog-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/backlog": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/instructions": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/plans": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*"
+    "@notrecode/backlog": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/instructions": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/plans": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*"
   }
 }

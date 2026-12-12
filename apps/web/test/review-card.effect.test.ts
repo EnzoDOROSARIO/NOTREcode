@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { Review } from '@maocode/reviews/contracts'
+import type { Review } from '@notrecode/reviews/contracts'
 import { Effect } from 'effect'
 import { ReviewCard, ReviewCardEvents, ReviewCardMessage } from '../src/web/views/review-card-component.ts'
 import { type ReviewCardFacts, reviewCardChannels } from '../src/web/views/review-card-facts.ts'

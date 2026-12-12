@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const Checkpoint = Schema.Struct({
   id: Schema.String,

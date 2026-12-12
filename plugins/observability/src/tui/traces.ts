@@ -1,7 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { tracesGet, tracesList } from '@maocode/observability/traces'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { tracesGet, tracesList } from '@notrecode/observability/traces'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The traces the local store kept, one row per top-level call: what it was, how long it took, how many spans it holds

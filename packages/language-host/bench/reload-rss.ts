@@ -5,10 +5,10 @@
 // Run: node --expose-gc packages/language-host/bench/reload-rss.ts <ts|isolated|lua|wasm|stdio> [reloads]
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { makePluginHost } from '@maocode/plugin-host'
+import { Host, layerNode } from '@notrecode/host'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { makePluginHost } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Layer, Path, Stdio } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeLanguageHost } from '../src/index.ts'
@@ -35,7 +35,7 @@ const program = Effect.gen(function* () {
   const reloads = Number(args[1] ?? 40)
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  // Inside the package (gitignored `.runtime/`) so an isolated child resolves `@maocode/kernel` and `effect` like an installed plugin.
+  // Inside the package (gitignored `.runtime/`) so an isolated child resolves `@notrecode/kernel` and `effect` like an installed plugin.
   const work = path.join(yield* path.fromFileUrl(new URL('../.runtime', import.meta.url)), `rss-${Date.now()}`)
   yield* fs.makeDirectory(work, { recursive: true })
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(work, { recursive: true })))
@@ -43,7 +43,7 @@ const program = Effect.gen(function* () {
   yield* fs.makeDirectory(plugins)
   const examples = yield* path.fromFileUrl(new URL('../examples', import.meta.url))
   const relative = (directory: string) => path.relative(plugins, directory)
-  const kernelUrl = import.meta.resolve('@maocode/kernel')
+  const kernelUrl = import.meta.resolve('@notrecode/kernel')
   const effectUrl = import.meta.resolve('effect')
   const tagsScript = yield* fs.readFileString(path.join(examples, 'lua', 'tags.lua'))
   const luaScript = (round: number) => tagsScript.replace('return {', `local payload = '${payload(round)}'\nreturn {`)
@@ -59,7 +59,7 @@ const program = Effect.gen(function* () {
         return Effect.andThen(
           fs.writeFileString(
             path.join(work, 'plugin.ts'),
-            `import { definePlugin } from '@maocode/kernel'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
+            `import { definePlugin } from '@notrecode/kernel'\nimport { Effect } from 'effect'\nexport const payload = '${payload(round)}'\nexport default definePlugin({ id: 'bench', version: '1.0.${round}', setup: Effect.succeed([]) })\n`,
           ),
           fs.writeFileString(
             file,

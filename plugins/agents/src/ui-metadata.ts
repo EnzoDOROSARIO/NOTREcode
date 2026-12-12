@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Agents panel (DSH's Agents › Directory) as data, in the shape `ui.contributions` lists. `multiple: true`: two
@@ -10,10 +10,10 @@ export const agentsPanel = {
   id: 'agents',
   title: 'Agents',
   description: 'Saved @handles with a brief, a model and tools: edit one, or start a thread that runs it.',
-  // A name from the page's outline set (`@maocode/web-plugin/icons`).
+  // A name from the page's outline set (`@notrecode/web-plugin/icons`).
   icon: 'users',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/agents/ui/agents' },
+  source: { _tag: 'Island', module: '@notrecode/agents/ui/agents' },
 } satisfies UiContribution
 
 /** Settings › Agents & models › Agent directory ↗ (DSH's): the row opens the Agents panel in the layout. */

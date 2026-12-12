@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@maocode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
 import { visionLook } from './contracts.ts'
 
 /** `vision.look` on every channel: agent and MCP tool (what a text-only CLI runtime calls), `notre vision look`, palette. */

@@ -1,6 +1,6 @@
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Cause, Deferred, Effect, Exit, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { ChildProcess } from 'effect/process'
 import { Socket } from 'effect/socket'

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Ref, Schema, Stream } from 'effect'
 import { type AttentionItem, InboxEvent } from '../src/contracts.ts'
 import { threadInbox, unreadInbox } from '../src/ui/inbox-feed.ts'

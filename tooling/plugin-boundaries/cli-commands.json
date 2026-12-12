@@ -2,37 +2,37 @@
   "offenders": [
     {
       "command": "commands/chat.ts",
-      "plugin": "@maocode/runs",
+      "plugin": "@notrecode/runs",
       "split": true
     },
     {
       "command": "commands/chat.ts",
-      "plugin": "@maocode/threads",
+      "plugin": "@notrecode/threads",
       "split": true
     },
     {
       "command": "commands/chat.ts",
-      "plugin": "@maocode/workspace-jj",
+      "plugin": "@notrecode/workspace-jj",
       "split": true
     },
     {
       "command": "commands/headless.ts",
-      "plugin": "@maocode/agent-loop",
+      "plugin": "@notrecode/agent-loop",
       "split": true
     },
     {
       "command": "commands/headless.ts",
-      "plugin": "@maocode/observability",
+      "plugin": "@notrecode/observability",
       "split": true
     },
     {
       "command": "commands/headless.ts",
-      "plugin": "@maocode/threads",
+      "plugin": "@notrecode/threads",
       "split": true
     },
     {
       "command": "commands/headless.ts",
-      "plugin": "@maocode/tools-core",
+      "plugin": "@notrecode/tools-core",
       "split": true
     }
   ]

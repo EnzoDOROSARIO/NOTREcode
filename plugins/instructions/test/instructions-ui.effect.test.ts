@@ -131,7 +131,7 @@ describe('Instructions on Effect UI', () => {
 describe('Settings › Instructions is the instructions plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(instructionsSettingsSection, { plugin: 'instructions', id: 'instructions', group: 'harness' })
-    assert.deepStrictEqual(instructionsSettingsSection.source, { _tag: 'Island', module: '@maocode/instructions/ui/instructions' })
+    assert.deepStrictEqual(instructionsSettingsSection.source, { _tag: 'Island', module: '@notrecode/instructions/ui/instructions' })
     assert.strictEqual(Island.component, Instructions)
   })
 

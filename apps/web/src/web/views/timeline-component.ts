@@ -1,35 +1,35 @@
 import { Command, Component, Mount, Subscription, UiSchema, type View } from '@effect/ui'
 import { composerRequest } from './composer-requests.ts'
 import { pageCommandId } from '../ui-control/palette-command.ts'
-import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
-import { ToolViews } from '@maocode/runtime-contracts/tool-view'
+import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { Html } from '@effect/ui/html'
 import { Menu, MenuTrigger, PreviewCard, type PreviewCardTriggerElement } from '@effect/ui-kit'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { Effect, Schema, Stream } from 'effect'
 import { classes, srOnly, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { registryVersions, slotItems } from '@maocode/web-plugin/slot-items'
-import { ReachEdge } from '@maocode/web-plugin/reach-edge'
+import { registryVersions, slotItems } from '@notrecode/web-plugin/slot-items'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { Format } from '../format.ts'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { pageRegistry } from '../shell/page-registry.ts'
-import { codeSpan, prose } from '@maocode/web-plugin/markdown-blocks'
-import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
-import { pageCodeBlockActions } from '@maocode/web-plugin/code-block-actions'
+import { codeSpan, prose } from '@notrecode/web-plugin/markdown-blocks'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
+import { pageCodeBlockActions } from '@notrecode/web-plugin/code-block-actions'
 import { type FileRef, type Item, MessageLines, type SteerStatus, TimelineRead, type ToolRow } from '../timeline.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
-import { copyRich, copyText } from '@maocode/web-plugin/clipboard'
+import { copyRich, copyText } from '@notrecode/web-plugin/clipboard'
 import { messageCopyPayload, messageCopyTip } from './message-copy.ts'
-import type { IslandEvents } from '@maocode/web-plugin'
+import type { IslandEvents } from '@notrecode/web-plugin'
 import { Attachments } from './attachments.ts'
 import { chipStyles, MentionChips, MentionLabels } from './mention-chips.ts'
 import { MentionLabelReads } from './mention-labels.ts'
-import { type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
-import type { Embed } from '@maocode/web-plugin/inline-refs'
+import { type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
+import type { Embed } from '@notrecode/web-plugin/inline-refs'
 import { TimelineFacts, timelineChannels } from './timeline-facts.ts'
-import { TextKit, wallSeconds } from '@maocode/runtime-contracts/text'
-import { Quotes } from '@maocode/threads/contracts'
+import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
+import { Quotes } from '@notrecode/threads/contracts'
 
 /**
  * A thread tab's timeline as an Effect UI component (`plans/30-effect-ui.md`, phase 3): user bubbles, answers drawn as
@@ -123,7 +123,7 @@ export const RevealQuote = Command.make(
   'RevealQuote',
   { args: { root: Schema.String, text: Schema.String, messageId: Schema.String } },
   ({ root, text, messageId }) =>
-    Effect.promise(() => import('@maocode/web-plugin/quote-marks')).pipe(
+    Effect.promise(() => import('@notrecode/web-plugin/quote-marks')).pipe(
       Effect.map(({ QuoteMarks }) => {
         const scroller = document.getElementById(root)
         return TimelineMessage.QuoteShown({ found: scroller !== null && QuoteMarks.reveal({ root: scroller, text, messageId }) })

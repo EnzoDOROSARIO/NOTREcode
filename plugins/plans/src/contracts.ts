@@ -1,7 +1,7 @@
-import { defineOperation, PlanDrift } from '@maocode/kernel'
-import { ApprovalChanged, JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@maocode/runs/contracts'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
-import { TriggerAction, WhereClause } from '@maocode/triggers/contracts'
+import { defineOperation, PlanDrift } from '@notrecode/kernel'
+import { ApprovalChanged, JournalError, RunDetail, RunNotFound, RunEvent, RunStateConflict, StaleEpoch, UnknownRunKind } from '@notrecode/runs/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
+import { TriggerAction, WhereClause } from '@notrecode/triggers/contracts'
 import { Schema } from 'effect'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */

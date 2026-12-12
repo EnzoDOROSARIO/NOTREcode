@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /** A step id: what `dependsOn` and `{{steps.<id>.answer}}` name. Letters, digits, `_` and `-`, so the placeholder parses. */

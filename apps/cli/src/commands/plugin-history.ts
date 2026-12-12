@@ -1,4 +1,4 @@
-import { pluginsForget, pluginsRevert } from '@maocode/plugin-host'
+import { pluginsForget, pluginsRevert } from '@notrecode/plugin-host'
 import { Effect } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'

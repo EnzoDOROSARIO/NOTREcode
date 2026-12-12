@@ -191,7 +191,7 @@ describe('Skills on Effect UI', () => {
 describe('Settings › Skills is the skills plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(skillsSettingsSection, { plugin: 'skills', id: 'skills', group: 'harness' })
-    assert.deepStrictEqual(skillsSettingsSection.source, { _tag: 'Island', module: '@maocode/skills/ui/skills' })
+    assert.deepStrictEqual(skillsSettingsSection.source, { _tag: 'Island', module: '@notrecode/skills/ui/skills' })
     assert.strictEqual(Island.component, Skills)
   })
 

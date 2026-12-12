@@ -1,4 +1,4 @@
-import { SecretBackendFailure, type SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import { SecretBackendFailure, type SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted, Schema } from 'effect'
 
 /** A JSON object of `alias: value`. Decoded once, through its source of truth, never by hand. */

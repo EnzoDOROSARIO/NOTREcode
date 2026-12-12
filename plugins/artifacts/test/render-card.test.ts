@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
 import { Effect } from 'effect'
 import { artifactsKernel, scratch } from './harness.ts'
 

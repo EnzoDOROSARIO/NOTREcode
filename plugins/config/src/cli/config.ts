@@ -24,9 +24,9 @@ import {
 } from '../contracts.ts'
 import { Config, Effect, FileSystem, Option, Path, Schema, Terminal } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Caller, Confirm, type ConfirmOptions, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { Caller, Confirm, type ConfirmOptions, defineCliCommand, failure, Output, readInput, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 export interface Where {
   readonly scope?: ConfigScope | undefined

@@ -4,7 +4,7 @@ import { Dialog } from '@effect/ui-kit'
 import { Schema } from 'effect'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { ShellChrome, shellStyles } from './chrome.ts'
 

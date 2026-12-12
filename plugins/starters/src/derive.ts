@@ -1,6 +1,6 @@
 import type { StarterTask } from './contracts.ts'
 import type { ProjectFacts } from './facts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Which three tasks an empty thread offers, from the project's own facts (VISION §2.14). The order is the ranking: a

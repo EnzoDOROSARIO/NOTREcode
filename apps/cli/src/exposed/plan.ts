@@ -9,10 +9,10 @@ import {
   resolveAliasClaims,
   type AliasClash,
   type AliasClaim,
-} from '@maocode/runtime-contracts/cli-aliases'
-import type { CliVerdict } from '@maocode/runtime-contracts/cli-naming'
-import { kebab } from '@maocode/runtime-contracts/kebab'
-import { type FieldSpec, fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+} from '@notrecode/runtime-contracts/cli-aliases'
+import type { CliVerdict } from '@notrecode/runtime-contracts/cli-naming'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
+import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 
 /** One positional argument of a generated command. */
 interface PositionalSpec {
@@ -377,7 +377,7 @@ const placeCommands = (options: { readonly operations: ReadonlyArray<ExposedOper
     commandAliases.declaredOnly.children(prefix.join(' ')).flatMap(child => (child.alias === undefined ? [] : [child.alias]))
   /**
    * The one-letter aliases the exposures claim (`cli.aliases` strings), each on the word it abbreviates. Resolved like
-   * kernel slots, never by load order (`@maocode/runtime-contracts/cli-aliases`): a letter a built-in command answers to
+   * kernel slots, never by load order (`@notrecode/runtime-contracts/cli-aliases`): a letter a built-in command answers to
    * stays its own, and a letter two plugins claim is kept by neither until `cli.aliases` names the operation that wins.
    * A claim whose letter spells a sibling command's word is refused the same way, so a plugin never shadows one.
    */

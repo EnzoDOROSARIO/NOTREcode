@@ -13,17 +13,17 @@ import {
   computeProviders,
   computeProvision,
   computeRelease,
-} from '@maocode/compute'
-import { fleetPlugin, fleetRun, fleetWorkers, runWorker } from '@maocode/fleet'
-import { makeKernel } from '@maocode/kernel'
-import { memoryUsageStore, usagePlugin, usageReport } from '@maocode/observability'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+} from '@notrecode/compute'
+import { fleetPlugin, fleetRun, fleetWorkers, runWorker } from '@notrecode/fleet'
+import { makeKernel } from '@notrecode/kernel'
+import { memoryUsageStore, usagePlugin, usageReport } from '@notrecode/observability'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Path, Redacted, type Scope } from 'effect'
 import { hetznerComputePlugin, type HetznerPluginOptions } from '../src/index.ts'
 import { hetznerStub, type StubServer, stubToken } from './hetzner-stub.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 const platformLayer = Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest, NodeCrypto.layerSecureRandom, NodeSocket.layerWebSocketConstructor)
 const live = <A, E>(body: Effect.Effect<A, E, Scope.Scope | Layer.Success<typeof platformLayer>>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

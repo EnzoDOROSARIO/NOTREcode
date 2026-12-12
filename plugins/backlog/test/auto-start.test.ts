@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Option, Path, Redacted, Schema, type Scope } from 'effect'
 import { backlogGet, backlogList, backlogSync, type TrackerSource } from '../src/contracts.ts'
 import { fakeLinear } from './fake-linear.ts'
@@ -110,12 +110,12 @@ describe('tracker auto-start', () => {
           {
             identifier: 'ENG-4',
             title: 'Mentioned by Ana',
-            comments: [{ id: 'c4', body: '@maocode please pick this up', user: 'ana' }],
+            comments: [{ id: 'c4', body: '@notrecode please pick this up', user: 'ana' }],
           },
           {
             identifier: 'ENG-5',
             title: 'Mentioned by a stranger',
-            comments: [{ id: 'c5', body: '@maocode please pick this up', user: 'mallory' }],
+            comments: [{ id: 'c5', body: '@notrecode please pick this up', user: 'mallory' }],
           },
         ],
       })
@@ -128,7 +128,7 @@ describe('tracker auto-start', () => {
             sources: [
               {
                 ...linearSource,
-                autoStart: { project, mention: { text: '@maocode', authors: ['ana'] }, maxActive: 1, budgetMicros: 5_000_000 },
+                autoStart: { project, mention: { text: '@notrecode', authors: ['ana'] }, maxActive: 1, budgetMicros: 5_000_000 },
               },
             ],
             http: linear.layer,

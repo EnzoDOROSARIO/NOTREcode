@@ -1,4 +1,4 @@
-import { claimApprovalIssuer, contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { claimApprovalIssuer, contribute, definePlugin, Kernel } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 import { allowedOperations } from './allowlist.ts'
 import { codeApi, codemodeOperations, codeRun, type CodemodeSettings, type ToolMode } from './contracts.ts'

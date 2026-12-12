@@ -1,6 +1,6 @@
 import type { Schema } from 'effect'
 import { Duration, Effect, Stream } from 'effect'
-import { encodedOperation } from '@maocode/transport/client'
+import { encodedOperation } from '@notrecode/transport/client'
 import { KernelClient } from './client.ts'
 
 /**

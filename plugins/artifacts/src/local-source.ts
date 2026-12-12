@@ -1,5 +1,5 @@
-import { CurrentInvocation, Kernel, localParticipant, type Participant } from '@maocode/kernel'
-import { makeResolver } from '@maocode/tools-core/workspace'
+import { CurrentInvocation, Kernel, localParticipant, type Participant } from '@notrecode/kernel'
+import { makeResolver } from '@notrecode/tools-core/workspace'
 import { Context, Effect, FileSystem, Path, Stream } from 'effect'
 import { ArtifactRejected } from './contracts.ts'
 

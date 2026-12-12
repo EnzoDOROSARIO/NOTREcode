@@ -1,5 +1,5 @@
-import { draftsOpen } from '@maocode/drafts/contracts'
-import type { TransportClient } from '@maocode/transport/client'
+import { draftsOpen } from '@notrecode/drafts/contracts'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect } from 'effect'
 import type { SharedPresence } from './composer-cursors.ts'
 import { bindDraft, newCursorSession } from './draft-sync.ts'

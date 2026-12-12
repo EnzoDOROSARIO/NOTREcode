@@ -1,7 +1,7 @@
-import { uiModule } from '@maocode/runtime-contracts/ui'
-import type { KernelShape } from '@maocode/kernel'
-import { CurrentInvocation, definePlugin, type Invocation } from '@maocode/kernel'
-import { WebAppOptions } from '@maocode/web-app/settings'
+import { uiModule } from '@notrecode/runtime-contracts/ui'
+import type { KernelShape } from '@notrecode/kernel'
+import { CurrentInvocation, definePlugin, type Invocation } from '@notrecode/kernel'
+import { WebAppOptions } from '@notrecode/web-app/settings'
 import { Effect, FileSystem, Option, Path, Redacted, Ref } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
@@ -33,8 +33,8 @@ export const webAppBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['web.servers', 'web.open', 'web.serverInvoke', 'web.serverStart', 'servers.*'], permissions: ['net'] },
     },
     load: async config => {
-      const web = await loadPlugin('@maocode/web-app')
-      const assetsSource = await import('@maocode/web-app/assets-source')
+      const web = await loadPlugin('@notrecode/web-app')
+      const assetsSource = await import('@notrecode/web-app/assets-source')
       // The page is not a contribution: it goes to the server profile through the mount, so one generation owns it.
       return [
         definePlugin({

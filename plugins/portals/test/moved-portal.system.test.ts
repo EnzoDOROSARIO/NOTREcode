@@ -1,12 +1,12 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { makeMembersPlugin } from '@maocode/members'
-import { orgsCreate, threadsShare } from '@maocode/members/contracts'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { makeMembersPlugin } from '@notrecode/members'
+import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
 import {
   processesList,
   processesScratchDeclare,
@@ -15,12 +15,12 @@ import {
   processesScratchRestore,
   processesShutdown,
   processesStart,
-} from '@maocode/processes/contracts'
-import { processesPlugin, processesSupervisorPlugin } from '@maocode/processes'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { makeNodeHttpServer } from '@maocode/transport'
+} from '@notrecode/processes/contracts'
+import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Duration, Effect, FileSystem, Layer, Path, Schedule, Schema, type Scope } from 'effect'
 import { HttpClient, HttpServer } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -51,7 +51,7 @@ const databaseFile = Effect.gen(function* () {
  */
 const appSource = `
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 
@@ -88,7 +88,7 @@ program.pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.runPromis
 
 /**
  * The script lives under the plugin's own `node_modules/.cache`, so the child resolves `effect` and
- * `@maocode/transport` the way the plugin does. It is one file per test and removed with the test's scope.
+ * `@notrecode/transport` the way the plugin does. It is one file per test and removed with the test's scope.
  */
 const appScript = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem

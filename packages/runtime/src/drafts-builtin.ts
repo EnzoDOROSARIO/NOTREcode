@@ -1,4 +1,4 @@
-import { DraftsOptions } from '@maocode/drafts/settings'
+import { DraftsOptions } from '@notrecode/drafts/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -19,5 +19,5 @@ export const draftsBuiltin = (): BuiltinPlugin =>
     config: DraftsOptions,
     manifest: { tags: ['collaboration'], area: 'general', name: 'Drafts', capabilities: { operations: ['drafts.*'] } },
     // Imported lazily: a boot with drafts off never evaluates the plugin, and a boot that loads it never evaluates Yjs.
-    load: async config => [(await loadPlugin('@maocode/drafts')).makeDraftsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/drafts')).makeDraftsPlugin(config)],
   })

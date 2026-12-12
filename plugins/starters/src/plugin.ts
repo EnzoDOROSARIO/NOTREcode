@@ -1,4 +1,4 @@
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { startersList } from './contracts.ts'
 import { deriveStarters } from './derive.ts'

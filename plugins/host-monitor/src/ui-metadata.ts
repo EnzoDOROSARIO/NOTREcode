@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Host panel: this machine's CPU, memory, load, disk and network with their history, what notrecode causes on it, and
@@ -14,7 +14,7 @@ export const hostPanel = {
   icon: 'activity',
   multiple: false,
   keywords: 'performance cpu memory ram load disk network processes activity monitor top htop btop kill',
-  source: { _tag: 'Island', module: '@maocode/host-monitor/ui/host' },
+  source: { _tag: 'Island', module: '@notrecode/host-monitor/ui/host' },
 } satisfies UiContribution
 
 /**
@@ -31,7 +31,7 @@ const statusItem = (metric: 'cpu' | 'memory' | 'disk', title: string, rank: numb
     title,
     rank,
     hiddenByDefault: true,
-    source: { _tag: 'Island', module: `@maocode/host-monitor/ui/status-${metric}` },
+    source: { _tag: 'Island', module: `@notrecode/host-monitor/ui/status-${metric}` },
   }) satisfies UiContribution
 
 export const hostStatusItems = [statusItem('cpu', 'CPU', 900), statusItem('memory', 'Memory', 910), statusItem('disk', 'Free disk', 920)]

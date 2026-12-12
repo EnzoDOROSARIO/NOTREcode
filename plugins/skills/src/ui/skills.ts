@@ -13,16 +13,16 @@ import {
   skillsRemove,
 } from '../contracts.ts'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { closeGlyph, dialogClasses } from '@maocode/web-plugin/dialog-chrome'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { closeGlyph, dialogClasses } from '@notrecode/web-plugin/dialog-chrome'
 
 /**
  * The Skills section (`plans/work/ui-parity.md` §4.5): the skills this installation and project offer (`skills.list`), one

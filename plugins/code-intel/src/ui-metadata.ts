@@ -1,5 +1,5 @@
 /**
- * The Problems panel as data, in the shape `ui.contributions` lists. Typed by `@maocode/docklayout/contracts`, the same
+ * The Problems panel as data, in the shape `ui.contributions` lists. Typed by `@notrecode/docklayout/contracts`, the same
  * way `plugins/goals` does it: `contributeUi` guards the declaration with `whenLoaded`, so a kernel without the layout
  * plugin still loads code-intel.
  *
@@ -8,7 +8,7 @@
  * `page.panel.open` fill it from the focused thread and offer the kind only while one is focused, and the launcher and the
  * rail `+` leave it out (owner round 28: it opened with no thread).
  */
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The diagnostics panel: what `code.diagnostics` finds in the files a thread changed. The code loads only when a panel
@@ -23,5 +23,5 @@ export const problemsPanel = {
   icon: 'alert',
   multiple: true,
   params: ['threadId'],
-  source: { _tag: 'Island', module: '@maocode/code-intel/ui/problems' },
+  source: { _tag: 'Island', module: '@notrecode/code-intel/ui/problems' },
 } satisfies UiContribution

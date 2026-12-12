@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect, Fiber } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationsEnqueue, integrationsList } from '../src/contracts.ts'

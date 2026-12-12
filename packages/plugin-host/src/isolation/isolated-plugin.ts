@@ -10,7 +10,7 @@ import {
   OperationDenied,
   type Plugin,
   whenLoaded,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Cause, type Context, Deferred, type Duration, Effect, Exit, Option, Queue, Ref, Schema, Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import { Codec } from './codec.ts'

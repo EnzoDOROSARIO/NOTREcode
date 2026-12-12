@@ -3,7 +3,7 @@ import { Effect } from 'effect'
 import { rolldown } from 'rolldown'
 
 /**
- * What a page that imports `@maocode/sdk/client` downloads, minified and gzipped (README, "Browser bundle"). Measured
+ * What a page that imports `@notrecode/sdk/client` downloads, minified and gzipped (README, "Browser bundle"). Measured
  * 2026-11-24: 188 522 B minified, 60 424 B gzip; it was 91 092 B gzip while the contracts reached the runs machine and
  * XState. The headroom is for ordinary growth: a jump means a server module or a state machine got into a contract.
  * Raised to 74 000 on 2026-12-02 at 73 034 B gzip (230 546 B minified), with no new module in the chunk: contract
@@ -72,7 +72,7 @@ const bundleClient = Effect.acquireUseRelease(
   bundle => Effect.promise(() => bundle.close()),
 )
 
-describe('@maocode/sdk/client browser bundle', () => {
+describe('@notrecode/sdk/client browser bundle', () => {
   it.effect(
     'stays under its gzip budget, without XState',
     () =>

@@ -1,4 +1,4 @@
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema, SchemaGetter } from 'effect'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

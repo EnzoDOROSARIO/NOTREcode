@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { migrate, migrateHome } from '../src/migrate-home.ts'

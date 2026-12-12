@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Console, Effect, Path, Runtime, Schema } from 'effect'
 import { type Check, type CheckContext, type CheckResult, CheckFailure, Checks, type Platform, platforms } from './check.ts'
 import { missingOf } from './requirements.ts'

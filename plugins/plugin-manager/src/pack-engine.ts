@@ -1,8 +1,8 @@
-import { type GenerationInfo, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
-import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@maocode/mcp/contracts'
-import { promptsList, promptsRemove, promptsSave } from '@maocode/prompt-stash/contracts'
-import type { PluginControlShape, PluginManifest } from '@maocode/runtime'
-import { skillsAdd, skillsGet, skillsList, skillsRemove } from '@maocode/skills/contracts'
+import { type GenerationInfo, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@notrecode/mcp/contracts'
+import { promptsList, promptsRemove, promptsSave } from '@notrecode/prompt-stash/contracts'
+import type { PluginControlShape, PluginManifest } from '@notrecode/runtime'
+import { skillsAdd, skillsGet, skillsList, skillsRemove } from '@notrecode/skills/contracts'
 import {
   triggersCreate,
   triggersDisable,
@@ -12,7 +12,7 @@ import {
   triggersRemove,
   triggersUpdate,
   type TriggerSpec,
-} from '@maocode/triggers/contracts'
+} from '@notrecode/triggers/contracts'
 import { Cause, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -44,7 +44,7 @@ import type { Edit, Known } from './manager.ts'
 import { builtinPacks } from './packs.ts'
 import { Sources } from './sources.ts'
 import { type JsonObject, Store } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Runs `primary`, and `rollback` when it fails: the reported failure stays `primary`'s, and a rollback that also fails

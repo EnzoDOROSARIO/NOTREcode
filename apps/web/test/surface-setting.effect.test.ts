@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { settingSourceKey } from '@maocode/runtime-contracts/settings'
+import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { SettingShape } from '../src/web/views/setting-shape.ts'
 

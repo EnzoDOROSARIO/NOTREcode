@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /** The tool that keeps the machine awake, by platform: `caffeinate` (macOS), `systemd-inhibit` (Linux), PowerShell's `SetThreadExecutionState` (Windows), or `none`. */

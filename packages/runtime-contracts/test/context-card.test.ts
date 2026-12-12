@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
 import { contextCardsImpl, UiContribution, uiContextCards, uiContributions } from '../src/ui.ts'

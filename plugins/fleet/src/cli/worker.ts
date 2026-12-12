@@ -1,5 +1,5 @@
-import { defineCliCommand, failure, Output } from '@maocode/cli-plugin'
-import { Host, titleProcess } from '@maocode/host'
+import { defineCliCommand, failure, Output } from '@notrecode/cli-plugin'
+import { Host, titleProcess } from '@notrecode/host'
 import { Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { homeFor, joinWorker, workerPidFile, workerPlatformLayer } from '../worker-main.ts'
 import { WorkerHomeLease, WorkerHomeLeaseError } from '../worker-home-lease.ts'

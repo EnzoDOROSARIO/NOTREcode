@@ -7,7 +7,7 @@ import { Effect, Schema } from 'effect'
 import { PanelParts } from '../src/panel.ts'
 
 /**
- * DESIGN.md "Four states" as a plugin island draws them from `@maocode/web-plugin/panel`: not read yet, reading,
+ * DESIGN.md "Four states" as a plugin island draws them from `@notrecode/web-plugin/panel`: not read yet, reading,
  * read-and-nothing, failed. Each is its own sentence and each offers its one recovery.
  */
 

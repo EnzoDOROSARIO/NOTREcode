@@ -1,13 +1,13 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import { assert, describe, it } from '@effect/vitest'
-import { inboxList, pushList, pushSubscribe } from '@maocode/inbox'
-import { contribute, definePlugin, type Kernel, type KernelShape, Kernel as KernelService, withInvocation, type Invocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { healthList } from '@maocode/observability'
-import { healthNotificationKinds } from '@maocode/observability/notification'
-import { notificationsMute, notifyRoute, type RouteOutcome } from '@maocode/notification-routing/contracts'
-import { NotificationKinds, type RouteRequest } from '@maocode/runtime-contracts/notifications'
-import { threadsCreate } from '@maocode/threads/contracts'
+import { inboxList, pushList, pushSubscribe } from '@notrecode/inbox'
+import { contribute, definePlugin, type Kernel, type KernelShape, Kernel as KernelService, withInvocation, type Invocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { healthList } from '@notrecode/observability'
+import { healthNotificationKinds } from '@notrecode/observability/notification'
+import { notificationsMute, notifyRoute, type RouteOutcome } from '@notrecode/notification-routing/contracts'
+import { NotificationKinds, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Effect, Layer, Option, Queue, Schema } from 'effect'
 import { KeyAgreement, KeyFormat, SecureRandom, Signature } from 'effect/crypto'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
@@ -79,7 +79,7 @@ const install = (input: { readonly stubOrigin: string; readonly routingChannels?
     builtin: {
       inbox: {
         config: {
-          webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@maocode.test', allowedEndpoints: [input.stubOrigin] },
+          webPush: { vapidKey: 'secret:VAPID', subject: 'mailto:notifications@notrecode.test', allowedEndpoints: [input.stubOrigin] },
         },
       },
       // The desktop channel is installed by notification-os, the one desktop delivery system.

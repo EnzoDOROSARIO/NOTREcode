@@ -1,4 +1,4 @@
-import { InvitesOptions } from '@maocode/invites/settings'
+import { InvitesOptions } from '@notrecode/invites/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -25,5 +25,5 @@ export const invitesBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['invites.*'] },
     },
     // Imported lazily: a boot that never invites never evaluates the plugin, and its tables migrate on the first call.
-    load: async config => [(await loadPlugin('@maocode/invites')).makeInvitesPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/invites')).makeInvitesPlugin(config)],
   })

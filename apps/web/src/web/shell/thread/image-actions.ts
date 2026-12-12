@@ -1,4 +1,4 @@
-import { artifactsReveal } from '@maocode/artifacts/contracts'
+import { artifactsReveal } from '@notrecode/artifacts/contracts'
 import { Effect, Schema } from 'effect'
 import type { KernelClient } from '../../kernel-client.ts'
 

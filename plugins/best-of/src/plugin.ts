@@ -1,8 +1,8 @@
-import { CurrentInvocation, contribute, contributeEach, definePlugin, Kernel, resolveIdPrefix, whenLoaded } from '@maocode/kernel'
-import { runsCancel, runsGet } from '@maocode/runs'
-import { type Migration, migrate } from '@maocode/storage'
-import { type ChildSpec, FanoutStepFailed, firstModelResponse, makeStagger, type StartChildrenOptions, startChildren } from '@maocode/fanout'
-import { threadsGet } from '@maocode/threads/contracts'
+import { CurrentInvocation, contribute, contributeEach, definePlugin, Kernel, resolveIdPrefix, whenLoaded } from '@notrecode/kernel'
+import { runsCancel, runsGet } from '@notrecode/runs'
+import { type Migration, migrate } from '@notrecode/storage'
+import { type ChildSpec, FanoutStepFailed, firstModelResponse, makeStagger, type StartChildrenOptions, startChildren } from '@notrecode/fanout'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { comparisonNote, rank } from './compare.ts'
@@ -28,8 +28,8 @@ import {
 import { diffstatOf } from './diffstat.ts'
 import { exposures } from './exposures.ts'
 import { bestOfPanel } from './ui-metadata.ts'
-import { RunStates } from '@maocode/runs/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { RunStates } from '@notrecode/runs/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** The states in which nothing drives a run any more: a batch holding only these is settled, not open. */
 
@@ -308,7 +308,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const title = input.title ?? parent.title.slice(0, 80)
           const childRows: Array<CandidateRow> = []
 
-          // The one child-start loop (`@maocode/fanout`): a thread, a workspace off the recorded base, the task message
+          // The one child-start loop (`@notrecode/fanout`): a thread, a workspace off the recorded base, the task message
           // and its turn, spaced on the previous attempt's first model response. The batch's own rows ride the hook, so
           // a start that fails half-way leaves neither a thread nor a row behind.
           const children: ReadonlyArray<ChildSpec> = candidates.map(attempt => {
@@ -555,7 +555,7 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         contribute(bestofDiscard).impl({ name: 'best-of', run: discard }),
         firstModelResponse(stagger),
         whenLoaded(exposures),
-        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and best-of never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

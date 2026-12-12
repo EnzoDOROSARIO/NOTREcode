@@ -3,7 +3,7 @@
  * that `fs.applyPatch` reproduces each file byte for byte, and render the patch, the diff and the hash that pins a
  * preview. Nothing is written here; `refactor.ts` re-runs the plan and applies the patch through the tool.
  */
-import { applyChunks, parsePatch } from '@maocode/tools-core/patch'
+import { applyChunks, parsePatch } from '@notrecode/tools-core/patch'
 import { Effect, Path, Schema } from 'effect'
 import { WorkspacePaths, type Located } from './workspace.ts'
 

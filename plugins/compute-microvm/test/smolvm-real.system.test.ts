@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Shell } from '@maocode/compute/shell'
+import { Shell } from '@notrecode/compute/shell'
 import { Config, Effect, FileSystem, Path, Redacted } from 'effect'
 import { MicrovmScripts } from '../src/index.ts'
 

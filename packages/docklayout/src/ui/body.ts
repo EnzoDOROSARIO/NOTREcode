@@ -1,4 +1,4 @@
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Option, Schema } from 'effect'
 import type {
   ApprovalView,
@@ -10,7 +10,7 @@ import type {
   SlotCommand,
   UiContribution,
   ToolView,
-} from '@maocode/runtime-contracts/ui'
+} from '@notrecode/runtime-contracts/ui'
 import { makeModelCarry, type ModelCarry } from './model-carry.ts'
 import { Params, slotItemKey } from './params.ts'
 

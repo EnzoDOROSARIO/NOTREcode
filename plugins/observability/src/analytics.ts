@@ -1,4 +1,4 @@
-import { CurrentInvocation, defineOperation, Kernel, type Invocation, type KernelShape } from '@maocode/kernel'
+import { CurrentInvocation, defineOperation, Kernel, type Invocation, type KernelShape } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import { TraceStoreError } from './traces-contracts.ts'

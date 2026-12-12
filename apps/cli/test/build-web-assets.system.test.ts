@@ -133,7 +133,7 @@ describe('apps/cli/build.ts: the binary carries the web UI', () => {
             '--no-web must leave the placeholder map out of the bundle',
           )
           // `notrecode-served` is the served page's own marker, and it is in the graph only once the runtime imports
-          // `@maocode/web-app`. From then on this is the shipped artifact's own assertion: the map is in the bundle, which
+          // `@notrecode/web-app`. From then on this is the shipped artifact's own assertion: the map is in the bundle, which
           // is what lets a binary answer `GET /` with no checkout beside it.
           const withWebBundle = yield* readTree(path.join(work, 'dist'))
           if (withWebBundle.includes('notrecode-served')) assert.include(withWebBundle, '"/index.html"')

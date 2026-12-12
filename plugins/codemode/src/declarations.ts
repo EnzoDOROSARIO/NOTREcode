@@ -1,4 +1,4 @@
-import type { AnyOperation } from '@maocode/kernel'
+import type { AnyOperation } from '@notrecode/kernel'
 import { Result, Schema } from 'effect'
 
 type JsonSchema = typeof Schema.Json.Type

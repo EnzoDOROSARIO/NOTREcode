@@ -1,5 +1,5 @@
-import type { Migration } from '@maocode/storage'
-import { participantKinds } from '@maocode/threads/contracts'
+import type { Migration } from '@notrecode/storage'
+import { participantKinds } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type Comment, type CommentAuthor, CommentStorageFailure } from './contracts.ts'

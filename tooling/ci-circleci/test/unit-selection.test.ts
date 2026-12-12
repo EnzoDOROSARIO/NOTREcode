@@ -160,8 +160,8 @@ const build = Effect.gen(function* () {
 
   const git = (args: ReadonlyArray<string>) => execOk({ dir, command: 'git', args })
   yield* git(['init', '--quiet', '--initial-branch=main'])
-  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'add', '-A'])
-  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@maocode.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'])
+  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@notrecode.invalid', '-c', 'commit.gpgsign=false', 'add', '-A'])
+  yield* git(['-c', 'user.name=notrecode CI', '-c', 'user.email=ci@notrecode.invalid', '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'fixture'])
   const head = (yield* execOk({ dir, command: 'git', args: ['rev-parse', 'HEAD'] })).stdout.trim()
 
   // Three real sharded runs, one record each, published by the script's own `stage`: the baseline CI would restore.

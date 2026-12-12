@@ -1,4 +1,4 @@
-import { ThreadPages, type ThreadRow } from '@maocode/threads/page-merge'
+import { ThreadPages, type ThreadRow } from '@notrecode/threads/page-merge'
 
 /**
  * What one thread the peer holds through a capability looks like: matching it against a search, merging it into a

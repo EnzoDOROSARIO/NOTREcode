@@ -38,7 +38,7 @@ const sourceNames = (directory: string, prefix = ''): Effect.Effect<ReadonlyArra
   })
 
 /**
- * The specifiers one plugin's `exports` map publishes: `@maocode/x` for `.`, `@maocode/x/contracts` for `./contracts`.
+ * The specifiers one plugin's `exports` map publishes: `@notrecode/x` for `.`, `@notrecode/x/contracts` for `./contracts`.
  * A string exports field publishes the package name only, like `exports: "./src/index.ts"`.
  */
 const specifiersIn = (options: { readonly name: string; readonly exports: ExportsField | undefined }): ReadonlySet<string> => {

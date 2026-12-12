@@ -105,14 +105,14 @@ Fixed between rounds: folder chevrons and guide lines, file icons and one status
 
 Gaps left, with reasons:
 
-1. Review 1280 median 7.5 < 8. Every seat's top ask is syntax colour in the diff (the shared `@maocode/web-plugin/highlight` exists; tokenising per hunk and merging with word ranges is the next change). The 1280 capture also carries the scene viewer's left rail, which the seats penalised in rounds 1–2.
+1. Review 1280 median 7.5 < 8. Every seat's top ask is syntax colour in the diff (the shared `@notrecode/web-plugin/highlight` exists; tokenising per hunk and merging with word ranges is the next change). The 1280 capture also carries the scene viewer's left rail, which the seats penalised in rounds 1–2.
 2. GitHub's boxed status icons and avatar-style right-edge status in the sidebar: not copied (notrecode's status letters and left dots are the shared pattern elsewhere).
 3. Remembering where each view was last placed (Sol's default): deferred.
 
 ## Syntax colour (r57, 2026-12-07)
 
 Gap 1 above closed: the diff reads in the Files viewer's colours (`HighlightDiff`, one text per side per file through
-`@maocode/web-plugin/highlight`), the changed words marked over the colours, the tints unchanged. Line numbers one step
+`@notrecode/web-plugin/highlight`), the changed words marked over the colours, the tints unchanged. Line numbers one step
 brighter after round 1 (Opus). The council judged the same scene against GitHub as pair-5 (1280, ours B) and pair-6
 (390, ours A) of a six-pair run whose other pairs were the AI account cards; answers verbatim in
 [r57-review-council/](r57-review-council/). Captures: `apps/web/artifacts/r57-cards/review-sheet-{1280,390}.png`

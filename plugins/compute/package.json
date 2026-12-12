@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute",
+  "name": "@notrecode/compute",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -15,14 +15,14 @@
     "./tui/compute": "./src/tui/compute.ts"
   },
   "dependencies": {
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/observability": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },

@@ -1,5 +1,5 @@
-import { type Participant } from '@maocode/kernel'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { type Participant } from '@notrecode/kernel'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Cause, Context, Effect, Exit, Layer, Option, Ref, Scope } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

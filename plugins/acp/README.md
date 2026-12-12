@@ -1,4 +1,4 @@
-# @maocode/acp
+# @notrecode/acp
 
 `notre acp` serves notrecode as an [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) agent: Zed,
 Cursor, Goose and anything else that spawns an ACP agent as a subprocess talk to it over JSON-RPC 2.0 (one JSON object
@@ -58,7 +58,7 @@ Tool kinds map from the operation id: `fs.read`/`fs.list`/`fs.glob` → `read`, 
 ## Open
 
 1. The turn driver is adapted, not shared, with `apps/cli/src/turn.ts`. A follow-up extracts it into
-   `@maocode/agent-loop` so the CLI, ACP and any future editor bridge drive one turn implementation.
+   `@notrecode/agent-loop` so the CLI, ACP and any future editor bridge drive one turn implementation.
 2. Session-scoped MCP servers (limitation 1) once `plugins/mcp` exposes a per-session attach.
 
 ## Tests

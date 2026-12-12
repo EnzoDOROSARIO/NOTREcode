@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { Kernel } from '@notrecode/kernel'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Config, Duration, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { Jj } from './jj.ts'

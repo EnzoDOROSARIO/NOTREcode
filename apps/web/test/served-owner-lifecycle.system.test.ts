@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
 import { platform } from './dev-session.ts'
 import { servedBundle, startServe, startServeThroughLauncher } from './served-app.ts'

@@ -1,8 +1,8 @@
-import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { modelsInvoke } from '@maocode/models/contracts'
-import { migrate } from '@maocode/storage'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { migrate } from '@notrecode/storage'
 import { Clock, Config, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import { HttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -45,7 +45,7 @@ const summaryPrompt = (source: Source, scan: SourceScan) =>
 /**
  * Watchtower. Setup needs `SqlClient` (scans, snapshots and reports), `FileSystem`, `Path` and `ChildProcessSpawner`
  * (git and `--help`); an `HttpClient` is used for `docsUrls` when the entry point provides one. The durable weekly run
- * is the separate `watchtowerWeeklyPlugin`, so this plugin loads without `@maocode/runs`.
+ * is the separate `watchtowerWeeklyPlugin`, so this plugin loads without `@notrecode/runs`.
  */
 export const watchtowerPlugin = (options: WatchtowerOptions = {}) =>
   definePlugin({

@@ -20,12 +20,12 @@
  *
  * JSON line, no timing assertion. The page, the timeline and the thread panel are measured here, not edited.
  */
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../packages/sdk/src/index.ts'
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { timelineItems, windowItems } from '../../apps/web/src/web/timeline.ts'
 
 interface PageLike {

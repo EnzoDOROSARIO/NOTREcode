@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ChatCommand, ChatPress } from '@maocode/chat-bridge/contracts'
+import type { ChatCommand, ChatPress } from '@notrecode/chat-bridge/contracts'
 import { Effect, Queue, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { discordAdapter } from '../src/adapter.ts'

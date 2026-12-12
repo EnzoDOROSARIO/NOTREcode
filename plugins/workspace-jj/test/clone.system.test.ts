@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { projectsList } from '@maocode/threads/projects'
+import { projectsList } from '@notrecode/threads/projects'
 import { Effect, FileSystem, Path } from 'effect'
 import { projectsClone, projectsCloneProgress } from '../src/clone-contracts.ts'
 import { initGitRepo, services, vcsGraphKernel } from './harness.ts'

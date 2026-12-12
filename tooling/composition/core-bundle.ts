@@ -29,8 +29,8 @@ interface CoreBundle {
 const packageNameOf = (specifier: string) => specifier.split('/').slice(0, 2).join('/')
 
 /**
- * `@maocode/a|@maocode/b` and every subpath of either, or with `contracts` only their runtime code: the root entry and every
- * subpath that is not a contract or registry one (`CompositionImports.contractSubpaths`). Names are `@maocode/[a-z0-9-]+`:
+ * `@notrecode/a|@notrecode/b` and every subpath of either, or with `contracts` only their runtime code: the root entry and every
+ * subpath that is not a contract or registry one (`CompositionImports.contractSubpaths`). Names are `@notrecode/[a-z0-9-]+`:
  * nothing in them needs escaping.
  */
 const packagesPattern = (options: { readonly names: ReadonlyArray<string>; readonly contracts: boolean }) => {

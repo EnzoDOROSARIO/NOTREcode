@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/budgets-test",
+  "name": "@notrecode/budgets-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/ai-accounts": "workspace:*",
-    "@maocode/budgets": "workspace:*",
-    "@maocode/delegation": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/observability": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/triggers": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/ai-accounts": "workspace:*",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/delegation": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

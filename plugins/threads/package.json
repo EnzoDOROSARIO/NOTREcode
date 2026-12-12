@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/threads",
+  "name": "@notrecode/threads",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -30,20 +30,20 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/leftovers": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/leftovers": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "xstate": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

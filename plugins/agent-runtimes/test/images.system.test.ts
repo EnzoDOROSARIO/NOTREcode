@@ -1,6 +1,6 @@
 import { assert, describe } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { Kernel } from '@maocode/kernel'
+import { agentRun } from '@notrecode/agent-loop'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { live, messagesOf, spawns, textOf, threadWithScreenshot, withSession } from './harness.ts'
 

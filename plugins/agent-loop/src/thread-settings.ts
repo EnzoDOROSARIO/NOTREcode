@@ -1,5 +1,5 @@
-import { ReasoningEffort } from '@maocode/models/contracts'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import { ReasoningEffort } from '@notrecode/models/contracts'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { AgentMode, ThreadModelRoute } from './contracts.ts'
 import { CompactionSettings, DeferredMode } from './settings-contracts.ts'

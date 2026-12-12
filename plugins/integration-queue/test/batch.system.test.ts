@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@notrecode/kernel'
 import { Effect, Fiber, Tracer } from 'effect'
-import type { CheckDefinition } from '@maocode/project-checks/contracts'
+import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { type IntegrationEntry, type IntegrationQueueOptions, integrationsEnqueue } from '../src/contracts.ts'
 import { asThread, boot, collect, database, gateTracer, initRepo, jj, platform, preparedThread, runSettled } from './harness.ts'
 

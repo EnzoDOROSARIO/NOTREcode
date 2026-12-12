@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/backup-test",
+  "name": "@notrecode/backup-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,10 +8,10 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/backup": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/backup": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

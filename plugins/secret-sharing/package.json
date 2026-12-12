@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/secret-sharing",
+  "name": "@notrecode/secret-sharing",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,19 +14,19 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/drop": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/drop": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/federation": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

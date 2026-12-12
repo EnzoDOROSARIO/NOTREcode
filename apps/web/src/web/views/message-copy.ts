@@ -1,4 +1,4 @@
-import type { Quote } from '@maocode/threads/contracts'
+import type { Quote } from '@notrecode/threads/contracts'
 import type { FileRef } from '../timeline.ts'
 
 /**

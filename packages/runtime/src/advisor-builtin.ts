@@ -1,5 +1,5 @@
-import type { AdvisorOptions } from '@maocode/advisor'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import type { AdvisorOptions } from '@notrecode/advisor'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -54,5 +54,5 @@ export const advisorBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: AdvisorConfig,
     manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['advisor.*'] } },
-    load: async config => [(await loadPlugin('@maocode/advisor')).advisorPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/advisor')).advisorPlugin(config)],
   })

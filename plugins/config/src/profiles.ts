@@ -9,7 +9,7 @@ import {
   type ResolvedProfile,
   UserProfileFile,
   UserProfiles,
-} from '@maocode/runtime'
+} from '@notrecode/runtime'
 import { Effect, Option, Schema } from 'effect'
 import { ConfigConfirmationRequired, ConfigImportInvalid, ConfigValueInvalid } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'

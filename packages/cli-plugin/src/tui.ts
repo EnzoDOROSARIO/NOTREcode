@@ -1,7 +1,7 @@
 import { Result, Schema } from 'effect'
 
 /**
- * A whole TUI screen, declared by the plugin that owns the operations it works on. `@maocode/cli-plugin/tui` is the
+ * A whole TUI screen, declared by the plugin that owns the operations it works on. `@notrecode/cli-plugin/tui` is the
  * contract a plugin's `./tui/<screen>` module implements; the TUI lists the screen in its palette from the plugin
  * manifest and loads this module only when the screen first opens.
  */

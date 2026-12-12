@@ -12,7 +12,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  *
  * The namespace is Linux-only, and a Linux host that forbids unprivileged user namespaces (a GitHub runner) leaves the
  * whole block skipped with the reason. macOS confines the network per process with `sandbox-exec` instead, which is the
- * `@maocode/host` isolation tests' claim, not this file's.
+ * `@notrecode/host` isolation tests' claim, not this file's.
  */
 
 const entry = new URL('../../../apps/cli/src/main.ts', import.meta.url)

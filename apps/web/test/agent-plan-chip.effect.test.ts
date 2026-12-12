@@ -2,12 +2,12 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { LoadPlan, PlanStepMessage, PlanStepNoDeps } from '@maocode/agent-plan/ui/plan'
-import type { PlanView } from '@maocode/agent-plan/contracts'
+import { LoadPlan, PlanStepMessage, PlanStepNoDeps } from '@notrecode/agent-plan/ui/plan'
+import type { PlanView } from '@notrecode/agent-plan/contracts'
 import { Effect } from 'effect'
 
 /**
- * The plan's pinned step in the thread header, as an Effect UI island (`@maocode/agent-plan/ui/plan`, contributed by the
+ * The plan's pinned step in the thread header, as an Effect UI island (`@notrecode/agent-plan/ui/plan`, contributed by the
  * plugin's `ui-metadata.ts`): it reads this thread's plan once at mount and again on each open, names the step in flight
  * with how long it has run, and opens every step with its glyph and its time. A failed read is a retry control, never a
  * dead pill, and a thread with no plan draws nothing at all.

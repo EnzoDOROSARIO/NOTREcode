@@ -1,9 +1,9 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { classes, truncate } from '@maocode/web-plugin/design'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { css } from '@notrecode/design/css'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Option, Schema } from 'effect'
 
 /**

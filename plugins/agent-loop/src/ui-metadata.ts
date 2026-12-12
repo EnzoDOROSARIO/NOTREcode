@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Questions panel (`docs/research/thread-questions-2026-12-08.md` §8.3): every question of a thread, or the
@@ -18,7 +18,7 @@ export const questionsPanel = {
   params: ['thread', 'item'],
   instanceKey: 'thread',
   keywords: 'questions asks answers proposals open answered withdrawn',
-  source: { _tag: 'Island', module: '@maocode/agent-loop/ui/questions' },
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/questions' },
 } satisfies UiContribution
 
 /**

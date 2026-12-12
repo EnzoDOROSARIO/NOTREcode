@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { PluginComposer } from '@maocode/web-plugin/composer'
+import { PluginComposer } from '@notrecode/web-plugin/composer'
 import type { Activity, Column, Item, ItemDetail } from '../src/contracts.ts'
 import { Effect } from 'effect'
 import { BacklogMessage, BacklogNoDeps, boardUrl, LoadBoard, LoadItem } from '../src/ui/board.ts'

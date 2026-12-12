@@ -1,8 +1,8 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { memorySettingsSection } from './ui-metadata.ts'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, principalOf } from '@maocode/kernel'
-import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
-import { migrate } from '@maocode/storage'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, principalOf } from '@notrecode/kernel'
+import { DecisionAdvice, type DecisionQuestion, DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

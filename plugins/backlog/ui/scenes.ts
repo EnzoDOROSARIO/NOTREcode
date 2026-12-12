@@ -196,7 +196,7 @@ const week: ReadonlyArray<Item> = [
     estimate: 3,
     dueOn: '2025-12-16',
     assignee: owner,
-    body: 'Use the timeline renderer (`@maocode/web-plugin/markdown`) so a comment reads like a message.',
+    body: 'Use the timeline renderer (`@notrecode/web-plugin/markdown`) so a comment reads like a message.',
     updatedAt: now - 5 * hour,
   }),
   item({

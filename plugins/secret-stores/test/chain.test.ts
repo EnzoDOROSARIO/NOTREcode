@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, definePlugin, makeKernel } from '@maocode/kernel'
+import { type KernelShape, definePlugin, makeKernel } from '@notrecode/kernel'
 import {
   backendSecretsLookup,
   registerSecretBackend,
@@ -11,8 +11,8 @@ import {
   secretsLookup,
   secretsRemove,
   secretsSet,
-} from '@maocode/runtime-contracts/secret-backends'
-import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+} from '@notrecode/runtime-contracts/secret-backends'
+import { layerEnvSecrets, SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted } from 'effect'
 import { fileBackend } from '../src/file.ts'
 import { secretStoresPlugin } from '../src/plugin.ts'

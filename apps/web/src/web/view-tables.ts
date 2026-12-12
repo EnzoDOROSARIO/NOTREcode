@@ -1,4 +1,4 @@
-import type { IslandModule } from '@maocode/web-plugin'
+import type { IslandModule } from '@notrecode/web-plugin'
 import type { IslandEvents, IslandParams } from './effect-ui/island.ts'
 import type { KernelClient } from './kernel-client.ts'
 import type { ShellBodyRequirements } from './shell/shell-layout.ts'

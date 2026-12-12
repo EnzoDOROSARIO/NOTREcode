@@ -1,6 +1,6 @@
 import { Effect, Option, Schema } from 'effect'
 import { Command } from 'effect/cli'
-import { missingPackageOf } from '@maocode/runtime/not-installed'
+import { missingPackageOf } from '@notrecode/runtime/not-installed'
 import { contributedRoots } from './contributed-index.ts'
 import { contributedIndex } from './contributed.gen.ts'
 import type { parserFor } from './contributed-parser.ts'

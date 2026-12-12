@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path } from 'effect'
 
 /**
  * No native `select` in the web UI (owner round 3: \"we should ban using native select; always prefer ours\"): a view
- * draws `SelectField` (`@maocode/web-plugin/select-field`, ui-kit's Select).
+ * draws `SelectField` (`@notrecode/web-plugin/select-field`, ui-kit's Select).
  */
 /** A native select drawn by a view: `h.select`, `context.h.select`, a `<select` in markup or `createElement('select')`. */
 const nativeSelect = /\bh\.select\b|<select\b|createElement\('select'\)/u
@@ -37,7 +37,7 @@ describe('the web UI draws no native select', () => {
       const files = (yield* Effect.forEach(roots, walk)).flat()
       const offenders: Array<string> = []
       for (const file of files) if (nativeSelect.test(yield* fs.readFileString(file))) offenders.push(path.relative(root, file))
-      assert.deepStrictEqual(offenders, [], 'a view draws SelectField (@maocode/web-plugin/select-field), never a native select')
+      assert.deepStrictEqual(offenders, [], 'a view draws SelectField (@notrecode/web-plugin/select-field), never a native select')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

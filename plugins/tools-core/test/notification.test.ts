@@ -1,10 +1,10 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeInboxPlugin } from '@maocode/inbox'
-import { inboxList } from '@maocode/inbox/contracts'
-import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
-import { notificationRoutingPlugin } from '@maocode/notification-routing'
+import { makeInboxPlugin } from '@notrecode/inbox'
+import { inboxList } from '@notrecode/inbox/contracts'
+import { contribute, definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { notificationRoutingPlugin } from '@notrecode/notification-routing'
 import {
   notificationsMute,
   notificationsSetQuietHours,
@@ -12,12 +12,12 @@ import {
   notifyRoute,
   type RouteOutcome,
   type RouteRequest,
-} from '@maocode/notification-routing/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate } from '@maocode/threads/contracts'
+} from '@notrecode/notification-routing/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Queue } from 'effect'
 import { shellRun } from '../src/contracts.ts'
 import { publishShellOsc, shellNotificationKinds, shellOscDedupeKey, shellOscKind } from '../src/notification.ts'

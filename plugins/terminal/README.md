@@ -1,4 +1,4 @@
-# @maocode/terminal
+# @notrecode/terminal
 
 A terminal panel: a login shell (`$SHELL -l`) in the thread's workspace, drawn with xterm.js, that survives page
 reloads, kernel restarts and server restarts because the processes supervisor owns it. Owner only.
@@ -7,7 +7,7 @@ References: DSH's terminal drawer and dshfiles' `sidebar-terminal` (selection â†
 ported in `src/ui/excerpt.ts`), VS Code's integrated terminal in its Panel (bottom area, âŒ˜J), Linear/Raycast for the
 quiet single-action overlay.
 
-## Operations (`@maocode/terminal/contracts`)
+## Operations (`@notrecode/terminal/contracts`)
 
 | Operation         | Kind         | What it does                                                                                                                                                                                                |
 | ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

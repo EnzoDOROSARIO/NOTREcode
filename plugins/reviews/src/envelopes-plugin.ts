@@ -8,9 +8,9 @@ import {
   WireError,
   withApproval,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import {
   type Envelope,

@@ -1,4 +1,4 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect, Option, type PlatformError } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
@@ -45,7 +45,7 @@ export interface Git {
 /**
  * Runs the installed `git` through Effect's `ChildProcess` (never a shell), with bounded output and a timeout.
  * Ported in shape from this plugin's jj adapter: it needs its own error type and timeout, and the package boundary
- * keeps it here rather than importing @maocode/workspace-jj's implementation.
+ * keeps it here rather than importing @notrecode/workspace-jj's implementation.
  */
 export const makeGit = (options: GitOptions = {}) =>
   Effect.gen(function* () {

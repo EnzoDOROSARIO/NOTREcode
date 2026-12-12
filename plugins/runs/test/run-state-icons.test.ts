@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { RunState } from '../src/contracts.ts'
 import { RunStateIcons } from '../src/state-icons.ts'
 

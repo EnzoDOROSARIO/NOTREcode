@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentInterrupt } from '@maocode/agent-loop/contracts'
+import { agentInterrupt } from '@notrecode/agent-loop/contracts'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { Archive, Codec, type ReplayRecord } from '@maocode/replay'
-import { localConnection } from '@maocode/sdk'
+import { Host } from '@notrecode/host'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { Archive, Codec, type ReplayRecord } from '@notrecode/replay'
+import { localConnection } from '@notrecode/sdk'
 import { Deferred, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { TuiReplayDivergence } from '../src/replay/divergence.ts'
@@ -16,7 +16,7 @@ import { demoPlugin, makeFrames, makeTestTerminal, scratchHome, type Seen } from
 
 /**
  * A session recorded through the real loop (`runTui`, a real kernel, a real SQLite home) and replayed through the TUI's
- * own update, view and writer, with every answer served from `@maocode/replay`'s strict scheduler. The frames are what a
+ * own update, view and writer, with every answer served from `@notrecode/replay`'s strict scheduler. The frames are what a
  * terminal received: the cells as text and the bytes the loop wrote, so "byte-identical" is a real comparison.
  *
  * The archive and its declared frames are fixtures: `NOTRECODE_REPLAY_FIXTURES=1` records the session again and rewrites

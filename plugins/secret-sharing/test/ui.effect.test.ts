@@ -2,9 +2,9 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { startInstallation } from '@maocode/federation/node'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { layerEnvSecrets } from '@maocode/runtime-contracts/secrets'
+import { startInstallation } from '@notrecode/federation/node'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { layerEnvSecrets } from '@notrecode/runtime-contracts/secrets'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import type { Grant } from '../src/contracts.ts'
 import { makeSecretSharingPlugin } from '../src/index.ts'
@@ -106,7 +106,7 @@ describe('Secrets page', () => {
         })
         assert.deepStrictEqual(
           panels.map(panel => [panel.id, panel.title, panel.source.module]),
-          [['secrets', 'Secrets', '@maocode/secret-sharing/ui/secrets']],
+          [['secrets', 'Secrets', '@notrecode/secret-sharing/ui/secrets']],
         )
         assert.isDefined(Island.component)
         assert.strictEqual(Island.events, SecretsEvents)

@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { activityList, activityScan } from '@maocode/activity/contracts'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { type HistoryEntry, pluginsHistory } from '@maocode/plugin-host/contracts'
+import { activityList, activityScan } from '@notrecode/activity/contracts'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { type HistoryEntry, pluginsHistory } from '@notrecode/plugin-host/contracts'
 import { Effect, Layer } from 'effect'
 import { adminOperations, clientOperations, exposureOf, guestOperations, local, type ProfileOptions, type Runtime } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
@@ -41,7 +41,7 @@ const readableKindFixture = definePlugin({
 /**
  * The activity built-in's channels: the exposure the mcp seam gets, and the `plugin` kind the runtime contributes because
  * it owns the plugin host. The plugin package holds the operation and its rendering; the wiring lives in the runtime
- * because `@maocode/activity` may only depend on the kernel and Effect.
+ * because `@notrecode/activity` may only depend on the kernel and Effect.
  */
 describe('the activity built-in', () => {
   it.live(

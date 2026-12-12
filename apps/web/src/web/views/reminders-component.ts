@@ -2,10 +2,10 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
 import { classes, inlineError, phoneTargets } from '../design/common.ts'
-import { stackReadable, stackText } from '@maocode/web-plugin/stack-card'
+import { stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
 import { css } from '../design/css.ts'
 import { describeError, unlessNotExposed } from '../errors.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 
 /**
@@ -40,7 +40,7 @@ export const RemindersEvents = UiSchema.TaggedEnum({ Remind: { after: After } })
 
 const RemindersModel = Schema.Struct({ reminders: Schema.Array(Reminder), error: Schema.String, picking: Schema.Boolean })
 
-const triggers = Effect.promise(() => import('@maocode/triggers/contracts'))
+const triggers = Effect.promise(() => import('@notrecode/triggers/contracts'))
 
 const list = (client: KernelClient['Service'], threadId: string) =>
   triggers.pipe(

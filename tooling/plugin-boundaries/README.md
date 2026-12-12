@@ -14,8 +14,8 @@ that crosses into another plugin's files instead of the specifier its package pu
 
 ### What counts
 
-1. `unexported-subpath`: `import { x } from '@maocode/observability/src/usage-store.ts'`, when that package's
-   `exports` publishes `@maocode/observability` and `@maocode/observability/contracts` but not that subpath.
+1. `unexported-subpath`: `import { x } from '@notrecode/observability/src/usage-store.ts'`, when that package's
+   `exports` publishes `@notrecode/observability` and `@notrecode/observability/contracts` but not that subpath.
 2. `relative-into-another-plugin`: `import { x } from '../../observability/src/usage-store.ts'`, a relative path whose
    target lands inside another plugin's directory.
 
@@ -41,14 +41,14 @@ through the plugin itself.
 ### What counts
 
 `tooling/plugin-boundaries/cli-commands.ts` reads every `apps/cli/src/commands/*.ts` with the same parser as the import
-check, and reports each plugin named by a module's `@maocode/<plugin>/contracts` imports, even when it imports CLI-core
+check, and reports each plugin named by a module's `@notrecode/<plugin>/contracts` imports, even when it imports CLI-core
 modules. A command naming several plugins is marked split so each part can move into its plugin.
 
 - CLI-core modules are the allowlist `CliCommands.core` in `cli-commands.ts`, each entry with its reason: `runtime.ts`,
   `served.ts`, and the core commands `serve*`, `setup*`, `lkg`, `upgrade`. A command that boots the kernel, supervises
   the served server, provisions the home directory, moves the installation between builds or upgrades it is the CLI's
   business; its own file is exempt by path for the same reason.
-- `@maocode/<package>/contracts` where the package is a `packages/*` library (`@maocode/runtime-contracts`) is not a
+- `@notrecode/<package>/contracts` where the package is a `packages/*` library (`@notrecode/runtime-contracts`) is not a
   plugin, and an implementation subpath is the import check's business, not this one's.
 
 ### The ratchet

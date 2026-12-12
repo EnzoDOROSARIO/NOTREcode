@@ -1,6 +1,6 @@
-import { AgentRoute, AgentTone } from '@maocode/agent-loop/contracts'
-import { defineOperation } from '@maocode/kernel'
-import { AccountChoice, ReasoningEffort } from '@maocode/models/contracts'
+import { AgentRoute, AgentTone } from '@notrecode/agent-loop/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { AccountChoice, ReasoningEffort } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { agentGlyphNames, AgentTemplate } from './options.ts'
 

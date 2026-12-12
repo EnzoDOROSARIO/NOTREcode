@@ -1,4 +1,4 @@
-import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
+import { type AgentEvent, agentEvents, agentRun, agentsGet, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
 import {
   agentsRemoteDescribe,
   agentsRemoteRun,
@@ -11,13 +11,13 @@ import {
   Invitation,
   peersCall,
   ResourceIds,
-} from '@maocode/federation/contracts'
-import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { inboxReadCommitted, type InboxReadReceipt } from '@maocode/inbox/contracts'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { runsGet, runsList } from '@maocode/runs/contracts'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+} from '@notrecode/federation/contracts'
+import { CurrentInvocation, definePlugin, type Invocation, Kernel, type Participant, whenLoaded, withInvocation, contribute } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { inboxReadCommitted, type InboxReadReceipt } from '@notrecode/inbox/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { runsGet, runsList } from '@notrecode/runs/contracts'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, Context, Deferred, Duration, Effect, Option, PubSub, Schema, Stream } from 'effect'
 import {
   agentsMail,

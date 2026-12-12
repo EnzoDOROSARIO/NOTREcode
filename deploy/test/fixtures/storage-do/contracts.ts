@@ -2,7 +2,7 @@ import { Schema } from 'effect'
 
 /**
  * The one request the fixture Durable Object answers: the name of a `sqlStorageCases` case from
- * `@maocode/storage/testing`. The name also selects the Durable Object (`getByName`), so every case gets a database
+ * `@notrecode/storage/testing`. The name also selects the Durable Object (`getByName`), so every case gets a database
  * nothing else has written to — the cases assume a fresh instance.
  */
 export const CaseQuery = 'case'

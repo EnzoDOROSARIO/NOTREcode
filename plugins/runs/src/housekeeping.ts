@@ -1,4 +1,4 @@
-import { Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@notrecode/kernel'
 import { Cause, Duration, Effect, Option } from 'effect'
 import { type RunStorage, runsPrune, runsStorage } from './contracts.ts'
 

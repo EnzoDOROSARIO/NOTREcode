@@ -19,7 +19,7 @@ import {
   Stream,
   Terminal,
 } from 'effect'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { expect } from 'vitest'
 import { runCli, runMain } from '../src/cli.ts'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
@@ -34,7 +34,7 @@ import { scrub, writeRecording } from './scrub.ts'
  * so it registers the same module list; without it an installed plugin loads only when notrecode's packages happen to
  * resolve from a `node_modules` above it — true in the monorepo, not on a CI runner's install.
  */
-registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 export interface Scratch {
   readonly root: string

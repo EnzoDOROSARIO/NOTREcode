@@ -1,4 +1,4 @@
-import { DeviceCredentials, type PairingLink, PairingLinks } from '@maocode/relay/client'
+import { DeviceCredentials, type PairingLink, PairingLinks } from '@notrecode/relay/client'
 import { Option, Schema } from 'effect'
 
 /**

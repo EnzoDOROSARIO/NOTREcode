@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { layoutActions } from '@maocode/docklayout/actions'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Host } from '@maocode/host'
+import { layoutActions } from '@notrecode/docklayout/actions'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Host } from '@notrecode/host'
 import {
   CallerSession,
   type CallerSessionShape,
@@ -11,12 +11,12 @@ import {
   definePlugin,
   makeKernel as makeBareKernel,
   OperationDenied,
-} from '@maocode/kernel'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { ToolSurfaces } from '@maocode/mcp'
-import { configResolve } from '@maocode/runtime-contracts/config-resolve'
-import { human } from '@maocode/kernel-test/invocation'
+} from '@notrecode/kernel'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { ToolSurfaces } from '@notrecode/mcp'
+import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
+import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Fiber, Layer, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import { type ModelContextTool, WebMcpBridge } from '../src/bridge.ts'
@@ -781,7 +781,7 @@ describe('Settings › WebMCP', () => {
       const kernel = yield* makeKernel([makeWebMcpPlugin(), contributionsFixture])
       const sections = (yield* kernel.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection')
       assert.deepStrictEqual(sections, [settingsSection])
-      assert.deepStrictEqual(settingsSection.source, { _tag: 'Island', module: '@maocode/webmcp/ui/settings' }, 'a Frame has no page localStorage')
+      assert.deepStrictEqual(settingsSection.source, { _tag: 'Island', module: '@notrecode/webmcp/ui/settings' }, 'a Frame has no page localStorage')
       const without = yield* makeKernel([contributionsFixture])
       assert.deepStrictEqual(
         (yield* without.invoke(uiContributions, {})).filter(entry => entry._tag === 'SettingsSection'),

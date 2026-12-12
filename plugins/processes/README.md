@@ -1,11 +1,11 @@
-# @maocode/processes
+# @notrecode/processes
 
 Long-running processes (dev servers, watchers, `pnpm dev`) owned by a small **detached supervisor per installation**, so
 they survive a harness restart and a plugin hot reload. The supervisor is the only writer of the process table (SQLite)
 and of the output logs; the plugin finds it, starts it once, and talks to it through a control directory. A new kernel
 reattaches to the same supervisor instead of starting a second one.
 
-## Operations (`@maocode/processes/contracts`)
+## Operations (`@notrecode/processes/contracts`)
 
 | Operation            | Kind         | What it does                                                                                                                                                                                                                                                                                          |
 | -------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -56,14 +56,14 @@ cursors. `terminalNotifications: false` stops the scan; the escapes are still st
 
 Setup needs `FileSystem`, `Path` and `ChildProcessSpawner` (all in `@effect/platform-node`'s `NodeServices.layer`) and
 attaches to an existing supervisor when there is one; it never spawns during setup. `cwd` defaults to the calling
-thread's `workspace.root` (`@maocode/tools-core`), and the recipe of a thread workspace reaches a process through the
+thread's `workspace.root` (`@notrecode/tools-core`), and the recipe of a thread workspace reaches a process through the
 `env`/`ports` a caller passes: `env: (await workspaces.recipe).environment`, or `ports` from the same view.
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeKernel } from '@maocode/kernel'
-import { processesPlugin } from '@maocode/processes'
-import { processesFollow, processesLogs, processesStart, processesStop } from '@maocode/processes/contracts'
+import { makeKernel } from '@notrecode/kernel'
+import { processesPlugin } from '@notrecode/processes'
+import { processesFollow, processesLogs, processesStart, processesStop } from '@notrecode/processes/contracts'
 import { Effect, Stream } from 'effect'
 
 const program = Effect.gen(function* () {

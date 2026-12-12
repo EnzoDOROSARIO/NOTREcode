@@ -2,7 +2,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { leftoversSettingsSection } from '../src/ui-metadata.ts'
 import { LeftoversSettings } from '../src/ui/settings.ts'
 
@@ -23,7 +23,7 @@ describe('Settings › Leftovers', () => {
       keywords: 'cleanup worktrees processes grace period auto-scan',
       description: 'Grace period, the kinds to list, and auto-scan.',
       icon: 'trash',
-      source: { _tag: 'Island', module: '@maocode/leftovers/ui/settings' },
+      source: { _tag: 'Island', module: '@notrecode/leftovers/ui/settings' },
     })
   })
 

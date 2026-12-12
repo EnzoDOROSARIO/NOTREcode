@@ -1,8 +1,8 @@
-import { KeyIdentities, LocalInstallation } from '@maocode/federation'
-import { notificationsAudience } from '@maocode/runtime-contracts/notifications'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { KeyIdentities, LocalInstallation } from '@notrecode/federation'
+import { notificationsAudience } from '@notrecode/runtime-contracts/notifications'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { teamPanel } from './ui-metadata.ts'
-import { makeRedactor } from '@maocode/federation/redaction'
+import { makeRedactor } from '@notrecode/federation/redaction'
 import {
   FederatedRequest,
   type PeerError,
@@ -13,11 +13,11 @@ import {
   peersDiscover,
   remoteThreadsCached,
   remoteThreadsRecord,
-} from '@maocode/federation/contracts'
-import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@maocode/kernel'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { type Thread, threadsGet, threadsList } from '@maocode/threads/contracts'
+} from '@notrecode/federation/contracts'
+import { CallerGrant, contribute, CurrentInvocation, definePlugin, type InvokeError, Kernel, whenLoaded } from '@notrecode/kernel'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { Clock, Effect, Option, Result, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
@@ -89,7 +89,7 @@ const decodeRoster = (value: Schema.Json) =>
     failure(
       'invalid',
       'the team owner answered with a roster this installation cannot read',
-      'Both installations must run the same @maocode/team contract; update the lagging one and join again.',
+      'Both installations must run the same @notrecode/team contract; update the lagging one and join again.',
     ),
   )
 
@@ -978,7 +978,7 @@ export const teamPlugin = definePlugin({
             failure(
               'invalid',
               `${what} answered with a value this installation cannot read: ${error.message}`,
-              'Both installations must run the same @maocode/team contract; update the lagging one, then retry.',
+              'Both installations must run the same @notrecode/team contract; update the lagging one, then retry.',
             ),
           ),
         )

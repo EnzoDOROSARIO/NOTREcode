@@ -1,16 +1,16 @@
 {
-  "name": "@maocode/members-test",
+  "name": "@notrecode/members-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/comments": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/federation": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/members": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "@notrecode/comments": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/runtime": "workspace:*"
   }
 }

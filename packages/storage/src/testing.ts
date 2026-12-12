@@ -17,7 +17,7 @@ const expect = (condition: boolean, message: string): Effect.Effect<void, Storag
     : Effect.fail(
         new StorageContractBreach({
           message,
-          hint: 'Make the driver honour what @maocode/storage documents; the SQLite driver shows the expected value.',
+          hint: 'Make the driver honour what @notrecode/storage documents; the SQLite driver shows the expected value.',
         }),
       )
 
@@ -64,7 +64,7 @@ const migrationBatch = (sql: SqlClient.SqlClient, options: { readonly repair: bo
 ]
 
 /**
- * What every driver behind `@maocode/storage` must do the same, because plugins write one SQL dialect and rely on
+ * What every driver behind `@notrecode/storage` must do the same, because plugins write one SQL dialect and rely on
  * migrations, transactions and value types behaving identically: the SQLite drivers (Node, Bun, Durable Objects), an
  * in-memory driver, or a third party's. Run the cases on each driver and require the same observation from all.
  */

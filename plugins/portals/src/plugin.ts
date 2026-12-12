@@ -1,9 +1,9 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { portalsPanel } from './ui-metadata.ts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { KeyIdentities, loadInstallationIdentity } from '@maocode/federation'
-import { type KeyIdentity } from '@maocode/federation/identity'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { KeyIdentities, loadInstallationIdentity } from '@notrecode/federation'
+import { type KeyIdentity } from '@notrecode/federation/identity'
 import {
   contribute,
   CurrentInvocation,
@@ -16,14 +16,14 @@ import {
   type Participant,
   Verdict,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { type Right, threadsAccess } from '@maocode/members/contracts'
-import { processesList, processesScratchList } from '@maocode/processes/contracts'
-import { RelayCarriers } from '@maocode/relay/carrier'
-import { PortalChannelRefused, RelayPortals } from '@maocode/relay/config'
-import { relayStatus } from '@maocode/relay/contracts'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { type Right, threadsAccess } from '@notrecode/members/contracts'
+import { processesList, processesScratchList } from '@notrecode/processes/contracts'
+import { RelayCarriers } from '@notrecode/relay/carrier'
+import { PortalChannelRefused, RelayPortals } from '@notrecode/relay/config'
+import { relayStatus } from '@notrecode/relay/contracts'
+import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpClient } from 'effect/http'

@@ -1,4 +1,4 @@
-import { defineAnimatedTheme } from '@maocode/web-plugin/theme-scene'
+import { defineAnimatedTheme } from '@notrecode/web-plugin/theme-scene'
 import { KoiMosaic } from './koi-mosaic-scene.ts'
 
 /**

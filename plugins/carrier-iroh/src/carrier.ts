@@ -1,5 +1,5 @@
-import type { KeyIdentity } from '@maocode/federation/identity'
-import { type Carrier, CarrierClosed, type CarrierPath, CarrierWriteFailed } from '@maocode/relay/carrier'
+import type { KeyIdentity } from '@notrecode/federation/identity'
+import { type Carrier, CarrierClosed, type CarrierPath, CarrierWriteFailed } from '@notrecode/relay/carrier'
 import type { BiStream, Connection } from '@number0/iroh'
 import { Context, Effect, Layer, Semaphore, type Scope } from 'effect'
 import { type IrohOptions, type IrohRelaySetting, bindAddressOf, relaySettingOf } from './config.ts'
@@ -10,7 +10,7 @@ import { type Iroh, loadIroh } from './native.ts'
 
 /**
  * The iroh carrier of the path ladder: one QUIC connection, one bi-stream, records framed with a 2-byte big-endian
- * length (the framing the iroh PoC proved and opencode uses). The end-to-end channel (`@maocode/relay`'s
+ * length (the framing the iroh PoC proved and opencode uses). The end-to-end channel (`@notrecode/relay`'s
  * `channel.ts`) runs unchanged over it, so iroh's QUIC-TLS is an extra layer and never the trust anchor: the device pins
  * the installation's did exactly as it does over the relay.
  *

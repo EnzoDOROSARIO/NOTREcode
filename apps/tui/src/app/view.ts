@@ -1,5 +1,5 @@
-import { InboxActions } from '@maocode/inbox/contracts'
-import { ModelChanges } from '@maocode/threads/contracts'
+import { InboxActions } from '@notrecode/inbox/contracts'
+import { ModelChanges } from '@notrecode/threads/contracts'
 import { type Cursor } from '../render/paint.ts'
 import { Canvas, type Rect, type Screen } from '../render/screen.ts'
 import type { Style } from '../render/style.ts'
@@ -23,7 +23,7 @@ import { Timeline, type TimelineRow } from './timeline.ts'
 import { type FindMatch, TranscriptFind } from './transcript-find.ts'
 import { TranscriptViewport } from './transcript-viewport.ts'
 import { Update } from './update.ts'
-import { RunWaits } from '@maocode/runs/contracts'
+import { RunWaits } from '@notrecode/runs/contracts'
 
 /** A drawn region a mouse event can land on. Later entries are drawn on top. */
 export interface Hit {

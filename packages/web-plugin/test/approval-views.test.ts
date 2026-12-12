@@ -1,5 +1,5 @@
 import { afterEach, assert, describe, it } from '@effect/vitest'
-import type { ApprovalView } from '@maocode/runtime-contracts/ui'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import { pageApprovalViews } from '../src/approval-views.ts'
 
 /**

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@maocode/agent-runtime-contracts'
-import { CallerGrant, type Participant, withInvocation } from '@maocode/kernel'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { accountsAdd, accountsSelect } from '../src/index.ts'
 import { accountsKernel } from './harness.ts'

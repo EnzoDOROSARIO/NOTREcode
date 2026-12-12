@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { localConnection } from '@maocode/sdk'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { localConnection } from '@notrecode/sdk'
 import { Clock, Effect, Fiber, FileSystem, Path, Ref, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
-// The contracts module the runtime loads through `@maocode/activity`: this app does not depend on the package itself.
+// The contracts module the runtime loads through `@notrecode/activity`: this app does not depend on the package itself.
 import { type ActivityEntry, ActivityFailure, activityScan } from '../../../plugins/activity/src/contracts.ts'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'

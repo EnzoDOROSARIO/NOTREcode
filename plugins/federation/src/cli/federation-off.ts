@@ -1,9 +1,9 @@
-import { type CallerShape, failure } from '@maocode/cli-plugin'
+import { type CallerShape, failure } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 
 /**
  * `runtime.info.home` names this installation's own home: the federation refusal used to read the installation file before
- * booting anything, which a plugin cannot do (`@maocode/runtime` depends on every built-in), so the home comes from the
+ * booting anything, which a plugin cannot do (`@notrecode/runtime` depends on every built-in), so the home comes from the
  * runtime the command already runs in.
  */
 const RuntimeHome = Schema.Struct({ home: Schema.String })

@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ProcessesError, processStatuses, TerminalSize } from '@maocode/processes/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ProcessesError, processStatuses, TerminalSize } from '@notrecode/processes/contracts'
 import { Schema } from 'effect'
 
 const mutates = 'Runs only when the person at this installation asked for it.'

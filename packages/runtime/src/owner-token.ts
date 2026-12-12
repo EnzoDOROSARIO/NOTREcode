@@ -1,4 +1,4 @@
-import { localParticipant, type Participant } from '@maocode/kernel'
+import { localParticipant, type Participant } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ConfiguredParticipant } from './config.ts'
 import { ConfigStores, type JsonObject } from './config-store.ts'

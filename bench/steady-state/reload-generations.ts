@@ -25,7 +25,7 @@ const parse = (args: ReadonlyArray<string>) => {
   return { reloads: value('--reloads', 100), every: value('--every', 20), ballast: value('--ballast', 1_000_000), json: args.includes('--json') }
 }
 
-const source = (version: string, ballast: number) => `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+const source = (version: string, ballast: number) => `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'bench.ping', kind: 'query', input: Schema.Struct({}), output: Schema.Struct({ version: Schema.String, size: Schema.Number }) })

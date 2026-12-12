@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { joinWorker, workerPlatformLayer } from '@maocode/fleet'
-import { runsGet, runsPlugin } from '@maocode/runs'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { joinWorker, workerPlatformLayer } from '@notrecode/fleet'
+import { runsGet, runsPlugin } from '@notrecode/runs'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { ConfigProvider, Deferred, Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -23,7 +23,7 @@ import type { FederationOptions } from '../src/plugin.ts'
 import { nodeFederationLayer } from '../src/platform.ts'
 import { ResourceIds } from '../src/resources.ts'
 import { as, startInstallation, text } from './harness.ts'
-import { hostedTestFleetPlugin } from '@maocode/fleet/testing'
+import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 
 const okFile = { path: 'ok.mjs', text: "console.log('ok')\n" }
 

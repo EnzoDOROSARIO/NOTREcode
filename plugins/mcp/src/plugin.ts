@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { mcpServersCommand, mcpServersPopover, mcpServersSettingsSection } from './ui-metadata.ts'
 import {
   type AnyOperation,
@@ -12,12 +12,12 @@ import {
   type Plugin,
   Verdict,
   withInvocation,
-} from '@maocode/kernel'
-import { secretsRemove, secretsSet } from '@maocode/runtime-contracts/secret-backends'
-import { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/kernel'
+import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
+import { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { migrate } from '@notrecode/storage'
 import { type Duration, Effect, Option, Redacted, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'

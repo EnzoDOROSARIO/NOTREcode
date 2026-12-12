@@ -2,8 +2,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { OnboardingReport } from '@maocode/plugin-manager/contracts'
-import { ChunkLoadFailed, loadChunk } from '@maocode/web-plugin/chunk-load'
+import type { OnboardingReport } from '@notrecode/plugin-manager/contracts'
+import { ChunkLoadFailed, loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { Effect } from 'effect'
 import { LoadOnboarding, OnboardingMessage, OnboardingNoDeps } from '../src/web/views/onboarding-component.ts'
 

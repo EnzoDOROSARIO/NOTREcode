@@ -1,4 +1,4 @@
-# @maocode/agent-mail
+# @notrecode/agent-mail
 
 Agents message each other directly. `agents.send` posts a message to the recipient's thread and wakes its turn through
 the primitives that already exist (`agent.steer`, `agent.run`, `agents.remote.run`, `notifications.send`); the message

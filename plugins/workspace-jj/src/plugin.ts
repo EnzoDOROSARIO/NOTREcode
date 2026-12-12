@@ -1,5 +1,5 @@
-import { contributeEach, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
+import { contributeEach, definePlugin } from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcessSpawner } from 'effect/process'
@@ -123,7 +123,7 @@ const cloneDependencies = (input: {
  * commands, and a per-workspace port offset exported as `NOTRECODE_PORT_<NAME>`.
  *
  * Setup needs the `SqlClient` the entry point provides (the workspace records), plus `FileSystem`, `Path` and
- * `ChildProcessSpawner` (all in `NodeServices.layer`). It contributes to `workspace.root`, which `@maocode/tools-core`
+ * `ChildProcessSpawner` (all in `NodeServices.layer`). It contributes to `workspace.root`, which `@notrecode/tools-core`
  * defines, so load both in the same kernel.
  */
 export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
@@ -202,7 +202,7 @@ export const workspaceJjPlugin = (options: WorkspaceJjOptions = {}) =>
         ...WorkspaceLeftovers.abandon({ jj }),
         // The VCS graph: one repository's history and its writes, through git, or jj when the repository is jj's.
         ...vcsHistoryContributions({ jj, git, fs, path, jjBackend: options.vcsJj ?? true }),
-        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and workspace never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

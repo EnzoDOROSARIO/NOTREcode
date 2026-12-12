@@ -1,6 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, makeKernel } from '@maocode/kernel'
+import { Kernel, type KernelShape, makeKernel } from '@notrecode/kernel'
 import { Effect, Option, Ref, Schema } from 'effect'
 import { Socket } from 'effect/socket'
 import { connect } from '../src/client.ts'

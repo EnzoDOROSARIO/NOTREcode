@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Instructions: the instruction files every agent reads, and why each applies. Listed while instructions is on. */
 export const instructionsSettingsSection = {
@@ -12,5 +12,5 @@ export const instructionsSettingsSection = {
   keywords: 'instructions agents md rules files',
   description: 'The instruction files every agent reads.',
   rank: 12,
-  source: { _tag: 'Island', module: '@maocode/instructions/ui/instructions' },
+  source: { _tag: 'Island', module: '@notrecode/instructions/ui/instructions' },
 } satisfies UiContribution

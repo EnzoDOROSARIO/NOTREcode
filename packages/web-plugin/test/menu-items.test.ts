@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { MenuItem } from '@maocode/runtime-contracts/ui'
+import type { MenuItem } from '@notrecode/runtime-contracts/ui'
 import { menuEntries } from '../src/menu-items.ts'
 
 /** What a context menu lists of the plugins' entries: filled from what it is open on, in group, rank and id order. */

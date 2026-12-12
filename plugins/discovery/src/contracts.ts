@@ -1,5 +1,5 @@
-import { Did, HostUrl } from '@maocode/federation/contracts'
-import { defineOperation } from '@maocode/kernel'
+import { Did, HostUrl } from '@notrecode/federation/contracts'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /**

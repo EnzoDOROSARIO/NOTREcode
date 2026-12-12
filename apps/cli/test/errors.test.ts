@@ -8,9 +8,9 @@ import {
   PlanDrift,
   ResolutionError,
   resolutionError,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Schema } from 'effect'
-import { errorHint } from '@maocode/runtime-contracts/error-hints'
+import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { cliErrors } from '../src/errors.ts'
 
 /**

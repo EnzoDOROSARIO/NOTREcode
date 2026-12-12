@@ -13,9 +13,9 @@ const CELL = 20
 describe('Koi Mosaic', () => {
   it('is an animated Canvas 2D theme at 60 frames a second, with a light and a dark half', () => {
     const koiMosaic = themeCatalog.find(theme => theme.id === 'koi-mosaic')
-    expect(koiMosaic?.light?.decoration).toEqual({ module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60, continuous: true } })
+    expect(koiMosaic?.light?.decoration).toEqual({ module: '@notrecode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60, continuous: true } })
     expect(koiMosaic?.dark?.decoration).toEqual({
-      module: '@maocode/themes/theme/koi-mosaic',
+      module: '@notrecode/themes/theme/koi-mosaic',
       name: 'koi-mosaic-night',
       animation: { fps: 60, continuous: true },
     })

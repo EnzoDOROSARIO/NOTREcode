@@ -12,7 +12,7 @@ import { CompositionWorkspace } from './workspace.ts'
 /**
  * `node tooling/composition/inventory.ts [--markdown] [--no-graph]`.
  *
- * What `apps/cli/src` and `packages/runtime/src` import from each `@maocode` package, classified as the composition plan
+ * What `apps/cli/src` and `packages/runtime/src` import from each `@notrecode` package, classified as the composition plan
  * asks: type-only, contract, runtime code, test kit, or built-in registry — and, for runtime code, whether the import is a
  * static module edge or a row of a loader table. Then the size of the graph those imports build: the reviewed imports
  * are one thing, the release bundle is another, and the plan's target — a core that assembles plugins from a distribution
@@ -25,7 +25,7 @@ import { CompositionWorkspace } from './workspace.ts'
 
 const usage = `node tooling/composition/inventory.ts [--markdown] [--no-graph]
 
-Prints the @maocode imports of apps/cli/src and packages/runtime/src by kind and package, whether each plugin runtime
+Prints the @notrecode imports of apps/cli/src and packages/runtime/src by kind and package, whether each plugin runtime
 import is a static module edge or a dynamic load, the runtime imports allow.json reviews, and the import graph of the
 CLI's entry chunk from a rolldown build.
 --markdown  print markdown tables instead of aligned text (for plans/work/composition.md)
@@ -55,7 +55,7 @@ const table = (options: { readonly head: ReadonlyArray<string>; readonly rows: R
   return [align(options.head), widths.map(width => '-'.repeat(width)).join('  '), ...options.rows.map(align)].join('\n')
 }
 
-/** One row per `@maocode` package the CLI imports, with one count per kind. */
+/** One row per `@notrecode` package the CLI imports, with one count per kind. */
 const packageTable = (options: { readonly imports: ReadonlyArray<ClassifiedImport>; readonly markdown: boolean }): string => {
   const packages = new Map<string, Map<ImportKind, number>>()
   for (const entry of options.imports) {
@@ -204,7 +204,7 @@ const program = Effect.gen(function* () {
     const runtime = imports.filter(entry => entry.kind === 'runtime')
     const staticEdges = runtime.filter(entry => !entry.dynamic)
     yield* Console.log(
-      `${scope.directory} imports ${imports.length} specifiers of ${new Set(imports.map(entry => entry.packageName)).size} @maocode packages from ${files.length} files`,
+      `${scope.directory} imports ${imports.length} specifiers of ${new Set(imports.map(entry => entry.packageName)).size} @notrecode packages from ${files.length} files`,
     )
     yield* Console.log(heading(`By package (${scope.directory})`))
     yield* Console.log(packageTable({ imports, markdown: options.markdown }))

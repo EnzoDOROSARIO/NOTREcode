@@ -19,7 +19,7 @@ import { LegacyReceipt } from '../order-handoff.ts'
 
 const repository = new URL('../../../', import.meta.url)
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** The one branch a receipt may name here: the M12 batch-4 canary lane, written out rather than matched as `gm*`. */
 const canaryBranch = 'gm12-4-legacy-handoff-receipt'

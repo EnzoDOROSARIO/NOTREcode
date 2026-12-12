@@ -1,4 +1,4 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { messagesPaletteScope, phoneLandingThreads, threadBreadcrumb, threadListPanel, threadRowKind, threadsPaletteScope } from './ui-metadata.ts'
 import {
   contribute,
@@ -13,10 +13,10 @@ import {
   type Participant,
   Verdict,
   whenLoaded,
-} from '@maocode/kernel'
-import { leftoverFailure, leftoversOwnerGone } from '@maocode/leftovers'
-import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/kernel'
+import { leftoverFailure, leftoversOwnerGone } from '@notrecode/leftovers'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { migrate } from '@notrecode/storage'
 import { Clock, Context, Duration, Effect, Option, Semaphore, Stream, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

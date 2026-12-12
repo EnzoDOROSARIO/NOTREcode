@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { messagesSend, threadsCreate, threadsList } from '@maocode/threads/contracts'
-import { connect } from '@maocode/transport/client'
+import { messagesSend, threadsCreate, threadsList } from '@notrecode/threads/contracts'
+import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Path } from 'effect'
 import { scratch } from './harness.ts'
 import { spawnPty } from './pty.ts'

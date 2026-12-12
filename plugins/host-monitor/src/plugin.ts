@@ -1,7 +1,7 @@
-import { harnessProcesses } from '@maocode/agent-runtime-contracts'
-import { Host } from '@maocode/host'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts'
+import { Host } from '@notrecode/host'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import {

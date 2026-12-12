@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Deferred, Effect, Fiber, FileSystem, Path, Schema } from 'effect'
 import { makeLanguageHost } from '../src/index.ts'
 import { demo, noGrant, platform } from './harness.ts'

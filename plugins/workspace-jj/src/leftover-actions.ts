@@ -1,4 +1,4 @@
-import { contribute, Kernel, whenLoaded } from '@maocode/kernel'
+import { contribute, Kernel, whenLoaded } from '@notrecode/kernel'
 import {
   type ActionResult,
   type HeldCommit,
@@ -7,7 +7,7 @@ import {
   leftoversAbandonWork,
   leftoversDetail,
   leftoversLandWork,
-} from '@maocode/leftovers/contracts'
+} from '@notrecode/leftovers/contracts'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { Workspace } from './contracts.ts'
 import { workspacesIntegrate, workspacesList } from './contracts.ts'

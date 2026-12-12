@@ -1,11 +1,11 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one remote-call seam: `ServerCalls` groups the HTTP and socket
    surface, but `serverTarget` and `thinServerTarget` are the pre-boot target resolution `../caller.ts`, the contributed
    runtime and the tests import by name, both from the booted runtime and from the thin path's dynamic import. */
-import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@maocode/kernel'
-import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@maocode/runtime'
-import { sameAddress } from '@maocode/runtime-contracts/servers'
-import type { Connection } from '@maocode/sdk/client'
-import type { ClientInfo } from '@maocode/transport/client'
+import { type OperationDef, type StreamKind, type UnaryKind, WireError } from '@notrecode/kernel'
+import { layerEnvSecrets, type NotrecodeConfig, Runtime, type SecretNotFound, Secrets, type SecretsShape } from '@notrecode/runtime'
+import { sameAddress } from '@notrecode/runtime-contracts/servers'
+import type { Connection } from '@notrecode/sdk/client'
+import type { ClientInfo } from '@notrecode/transport/client'
 import { Config, Effect, type FileSystem, Option, type Path, Redacted, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Socket } from 'effect/socket'
@@ -227,7 +227,7 @@ export class ServerCalls {
 const overSocket = <A>(target: ServerTarget, open: (connection: Connection) => Stream.Stream<A, unknown>): Stream.Stream<A, CliFailure> =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const sdk = yield* Effect.promise(() => import('@maocode/sdk/client'))
+      const sdk = yield* Effect.promise(() => import('@notrecode/sdk/client'))
       const connection = yield* sdk
         .remoteConnection(ServerCalls.webSocketUrl(target.url), { token: target.token, client: target.client })
         .pipe(Effect.mapError(error => (error._tag === 'Disconnected' ? ServerHttp.unreachable(target)(error) : cliErrors.renderError(error))))

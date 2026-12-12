@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -51,7 +51,7 @@ export const keepAwakeBuiltin = (): BuiltinPlugin =>
     config: KeepAwakeConfig,
     manifest: { tags: ['integrations'], area: 'general', capabilities: { operations: ['keepAwake.status'], permissions: ['process'] } },
     load: async config => {
-      const [keepAwake, exposures] = await Promise.all([loadPlugin('@maocode/keep-awake'), import('@maocode/keep-awake/exposures')])
+      const [keepAwake, exposures] = await Promise.all([loadPlugin('@notrecode/keep-awake'), import('@notrecode/keep-awake/exposures')])
       const plugin = keepAwake.systemKeepAwakePlugin(
         {
           mode: config.mode ?? 'auto',

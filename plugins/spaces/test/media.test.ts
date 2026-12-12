@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { artifactsGet, artifactsList } from '@maocode/artifacts/contracts'
+import { artifactsGet, artifactsList } from '@notrecode/artifacts/contracts'
 
 import { Effect, Exit } from 'effect'
 import { createPage, createSpace, database, putMedia, readPage, removePage, removeSpace, plugins } from './harness.ts'

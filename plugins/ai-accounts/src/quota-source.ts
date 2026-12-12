@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { type SourceEvent, SourceFailed, triggerSource } from '@maocode/triggers'
+import { Kernel } from '@notrecode/kernel'
+import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
 import { type AccountView, accountsList, type Quota } from './contracts.ts'
 

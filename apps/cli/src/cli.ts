@@ -1,7 +1,7 @@
 import { Argument, CliConfig, CliError, CliOutput, Command, Flag, GlobalFlag } from 'effect/cli'
 import { Cause, Config, ConfigProvider, Effect, FileSystem, Layer, Logger, Option, Path, Ref, References, Stdio, Terminal } from 'effect'
-import { CliVersion } from '@maocode/cli-plugin'
-import { Host } from '@maocode/host'
+import { CliVersion } from '@notrecode/cli-plugin'
+import { Host } from '@notrecode/host'
 import { type AliasTable, type CommandAlias, commandAliases, type AliasConfig } from './command-aliases.ts'
 import { type CommandEntry, commandEntry, commandGroups, commandTable, describeCommand, visibleCommands } from './command-table.ts'
 import { contributedRoots } from './contributed-index.ts'
@@ -633,7 +633,7 @@ const tuiColors = ['auto', 'truecolor', '256', '16', 'none'] as const
  * answers `false` for a plain `notre serve` and the `--url` client runs. Every other failure is a hint, never a silent
  * boot of a second runtime.
  *
- * The frame a previous session left is painted first (`@maocode/tui/first-paint`: one file read, one paint, none of the
+ * The frame a previous session left is painted first (`@notrecode/tui/first-paint`: one file read, one paint, none of the
  * TUI's 229 KB index), so a person reads the app while the attach or the boot runs. A refused `--url`, a thin client that
  * cannot connect or a boot that fails then hands the shell its screen back before the hint prints.
  */
@@ -653,7 +653,7 @@ const tuiCommand = (options: {
     ]
     const env = yield* Effect.flatMap(Host, host => host.env)
     const painted = yield* Effect.flatMap(
-      Effect.promise(() => import('@maocode/tui/first-paint')),
+      Effect.promise(() => import('@notrecode/tui/first-paint')),
       module =>
         module.firstPaint({ argv, env }).pipe(
           Effect.provide(rawTerminal),

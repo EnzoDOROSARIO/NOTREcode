@@ -13,7 +13,7 @@ const files = {
     config: 'configSchema',
     capabilities: { operations: ['trophy.count'] },
   }),
-  'src/trophy.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+  'src/trophy.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({ label: Schema.optionalKey(Schema.String) })

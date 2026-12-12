@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
 import { orderContributions } from '../src/order.ts'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
 import { labelBody } from './ui-host.ts'
 

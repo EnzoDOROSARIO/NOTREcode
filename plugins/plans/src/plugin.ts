@@ -1,6 +1,6 @@
-import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { todosGet } from '@maocode/agent-plan/contracts'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { todosGet } from '@notrecode/agent-plan/contracts'
 import {
   CallerGrant,
   contribute,
@@ -12,8 +12,8 @@ import {
   resolveIdPrefix,
   Verdict,
   whenLoaded,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type RunDetail,
   type RunState,
@@ -26,9 +26,9 @@ import {
   runsSignal,
   runsStart,
   runsWatch,
-} from '@maocode/runs'
-import { migrate } from '@maocode/storage'
-import { threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/runs'
+import { migrate } from '@notrecode/storage'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'

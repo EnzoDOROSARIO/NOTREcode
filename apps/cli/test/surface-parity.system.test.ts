@@ -29,8 +29,8 @@ const fixtureFiles = {
     entry: 'src/surface.ts',
     capabilities: { operations: [...fixture] },
   }),
-  'src/surface.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
+  'src/surface.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
 import { Effect, Schema } from 'effect'
 const alpha = defineOperation({ id: '${fixture[0]}', kind: 'query', description: 'Answers the first fixture value.', input: Schema.Struct({}), output: Schema.String })
 const beta = defineOperation({ id: '${fixture[1]}', kind: 'query', description: 'Answers the second fixture value.', input: Schema.Struct({}), output: Schema.String })

@@ -1,5 +1,5 @@
-import type { Exposure } from '@maocode/mcp/contracts'
-import { decisionCallersId } from '@maocode/runtime-contracts/decision-advice'
+import type { Exposure } from '@notrecode/mcp/contracts'
+import { decisionCallersId } from '@notrecode/runtime-contracts/decision-advice'
 import { decideAsk } from './contracts.ts'
 
 /**

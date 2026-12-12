@@ -8,10 +8,10 @@ import {
   type ParticipantKind,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage'
-import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate } from '@notrecode/storage'
+import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Layer, Schema } from 'effect'
 import { Digest, Kdf, Password, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

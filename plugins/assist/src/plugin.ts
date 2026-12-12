@@ -1,4 +1,4 @@
-import { contributeEach, CurrentInvocation, definePlugin, Verdict } from '@maocode/kernel'
+import { contributeEach, CurrentInvocation, definePlugin, Verdict } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { AssistScopes } from './scopes.ts'
 import type { AssistCall, AssistSessionShape } from './session.ts'

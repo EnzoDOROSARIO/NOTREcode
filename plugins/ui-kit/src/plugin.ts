@@ -1,5 +1,5 @@
-import { contribute, contributeEach, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, contributeEach, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { KitCatalogs } from './catalog.ts'
 import { kitCatalog, kitOperations } from './contracts.ts'
@@ -39,7 +39,7 @@ export const uiKitPlugin = () =>
         }),
       ),
       contribute(kitCatalog).impl({ name: 'kit-sources', strength: 'default', run: KitCatalogs.read }),
-      // Selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin keeps this entry.
+      // Selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin keeps this entry.
       contributeEach({
         select: operation => operation.id === 'ui.contributions',
         build: () => ({

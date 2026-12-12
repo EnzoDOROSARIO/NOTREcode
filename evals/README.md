@@ -1,6 +1,6 @@
-# @maocode/evals
+# @notrecode/evals
 
-Benchmarks that compare how an agent does with plain tool calls (`toolMode: 'tools'`) and with code mode (`toolMode: 'codemode'`, `@maocode/codemode`) on the same model. Run them once in a while, not with every test run: a real run spends tokens.
+Benchmarks that compare how an agent does with plain tool calls (`toolMode: 'tools'`) and with code mode (`toolMode: 'codemode'`, `@notrecode/codemode`) on the same model. Run them once in a while, not with every test run: a real run spends tokens.
 
 ## Run
 
@@ -10,26 +10,26 @@ pnpm run eval -- --dry
 
 # Real run on DeepSeek flash, the default model, with the key from the environment.
 export DEEPSEEK_API_KEY=…            # read as secret:DEEPSEEK_API_KEY, never written anywhere
-# deepseek/deepseek-flash is DeepSeek's own id and @maocode/models prices it (peak rates), so no --price.
+# deepseek/deepseek-flash is DeepSeek's own id and @notrecode/models prices it (peak rates), so no --price.
 pnpm run eval -- --model deepseek/deepseek-flash
 
 # Any OpenAI-compatible server: the provider prefix names the account, --base-url the server.
 pnpm run eval -- --model myproxy/qwen3-coder --base-url https://llm.example.com/v1 --key-env MYPROXY_API_KEY
 ```
 
-| Flag                      | Default                   | What                                                                                                                                    |
-| ------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry`                   | off                       | Scripted model: each task has a scripted tools-mode and codemode transcript; tokens are estimated (4 characters per token).             |
-| `--model provider/name`   | `deepseek/deepseek-flash` | `deepseek/*`, `openrouter/*`, `openai/*`, `anthropic/*`, or any prefix with `--base-url`.                                               |
-| `--modes a,b`             | `tools,codemode`          | Which tool modes to compare (`both` is not benchmarked yet).                                                                            |
-| `--tasks a,b`             | all                       | Task ids (below).                                                                                                                       |
-| `--key-env NAME`          | `<PREFIX>_API_KEY`        | Environment variable with the API key, used as `secret:NAME` by the models plugin. Missing key: the run stops before calling the model. |
-| `--base-url URL`          | —                         | OpenAI-compatible base URL for a provider notrecode does not know.                                                                      |
-| `--price in,out[,cached]` | provider catalog          | Dollars per million tokens, for the cost column when `@maocode/models` has no price for the model (it prices both DeepSeek direct ids). |
-| `--repeat N`              | 1                         | Attempts per task and mode; the summary shows mean (min–max).                                                                           |
-| `--max-steps N`           | 30                        | Agent `maxSteps` per task.                                                                                                              |
-| `--timeout-ms N`          | 300000                    | Wall-time limit per task run.                                                                                                           |
-| `--out DIR`               | `evals/results`           | Where `<timestamp>-<model>.json` and `.md` go.                                                                                          |
+| Flag                      | Default                   | What                                                                                                                                      |
+| ------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry`                   | off                       | Scripted model: each task has a scripted tools-mode and codemode transcript; tokens are estimated (4 characters per token).               |
+| `--model provider/name`   | `deepseek/deepseek-flash` | `deepseek/*`, `openrouter/*`, `openai/*`, `anthropic/*`, or any prefix with `--base-url`.                                                 |
+| `--modes a,b`             | `tools,codemode`          | Which tool modes to compare (`both` is not benchmarked yet).                                                                              |
+| `--tasks a,b`             | all                       | Task ids (below).                                                                                                                         |
+| `--key-env NAME`          | `<PREFIX>_API_KEY`        | Environment variable with the API key, used as `secret:NAME` by the models plugin. Missing key: the run stops before calling the model.   |
+| `--base-url URL`          | —                         | OpenAI-compatible base URL for a provider notrecode does not know.                                                                        |
+| `--price in,out[,cached]` | provider catalog          | Dollars per million tokens, for the cost column when `@notrecode/models` has no price for the model (it prices both DeepSeek direct ids). |
+| `--repeat N`              | 1                         | Attempts per task and mode; the summary shows mean (min–max).                                                                             |
+| `--max-steps N`           | 30                        | Agent `maxSteps` per task.                                                                                                                |
+| `--timeout-ms N`          | 300000                    | Wall-time limit per task run.                                                                                                             |
+| `--out DIR`               | `evals/results`           | Where `<timestamp>-<model>.json` and `.md` go.                                                                                            |
 
 Each (task, mode) runs on a fresh installation home and temp workspace through the real stack: local runtime, `models.invoke`, agent-loop, tools-core (`fs.read/write/edit/glob/grep`, `shell.run`), code mode. No approval plugin is loaded (full auto). Runs are sequential so wall times compare.
 

@@ -1,7 +1,7 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { decisionsRecent } from '@maocode/observability/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { decisionsRecent } from '@notrecode/observability/contracts'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The guard verdicts the decision ring kept: what an operation asked, which contribution refused it and why. Newest

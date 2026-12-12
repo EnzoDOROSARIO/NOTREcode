@@ -1,5 +1,5 @@
-import { openEnvelope } from '@maocode/drop/seal'
-import { CurrentInvocation, Kernel, type Participant } from '@maocode/kernel'
+import { openEnvelope } from '@notrecode/drop/seal'
+import { CurrentInvocation, Kernel, type Participant } from '@notrecode/kernel'
 import { Clock, Context, Duration, Effect, Fiber, Option, Redacted, Schema, Stream } from 'effect'
 import { Aead, Kdf, KeyAgreement, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

@@ -1,9 +1,9 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { describeError } from '@maocode/web-plugin/errors'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Context, Effect, Layer, Schema } from 'effect'
 import { pushList, pushPublicKey, pushSubscribe, pushUnsubscribe } from '../web-push/contracts.ts'
 

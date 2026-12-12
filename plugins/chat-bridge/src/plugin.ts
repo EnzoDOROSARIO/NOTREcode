@@ -1,12 +1,12 @@
-import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, Verdict, whenLoaded, withInvocation } from '@maocode/kernel'
-import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
-import { discordReplyProfile } from '@maocode/agent-loop/settings'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { modelsList } from '@maocode/models/contracts'
-import { RunStates, runsApprove, runsGet, runsReject, runsWatch } from '@maocode/runs/contracts'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { migrate } from '@maocode/storage'
-import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { contribute, CurrentInvocation, definePlugin, type Invocation, KernelHandle, Verdict, whenLoaded, withInvocation } from '@notrecode/kernel'
+import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
+import { discordReplyProfile } from '@notrecode/agent-loop/settings'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { modelsList } from '@notrecode/models/contracts'
+import { RunStates, runsApprove, runsGet, runsReject, runsWatch } from '@notrecode/runs/contracts'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { migrate } from '@notrecode/storage'
+import { type Message, messagesSend, ModelChanges, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Cause, Clock, Duration, Effect, FileSystem, Path, Queue, Ref, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -1243,7 +1243,7 @@ export const chatBridgePlugin = (options: ChatBridgeOptions) =>
             slot: 'thread.composer.dock',
             id: 'chat-bridge.thread-card',
             title: 'Discord bridge',
-            source: { _tag: 'Island', module: '@maocode/chat-bridge/ui/thread-card' },
+            source: { _tag: 'Island', module: '@notrecode/chat-bridge/ui/thread-card' },
           },
           chatBridgeSettingsSection,
         ],

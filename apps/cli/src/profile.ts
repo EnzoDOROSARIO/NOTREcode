@@ -1,16 +1,16 @@
-import type { Plugin } from '@maocode/kernel'
-import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@maocode/capability-builtins/builtins'
+import type { Plugin } from '@notrecode/kernel'
+import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@notrecode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
-import { withConfigBuiltin } from '@maocode/config/builtin'
-import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@maocode/runtime'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
+import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
+import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
 import { Context, Effect, FileSystem, Layer, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 
 /**
  * One turn of a `NOTRECODE_SCRIPTED_MODEL` script: the shape `capabilityBuiltins` hands the models entry, read off that
- * entry's own signature so this file names no plugin (`@maocode/models` owns it, and the CLI must not import it).
+ * entry's own signature so this file names no plugin (`@notrecode/models` owns it, and the CLI must not import it).
  */
 type ScriptedStep = NonNullable<CapabilityBuiltinsOptions['scriptedTurns']>[number]
 
@@ -134,6 +134,6 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
 /**
  * The services every profile layer provides: the kernel, the runtime and what a command handler may use. Read off
  * `cliRuntimeLayer`'s own answer so the CLI names no plugin for the services a plugin also provides (`UsageStore` and
- * `DecisionRing` are `@maocode/observability`'s).
+ * `DecisionRing` are `@notrecode/observability`'s).
  */
 export type ProfileLayer = Effect.Success<ReturnType<typeof cliRuntimeLayer>>

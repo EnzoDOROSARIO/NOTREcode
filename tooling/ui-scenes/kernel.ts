@@ -1,5 +1,5 @@
-import { type InvokeError, type OperationDef, type Participant, ResolutionError, type UnaryKind } from '@maocode/kernel'
-import type { TransportClient } from '@maocode/transport/client'
+import { type InvokeError, type OperationDef, type Participant, ResolutionError, type UnaryKind } from '@notrecode/kernel'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Option, Queue, Schema, Stream } from 'effect'
 import type { SceneFixtureEntry, SceneReply } from './contracts.ts'
 

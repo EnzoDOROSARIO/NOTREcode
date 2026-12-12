@@ -1,10 +1,10 @@
-import { definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { SecretSharingOptions } from './settings.ts'
 
 /**
- * The `secret-sharing` built-in entry, as data (see `@maocode/drop/builtin` for why it lives in the package). Off by
+ * The `secret-sharing` built-in entry, as data (see `@notrecode/drop/builtin` for why it lives in the package). Off by
  * default: an installation shares nothing until the owner enables it and approves a grant.
  */
 export const secretSharingBuiltin = {

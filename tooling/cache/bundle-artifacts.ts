@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- one artifact module: the key, the manifest, the blob stores and the two halves of a transfer are what the CLI, the system test and the build flow itself share, and splitting them would thread the BlobStore type and the limits through every caller. */
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Clock, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { Digest } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'

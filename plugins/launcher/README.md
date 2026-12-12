@@ -1,15 +1,15 @@
-# @maocode/launcher
+# @notrecode/launcher
 
 The new tab's launcher (owner round 8, item 6): a tab strip's `+` opens a list of the views this page can open, DSH's "Choose a view" without its per-thread group, and the pick opens in that tab's place. Turn the plugin off and `+` opens a new thread again.
 
 ## What it provides
 
-| Entry                           | What                                                                                               |
-| ------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `@maocode/launcher`             | `launcherPlugin()`: contributes one `PanelKind` (`launcher`, `newTab: true`) to `ui.contributions` |
-| `@maocode/launcher/ui/launcher` | The view: a search, then each view's glyph, name and description                                   |
+| Entry                             | What                                                                                               |
+| --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `@notrecode/launcher`             | `launcherPlugin()`: contributes one `PanelKind` (`launcher`, `newTab: true`) to `ui.contributions` |
+| `@notrecode/launcher/ui/launcher` | The view: a search, then each view's glyph, name and description                                   |
 
-It has no operation. The list comes from the page (`@maocode/web-plugin/page-panels`): the shell's views and every enabled plugin's `PanelKind`, less views of one thread (`params` naming `threadId`) and views whose plugin `plugins.list` says is off.
+It has no operation. The list comes from the page (`@notrecode/web-plugin/page-panels`): the shell's views and every enabled plugin's `PanelKind`, less views of one thread (`params` naming `threadId`) and views whose plugin `plugins.list` says is off.
 
 ## Offering a view to it
 

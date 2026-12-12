@@ -1,16 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { it } from '@effect/vitest'
-import { agentLoopPlugin } from '@maocode/agent-loop'
-import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
-import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
+import { runsGet } from '@notrecode/runs'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
+import { messagesList, messagesSend, threadsCreate, type Message, type MessagePart } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, type Scope } from 'effect'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
-import { fakeProtocolCli } from '@maocode/agent-runtime-contracts/testing'
+import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
 import {
   agentExternalAccount,
   CliLedger,
@@ -28,7 +28,7 @@ import {
   type ExternalAgentDefinition,
   type ExternalProtocol,
 } from '../src/index.ts'
-import type { McpGatewayServer } from '@maocode/agent-runtime-contracts'
+import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts'
 
 const NoConfig = Schema.Struct({})
 

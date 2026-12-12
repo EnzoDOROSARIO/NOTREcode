@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Cause, Clock, Effect, Option } from 'effect'
 import { BoardRules } from './board.ts'
 import {

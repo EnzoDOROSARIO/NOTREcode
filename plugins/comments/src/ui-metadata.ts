@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -18,7 +18,7 @@ export const messageComments = {
   id: 'comments.message',
   title: 'Comments',
   after: ['timestamps.message'],
-  source: { _tag: 'Island', module: '@maocode/comments/ui/message' },
+  source: { _tag: 'Island', module: '@notrecode/comments/ui/message' },
 } satisfies UiContribution
 
 /**
@@ -34,7 +34,7 @@ export const commentBar = {
   title: 'Comment bar',
   replace: 'core:reader',
   when: [{ param: 'reader', equals: 'comment' }],
-  source: { _tag: 'Island', module: '@maocode/comments/ui/bar' },
+  source: { _tag: 'Island', module: '@notrecode/comments/ui/bar' },
 } satisfies UiContribution
 
 export const pageCommands = [

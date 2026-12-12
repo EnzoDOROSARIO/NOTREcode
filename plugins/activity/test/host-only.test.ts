@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, CallerOwner, contribute, definePlugin, makeKernel, whenLoaded } from '@maocode/kernel'
+import { CallerGrant, CallerOwner, contribute, definePlugin, makeKernel, whenLoaded } from '@notrecode/kernel'
 import { Effect, Ref } from 'effect'
 import { type ActivityEntry, activityHostOnlyKinds, activityList, activityScan } from '../src/contracts.ts'
 import { activityPlugin } from '../src/index.ts'

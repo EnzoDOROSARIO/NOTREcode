@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Quote } from '@maocode/threads/contracts'
+import type { Quote } from '@notrecode/threads/contracts'
 import { messageCopyPayload, messageCopyTip } from '../src/web/views/message-copy.ts'
 
 /**

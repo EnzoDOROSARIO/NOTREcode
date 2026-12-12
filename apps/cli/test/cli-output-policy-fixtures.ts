@@ -19,7 +19,7 @@
 /** What a verb answers, derived from the operation: the closed set the inventory labels every row with. */
 export type OutputCategory = 'list' | 'show' | 'read' | 'write'
 
-/** The render tags an exposure can declare (`@maocode/runtime-contracts/render`); `undefined` means the command prints its JSON. */
+/** The render tags an exposure can declare (`@notrecode/runtime-contracts/render`); `undefined` means the command prints its JSON. */
 type RenderTag = 'Text' | 'Table' | 'Formatter'
 
 /** One generated verb, as the booted manifest and the command plan spell it. */

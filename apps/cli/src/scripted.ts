@@ -1,4 +1,4 @@
-import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@maocode/models/settings'
+import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from '@notrecode/models/settings'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 

@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { Host } from '@notrecode/host'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
   approvalModePanel,
   filesGoToFileCommand,
@@ -10,8 +10,8 @@ import {
   filesPathOpener,
   revealPageCommand,
 } from './ui-metadata.ts'
-import { contribute, CurrentInvocation, definePlugin, type Participant } from '@maocode/kernel'
-import { SharedServerEnvironment } from '@maocode/runtime-contracts/shared-server'
+import { contribute, CurrentInvocation, definePlugin, type Participant } from '@notrecode/kernel'
+import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
 import { Effect, Option } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { anyPathOperations, shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'

@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
 import { agentContext, agentsList } from '../src/index.ts'
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { scratch, session } from './harness.ts'
 
 describe('the `@` mention grammar', () => {

@@ -13,7 +13,7 @@ import { activityPanel } from '../src/ui-metadata.ts'
 describe('Activity is the activity plugin’s panel', () => {
   it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
     assert.deepInclude(activityPanel, { plugin: 'activity', id: 'activity', multiple: false })
-    assert.deepStrictEqual(activityPanel.source, { _tag: 'Island', module: '@maocode/activity/ui/activity' })
+    assert.deepStrictEqual(activityPanel.source, { _tag: 'Island', module: '@notrecode/activity/ui/activity' })
     assert.strictEqual(Island.component, Activity)
     assert.strictEqual(activityUrl.nameOf({ instance: 'p3', name: 'level' }), 'p.activity.p3.level')
   })

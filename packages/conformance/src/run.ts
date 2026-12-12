@@ -1,5 +1,5 @@
-import type { KernelOptions, Plugin } from '@maocode/kernel'
-import type { Exposure } from '@maocode/mcp'
+import type { KernelOptions, Plugin } from '@notrecode/kernel'
+import type { Exposure } from '@notrecode/mcp'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ContractChecks } from './contract-checks.ts'

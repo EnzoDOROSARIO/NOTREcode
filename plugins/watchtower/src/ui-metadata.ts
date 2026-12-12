@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The two entries watchtower contributes (`plans/work/plugin-ui.md` chunk JJ3): the panel, which lists the watched
@@ -16,7 +16,7 @@ export const watchtowerPanel = {
   icon: 'eye',
   // The gaps and the sources are worth reading side by side, and each instance keeps its own scroll.
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/watchtower/ui/watchtower' },
+  source: { _tag: 'Island', module: '@notrecode/watchtower/ui/watchtower' },
 } satisfies UiContribution
 
 /**

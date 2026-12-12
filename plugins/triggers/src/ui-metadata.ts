@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /** The wake-ups the page offers for the focused thread: `wake.me` on a timer, after one of these. */
@@ -39,5 +39,5 @@ export const triggersSettingsSection = {
   keywords: 'triggers schedules cron events wake history',
   description: 'Schedules and events that start work.',
   rank: 11,
-  source: { _tag: 'Island', module: '@maocode/triggers/ui/triggers' },
+  source: { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' },
 } satisfies UiContribution

@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Runs `jj` in a directory; the child inherits PATH so the test uses the installed `jj`. */
 const jj = (args: ReadonlyArray<string>, cwd: string) =>

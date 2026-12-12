@@ -1,4 +1,4 @@
-import { contribute } from '@maocode/kernel'
+import { contribute } from '@notrecode/kernel'
 import { Duration, Effect, Redacted, Schema } from 'effect'
 import { HttpClient, HttpClientRequest, HttpClientResponse } from 'effect/http'
 import type { ProviderConfig, ProviderId } from './config.ts'

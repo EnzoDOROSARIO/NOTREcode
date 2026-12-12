@@ -1,4 +1,4 @@
-import { type KernelShape, withInvocation } from '@maocode/kernel'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { type DropFailure, DropFailure as Failure, type Target, type TargetCandidate } from './contracts.ts'
 import type { DropStore } from './store.ts'

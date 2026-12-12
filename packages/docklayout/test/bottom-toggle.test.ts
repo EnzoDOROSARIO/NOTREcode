@@ -2,7 +2,7 @@
 import { UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { IslandEvents, type IslandParams } from '@maocode/web-plugin'
+import { IslandEvents, type IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer, Schema } from 'effect'
 import { documentVersion, emptyLayout, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'

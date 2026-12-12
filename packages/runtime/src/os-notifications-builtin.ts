@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -44,7 +44,7 @@ export const osNotificationsBuiltin = (): BuiltinPlugin =>
       capabilities: { permissions: ['process'] },
     },
     load: async config => {
-      const os = await loadPlugin('@maocode/notification-os')
+      const os = await loadPlugin('@notrecode/notification-os')
       return [
         definePlugin({
           id: 'notification-os',

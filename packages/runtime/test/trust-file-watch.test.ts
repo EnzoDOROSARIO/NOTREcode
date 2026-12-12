@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { LiveConfig, local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
-/** The project lives inside this package so its plugin files resolve `@maocode/kernel` from `node_modules`. */
+/** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -20,7 +20,7 @@ const fixture = Effect.gen(function* () {
   const writeJson = (file: string, value: Schema.Json) => writeText(file, JSON.stringify(value))
   yield* writeText(
     path.join(pluginDirectory, 'hello.plugin.ts'),
-    `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+    `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('hi') })]) })

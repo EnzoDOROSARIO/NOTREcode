@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { threadsList } from '@maocode/threads/contracts'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Layer, Schema, Stream } from 'effect'
 import { builtin, builtinPlugins } from '../src/builtins.ts'
 import { LiveConfig, local } from '../src/index.ts'

@@ -2,8 +2,8 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
-import { themeCatalog } from '@maocode/themes'
+import type { OnboardingReport, OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
+import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
 import {
   LeaveSetup,

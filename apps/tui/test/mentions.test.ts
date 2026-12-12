@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import type * as Terminal from 'effect/Terminal'
 import { MentionsMenu } from '../src/app/mentions.ts'
 import { step } from '../src/app/loop.ts'
@@ -14,7 +14,7 @@ import { charInput, keyInput } from './harness.ts'
 /**
  * VISION 4.14 in the terminal: `@` in the composer offers the thread workspace's files (`fs.mentions`), the other
  * threads and the agents a delegation can name, and picking one inserts the token the agent loop resolves
- * (`@maocode/runtime-contracts/mention-tokens`). Driven through the real decoder, `step` and `view`, so every assertion is
+ * (`@notrecode/runtime-contracts/mention-tokens`). Driven through the real decoder, `step` and `view`, so every assertion is
  * about the screen a person would see.
  */
 

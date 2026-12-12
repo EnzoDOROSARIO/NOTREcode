@@ -1,5 +1,5 @@
-import type { Message, Thread } from '@maocode/threads/contracts'
-import { MessagePart, ParticipantRef, ThreadFork, ThreadImport } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
+import { MessagePart, ParticipantRef, ThreadFork, ThreadImport } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -9,7 +9,7 @@ import { rowFailure, storageFailure } from './storage-errors.ts'
 /**
  * Reads and writes the `threads` and `messages` rows one installation already owns, for hosting moves only.
  *
- * This is a deliberate narrow coupling: `@maocode/threads` exposes no `threads.export` / `threads.import` operation,
+ * This is a deliberate narrow coupling: `@notrecode/threads` exposes no `threads.export` / `threads.import` operation,
  * and its schemas are stable contracts. A kernel/threads change that adds an adopt operation would replace this file;
  * see the README's "Kernel changes wanted". Nothing else in federation touches thread rows.
  */

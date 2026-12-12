@@ -1,5 +1,5 @@
 import { Effect, Option, Schema } from 'effect'
-import type { Kernel } from '@maocode/kernel'
+import type { Kernel } from '@notrecode/kernel'
 import { jsonDocumentOf, type TailscaleCall, type TailscaleOutput } from './cli.ts'
 import { type Machine, ServeNotOurs, ServeNotServing, ServePortInUse, TailscaleUnavailable } from './contracts.ts'
 import { serveHint } from './hints.ts'

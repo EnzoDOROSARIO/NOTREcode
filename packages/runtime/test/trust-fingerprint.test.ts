@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { FileStamp, FileStamps } from '@maocode/host'
+import { FileStamp, FileStamps } from '@notrecode/host'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makeProjectTrust, TrustError, TrustLevel } from '../src/index.ts'

@@ -8,10 +8,10 @@ import {
   checkpointsRewind,
   checkpointOperations,
   type RewindResult,
-} from '@maocode/checkpoints/contracts'
-import { contribute, definePlugin } from '@maocode/kernel'
-import { localConnection } from '@maocode/sdk'
-import { threadsCreate } from '@maocode/threads/contracts'
+} from '@notrecode/checkpoints/contracts'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { localConnection } from '@notrecode/sdk'
+import { threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber, Ref, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'

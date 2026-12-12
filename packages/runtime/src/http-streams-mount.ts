@@ -1,5 +1,5 @@
-import { CurrentInvocation, isStreamingOperation, type KernelShape } from '@maocode/kernel'
-import { type HttpStream, httpStreamPrefix, httpStreams, passiveContentType } from '@maocode/runtime-contracts/http-streams'
+import { CurrentInvocation, isStreamingOperation, type KernelShape } from '@notrecode/kernel'
+import { type HttpStream, httpStreamPrefix, httpStreams, passiveContentType } from '@notrecode/runtime-contracts/http-streams'
 import { Effect, Option, Schema, Sink, Stream } from 'effect'
 import { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { MountedRoute } from './server.ts'

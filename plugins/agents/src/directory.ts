@@ -1,6 +1,6 @@
-import { agentRun, agentsList } from '@maocode/agent-loop/contracts'
-import { Kernel } from '@maocode/kernel'
-import { threadsGet } from '@maocode/threads/contracts'
+import { agentRun, agentsList } from '@notrecode/agent-loop/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Schema } from 'effect'
 import {
   AgentBuiltIn,

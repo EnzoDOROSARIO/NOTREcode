@@ -1,8 +1,8 @@
-import { toolsSurface } from '@maocode/mcp/contracts'
-import { type PageCall, WebMcpBridge } from '@maocode/webmcp/bridge'
-import { PagePick } from '@maocode/webmcp/pick'
-import { PageReads } from '@maocode/webmcp/reads'
-import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@maocode/webmcp/contracts'
+import { toolsSurface } from '@notrecode/mcp/contracts'
+import { type PageCall, WebMcpBridge } from '@notrecode/webmcp/bridge'
+import { PagePick } from '@notrecode/webmcp/pick'
+import { PageReads } from '@notrecode/webmcp/reads'
+import { type PageTool, polyfillKey, type TabDispatch, type TabResult, webmcpPage, webmcpTab } from '@notrecode/webmcp/contracts'
 import { Deferred, Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { KernelClient } from './kernel-client.ts'
 import type { ShellRegistry } from './shell/shell-layout.ts'
@@ -83,7 +83,7 @@ const diagnosticContext = Effect.gen(function* () {
   if (globalThis.localStorage?.getItem(polyfillKey) !== 'mcp-b') return undefined
   const native = WebMcpBridge.findModelContext()
   if (native !== undefined) return native
-  yield* Effect.promise(() => import('@maocode/webmcp/polyfill').then(module => module.installPolyfill()))
+  yield* Effect.promise(() => import('@notrecode/webmcp/polyfill').then(module => module.installPolyfill()))
   return WebMcpBridge.findModelContext()
 })
 

@@ -2,12 +2,12 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { runsPlugin } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { runsPlugin } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import type { IntegrationEntry } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -147,8 +147,8 @@ describe('Landing queue panel', () => {
         // `multiple`: two panels of a kind are two independent views, which the last scene below proves for the
         // thread queue and `fleet-queue.ui.effect.test.ts` for the fleet one.
         [
-          ['integration-queue', 'Landing queue', true, 'Island', '@maocode/integration-queue/ui/queue'],
-          ['integration-queue-fleet', 'Fleet landing queue', true, 'Island', '@maocode/integration-queue/ui/landing-fleet'],
+          ['integration-queue', 'Landing queue', true, 'Island', '@notrecode/integration-queue/ui/queue'],
+          ['integration-queue-fleet', 'Fleet landing queue', true, 'Island', '@notrecode/integration-queue/ui/landing-fleet'],
         ],
       )
       // The contributed module is this package's own `./ui/queue` export: a mountable component and the island's events.

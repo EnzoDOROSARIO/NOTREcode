@@ -1,15 +1,15 @@
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { fleetCandidates, fleetHostSet } from '@maocode/fleet/contracts'
-import { fleetPlugin } from '@maocode/fleet'
-import { makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { makeTailscalePlugin } from '@maocode/tailscale'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { fleetCandidates, fleetHostSet } from '@notrecode/fleet/contracts'
+import { fleetPlugin } from '@notrecode/fleet'
+import { makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { makeTailscalePlugin } from '@notrecode/tailscale'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { fakeTailscale } from './fake-tailscale.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
  * Add a machine in the Fleet panel offers this tailnet's computers (Tailscale's Machines list, Coder's and Tailscale's

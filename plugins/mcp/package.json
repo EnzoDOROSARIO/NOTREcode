@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/mcp",
+  "name": "@notrecode/mcp",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -15,19 +15,19 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/transport": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/tools-core": "workspace:*"
+    "@notrecode/tools-core": "workspace:*"
   },
   "notrecode": {
     "id": "mcp",

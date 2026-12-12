@@ -1,5 +1,5 @@
-import { agentsGet, agentTools } from '@maocode/agent-loop/contracts'
-import { type AnyOperation, CurrentInvocation, isUnaryOperation, Kernel } from '@maocode/kernel'
+import { agentsGet, agentTools } from '@notrecode/agent-loop/contracts'
+import { type AnyOperation, CurrentInvocation, isUnaryOperation, Kernel } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 import { codemodeOperations } from './contracts.ts'
 

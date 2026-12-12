@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Option, Path } from 'effect'
 import { allowPeerOperations } from '../../federation/src/peer-contracts.ts'
 import { startInstallation } from '../../federation/src/node.ts'

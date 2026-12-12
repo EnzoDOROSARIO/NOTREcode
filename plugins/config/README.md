@@ -1,4 +1,4 @@
-# @maocode/config
+# @notrecode/config
 
 Settings as operations (golden rules 2 and 5): a registry of every setting with its Schema, default, description and
 scopes; where each effective value comes from; what differs from the defaults; validated writes; and a versioned,
@@ -81,7 +81,7 @@ silent about still comes from the committed one. `profiles.get` reports the laye
 per document), and `profiles.list` shows the project row as `(base under the home profile)`. An account never lives in the
 committed copy: the runtime refuses a project profile that carries one, with the home path as the fix ([what a shared
 profile may carry](#what-a-shared-profile-may-carry)). The active
-profile's `accounts` block is references only, and `@maocode/ai-accounts` reconciles it into the account store on first
+profile's `accounts` block is references only, and `@notrecode/ai-accounts` reconciles it into the account store on first
 use (`accounts.declare`): a declaration matching an unused official CLI login adopts it, one with none gets its own
 profile directory to sign in to, and `notre doctor` names any declaration still missing with the command that creates it.
 
@@ -109,7 +109,7 @@ reported as `source: missing` and nothing is layered, so one deleted file never 
 | home     | `<home>/profiles/<name>.json`               | personal; layers over the project profile of the same name (accounts belong here)      |
 
 They go through the `ConfigStore` (target `{ scope: 'profile', name, project }`), so the SQLite and memory stores keep
-them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocode/runtime`):
+them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@notrecode/runtime`):
 
 ```json
 {
@@ -132,7 +132,7 @@ them too (`listProfiles`, `remove`). The document (`UserProfileFile` in `@maocod
 
 A profile committed at `<project>/.notrecode/profiles/<name>.json` is shared with everyone who clones the repository, so it
 holds plugins and general settings and nothing that belongs to one person or one machine. The runtime checks it at boot
-and `profiles.import` checks it again before writing, with one rule (`sharedProfileProblem` in `@maocode/runtime`); the
+and `profiles.import` checks it again before writing, with one rule (`sharedProfileProblem` in `@notrecode/runtime`); the
 first offending setting is named, and the hint points at the same-named `<home>/profiles/<name>.json`, which layers over
 the committed file and may carry all four:
 
@@ -246,11 +246,11 @@ convert (`notre dsh policies ~/.dsh/profiles/web` previews any added later).
 
 ## Storage (golden rule 6)
 
-`ConfigStore` (now in `@maocode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.notrecode/config.json`, `<dataDir>/config/threads/<thread>.json`, `<home>/profiles/<name>.json` and `<project>/.notrecode/profiles/<name>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories and both profile directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
+`ConfigStore` (now in `@notrecode/runtime`, re-exported here) is a `Context.Service` with `read(target)`, `write(target, document)`, `location(target)` and `changes` over raw JSON documents (`target`: installation, a project, a thread); the registry validates, so a store never needs a Schema. The runtime boots and live-reloads from the same store, and this plugin writes through it, so a write applies at once. Shipped: `ConfigStores.file` (default: `<home>/config.json`, `<project>/.notrecode/config.json`, `<dataDir>/config/threads/<thread>.json`, `<home>/profiles/<name>.json` and `<project>/.notrecode/profiles/<name>.json`, written through a temporary file and a rename; `changes` also watches the installation and project directories and both profile directories for edits made in an editor), `ConfigStores.memory` (tests, previews) and `sqliteConfigStore` (table `config_documents`, one row per target, migrated with `storage-sqlite`'s `migrate`; `local({ configStore: sqliteConfigStore.pipe(Layer.provide(node({ filename }))) })` boots with no config file at all). A Durable Object's `storage` implements the same four members. `configPlugin({ builtins, store })` still takes another `Layer<ConfigStore>`; writes through it are saved but not applied.
 
 ## Wiring
 
-`withConfigBuiltin(list, { enabledByDefault })` (`@maocode/config/builtin`) appends the `config` built-in; its registry covers every entry in `list` and itself. The CLI adds it as the `config` capability (`apps/cli/src/profile.ts`), the web dev app always (`apps/web/src/server/profile.ts`, with `config.*` in its `server.expose`), and `@maocode/sdk`'s `localConnection({ config: true })` for a full local client (the TUI, whose palette switches profiles). The plugin module is imported only when the entry is enabled, and the registry and service are built on the first `config.*` call, so a boot that never touches configuration pays for neither.
+`withConfigBuiltin(list, { enabledByDefault })` (`@notrecode/config/builtin`) appends the `config` built-in; its registry covers every entry in `list` and itself. The CLI adds it as the `config` capability (`apps/cli/src/profile.ts`), the web dev app always (`apps/web/src/server/profile.ts`, with `config.*` in its `server.expose`), and `@notrecode/sdk`'s `localConnection({ config: true })` for a full local client (the TUI, whose palette switches profiles). The plugin module is imported only when the entry is enabled, and the registry and service are built on the first `config.*` call, so a boot that never touches configuration pays for neither.
 
 ## Design decisions
 

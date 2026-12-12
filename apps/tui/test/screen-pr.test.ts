@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { definePlugin, type Plugin } from '@maocode/kernel'
-import { localConnection } from '@maocode/sdk'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
+import { definePlugin, type Plugin } from '@notrecode/kernel'
+import { localConnection } from '@notrecode/sdk'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
 import { Effect, Fiber, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import { HttpClient, HttpClientResponse } from 'effect/http'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
@@ -45,7 +45,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 const screenOf = (seen: Seen) => (seen.model.overlay._tag === 'Screen' && seen.model.overlay.id === 'pull-requests' ? seen.model.overlay : null)
 
 /** jj has no identity on a fresh machine: the child processes of this test and of the runtime get one explicitly. */
-const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** A jj project with a `main` bookmark and a GitHub `origin`: where a thread workspace branches from. */
 const initRepo = Effect.gen(function* () {
@@ -130,7 +130,7 @@ const stubForge = () => {
 const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /**
- * A plugin whose setup gets services the runtime does not own, the way `@maocode/capability-builtins` wires the tools
+ * A plugin whose setup gets services the runtime does not own, the way `@notrecode/capability-builtins` wires the tools
  * entry: the layer builds in the plugin's generation scope, so what it acquires closes with the generation.
  */
 const withServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A, never, never>): Plugin<Rest> =>

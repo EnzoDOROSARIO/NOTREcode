@@ -1,4 +1,4 @@
-import type { HostAddress } from '@maocode/host'
+import type { HostAddress } from '@notrecode/host'
 
 /**
  * The origins this installation itself serves, so a page hosted by it registers tools without an opt-in: the transport's

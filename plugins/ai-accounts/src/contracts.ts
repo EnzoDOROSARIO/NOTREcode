@@ -1,5 +1,5 @@
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
-import { defineOperation, idempotencyKeyField } from '@maocode/kernel'
+import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
+import { defineOperation, idempotencyKeyField } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))

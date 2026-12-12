@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path, Schedule } from 'effect'
 import { scratch } from './harness.ts'
 import { spawnPty, type PtySession } from './pty.ts'

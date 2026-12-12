@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { switchControl } from '@maocode/web-plugin/switch'
+import { css } from '@notrecode/design/css'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { AccountNames } from '../account-names.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 import type { AccountKind, AccountView, QuotaWindow } from '../contracts.ts'

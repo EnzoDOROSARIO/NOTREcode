@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { makeOwners } from '@maocode/leftovers'
+import { Host } from '@notrecode/host'
+import { makeOwners } from '@notrecode/leftovers'
 import { Clock, Deferred, Duration, Effect, FileSystem, Option, Path, Runtime, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

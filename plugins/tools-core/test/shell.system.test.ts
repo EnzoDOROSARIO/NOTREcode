@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, withInvocation } from '@maocode/kernel'
-import { notifyPublish, PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { contribute, definePlugin, withInvocation } from '@notrecode/kernel'
+import { notifyPublish, PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Queue, Tracer } from 'effect'
 import { fsWrite, shellKill, shellOutput, shellRun } from '../src/contracts.ts'
 import { shellOscKind } from '../src/notification.ts'

@@ -1,5 +1,5 @@
 import { assert, it } from '@effect/vitest'
-import { piProtocolId } from '@maocode/agent-runtime-contracts'
+import { piProtocolId } from '@notrecode/agent-runtime-contracts'
 import { piRuntime } from '../src/index.ts'
 import { builtinProtocols } from '../src/protocols.ts'
 

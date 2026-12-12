@@ -10,7 +10,7 @@ describe('notre plugins create', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        // Inside this package: the installed copy resolves `@maocode/kernel` and `effect` from its node_modules.
+        // Inside this package: the installed copy resolves `@notrecode/kernel` and `effect` from its node_modules.
         const root = path.join(import.meta.dirname, '..', '.runtime', `create-${Date.now()}-${Math.random().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')

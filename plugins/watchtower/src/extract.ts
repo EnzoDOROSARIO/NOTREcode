@@ -1,5 +1,5 @@
-import type { KernelShape } from '@maocode/kernel'
-import { type DecisionAttributedAnswer, DecisionAdvice, type DecisionQuestion } from '@maocode/runtime-contracts/decision-advice'
+import type { KernelShape } from '@notrecode/kernel'
+import { type DecisionAttributedAnswer, DecisionAdvice, type DecisionQuestion } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
 import type { CatalogFeature } from './catalog.ts'
 import type { Commit, FeatureStatus, Signal } from './contracts.ts'
@@ -241,7 +241,7 @@ type JudgeAnswer = DecisionAttributedAnswer
 
 /**
  * A judge, injected rather than imported: `decide.ask` is reached by id (`kernelJudge`), so watchtower never depends on
- * `@maocode/decide` and an installation without a judge fails the call instead of the scan.
+ * `@notrecode/decide` and an installation without a judge fails the call instead of the scan.
  */
 export type Judge = (question: DecisionQuestion) => Effect.Effect<JudgeAnswer, unknown>
 
@@ -338,7 +338,7 @@ const advise = (input: {
   })
 
 /**
- * The judge `advisory: 'decide'` calls: `decide.ask` by id, so watchtower never imports `@maocode/decide`. A fault
+ * The judge `advisory: 'decide'` calls: `decide.ask` by id, so watchtower never imports `@notrecode/decide`. A fault
  * (no judge loaded, a refusing or unreadable answer) fails the call, which keeps the rule's status.
  */
 const kernelJudge =

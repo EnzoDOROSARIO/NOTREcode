@@ -1,18 +1,18 @@
 /* oxlint-disable antislop/no-export-bag -- one timeline module: the cursor, the follow loop and the two renderers are
    what the command and its test share, and folding them into a class would only rename what both call. */
-import { type ActivityEntry, activityList, type KindReport } from '@maocode/activity/contracts'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { Caller, CliSettings, defineCliCommand, Output, padToWidth, render, renderElement } from '@maocode/cli-plugin'
+import { type ActivityEntry, activityList, type KindReport } from '@notrecode/activity/contracts'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { Caller, CliSettings, defineCliCommand, Output, padToWidth, render, renderElement } from '@notrecode/cli-plugin'
 import { Clock, Effect, Ref, Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * `notre activity`: the one timeline `activity.list` merges, with `-f/--follow` adding the entries that appear after the
  * first page. Hand-written for the follow loop and the row: the flags are the operation's input, `--json` prints the
- * operation's output, and the text is the one presentation vocabulary (`@maocode/cli-plugin/presentation`) every other
+ * operation's output, and the text is the one presentation vocabulary (`@notrecode/cli-plugin/presentation`) every other
  * command draws with, so a row reads the same here and beside `notre status`.
  *
- * The other channels render the declaration in `@maocode/activity/exposures`; it carries the ISO stamp, because a
+ * The other channels render the declaration in `@notrecode/activity/exposures`; it carries the ISO stamp, because a
  * template cannot look at the clock. A person reads an age instead, which is the one thing the CLI adds.
  *
  * Follow polls the read and keeps a cursor (`at|id` of the newest entry it printed): `activity.list` has no cursor of its

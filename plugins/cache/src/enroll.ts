@@ -1,5 +1,5 @@
-import { defineOperation, Kernel } from '@maocode/kernel'
-import { migrate, type Migration } from '@maocode/storage'
+import { defineOperation, Kernel } from '@notrecode/kernel'
+import { migrate, type Migration } from '@notrecode/storage'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'

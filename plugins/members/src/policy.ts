@@ -1,4 +1,4 @@
-import type { Participant } from '@maocode/kernel'
+import type { Participant } from '@notrecode/kernel'
 import type { ApprovalPolicy, BuiltinRole, Membership, Org, OrgProject, Right, ThreadGrant, Visibility } from './contracts.ts'
 import { builtinRoles, defaultApprovalPolicy, rights } from './contracts.ts'
 

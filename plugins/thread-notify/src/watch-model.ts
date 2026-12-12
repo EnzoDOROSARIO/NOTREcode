@@ -1,5 +1,5 @@
-import { turnRunKind } from '@maocode/agent-loop/contracts'
-import type { Message } from '@maocode/threads/contracts'
+import { turnRunKind } from '@notrecode/agent-loop/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /** One recorded edge; the direction is "the subscriber hears the target thread's turn ends". */

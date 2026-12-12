@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Fuzzy } from '../src/app/fuzzy.ts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { Slash } from '../src/app/slash.ts'

@@ -1,5 +1,5 @@
-import type { Participant } from '@maocode/kernel'
-import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
+import type { Participant } from '@notrecode/kernel'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 
 /** The producer identity a budget alert is published under; the center accepts these kinds from this owner only. */

@@ -22,8 +22,8 @@ export const markdownKit: KitEntry = {
   id: 'markdown',
   title: 'Markdown',
   group: 'Display',
-  source: "import { markdownNodes, InlineMarkdown } from '@maocode/web-plugin/markdown'; import { prose } from '@maocode/web-plugin/markdown-blocks'",
-  covers: ['@maocode/web-plugin/markdown', '@maocode/web-plugin/markdown-blocks'],
+  source: "import { markdownNodes, InlineMarkdown } from '@notrecode/web-plugin/markdown'; import { prose } from '@notrecode/web-plugin/markdown-blocks'",
+  covers: ['@notrecode/web-plugin/markdown', '@notrecode/web-plugin/markdown-blocks'],
   description:
     'The one Markdown renderer: messages, plans, docs. Blocks in a prose container with highlighted code; InlineMarkdown for one line inside a button or a row.',
   keywords: ['prose', 'code', 'table', 'text', 'render'],

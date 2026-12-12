@@ -1,4 +1,4 @@
-# @maocode/evals
+# @notrecode/evals
 
 Measure, not guess, whether an agent configuration pays: the same small deterministic tasks under several
 configurations (model, agent preset), each run isolated, cost-gated and recorded, so "Flash with the executor preset

@@ -199,7 +199,7 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
           assert.lengthOf(listed.threads, 0)
 
           // Every lazily imported workspace package must be inside the bundle: a compiled `notre` embeds its modules in
-          // `$bunfs` and cannot resolve one at run time. `@maocode/leftovers` was missing, so its setup died on
+          // `$bunfs` and cannot resolve one at run time. `@notrecode/leftovers` was missing, so its setup died on
           // `import.meta.resolve` and the built-in was excluded: every live config edit of a running `notre serve` then
           // failed with "the new plugin set was not loaded", while the previous plugin set kept serving.
           const binary = path.join(dist, asset)
@@ -218,7 +218,9 @@ describe.skipIf(!hostIsReleaseTarget)('apps/cli/build.ts --targets: the release 
             JSON.stringify({ plugins: { builtin: Object.fromEntries(builtins.map(id => [id, { enabled: true }])) } }),
           )
           // Every entry's own `load` runs when it is enabled: a module the bundle dropped shows up as a resolution failure.
-          const unresolvable = (yield* plugins(allHome)).filter(row => row.diagnostics.some(diagnostic => /Cannot find package '@maocode\//u.test(diagnostic)))
+          const unresolvable = (yield* plugins(allHome)).filter(row =>
+            row.diagnostics.some(diagnostic => /Cannot find package '@notrecode\//u.test(diagnostic)),
+          )
           assert.deepStrictEqual(
             unresolvable.map(row => row.id),
             [],

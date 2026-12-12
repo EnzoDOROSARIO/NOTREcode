@@ -1,9 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { BackupArchive } from '../src/backup-archive.ts'
 import { BackupFailed } from '../src/backup-contracts.ts'
-import { local, type ProfileOptions, type Runtime } from '@maocode/runtime'
+import { local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
 import { installationBackup } from '../src/backup-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 

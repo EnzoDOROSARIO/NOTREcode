@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { toasts } from '@maocode/web-plugin/toast'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { Effect } from 'effect'
 import type { MediaItem } from '../src/contracts.ts'
 import { allMediaCommand, mediaCommand, mediaMenuItem, mediaPanel } from '../src/ui-metadata.ts'
@@ -72,7 +72,7 @@ describe('the Media panel', () => {
   it.effect('its entries: a thread panel kind, the thread ⋯ entry, and an all-threads palette command', () =>
     Effect.sync(() => {
       assert.deepInclude(mediaPanel, { _tag: 'PanelKind', id: 'media', params: ['threadId'], multiple: true })
-      assert.deepStrictEqual(mediaPanel.source, { _tag: 'Island', module: '@maocode/artifacts/ui/media' })
+      assert.deepStrictEqual(mediaPanel.source, { _tag: 'Island', module: '@notrecode/artifacts/ui/media' })
       assert.deepStrictEqual(mediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: '{input.threadId}' } })
       assert.deepStrictEqual(allMediaCommand.run, { _tag: 'OpenPanel', kind: 'media', params: { threadId: '' } })
       assert.deepInclude(mediaMenuItem, { menu: 'tab', command: 'page.artifacts.media', input: { threadId: '{threadId}' } })

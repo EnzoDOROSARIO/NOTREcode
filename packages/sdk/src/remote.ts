@@ -1,4 +1,4 @@
-import type { ConnectOptions as TransportConnectOptions } from '@maocode/transport/client'
+import type { ConnectOptions as TransportConnectOptions } from '@notrecode/transport/client'
 import { Effect, Exit, type Layer, Scope } from 'effect'
 import { Socket } from 'effect/socket'
 import { makeClient, type NotrecodeClient, runPromise } from './client.ts'

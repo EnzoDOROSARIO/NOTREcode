@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Deferred, Effect, Latch, Schema, Stream } from 'effect'
 
 export const greet = defineOperation({

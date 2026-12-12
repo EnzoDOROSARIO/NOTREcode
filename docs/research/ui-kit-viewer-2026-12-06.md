@@ -49,7 +49,7 @@ References studied first (replicate-best), then built as `plugins/ui-kit`.
 
 ## Left open
 
-1. `/?gallery` (`apps/web/src/web/gallery-page.ts`) stays: it runs without a kernel and draws shell parts (`apps/web/src/web/ui/parts.ts`) that plugins cannot import. Converge once those parts move to `@maocode/web-plugin` (plans/31-deferred.md).
+1. `/?gallery` (`apps/web/src/web/gallery-page.ts`) stays: it runs without a kernel and draws shell parts (`apps/web/src/web/ui/parts.ts`) that plugins cannot import. Converge once those parts move to `@notrecode/web-plugin` (plans/31-deferred.md).
 2. A popover or dialog an example opens renders in the top layer and keeps the page's scheme.
 3. Runtime-installed plugins cannot add kit entries yet: the source table is generated from the workspace.
 4. The dock layout has no live example: loading its view from any lazy chunk folds the thread view's chunk into the web entry (71 kB → 111 kB gz, measured); the page itself shows it.

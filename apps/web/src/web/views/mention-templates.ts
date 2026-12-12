@@ -4,7 +4,7 @@
  * target when the row has no `target` field.
  */
 import type { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const isRecord = (value: Schema.Json | undefined): value is { readonly [key: string]: Schema.Json } =>
   typeof value === 'object' && value !== null && !Array.isArray(value)

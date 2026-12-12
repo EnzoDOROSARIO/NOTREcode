@@ -1,6 +1,6 @@
-import { Kernel } from '@maocode/kernel'
-import type { Finish } from '@maocode/models/contracts'
-import { type ModelChange, ModelChanges, type ModelRef, messagesList } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import type { Finish } from '@notrecode/models/contracts'
+import { type ModelChange, ModelChanges, type ModelRef, messagesList } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 
 /** How far back a turn looks for the thread's last model change: a thread older than this many messages restates its model. */

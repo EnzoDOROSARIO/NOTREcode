@@ -1,9 +1,9 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { classes, truncate } from '@maocode/web-plugin/design'
-import { stackIcons } from '@maocode/web-plugin/stack-card'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { classes, truncate } from '@notrecode/web-plugin/design'
+import { stackIcons } from '@notrecode/web-plugin/stack-card'
 import { Effect, Option, Schema } from 'effect'
 import { ContextReminder } from '../context-reminder.ts'
 

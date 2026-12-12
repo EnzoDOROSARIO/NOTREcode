@@ -1,4 +1,4 @@
-import { LentModules } from '@maocode/web-plugin/shared-modules'
+import { LentModules } from '@notrecode/web-plugin/shared-modules'
 import { pluginWebApi } from '../plugin-web-api.gen.ts'
 
 /** Lends the page's modules to prebuilt plugin islands: loaded with the first such island, never with the page. */

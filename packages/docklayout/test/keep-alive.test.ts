@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
 import { BrowserHost, Html } from '@effect/ui/html'
-import { IslandParams } from '@maocode/web-plugin'
+import { IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer } from 'effect'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'

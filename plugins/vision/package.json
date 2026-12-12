@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/vision",
+  "name": "@notrecode/vision",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,11 +10,11 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/artifacts": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

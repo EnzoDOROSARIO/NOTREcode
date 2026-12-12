@@ -143,7 +143,7 @@ key and the REPL prompt are held to it. Before is `main@origin` `599f19c6b`, aft
    process): the painted first frame ignored keys for 0.6–1.4 s. The loop now starts right after the paint on a
    connection that resolves later, and the boot starts once the loop has drawn (`runLocalTui` in
    `apps/cli/src/shared-server/thin-tui.ts`).
-2. `cli.ts` imported `SharedRuntime` from `runtime.ts`, which made all of `@maocode/runtime` (527 KB, `node:http`)
+2. `cli.ts` imported `SharedRuntime` from `runtime.ts`, which made all of `@notrecode/runtime` (527 KB, `node:http`)
    eager for every command; the plugin API registration loaded the plugin host the same way.
 3. `repl` and `tui` read the exposed manifest and ran the off-plugin lookup (the 450 KB built-in snapshot) before
    dispatch; bare `notre` built the whole command tree and an ICU collator.
@@ -276,7 +276,7 @@ machine; the table's Mac columns are one back-to-back run at load 4.1–4.3, `se
 
 Where the time went first: `NOTRECODE_BOOT_TRACE=1` put 260 ms of a 333 ms `threads list` in "command dispatch", and a
 `registerHooks` load trace showed `notre help threads` loading 119 chunks against `notre --help`'s 20. The off-plugin guard
-(`apps/cli/src/exposed/plugin-state.ts`) imported `@maocode/runtime` to read `builtinPlugins`: one merged chunk of 21
+(`apps/cli/src/exposed/plugin-state.ts`) imported `@notrecode/runtime` to read `builtinPlugins`: one merged chunk of 21
 plugins' built-in modules and about a hundred contracts and settings chunks behind it. `node --cpu-prof` also showed
 11.6 ms in the entry's first function on macOS: the `process.title` setter (9.8–10.2 ms on its own, 0.1 ms on Linux).
 Node's compile cache (`NODE_COMPILE_CACHE`) moved nothing measurable on the M4 bundle (same instructions, noise in wall).
@@ -306,7 +306,7 @@ same bundle hosting the project, `NOTRECODE_SHARED_SERVER=off` (in-process) agai
 
 The Mac `threads list` wall times (244 → 201 ms) ran while the load climbed from 6.6 to 7.6, so only its instructions
 are quoted. A daemon read loads 39 chunks (162 in-process): the HTTP call moved out of `remote.ts`, whose static
-`@maocode/runtime` import had put the catalogue back on that path (2 186 → 1 535 M for `threads list`).
+`@notrecode/runtime` import had put the catalogue back on that path (2 186 → 1 535 M for `threads list`).
 
 ## The served page to a usable composer, cold and warm, desktop and phones (2026-12-06)
 

@@ -1,4 +1,4 @@
-import { type DagRefusal, DagLayers } from '@maocode/task-graph'
+import { type DagRefusal, DagLayers } from '@notrecode/task-graph'
 import { Effect } from 'effect'
 import { WorkflowInvalid, type WorkflowStep } from './contracts.ts'
 
@@ -47,7 +47,7 @@ const embedProblemOf = (steps: ReadonlyArray<WorkflowStep>): WorkflowInvalid | u
 /**
  * The workflow as layers: shared ids, known dependencies, a prompt that reads only what it waits for, and no cycle. A
  * plan that cannot finish is a `WorkflowInvalid`, so the caller never starts a workflow that would stall. The DAG rules
- * themselves live in `@maocode/task-graph`, so a swarm plans its tasks with the same code.
+ * themselves live in `@notrecode/task-graph`, so a swarm plans its tasks with the same code.
  */
 const planOf = (steps: ReadonlyArray<WorkflowStep>): WorkflowPlan | WorkflowInvalid => {
   const shape = DagLayers.shapeRefusalOf(steps)

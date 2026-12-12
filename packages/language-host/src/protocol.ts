@@ -1,4 +1,4 @@
-import { bands, strengths } from '@maocode/kernel'
+import { bands, strengths } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 /** A JSON object: what a JSON Schema document, an input or an output is on the wire. */

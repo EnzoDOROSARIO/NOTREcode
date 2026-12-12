@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { contributeUi, type ThemeContribution } from '@maocode/runtime-contracts/ui'
+import { definePlugin } from '@notrecode/kernel'
+import { contributeUi, type ThemeContribution } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { themeCatalog as generated } from './catalog.gen.ts'
 
@@ -24,7 +24,7 @@ const glyphReefOf = (nightReef: ThemeContribution): ReadonlyArray<ThemeContribut
           },
           dark: {
             colors: nightReef.dark.colors,
-            decoration: { module: '@maocode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60, continuous: true } },
+            decoration: { module: '@notrecode/themes/theme/glyph-reef', name: 'glyph-reef', animation: { fps: 60, continuous: true } },
           },
         },
       ]
@@ -46,11 +46,11 @@ const koiMosaicOf = (theme: ThemeContribution): ReadonlyArray<ThemeContribution>
       },
       light: {
         colors: theme.light.colors,
-        decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60, continuous: true } },
+        decoration: { module: '@notrecode/themes/theme/koi-mosaic', name: 'koi-mosaic', animation: { fps: 60, continuous: true } },
       },
       dark: {
         colors: night.colors,
-        decoration: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night', animation: { fps: 60, continuous: true } },
+        decoration: { module: '@notrecode/themes/theme/koi-mosaic', name: 'koi-mosaic-night', animation: { fps: 60, continuous: true } },
       },
     },
   ]

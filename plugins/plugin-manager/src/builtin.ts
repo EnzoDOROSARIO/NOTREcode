@@ -1,9 +1,9 @@
-import { builtin, type BuiltinPlugin } from '@maocode/runtime'
+import { builtin, type BuiltinPlugin } from '@notrecode/runtime'
 import { Schema } from 'effect'
 
 /**
  * The `plugin-manager` built-in. It lives here, not in the runtime's list, because the manager boots runtimes itself
- * (conformance, packs): hosts append it, as they append `@maocode/config`. Imported lazily: a boot never evaluates the
+ * (conformance, packs): hosts append it, as they append `@notrecode/config`. Imported lazily: a boot never evaluates the
  * installer, the git/npm fetchers or the packs until an operation is called.
  */
 export const pluginManagerBuiltin: BuiltinPlugin = builtin({

@@ -10,8 +10,8 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
-} from '@maocode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@maocode/kernel'
+} from '@notrecode/cli-plugin'
+import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
 import { Deferred, Effect, Exit, Path, Stream } from 'effect'
 import { fleetEnrollCommand } from '../src/cli/fleet.ts'
 import { fleetWorkers } from '../src/contracts.ts'

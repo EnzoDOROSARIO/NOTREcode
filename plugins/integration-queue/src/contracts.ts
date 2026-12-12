@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ParticipantRef } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { FlakeAdvice } from './flake-advice.ts'
 

@@ -53,7 +53,7 @@ interface FoundEscape {
 
 /** What to do with an escape instead of widening the ratchet: a token, or one reviewed exception. */
 const hint =
-  'raw CSS is for a value the preset cannot spell: use a token instead (spacing is the 8 px scale, `1` = 8 px, `0.5` = 4 px, `px` = 1 px; colors and radii come from @maocode/design), or, when the browser needs exactly this value, add its row to rawTokenDebt in the same change with a comment saying why — never widen the ratchet to make a build pass'
+  'raw CSS is for a value the preset cannot spell: use a token instead (spacing is the 8 px scale, `1` = 8 px, `0.5` = 4 px, `px` = 1 px; colors and radii come from @notrecode/design), or, when the browser needs exactly this value, add its row to rawTokenDebt in the same change with a comment saying why — never widen the ratchet to make a build pass'
 
 const staticKey = (property: ObjectProperty): string | undefined => {
   if (property.computed) return undefined
@@ -249,7 +249,7 @@ const rawTokenDebt: ReadonlyArray<RawEscape> = [
     value: 'linear-gradient(to right, transparent, var(--notre-color-bg))',
     count: 1,
   },
-  // Shared button recipes, read since the scan covers `@maocode/web-plugin` (where the Markdown renderer moved): hover
+  // Shared button recipes, read since the scan covers `@notrecode/web-plugin` (where the Markdown renderer moved): hover
   // tints mixed over a token, and the square buttons' zero font size that hides their label for the glyph.
   {
     file: '../../packages/web-plugin/src/button-classes.ts',

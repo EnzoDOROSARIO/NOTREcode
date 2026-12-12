@@ -1,5 +1,5 @@
-import { WireError } from '@maocode/kernel'
-import { negotiate, ProtocolRange } from '@maocode/transport'
+import { WireError } from '@notrecode/kernel'
+import { negotiate, ProtocolRange } from '@notrecode/transport'
 import { Option, Schema } from 'effect'
 import { Did, FederatedParticipant, SignedBundle, SignedCapability, SignedHostRecord, SignedRevocation } from './contracts.ts'
 

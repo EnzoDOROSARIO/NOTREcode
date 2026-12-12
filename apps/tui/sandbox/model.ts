@@ -1,4 +1,4 @@
-import type { ScreenAvailability } from '@maocode/cli-plugin/tui'
+import type { ScreenAvailability } from '@notrecode/cli-plugin/tui'
 import type { PluginScenes } from '../../../tooling/ui-scenes/contracts.ts'
 import type { SceneIndexEntry } from '../../../tooling/ui-scenes/discovery.ts'
 import type { ScreenSpec } from '../src/app/screens/spec.ts'

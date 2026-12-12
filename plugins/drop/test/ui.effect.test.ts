@@ -2,7 +2,7 @@ import { HtmlFiles } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import type { Drop, OpenedPayload, SealedEnvelope } from '../src/contracts.ts'
 import {
@@ -125,7 +125,7 @@ const opened = (message: typeof DropMessage.Type = loaded('inbox', [])) =>
 
 /**
  * The layout package's seam as a fixture: `ui.contributions` with no contribution of its own. Drop selects it by id
- * (`plugin.ts`), never through `@maocode/docklayout/contracts`, so this is the kernel a drop-only installation runs —
+ * (`plugin.ts`), never through `@notrecode/docklayout/contracts`, so this is the kernel a drop-only installation runs —
  * and the panel kind still arrives.
  */
 const uiContributions = defineOperation({
@@ -170,7 +170,7 @@ describe('Drops panel', () => {
           panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
         ]),
         // `multiple`: two Drop panels are two independent views, which the last scene below proves.
-        [['drop', 'Drops', true, 'Island', '@maocode/drop/ui/drop']],
+        [['drop', 'Drops', true, 'Island', '@notrecode/drop/ui/drop']],
       )
       // The contributed module is this package's own `./ui/drop` export: a mountable component and the island's events.
       assert.isDefined(Island.component)

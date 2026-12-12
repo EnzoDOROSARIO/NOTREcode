@@ -1,6 +1,6 @@
-import { contribute, type Contribution, CurrentInvocation, Kernel, withInvocation } from '@maocode/kernel'
-import { threadsArchive, threadsCreate } from '@maocode/threads/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { contribute, type Contribution, CurrentInvocation, Kernel, withInvocation } from '@notrecode/kernel'
+import { threadsArchive, threadsCreate } from '@notrecode/threads/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, Exit, type FileSystem, Option, type Path, Schema, type Types } from 'effect'
 import type { SqlClient } from 'effect/sql'
 import {

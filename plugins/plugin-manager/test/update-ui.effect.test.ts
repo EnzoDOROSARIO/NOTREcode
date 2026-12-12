@@ -2,9 +2,9 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
-import { IslandEvents } from '@maocode/web-plugin'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import { InstallationVersion, UpdateStatus, type IncomingRevision, type UpdateCheckout } from '../src/contracts.ts'
 import { AskApply, CheckSummary, LoadBehind, LoadSummary, UpdateChipMessage, UpdateChipNoDeps } from '../src/ui/update-chip.ts'
@@ -96,12 +96,12 @@ describe('Update NOTREcode', () => {
         assert.deepInclude(panel, {
           plugin: 'plugin-manager',
           title: 'Update NOTREcode',
-          source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update' },
+          source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update' },
         })
         // The rail item counts the revisions waiting, as every badged panel's does: `installation.updates`'s `behind`.
         assert.deepInclude(panel, { badge: { operation: 'installation.updates', field: 'behind' } })
         const item = entries.find(entry => entry._tag === 'SlotItem' && entry.id === 'notrecode-update.chip')
-        assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@maocode/plugin-manager/ui/update-chip' } })
+        assert.deepInclude(item, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/plugin-manager/ui/update-chip' } })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

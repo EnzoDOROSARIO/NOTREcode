@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { serveThemeScene } from '@maocode/web-plugin/theme-scene-worker'
+import { serveThemeScene } from '@notrecode/web-plugin/theme-scene-worker'
 import { KoiMosaic } from './koi-mosaic-scene.ts'
 
 declare const self: DedicatedWorkerGlobalScope

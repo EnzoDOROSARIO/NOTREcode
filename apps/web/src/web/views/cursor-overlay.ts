@@ -1,4 +1,4 @@
-import type { TransportClient } from '@maocode/transport/client'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Schema } from 'effect'
 import { css } from '../design/css.ts'
 import type { Caret, CursorProfile } from './composer-cursors.ts'

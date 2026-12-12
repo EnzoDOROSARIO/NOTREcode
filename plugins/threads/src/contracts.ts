@@ -1,4 +1,4 @@
-import { defineOperation, type ParticipantKind, idempotencyKeyField } from '@maocode/kernel'
+import { defineOperation, type ParticipantKind, idempotencyKeyField } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 import { ModelChange, ModelRef } from './model-changes.ts'

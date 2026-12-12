@@ -1,5 +1,5 @@
-import type { KeyIdentity } from '@maocode/federation/identity'
-import { contribute, type Contribution } from '@maocode/kernel'
+import type { KeyIdentity } from '@notrecode/federation/identity'
+import { contribute, type Contribution } from '@notrecode/kernel'
 import {
   PairingCodes,
   type PairingAccepted,
@@ -15,7 +15,7 @@ import {
   pairingRequests,
   pairingWatch,
   type PairingWatchEvent,
-} from '@maocode/pairing/contracts'
+} from '@notrecode/pairing/contracts'
 import { Duration, Effect, Layer, Option, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import type { CarrierPath, DirectCarrier, DirectReach } from './carrier.ts'
@@ -26,7 +26,7 @@ import { PairingLinks } from './link.ts'
 import type { DeviceStore } from './store.ts'
 
 /**
- * The relay's two pairing methods, contributed to `@maocode/pairing` exactly as its README prescribes: each appends its
+ * The relay's two pairing methods, contributed to `@notrecode/pairing` exactly as its README prescribes: each appends its
  * row with a `finalize` on `pairing.methods`, implements the method-scoped operations with an impl matched on its id at
  * strength `normal`, and touches neither the kernel nor the pairing plugin.
  *

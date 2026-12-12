@@ -1,4 +1,4 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import { type Mail, Mail as MailSchema } from '../contracts.ts'
 
@@ -73,7 +73,7 @@ const entryText = (output: Schema.Json): string => {
 
 /**
  * The messages this installation sent and received: `/mail` lists them with their delivery state, Enter reads one whole,
- * and `r` answers it through @maocode/agent-mail's `agents.send` with `replyTo`, so the answer goes back to the thread the
+ * and `r` answers it through @notrecode/agent-mail's `agents.send` with `replyTo`, so the answer goes back to the thread the
  * message came from (or to the person's inbox) the way an agent's answer does. Answering is the person's own decision, so
  * it stays behind this screen and its form: the paired agent channel drives no command that sends.
  */

@@ -1,4 +1,4 @@
-import { type KernelShape, WireError } from '@maocode/kernel'
+import { type KernelShape, WireError } from '@notrecode/kernel'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 import { ServerCalls, serverTarget } from './remote.ts'
@@ -6,8 +6,8 @@ import { invokeServer } from './server-call.ts'
 import type { RemoteTarget } from './remote-flags.ts'
 import { type CliEnvironment, type CliRequirements, type CliRuntimeOptions, withCliRuntime, withCoreRuntime } from './runtime.ts'
 
-import type { CallerShape as Caller } from '@maocode/cli-plugin'
-export type { CallerShape as Caller } from '@maocode/cli-plugin'
+import type { CallerShape as Caller } from '@notrecode/cli-plugin'
+export type { CallerShape as Caller } from '@notrecode/cli-plugin'
 
 const isWireError = Schema.is(WireError)
 

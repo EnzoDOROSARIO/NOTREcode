@@ -1,5 +1,5 @@
-import { KeyIdentities, type KeyIdentity } from '@maocode/federation'
-import { ResourceIds } from '@maocode/federation/contracts'
+import { KeyIdentities, type KeyIdentity } from '@notrecode/federation'
+import { ResourceIds } from '@notrecode/federation/contracts'
 import { Effect, Option, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type SignedRoster, type TeamJoinPolicy, type TeamMember, type TeamPerson, type TeamRoster, TeamFailure } from './contracts.ts'

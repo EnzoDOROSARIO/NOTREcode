@@ -1,6 +1,6 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import type { QuotaWindow } from '../contracts.ts'
 import { QuotaSummary } from '../quota-summary.ts'
 

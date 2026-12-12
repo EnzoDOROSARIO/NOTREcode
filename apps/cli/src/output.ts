@@ -1,7 +1,7 @@
 import { Effect, Layer, PlatformError, Ref, Schema, Stdio, Stream } from 'effect'
-import { Output, type OutputShape } from '@maocode/cli-plugin'
-export { Output, render, renderElement } from '@maocode/cli-plugin'
-export type { OutputShape } from '@maocode/cli-plugin'
+import { Output, type OutputShape } from '@notrecode/cli-plugin'
+export { Output, render, renderElement } from '@notrecode/cli-plugin'
+export type { OutputShape } from '@notrecode/cli-plugin'
 
 /**
  * The half of the render context the process's own sink can prove: stdout and stderr are terminals independently, so a

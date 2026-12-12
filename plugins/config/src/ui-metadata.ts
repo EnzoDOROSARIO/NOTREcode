@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** Settings › Profiles: the active profile, where it comes from, and the others to switch to. */
 export const profileSettingsSection = {
@@ -12,7 +12,7 @@ export const profileSettingsSection = {
   // The palette ranks a subsequence of label then keywords: "switch profile" needs a profile word after "switch".
   keywords: 'config configuration switch profile profiles preset layout theme',
   description: 'The active profile, where it comes from, and the others to switch to.',
-  source: { _tag: 'Island', module: '@maocode/config/ui/profiles' },
+  source: { _tag: 'Island', module: '@notrecode/config/ui/profiles' },
 } satisfies UiContribution
 
 /** Settings › Export and import: the whole setup to a file or a share string, and an export back in with a preview. */
@@ -26,7 +26,7 @@ export const portableSettingsSection = {
   icon: 'download',
   keywords: 'export import share backup move setup profile download upload json',
   description: 'Export the whole setup (settings, plugins, layouts, skills, packs) to a file or a share string, and import one with a preview.',
-  source: { _tag: 'Island', module: '@maocode/config/ui/portable' },
+  source: { _tag: 'Island', module: '@notrecode/config/ui/portable' },
 } satisfies UiContribution
 
 /** Settings › History: every remembered settings change, who made it, before and after, and Revert as a new change. */
@@ -40,7 +40,7 @@ export const historySettingsSection = {
   icon: 'history',
   keywords: 'history changes undo revert restore log audit settings changed who when before after',
   description: 'Every settings change and who made it, with Revert.',
-  source: { _tag: 'Island', module: '@maocode/config/ui/history' },
+  source: { _tag: 'Island', module: '@notrecode/config/ui/history' },
 } satisfies UiContribution
 
 /**

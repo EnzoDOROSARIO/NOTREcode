@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/transport",
+  "name": "@notrecode/transport",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,10 +13,10 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*"
   }
 }

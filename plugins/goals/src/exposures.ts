@@ -1,4 +1,4 @@
-import type { Exposure } from '@maocode/mcp/contracts'
+import type { Exposure } from '@notrecode/mcp/contracts'
 import {
   goalsBlock,
   goalsComplete,

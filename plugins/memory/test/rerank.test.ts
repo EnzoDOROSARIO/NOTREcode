@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'
@@ -7,7 +7,7 @@ import { addNote, alice, database } from './harness.ts'
 
 /**
  * A rules judge standing in for `decide.ask`: no model, one deterministic rule over the evidence it is handed. It is a
- * real implementation of the seam, loaded instead of `@maocode/decide`, which is why this plugin reaches the judge by
+ * real implementation of the seam, loaded instead of `@notrecode/decide`, which is why this plugin reaches the judge by
  * operation id and depends on no decide package.
  */
 const RulesAsk = defineOperation({

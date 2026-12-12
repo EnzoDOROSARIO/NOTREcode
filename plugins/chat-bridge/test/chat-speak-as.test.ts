@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Participant, withInvocation } from '@maocode/kernel'
+import { Kernel, type Participant, withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { budgetsOverride } from '../../budgets/src/contracts.ts'
 import { session } from '../../budgets/test/harness.ts'

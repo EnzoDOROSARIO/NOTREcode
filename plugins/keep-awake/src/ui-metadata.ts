@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /** The status-bar chip: "Keeping awake · N" while a hold is active, nothing while the machine is idle. */
 export const keepAwakeChip = {
@@ -7,5 +7,5 @@ export const keepAwakeChip = {
   slot: 'statusbar.items',
   id: 'keep-awake.chip',
   title: 'Keeping awake',
-  source: { _tag: 'Island', module: '@maocode/keep-awake/ui/chip' },
+  source: { _tag: 'Island', module: '@notrecode/keep-awake/ui/chip' },
 } satisfies UiContribution

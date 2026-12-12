@@ -1,13 +1,13 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { configChanges, configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@maocode/config/contracts'
+import { configChanges, configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@notrecode/config/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@maocode/plugin-manager/contracts'
-import { PluginVersions } from '@maocode/plugin-manager/plugin-versions'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { SettingsFormProps } from '@maocode/web-plugin/settings-form'
-import { registryVersions } from '@maocode/web-plugin/slot-items'
+import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@notrecode/plugin-manager/contracts'
+import { PluginVersions } from '@notrecode/plugin-manager/plugin-versions'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { SettingsFormProps } from '@notrecode/web-plugin/settings-form'
+import { registryVersions } from '@notrecode/web-plugin/slot-items'
 import { classes, inlineError, settingsNote, settingsPanel } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
@@ -16,15 +16,15 @@ import { buttonClasses } from '../ui/button-classes.ts'
 import { SettingsGroups } from '../settings-groups.ts'
 import { descriptionNodes, fieldId, shapeControl } from './setting-controls.ts'
 import { type Shape, SettingShape, type SourceItem } from './setting-shape.ts'
-import { SettingSource } from '@maocode/runtime-contracts/settings'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
-import { pluginsList } from '@maocode/plugin-manager/contracts'
+import { SettingSource } from '@notrecode/runtime-contracts/settings'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { pluginsList } from '@notrecode/plugin-manager/contracts'
 import { ThemeCardView } from './theme-card-view.ts'
 import { ThemeCard, ThemeCards } from './theme-cards.ts'
 import { ThemePicker } from './theme-picker.ts'
 import { FrameRate } from '../theme.ts'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { ProfileTarget, SaveTarget, SaveTargets } from './save-target.ts'
 
 const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt, of: shapeOf } = SettingShape
@@ -33,7 +33,7 @@ const { applyAt, invalidText, isWide, omitIn, parseText, problemOf, at: shapeAt,
  * Settings' settings forms as an Effect UI island (`effect-ui/island.ts`): one plugin's settings (`plugin`), or every
  * plugin's (General and the search results), each from its Schema with what differs from the defaults and a Reset,
  * over `config.schema`, `config.get`, `config.set` and `config.unset`; exporting and importing the whole setup is the
- * config plugin's own Settings section (`@maocode/config/ui/portable`). Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
+ * config plugin's own Settings section (`@notrecode/config/ui/portable`). Settings' list owns the search and the Modified filter and hands them in; it reads and writes through
  * the page's connection (`plans/30-effect-ui.md`, phase 1).
  */
 const ThemeChoice = {

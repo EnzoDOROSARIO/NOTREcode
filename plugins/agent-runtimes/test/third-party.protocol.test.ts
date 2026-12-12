@@ -1,10 +1,10 @@
-import { EventBus, EventBuses } from '@maocode/events-bus'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { harnessVersionTargets, protocolRegistry } from '@maocode/agent-runtime-contracts'
-import { fakeProtocol, protocolCases } from '@maocode/agent-runtime-contracts/testing'
-import { contribute, definePlugin, Kernel, type Plugin } from '@maocode/kernel'
+import { agentRun } from '@notrecode/agent-loop'
+import { harnessVersionTargets, protocolRegistry } from '@notrecode/agent-runtime-contracts'
+import { fakeProtocol, protocolCases } from '@notrecode/agent-runtime-contracts/testing'
+import { contribute, definePlugin, Kernel, type Plugin } from '@notrecode/kernel'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { builtinProtocols, externalAgentPlugin, withProtocols } from '../src/index.ts'
 import { live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, type Scratch } from './harness.ts'
@@ -18,7 +18,7 @@ const withSpawner = <R, Provided>(plugin: Plugin<R>, services: Layer.Layer<Provi
     setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
   })
 
-/** Registers the operation the runtimes append to; `@maocode/ai-accounts` does this in a real installation. */
+/** Registers the operation the runtimes append to; `@notrecode/ai-accounts` does this in a real installation. */
 const versionTargetsPlugin = definePlugin({
   id: 'test-version-targets',
   version: '1',

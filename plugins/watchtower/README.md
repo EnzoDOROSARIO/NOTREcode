@@ -1,4 +1,4 @@
-# @maocode/watchtower
+# @notrecode/watchtower
 
 Watches the projects notrecode competes with or learns from and keeps a feature map current: what they do that we do not, and the reverse. The rendered map is [COMPARISON.md](../../COMPARISON.md) at the repository root (AGENTS.md golden rule 8); what to take from each project is in [plans/15-inspiration.md](../../plans/15-inspiration.md).
 
@@ -24,14 +24,14 @@ Open-source projects are read from `~/.references/<id>` (`git clone --depth 50`;
 | `watchtower.diff`       | query    | Since the last recorded report: commits and detected features per project, and feature-map status changes.                                                                                                                                                                              |
 | `watchtower.runs`       | query    | The receipts of the schedule, newest first: each run's start and finish, how many sources it scanned, what the scan added, the report path it wrote and why it failed.                                                                                                                  |
 
-Plugins: `watchtowerPlugin(options)` (needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; uses an `HttpClient` for `docsUrls` and `feeds` when one is provided) and `watchtowerWeeklyPlugin({ intervalDays, reportPath }, { enabled, cadence })`, which registers run kind `watchtower.weekly` for `@maocode/runs` (activities `due` → `scan` → `report`), writes a receipt per run (`watchtower.runs`) and, with `enabled`, registers its own `timer` trigger (`watchtower-weekly`).
+Plugins: `watchtowerPlugin(options)` (needs `SqlClient`, `FileSystem`, `Path`, `ChildProcessSpawner`; uses an `HttpClient` for `docsUrls` and `feeds` when one is provided) and `watchtowerWeeklyPlugin({ intervalDays, reportPath }, { enabled, cadence })`, which registers run kind `watchtower.weekly` for `@notrecode/runs` (activities `due` → `scan` → `report`), writes a receipt per run (`watchtower.runs`) and, with `enabled`, registers its own `timer` trigger (`watchtower-weekly`).
 
 ## Use
 
 ```ts
-import { runsPlugin } from '@maocode/runs'
-import { triggersPlugin } from '@maocode/triggers'
-import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@maocode/watchtower'
+import { runsPlugin } from '@notrecode/runs'
+import { triggersPlugin } from '@notrecode/triggers'
+import { watchtowerPlugin, watchtowerWeeklyPlugin } from '@notrecode/watchtower'
 
 makeKernel([
   runsPlugin(),
@@ -94,8 +94,8 @@ notre watchtower diff --json      # since the last recorded report: commits and 
 2. **Curated baseline wins, extractors keep it honest.** `src/catalog.ts` holds the hand-checked status per project (dated `curatedAt`, evidence from plans/14-gap-audit.md, plans/26-tool-context.md, plans/13-cli.md, the checkouts at their tip and `--help`). A cell that names a commit, a changelog version or a date was read at that commit or on that day; a competitor change seen only in a secondary source is `partial` and says so. When extractors strongly see a feature the baseline says is absent, the report lists it under “Needs review”. The first real run found t3code's scheduled tasks and `/goal` support this way; the 2026-11-25 refresh found opencode's built-in browser and automations, t3code's durable workflows, and codex's model-scored approvals.
 3. **Read-only.** A local checkout is read in place and never pushed; only one marked `refreshLocal` (a reference copy, clean, not a jj repository) is fetched and checked out detached at its remote tip before an online scan; remote sources live in watchtower's own cache (blobless clone, `fetch --prune`, detached checkout of `origin/HEAD`). `GIT_TERMINAL_PROMPT=0` so a scheduled scan cannot hang on credentials. Nothing fails a scan: a missing path, failed clone or absent CLI becomes a warning with the fix.
 4. **Snapshots in SQLite** (`watchtower_scans`, `watchtower_snapshots` with the signals, `watchtower_reports` with the rendered map), so the feature map rebuilds without re-reading and `diff` compares against the last report. An offline scan or a failed docs fetch keeps the last signals for that URL; a successful fetch replaces them.
-5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@maocode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report, and the run's receipt (`watchtower_runs`) is opened before the first activity: a crash between them is visible as an unfinished receipt instead of a silent gap. Its due check looks at every source separately, because the date it compares is the latest _attempt_ per source, not proof that attempt succeeded: a scan that only warned still counts as read, and the warning stays in the report.
-6. **A second opinion, off by default.** `advisory: 'decide'` puts each weak detection to the decision seam, `decide.ask` by id (`Extractors.kernelJudge`), with the feature name as the question, the bar the extractors apply as the criteria and the matched signals as the evidence. The verdict lands in `Detection.advice` (`{ status, reason, decidedBy }`) beside the rule's own `status`, which is never rewritten; a call that fails (no judge loaded, an abstention, a refusal, a spent budget) leaves the rule's result alone. The seam is exported (`Extractors.advise`) and needs no `@maocode/decide` dependency, so an installation without the judge simply gets the deterministic answer.
+5. **The weekly run is a separate plugin**, so `watchtowerPlugin` loads without `@notrecode/runs`; each step is a journaled activity, so a crash after the scan resumes at the report, and the run's receipt (`watchtower_runs`) is opened before the first activity: a crash between them is visible as an unfinished receipt instead of a silent gap. Its due check looks at every source separately, because the date it compares is the latest _attempt_ per source, not proof that attempt succeeded: a scan that only warned still counts as read, and the warning stays in the report.
+6. **A second opinion, off by default.** `advisory: 'decide'` puts each weak detection to the decision seam, `decide.ask` by id (`Extractors.kernelJudge`), with the feature name as the question, the bar the extractors apply as the criteria and the matched signals as the evidence. The verdict lands in `Detection.advice` (`{ status, reason, decidedBy }`) beside the rule's own `status`, which is never rewritten; a call that fails (no judge loaded, an abstention, a refusal, a spent budget) leaves the rule's result alone. The seam is exported (`Extractors.advise`) and needs no `@notrecode/decide` dependency, so an installation without the judge simply gets the deterministic answer.
 7. **Spans:** `watchtower scan`, `watchtower source scan`, `watchtower source read`, `watchtower git sync`, `watchtower git refresh`, `watchtower help read`, `watchtower page fetch`, `watchtower feed fetch`, `watchtower report` (ids and counts only).
 
 ## Tests

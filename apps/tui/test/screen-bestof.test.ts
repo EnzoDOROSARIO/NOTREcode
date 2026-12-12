@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, Schema, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 /**
  * The Best of screen (SS13, the TUI half of the panel): one task fanned out to N attempts, each in its own thread, listed

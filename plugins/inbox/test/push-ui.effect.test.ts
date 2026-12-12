@@ -42,7 +42,7 @@ describe('Settings › Notifications on Effect UI', () => {
       group: 'plugins',
       icon: 'bell',
       keywords: 'push browser alerts',
-      source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
+      source: { _tag: 'Island', module: '@notrecode/inbox/ui/push' },
     })
   })
 

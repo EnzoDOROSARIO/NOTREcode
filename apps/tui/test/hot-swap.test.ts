@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, Queue, Stream } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'

@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { EditorId } from './editors.ts'
 
@@ -19,7 +19,7 @@ export const openInEditorPicker = {
   title: 'Open in editor',
   // Owner round 38: a launcher, reached now and then (and from the palette by name): in the thread's ⋯, the editor choice with it.
   placement: 'menu',
-  source: { _tag: 'Island', module: '@maocode/host-open/ui/picker' },
+  source: { _tag: 'Island', module: '@notrecode/host-open/ui/picker' },
 } satisfies UiContribution
 
 /**

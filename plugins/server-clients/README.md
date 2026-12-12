@@ -1,4 +1,4 @@
-# @maocode/server-clients
+# @notrecode/server-clients
 
 Who is connected to this installation's `notre serve` right now, what each client is running, and the history of past
 sessions. Answers the user's question "can another machine see which `notre` runs are ongoing here?" from the serving
@@ -54,7 +54,7 @@ body `<client name or transport> on <host or address> as <participant>`, source 
 The default is **on** because it is rare (once per new machine), spends no tokens, money or machine time, and is the one
 signal that catches a leaked `server.tokens` secret used somewhere else; `notifyNewRemoteClient: false` turns it off.
 The owner is the runtime's configured participant, read through `runtime.info` at notify time (importing
-`@maocode/runtime` here would be a workspace cycle: the runtime is what loads this plugin). A missing inbox logs at debug
+`@notrecode/runtime` here would be a workspace cycle: the runtime is what loads this plugin). A missing inbox logs at debug
 and never fails the session.
 
 The notification names the participant id only. A token or `secret:` value never enters a row, a log or the inbox body.

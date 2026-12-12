@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PrState, StewardAction, StewardConfig, StewardPhase, StewardStorageFailed } from './contracts.ts'

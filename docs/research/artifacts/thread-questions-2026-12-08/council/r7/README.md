@@ -15,7 +15,7 @@ The scratch database was edited before the shots so the ages differ. The viewer'
 | Question                                   | Asked                               | State                |
 | ------------------------------------------ | ----------------------------------- | -------------------- |
 | Which mockup should the settings card use? | 3 days ago (`Dec 6`)                | Open                 |
-| Rename the package to @maocode/app?        | 5 hours ago (`5h`)                  | Open                 |
+| Rename the package to @notrecode/app?        | 5 hours ago (`5h`)                  | Open                 |
 | Keep the old API for one release?          | 2 days ago (`Dec 7`)                | Answered (see below) |
 | Drop the legacy exporter?                  | 9 days ago                          | Withdrawn            |
 | Ship the composer behind a flag?           | 40 minutes ago, after the last read | Open                 |

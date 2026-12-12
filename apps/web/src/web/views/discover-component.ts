@@ -1,6 +1,6 @@
 import { Command, Component, Subscription, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { CatalogView } from '@maocode/discover-ui/view'
+import { CatalogView } from '@notrecode/discover-ui/view'
 import {
   ChangeResult,
   MarketEntry,
@@ -16,14 +16,14 @@ import {
   pluginsEnable,
   pluginsImpact,
   pluginsInstall,
-} from '@maocode/plugin-manager/contracts'
-import { matchesMarketQuery } from '@maocode/plugin-manager/market-match'
-import { PluginTag, pluginTagTitles } from '@maocode/runtime-contracts/plugin-tag'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
-import { InlineMarkdown } from '@maocode/web-plugin/markdown'
-import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { SelectField } from '@maocode/web-plugin/select-field'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+} from '@notrecode/plugin-manager/contracts'
+import { matchesMarketQuery } from '@notrecode/plugin-manager/market-match'
+import { PluginTag, pluginTagTitles } from '@notrecode/runtime-contracts/plugin-tag'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { InlineMarkdown } from '@notrecode/web-plugin/markdown'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { SelectField } from '@notrecode/web-plugin/select-field'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Effect, Option, Schema, Stream } from 'effect'
 import { srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'

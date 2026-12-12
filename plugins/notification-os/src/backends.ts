@@ -1,5 +1,5 @@
-import type { NotificationAction } from '@maocode/runtime-contracts/notifications'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import type { NotificationAction } from '@notrecode/runtime-contracts/notifications'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * What one OS notification shows: plain text only. Built from the event's title and subject label, never its body or

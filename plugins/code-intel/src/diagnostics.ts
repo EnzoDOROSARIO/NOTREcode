@@ -1,5 +1,5 @@
-import type { InvokeError } from '@maocode/kernel'
-import { Diagnostic } from '@maocode/tools-core/contracts'
+import type { InvokeError } from '@notrecode/kernel'
+import { Diagnostic } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CodeSymbol, type CodeIntelSettings, defaults, symbolKinds, type Unchecked } from './contracts.ts'
 import type { PublishedDiagnostic } from './lsp/client.ts'

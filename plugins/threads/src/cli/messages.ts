@@ -1,4 +1,4 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render, renderElement } from '@maocode/cli-plugin'
+import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render, renderElement } from '@notrecode/cli-plugin'
 import { Duration, Effect, Ref, Schema, Stream } from 'effect'
 import { type Message, messagesList, messagesSend, messagesWatch, threadsGet } from '../contracts.ts'
 import { type AuthorNames, messageText } from './message-text.ts'

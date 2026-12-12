@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { ContextReminder } from '../src/context-reminder.ts'
 import contextRowIsland, { ContextRow, ContextRowMessage, ContextRowNoDeps, ReadContext } from '../src/ui/context-row.ts'
@@ -14,7 +14,7 @@ import contextRowIsland, { ContextRow, ContextRowMessage, ContextRowNoDeps, Read
 const data = JSON.stringify({
   agent: 'default',
   changed: [
-    { kind: 'skill-loaded', key: 'release-notes', text: 'Group by area.', source: '@maocode/skills' },
+    { kind: 'skill-loaded', key: 'release-notes', text: 'Group by area.', source: '@notrecode/skills' },
     { kind: 'file-changed', key: 'src/a.ts', text: 'File src/a.ts changed.', source: 'tools-core' },
   ],
   removed: [{ kind: 'time', key: 'clock' }],

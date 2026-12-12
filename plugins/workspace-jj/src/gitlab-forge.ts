@@ -1,4 +1,4 @@
-import { Secrets } from '@maocode/runtime-contracts/secrets'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { pullRequestAlias, PullRequestRefused, type PullRequestSummary } from './pull-request-contracts.ts'

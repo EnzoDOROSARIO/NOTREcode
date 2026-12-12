@@ -1,5 +1,5 @@
-import type { Kernel } from '@maocode/kernel'
-import type { Runtime, Secrets } from '@maocode/runtime'
+import type { Kernel } from '@notrecode/kernel'
+import type { Runtime, Secrets } from '@notrecode/runtime'
 import { Deferred, Effect, Exit, Fiber, Ref } from 'effect'
 import { commandGroups, commandTable } from '../command-table.ts'
 import { contributedEntries, contributedRoots } from '../contributed-index.ts'

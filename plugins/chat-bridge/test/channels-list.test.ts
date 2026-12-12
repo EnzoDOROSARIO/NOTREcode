@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelRequest } from '@maocode/models/contracts'
-import { runsList, runsWatch } from '@maocode/runs/contracts'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { Effect, Stream } from 'effect'
 import {
   chatBridgeBindings,

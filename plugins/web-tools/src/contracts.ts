@@ -1,4 +1,4 @@
-import { contribute, defineOperation } from '@maocode/kernel'
+import { contribute, defineOperation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**

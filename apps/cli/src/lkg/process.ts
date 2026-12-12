@@ -1,4 +1,4 @@
-import { captureProcess } from '@maocode/kernel/bounded-output'
+import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 
 export interface Captured {

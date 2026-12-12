@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { PluginControl } from './plugin-control.ts'
@@ -22,7 +22,7 @@ export const startersBuiltin = (): BuiltinPlugin =>
     config: StartersConfig,
     manifest: { tags: ['ui', 'agents'], area: 'general', capabilities: { operations: ['starters.list'], permissions: ['fs'] } },
     load: async () => {
-      const [starters, exposures] = await Promise.all([loadPlugin('@maocode/starters'), import('@maocode/starters/exposures')])
+      const [starters, exposures] = await Promise.all([loadPlugin('@notrecode/starters'), import('@notrecode/starters/exposures')])
       const plugin = starters.startersPlugin()
       return [
         definePlugin({

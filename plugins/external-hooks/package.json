@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/external-hooks",
+  "name": "@notrecode/external-hooks",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,16 +11,16 @@
     "./block": "./src/block.ts"
   },
   "dependencies": {
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/compositions": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/compositions": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*"
   }
 }

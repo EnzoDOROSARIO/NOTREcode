@@ -5,8 +5,8 @@ export const countBadgeKit: KitEntry = {
   id: 'count-badge',
   title: 'Count badge',
   group: 'Display',
-  source: "import { CountBadge } from '@maocode/web-plugin/count-badge'",
-  covers: ['@maocode/web-plugin/count-badge'],
+  source: "import { CountBadge } from '@notrecode/web-plugin/count-badge'",
+  covers: ['@notrecode/web-plugin/count-badge'],
   description: "How many things wait in a view, on its rail item and its tab (DSH's Inbox pill): accent to look at, danger for failures, 99+ past 99.",
   keywords: ['pill', 'unread', 'count', 'notification'],
   props: [

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, makeKernel } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { definePlugin, makeKernel } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import { defaultCostModel, type TestFile, type TestResult, testsPlan } from '../src/contracts.ts'
 import { fleetPlugin } from '../src/plugin.ts'

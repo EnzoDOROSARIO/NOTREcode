@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import type { Message } from '@maocode/threads/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import type { Message } from '@notrecode/threads/contracts'
 import { sideChatAskExtension, threadsSideAsk, threadsSideOpen } from '../contracts.ts'
 
 /** `threads.side.open` answers the side chat and its transcript: the screen's rows are that transcript. */

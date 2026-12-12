@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { jj } from '@maocode/kernel-test/child'
+import { jj } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Path } from 'effect'
 import { fill, openSession, platform, press, seeAttached, seeText, type Viewport } from './dev-session.ts'
 

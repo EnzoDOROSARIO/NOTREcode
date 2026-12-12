@@ -1,4 +1,4 @@
-import { PathClaims } from '@maocode/task-graph'
+import { PathClaims } from '@notrecode/task-graph'
 import { Schema } from 'effect'
 import { OrdersPacket, type OrdersRequest, PlansRefused } from './contracts.ts'
 
@@ -8,7 +8,7 @@ import { OrdersPacket, type OrdersRequest, PlansRefused } from './contracts.ts'
  *
  * Nothing here starts an order, spawns an executor or touches the filesystem. Declared ownership is a plan, never an
  * enforcement: a landed order is still checked against the paths it actually changed, and a `hostHint` says nothing
- * about where an order will really run. The path rule itself lives in `@maocode/task-graph`, so a swarm claims its files
+ * about where an order will really run. The path rule itself lives in `@notrecode/task-graph`, so a swarm claims its files
  * with the same code an orders packet uses.
  */
 

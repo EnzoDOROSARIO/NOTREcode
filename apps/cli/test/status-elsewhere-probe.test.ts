@@ -25,7 +25,7 @@ const fixtureFiles = {
     version: '1.0.0',
     entry: 'src/elsewhere.ts',
   }),
-  'src/elsewhere.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+  'src/elsewhere.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
 
 const runsElsewhere = defineOperation({
@@ -133,7 +133,7 @@ describe('notre status --probe', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         // Beside the scratch home, which its finalizer removes: the install reads this source, and the plugin copies the
-        // shims it resolves `@maocode/kernel` and `effect` through next to the installed file.
+        // shims it resolves `@notrecode/kernel` and `effect` through next to the installed file.
         const root = dirs.root
         const source = path.join(root, 'fixture')
         for (const [name, text] of Object.entries(fixtureFiles)) {

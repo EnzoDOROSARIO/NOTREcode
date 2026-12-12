@@ -1,4 +1,4 @@
-import { connect, connectLocal } from '@maocode/sdk'
+import { connect, connectLocal } from '@notrecode/sdk'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'

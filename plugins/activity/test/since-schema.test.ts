@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { activityList } from '../src/contracts.ts'
 import { activityPlugin } from '../src/index.ts'

@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /** The AI accounts panel's look: a one-line header, then the grouped list or one account's detail at full width. */
 export const panelStyles = {

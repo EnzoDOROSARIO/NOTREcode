@@ -1,8 +1,8 @@
-import { contribute, definePlugin, invoke, Kernel, KernelHandle, withInvocation, whenLoaded } from '@maocode/kernel'
-import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@maocode/fleet/contracts'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { usageRecord } from '@maocode/observability/contracts'
-import { activity, runKind, runsCancel, runsStart } from '@maocode/runs'
+import { contribute, definePlugin, invoke, Kernel, KernelHandle, withInvocation, whenLoaded } from '@notrecode/kernel'
+import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@notrecode/fleet/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { usageRecord } from '@notrecode/observability/contracts'
+import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
 import { Clock, Duration, Effect, Option, Random, Redacted, Schema } from 'effect'
 import {
   ComputeFailure,

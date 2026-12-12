@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@maocode/models'
+import { type Invocation, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
 import { Deferred, Effect, Fiber, Redacted, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'

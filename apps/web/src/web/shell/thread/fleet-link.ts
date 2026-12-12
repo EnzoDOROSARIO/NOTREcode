@@ -1,9 +1,9 @@
-import { agentsList } from '@maocode/agent-loop/contracts'
-import { accountsList } from '@maocode/ai-accounts/contracts'
-import { modelsList } from '@maocode/models/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { ThreadRow } from '@maocode/threads/thread-row'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { agentsList } from '@notrecode/agent-loop/contracts'
+import { accountsList } from '@notrecode/ai-accounts/contracts'
+import { modelsList } from '@notrecode/models/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { ThreadRow } from '@notrecode/threads/thread-row'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Clock, Effect, Option, Schedule, Schema, Stream } from 'effect'
 
 /**

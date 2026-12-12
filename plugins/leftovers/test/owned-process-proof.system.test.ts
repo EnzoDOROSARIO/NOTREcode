@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, type PlatformError, Path, Stream } from 'effect'
 import { leftoversList, leftoversOwn, leftoversRemove } from '../src/contracts.ts'

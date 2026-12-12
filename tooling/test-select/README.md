@@ -176,7 +176,7 @@ checkout, and `NOTRECODE_TEST_SELECT_BASE` overrides that default. Exit codes: `
 read, `2` bad usage.
 
 `node --run test:select` only works from the repository root (it resolves its root from its own path). To ask from
-anywhere inside the checkout, use `notre checks select` — the `checks.select` query of `@maocode/project-checks`, which is
+anywhere inside the checkout, use `notre checks select` — the `checks.select` query of `@notrecode/project-checks`, which is
 also an agent tool and an MCP tool — or pass `--directory <a folder of the checkout>`; it resolves the root with `jj
 root`, then `git rev-parse --show-toplevel`, and every later step reads from there.
 

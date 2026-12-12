@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -19,7 +19,7 @@ export const subscriptionsPanel = {
   multiple: true,
   // The thread it opens on, when a link or the thread's ⋯ names one; bare, it opens on the newest thread.
   params: ['thread'],
-  source: { _tag: 'Island', module: '@maocode/thread-notify/ui/subscriptions' },
+  source: { _tag: 'Island', module: '@notrecode/thread-notify/ui/subscriptions' },
 } satisfies UiContribution
 
 /**

@@ -2,8 +2,8 @@ import 'yumcss:css'
 import './base.css'
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { BrowserHost } from '@effect/ui/html'
-import type { LayoutStore } from '@maocode/docklayout'
-import type { TransportClient } from '@maocode/transport/client'
+import type { LayoutStore } from '@notrecode/docklayout'
+import type { TransportClient } from '@notrecode/transport/client'
 import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { islandDevtools } from './effect-ui/island.ts'
@@ -16,7 +16,7 @@ import { makeShellRoot } from './shell/root.ts'
 import { PageTheme } from './theme.ts'
 import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
-import { remoteView, viewer } from '@maocode/web-plugin/viewer'
+import { remoteView, viewer } from '@notrecode/web-plugin/viewer'
 import type { HeldCredential } from './login/session.ts'
 import { LoginLink } from './login/link-fragment.ts'
 
@@ -49,7 +49,7 @@ const connection = () => connectionOf(declarations())
 viewer.artifactBase = artifactBaseOf(declarations())
 
 const relayConnection = async () => {
-  const [{ Pairing }, { RelaySocket }] = await Promise.all([import('./pair.ts'), import('@maocode/relay/client')])
+  const [{ Pairing }, { RelaySocket }] = await Promise.all([import('./pair.ts'), import('@notrecode/relay/client')])
   const paired = Pairing.stored()
   if (Option.isNone(paired)) return Option.none()
   return Option.some(

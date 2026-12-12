@@ -1,4 +1,4 @@
-# @maocode/triggers
+# @notrecode/triggers
 
 The one wake primitive. A **trigger** is a **source** (what can happen) + an optional **where** filter + an **action**
 (what to do). Anything can wake an agent or start work: a timer or cron, a run reaching a state, a message in a thread,
@@ -30,7 +30,7 @@ coalesced wakes (PC3), Symphony's tracker-driven runs (SY1–SY3) and Grok/OpenA
 | `triggers.sources`                             | query        | Registered source types with their config JSON Schema.                                                                                                                                                                                              |
 | `triggers.run`                                 | subscription | The supervisor: runs every enabled trigger while subscribed and streams fires. One per process; a second subscriber only follows. `notre serve`, the REPL (while open) and `notre triggers run` keep it open.                                       |
 | `triggers.webhook`                             | mutation     | One HTTP delivery (`POST /hooks/<id>` on the server profile): verifies the HMAC with the trigger's `secret:ALIAS`, refuses replays, fires.                                                                                                          |
-| `triggers.admit`                               | query        | Internal, not exposed: asked once per live or test fire, as the trigger's participant, before the action runs. The default admits; a guard (`@maocode/budgets`) refuses and the fire is `skipped` with its reason.                                  |
+| `triggers.admit`                               | query        | Internal, not exposed: asked once per live or test fire, as the trigger's participant, before the action runs. The default admits; a guard (`@notrecode/budgets`) refuses and the fire is `skipped` with its reason.                                |
 | `wake.me`                                      | mutation     | Sugar for agents and the CLI: `{ threadId?, on, target?, event?, match?, every?, secret?, message?, agent?, once? }` → a trigger whose action wakes the thread's agent.                                                                             |
 | `triggers.source`, `triggers.check` (internal) | sub./query   | The source registry (an `impl` per type, matched on `type`).                                                                                                                                                                                        |
 
@@ -105,7 +105,7 @@ An agent schedules its own wake with the `wake_me` tool (`{ on: 'timer', target:
 session: [apps/cli/artifacts/wake.txt](../../apps/cli/artifacts/wake.txt).
 
 ```ts
-import { triggersCreate } from '@maocode/triggers/contracts'
+import { triggersCreate } from '@notrecode/triggers/contracts'
 
 yield *
   kernel.invoke(triggersCreate, {

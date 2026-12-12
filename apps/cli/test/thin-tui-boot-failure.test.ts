@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Connection } from '@maocode/sdk/client'
+import type { Connection } from '@notrecode/sdk/client'
 import { Cause, Deferred, Effect, Exit } from 'effect'
 import { cliErrors, type CliFailure } from '../src/errors.ts'
 import { localLoop } from '../src/shared-server/thin-tui.ts'

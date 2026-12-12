@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/dsh-compat",
+  "name": "@notrecode/dsh-compat",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,11 +9,11 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/language-host": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/storage": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/language-host": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
     "yaml": "catalog:"
   }

@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -12,7 +12,7 @@ export const deliverablesThreadParam = 'threadId'
  * The Deliverables panel (`VISION.md` line 118, "a view of deliverables"; `COMPARISON.md` "Rich artifacts"): one
  * thread's stored files, newest first, each previewed as an image, as text or as a page in the sandboxed frame the
  * conversation's cards use. Its kind is declared next to the plugin and its code is the island the page fetches from
- * `@maocode/artifacts/ui/deliverables` when a panel first draws it, never with the page's first load.
+ * `@notrecode/artifacts/ui/deliverables` when a panel first draws it, never with the page's first load.
  *
  * `multiple: true`: the kind takes the `threadId` panel parameter, so a panel exists per thread (writing plugins, rule
  * 7), and two of them keep their own open preview and their own scroll place.
@@ -25,7 +25,7 @@ export const deliverablesPanel = {
   description: 'Files agents stored or a message attached, with a preview of each.',
   icon: 'package',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/artifacts/ui/deliverables' },
+  source: { _tag: 'Island', module: '@notrecode/artifacts/ui/deliverables' },
 } satisfies UiContribution
 
 /** The thread parameter the Media panel reads: the thread whose media it shows; empty for every thread. */
@@ -47,7 +47,7 @@ export const mediaPanel = {
   multiple: true,
   params: [mediaThreadParam],
   keywords: 'gallery photos screenshots images pictures files',
-  source: { _tag: 'Island', module: '@maocode/artifacts/ui/media' },
+  source: { _tag: 'Island', module: '@notrecode/artifacts/ui/media' },
 } satisfies UiContribution
 
 /** Media… on one thread: the thread's ⋯, a tab's menu, the palette and WebMCP all run it. */

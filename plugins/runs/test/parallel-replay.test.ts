@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Deferred, Effect, Ref, Schema } from 'effect'
 import { activity, runKind, runsReplay, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'

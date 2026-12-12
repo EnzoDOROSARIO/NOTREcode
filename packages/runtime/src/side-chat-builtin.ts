@@ -33,5 +33,5 @@ export const sideChatBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['threads', 'runs', 'agent-loop'] },
       capabilities: { operations: ['threads.side.*'] },
     },
-    load: async config => [(await loadPlugin('@maocode/side-chat')).sideChatPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/side-chat')).sideChatPlugin(config)],
   })

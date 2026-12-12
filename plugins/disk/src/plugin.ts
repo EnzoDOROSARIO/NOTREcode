@@ -5,11 +5,11 @@
  * never a raw delete of a folder another plugin tracks.
  */
 
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { migrate } from '@maocode/storage'
+import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { migrate } from '@notrecode/storage'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Ref, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'

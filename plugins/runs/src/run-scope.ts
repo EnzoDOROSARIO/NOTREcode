@@ -1,5 +1,5 @@
 import { Context, Duration, Effect, Option, type Schedule, Schema } from 'effect'
-import type { OperationDenied } from '@maocode/kernel'
+import type { OperationDenied } from '@notrecode/kernel'
 import { type ApprovalDecision, ApprovalMode } from './approval.ts'
 import { ActivityTimedOut, type ChildRunFailed, type JournalError, RunSuspended, SkipRejected, type StaleEpoch, type WaitOutcome } from './contracts.ts'
 import { describe, isRunControl, type RunControl } from './run-control.ts'

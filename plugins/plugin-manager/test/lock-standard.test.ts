@@ -18,7 +18,7 @@ describe('a lock entry from the standard pack', () => {
         lockfileVersion: 1,
         plugins: {
           threads: {
-            source: { _tag: 'Standard', package: '@maocode/threads' },
+            source: { _tag: 'Standard', package: '@notrecode/threads' },
             resolved: { version: '0.0.3' },
             integrity: 'sha256-0123456789abcdef',
             version: '0.3.0',
@@ -35,7 +35,7 @@ describe('a lock entry from the standard pack', () => {
       }
       yield* Store.writeLock(file, lock)
       const read = yield* Store.readLock(file)
-      assert.deepStrictEqual(read.plugins['threads']?.source, { _tag: 'Standard', package: '@maocode/threads' })
+      assert.deepStrictEqual(read.plugins['threads']?.source, { _tag: 'Standard', package: '@notrecode/threads' })
       assert.deepStrictEqual(Object.keys(read.plugins), ['acme', 'threads'])
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

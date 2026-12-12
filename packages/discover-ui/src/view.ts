@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import type { CatalogPreset, DiscoverEntry, DiscoverFeature, MissingMetadata } from './catalog.ts'
 import type { BuilderState } from './builder.ts'
 

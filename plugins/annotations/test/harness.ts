@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
-import { withConfigBuiltin } from '@maocode/config/builtin'
-import type { Kernel, Plugin } from '@maocode/kernel'
-import { modelsPlugin, scriptedModels, type ScriptedStep } from '@maocode/models'
-import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@maocode/runtime'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
+import type { Kernel, Plugin } from '@notrecode/kernel'
+import { modelsPlugin, scriptedModels, type ScriptedStep } from '@notrecode/models'
+import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 
 /** A fresh installation home. */

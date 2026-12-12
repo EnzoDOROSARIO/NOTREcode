@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { type ModelPart, type ModelRequest, modelsInvoke } from '@maocode/models/contracts'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { Effect, Stream } from 'effect'
 import { makeJudge } from '../src/judge.ts'
 

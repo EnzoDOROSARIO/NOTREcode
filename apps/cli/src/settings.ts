@@ -1,6 +1,6 @@
-import type { CliSettingsShape } from '@maocode/cli-plugin'
-export { CliSettings } from '@maocode/cli-plugin'
-export type { CliSettingsShape } from '@maocode/cli-plugin'
+import type { CliSettingsShape } from '@notrecode/cli-plugin'
+export { CliSettings } from '@notrecode/cli-plugin'
+export type { CliSettingsShape } from '@notrecode/cli-plugin'
 
 /** Flags after `--` are prompt text or operation input, never settings. */
 const beforeOperands = (args: ReadonlyArray<string>) => {

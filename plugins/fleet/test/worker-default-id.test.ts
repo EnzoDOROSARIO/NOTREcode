@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect } from 'effect'
 import { defaultWorkerId } from '../src/cli/worker.ts'
 

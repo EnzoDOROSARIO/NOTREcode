@@ -1,5 +1,5 @@
-import { CurrentInvocation, Kernel } from '@maocode/kernel'
-import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@maocode/threads/contracts'
+import { CurrentInvocation, Kernel } from '@notrecode/kernel'
+import { type MessagePart, messagesSend, type Quote, quotePartKind, threadsCreate, threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, PubSub, Stream } from 'effect'
 import {
   type Annotation,

@@ -1,5 +1,5 @@
-import { defineOperation, participantKinds } from '@maocode/kernel'
-import { WebUrl } from '@maocode/runtime-contracts/servers'
+import { defineOperation, participantKinds } from '@notrecode/kernel'
+import { WebUrl } from '@notrecode/runtime-contracts/servers'
 import { Schema } from 'effect'
 
 /**

@@ -1,7 +1,7 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Combobox } from '@effect/ui-kit'
-import { SettingRequirement } from '@maocode/runtime-contracts/settings'
+import { SettingRequirement } from '@notrecode/runtime-contracts/settings'
 import { Effect, Option, Schema } from 'effect'
 import { classes } from '../design/common.ts'
 import { css } from '../design/css.ts'

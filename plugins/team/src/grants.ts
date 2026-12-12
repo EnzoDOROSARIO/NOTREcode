@@ -1,5 +1,5 @@
-import type { KernelShape, WireError } from '@maocode/kernel'
-import { sharesList, type IssuedShare, type SharingError } from '@maocode/federation/contracts'
+import type { KernelShape, WireError } from '@notrecode/kernel'
+import { sharesList, type IssuedShare, type SharingError } from '@notrecode/federation/contracts'
 import { Effect, Option } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'
 import { type ShareRight, Visibility } from './visibility.ts'

@@ -1,4 +1,4 @@
-# @maocode/transport
+# @notrecode/transport
 
 Kernel operations over the network: one Schema-defined frame protocol over WebSocket (invoke, stream, cancel) and `POST /invoke/<operation id>` for unary calls, plus a typed, auto-reconnecting client. Both server paths dispatch through `kernel.invokeEncoded` / `streamEncoded`, and failures travel as the kernel's `WireError`. Replaces the retired `poc/multiplayer` (server, client, protocol), `poc/web-hmr` (generation frames, browser client) and `poc/federation` (exposure rule) spikes; [`plugins/threads`](../../plugins/threads/README.md) hosts the data, [`apps/web`](../../apps/web/README.md) the browser client, [`plugins/federation`](../../plugins/federation/README.md) the peer transport.
 
@@ -6,13 +6,13 @@ The package defines no operations. It is the boundary through which every operat
 
 ## Exports
 
-`@maocode/transport` (server side):
+`@notrecode/transport` (server side):
 
 | Export                                                         | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `serve(options)`                                               | Binds the transport on Node (`NodeHttpServer`, 127.0.0.1, free port by default). Needs `Kernel`, `Authenticate`, `Scope`. Returns `{ url, wsUrl }`.                                                                                                                                                                                                                                                                                                                                                                                                |
 | `makeTransportApp(options)`                                    | The same transport as a platform-neutral HTTP app, to mount on any `HttpServer` (Bun, workerd).                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `serveSocket({ socket, connectionId, expose, helloTimeout? })` | Serves the frame protocol on one already-open `Socket` (needs `Kernel`, `Authenticate`): same first-frame auth, exposure and dispatch. `@maocode/relay` runs it over each decrypted device channel.                                                                                                                                                                                                                                                                                                                                                |
+| `serveSocket({ socket, connectionId, expose, helloTimeout? })` | Serves the frame protocol on one already-open `Socket` (needs `Kernel`, `Authenticate`): same first-frame auth, exposure and dispatch. `@notrecode/relay` runs it over each decrypted device channel.                                                                                                                                                                                                                                                                                                                                              |
 | `TransportOptions`                                             | `{ expose; helloTimeout?; credentialRecheck?; health?; protocol?; streamBuffer?; maxFrameBytes?; maxInFlight? }`. `expose` is required; `health` answers `GET /health` (off by default); `protocol` the versions served (default `supportedProtocol`, 1–2); `credentialRecheck` how often an open stream re-runs its credential's `recheck` (default 15 s); `streamBuffer` the elements a stream reads ahead of its consumer's credit (default 256); `maxFrameBytes` (default 1 MiB) and `maxInFlight` (default 256) per connection (decision 14). |
 | `Exposure`                                                     | `ReadonlyArray<string>` of operation ids, or `(operation, participant) => boolean`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `Authenticate`, `Authenticated`                                | Service: `authenticate(token) → Effect<{ participant, scope, granted? }, Unauthenticated>`. `granted` lists the operation ids the caller may use when the exposure is per caller (a paired device, a scoped token); the transport provides it as the kernel's `CallerGrant`, so an operation can refuse what a granted operation would start (a run kind that spends the owner's accounts).                                                                                                                                                        |
@@ -21,9 +21,9 @@ The package defines no operations. It is the boundary through which every operat
 | `ClientFrame`, `ServerFrame`, `Participant`, `GenerationInfo`  | The wire Schemas, for clients written in another language or runtime.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Unauthenticated`, `Disconnected`, `ProtocolError`             | Transport errors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-`@maocode/transport/contracts`: `contractManifest`, `contractFingerprint`, `OperationContract`, `ContractManifestSchema` (JSON Schema per operation and its fingerprint; `operations.contracts` serves them, `@maocode/language-host/manifest` re-exports them).
+`@notrecode/transport/contracts`: `contractManifest`, `contractFingerprint`, `OperationContract`, `ContractManifestSchema` (JSON Schema per operation and its fingerprint; `operations.contracts` serves them, `@notrecode/language-host/manifest` re-exports them).
 
-`@maocode/transport/client` (browser-safe: Effect, `effect/socket`, `effect/crypto` WebCrypto and kernel types only):
+`@notrecode/transport/client` (browser-safe: Effect, `effect/socket`, `effect/crypto` WebCrypto and kernel types only):
 
 | Export                                              | What                                                                                                                                                                                                                                                                            |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,8 +36,8 @@ The package defines no operations. It is the boundary through which every operat
 ## Usage
 
 ```ts
-import { Kernel, makeKernel } from '@maocode/kernel'
-import { layerStaticTokens, serve } from '@maocode/transport'
+import { Kernel, makeKernel } from '@notrecode/kernel'
+import { layerStaticTokens, serve } from '@notrecode/transport'
 
 const server =
   yield *
@@ -49,7 +49,7 @@ const server =
 
 ```ts
 import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
-import { connect } from '@maocode/transport/client'
+import { connect } from '@notrecode/transport/client'
 
 const client = yield * connect('ws://127.0.0.1:4000', { token })
 const threads = yield * client.invoke(threadsList, { project: 'p1' })

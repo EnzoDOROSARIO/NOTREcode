@@ -17,11 +17,11 @@ import { type CliResult, recordOutput, runCliIn, scratch, type Scratch, startCli
  */
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   JJ_USER: 'Notrecode Test',
-  JJ_EMAIL: 'test@maocode.local',
+  JJ_EMAIL: 'test@notrecode.local',
 }
 
 /** `identity` in `process.env` for one run: the CLI spawns `git` and `jj`, which inherit this process's environment. */

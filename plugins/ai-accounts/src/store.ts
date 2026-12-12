@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Option, PubSub, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { AccountSlug } from './account-slug.ts'

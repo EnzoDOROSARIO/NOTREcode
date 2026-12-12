@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
-import { Kernel } from '@maocode/kernel'
+import { Host, layerNode } from '@notrecode/host'
+import { Kernel } from '@notrecode/kernel'
 import { assert, describe, it } from '@effect/vitest'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
@@ -174,7 +174,7 @@ const review = (input: { readonly base: string; readonly files: Readonly<Record<
       yield* fs.writeFileString(path.join(root, file), text)
     }
     yield* git(root, ['add', '-A'])
-    yield* git(root, ['-c', 'user.email=worker@maocode', '-c', 'user.name=worker', 'commit', '-qm', input.name])
+    yield* git(root, ['-c', 'user.email=worker@notrecode', '-c', 'user.name=worker', 'commit', '-qm', input.name])
     return { root, sha: (yield* git(root, ['rev-parse', 'HEAD'])).stdout.trim() } satisfies Reviewed
   })
 
@@ -447,7 +447,7 @@ describe('a worker holding a reviewed checkout', () => {
             // B earns its own pass for a new reviewed SHA, and a checkout at that SHA names B.
             yield* fs.writeFileString(path.join(beta.root, 'src/a.ts'), 'export const a = 2\n')
             yield* git(beta.root, ['add', '-A'])
-            yield* git(beta.root, ['-c', 'user.email=worker@maocode', '-c', 'user.name=worker', 'commit', '-qm', 'a move'])
+            yield* git(beta.root, ['-c', 'user.email=worker@notrecode', '-c', 'user.name=worker', 'commit', '-qm', 'a move'])
             const moved = { ...beta, sha: (yield* git(beta.root, ['rev-parse', 'HEAD'])).stdout.trim() }
             const earned = yield* workerRun({ root: moved.root, sha: moved.sha, task: 'typecheck', gates, cache: landContext(moved) })
             assert.strictEqual(earned.detail, 'earned', 'a new pin has no pass for its tree')

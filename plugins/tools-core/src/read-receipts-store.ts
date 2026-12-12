@@ -1,4 +1,4 @@
-import { migrate, type Migration } from '@maocode/storage'
+import { migrate, type Migration } from '@notrecode/storage'
 import { Effect } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { ReadReceipt, ReadReceiptStore } from './read-ledger.ts'

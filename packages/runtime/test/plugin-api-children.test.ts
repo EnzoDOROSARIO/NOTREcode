@@ -8,8 +8,8 @@ import { childModulesFor } from '../src/plugin-api.ts'
  * provided by this notrecode process": the plugin read as broken, and `--grant trusted` was the only way past it.
  */
 describe('childModulesFor', () => {
-  const kernel = { specifier: '@maocode/kernel', url: 'file:///repo/packages/kernel/src/index.ts' }
-  const mcp = { specifier: '@maocode/mcp', url: 'file:///repo/plugins/mcp/src/index.ts' }
+  const kernel = { specifier: '@notrecode/kernel', url: 'file:///repo/packages/kernel/src/index.ts' }
+  const mcp = { specifier: '@notrecode/mcp', url: 'file:///repo/plugins/mcp/src/index.ts' }
   const bundled = 'file:///build/dist/isolation/plugin-api.mjs'
 
   it("names each package's own file when there is no build beside this program", () => {
@@ -17,15 +17,15 @@ describe('childModulesFor', () => {
   })
 
   it('names the build one file for every specifier, even the few a partial installation resolves', () => {
-    const children = [kernel, { specifier: '@maocode/mcp' }, { specifier: '@maocode/runtime' }]
+    const children = [kernel, { specifier: '@notrecode/mcp' }, { specifier: '@notrecode/runtime' }]
     assert.deepStrictEqual(childModulesFor({ children, bundled }), [
-      { specifier: '@maocode/kernel', url: bundled },
-      { specifier: '@maocode/mcp', url: bundled },
-      { specifier: '@maocode/runtime', url: bundled },
+      { specifier: '@notrecode/kernel', url: bundled },
+      { specifier: '@notrecode/mcp', url: bundled },
+      { specifier: '@notrecode/runtime', url: bundled },
     ])
   })
 
   it('names the build one file when nothing resolves, the way a single-file binary runs', () => {
-    assert.deepStrictEqual(childModulesFor({ children: [{ specifier: '@maocode/kernel' }], bundled }), [{ specifier: '@maocode/kernel', url: bundled }])
+    assert.deepStrictEqual(childModulesFor({ children: [{ specifier: '@notrecode/kernel' }], bundled }), [{ specifier: '@notrecode/kernel', url: bundled }])
   })
 })

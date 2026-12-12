@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/best-of-test",
+  "name": "@notrecode/best-of-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/best-of": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/project-checks": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/workspace-jj": "workspace:*"
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/best-of": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/project-checks": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/workspace-jj": "workspace:*"
   }
 }

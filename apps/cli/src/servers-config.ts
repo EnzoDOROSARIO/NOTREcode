@@ -1,5 +1,5 @@
-import { PairedServers, WebServer } from '@maocode/runtime-contracts/servers'
-import type { NotrecodeConfig } from '@maocode/runtime'
+import { PairedServers, WebServer } from '@notrecode/runtime-contracts/servers'
+import type { NotrecodeConfig } from '@notrecode/runtime'
 import { Effect, Schema } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 
@@ -8,7 +8,7 @@ import { cliErrors, type CliFailure } from './errors.ts'
  * `--server` reads, so a server paired on the CLI also shows in `web.servers` in the web UI. Name, address and a
  * `secret:ALIAS` reference; never a token value.
  *
- * The shape comes from `@maocode/runtime-contracts/servers`, so a `--server` call decodes a pairing without loading the
+ * The shape comes from `@notrecode/runtime-contracts/servers`, so a `--server` call decodes a pairing without loading the
  * web app: the plugin owns the setting, the contract owns the shape.
  */
 export const serversOf = (config: NotrecodeConfig): Effect.Effect<ReadonlyArray<WebServer>, CliFailure> =>

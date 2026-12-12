@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/replay",
+  "name": "@notrecode/replay",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,9 +8,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/sdk": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/sdk": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   }
 }

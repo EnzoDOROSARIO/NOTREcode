@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, withInvocation } from '@maocode/kernel'
-import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, withInvocation } from '@notrecode/kernel'
+import { type NotificationRecipient, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
 import { membersAdd, membersRemove, orgsCreate, threadsShare, threadsUnshare } from '../src/contracts.ts'
 import { audienceLimit, MembershipAudience } from '../src/notification-audience.ts'

@@ -3,9 +3,9 @@
 // Run: node packages/language-host/bench/per-call.ts [calls] — GO_BINARY=/path/to/go adds the Go example.
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { layerNode } from '@maocode/host'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { layerNode } from '@notrecode/host'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Clock, Config, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'

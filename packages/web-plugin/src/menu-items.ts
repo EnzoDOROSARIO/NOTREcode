@@ -1,4 +1,4 @@
-import type { MenuItem, MenuName } from '@maocode/runtime-contracts/ui'
+import type { MenuItem, MenuName } from '@notrecode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 
 /**

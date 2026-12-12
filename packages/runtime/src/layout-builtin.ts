@@ -12,9 +12,9 @@ import { pluginPackageRoot } from './package-root.ts'
  * so each built-in with UI files is listed here; its folder is the package root, resolved where the runtime runs.
  */
 const uiPackages = {
-  backlog: '@maocode/backlog',
-  'task-collab': '@maocode/task-collab',
-  'agent-mail': '@maocode/agent-mail',
+  backlog: '@notrecode/backlog',
+  'task-collab': '@notrecode/task-collab',
+  'agent-mail': '@notrecode/agent-mail',
 } as const
 
 /** A package whose entry cannot be resolved (a bundled CLI without it) has no root: `ui.module` then says so. */
@@ -33,5 +33,5 @@ export const layoutBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: Schema.Struct({}),
     manifest: { tags: ['ui'], area: 'general', name: 'Docklayout', capabilities: { operations: ['docklayout.*', 'ui.*'], permissions: [] } },
-    load: async () => [(await import('@maocode/docklayout/plugin')).layoutPlugin({ uiRoots: builtinUiRoots() })],
+    load: async () => [(await import('@notrecode/docklayout/plugin')).layoutPlugin({ uiRoots: builtinUiRoots() })],
   })

@@ -1,9 +1,9 @@
-import { PluginComposer } from '@maocode/web-plugin/composer'
+import { PluginComposer } from '@notrecode/web-plugin/composer'
 import { Effect, Stream } from 'effect'
 import { composerRequest } from './composer-requests.ts'
 
 /**
- * The thread composer, lent to every plugin island (`@maocode/web-plugin/composer`): the field's element and its `@` and
+ * The thread composer, lent to every plugin island (`@notrecode/web-plugin/composer`): the field's element and its `@` and
  * `/` list load with the first lent field drawn, in the chunks the thread composer already uses.
  */
 export const lendComposer = () =>

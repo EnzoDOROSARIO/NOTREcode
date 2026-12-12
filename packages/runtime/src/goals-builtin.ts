@@ -33,5 +33,5 @@ export const goalsBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: GoalsConfig,
     manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads', 'runs', 'triggers'] }, capabilities: { operations: ['goals.*'] } },
-    load: async config => [(await loadPlugin('@maocode/goals')).goalsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/goals')).goalsPlugin(config)],
   })

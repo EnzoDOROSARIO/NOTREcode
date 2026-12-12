@@ -148,7 +148,7 @@ const build = Effect.gen(function* () {
   // The workspace's installed links: the fixture resolves vitest and every package the entry imports through this
   // checkout's `node_modules`, so the copy behaves like an installation and not like a mock.
   yield* fs.makeDirectory(path.join(root, 'node_modules'), { recursive: true })
-  for (const name of ['vitest', 'effect', '@effect', '@maocode']) {
+  for (const name of ['vitest', 'effect', '@effect', '@notrecode']) {
     yield* fs.symlink(path.join(repo, 'node_modules', name), path.join(root, 'node_modules', name))
   }
   const identity = ['-c', 'user.name=Test Select', '-c', 'user.email=test-select@example.invalid']

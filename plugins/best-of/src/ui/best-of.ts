@@ -1,16 +1,16 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { threadsList } from '@maocode/threads/contracts'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { describeError } from '@maocode/web-plugin/errors'
+import { css } from '@notrecode/design/css'
+import { threadsList } from '@notrecode/threads/contracts'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
 import {
   BestOfBatch,
   BestOfComparison,
@@ -22,8 +22,8 @@ import {
   bestofGet,
   bestofList,
 } from '../contracts.ts'
-import { RunStates } from '@maocode/runs/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { RunStates } from '@notrecode/runs/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Best-of panel (work order N2): one task fanned out to N attempts, side by side, so a person can pick one. The

@@ -1,5 +1,5 @@
-import type { InvokeError, WireError } from '@maocode/kernel'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
+import type { InvokeError, WireError } from '@notrecode/kernel'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Effect, Option, Ref, Schema } from 'effect'
 import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 

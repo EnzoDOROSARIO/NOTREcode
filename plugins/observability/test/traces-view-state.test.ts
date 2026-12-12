@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ScreenRow, ScreenSpec } from '@maocode/cli-plugin/tui'
+import type { ScreenRow, ScreenSpec } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
 import decisionsScreen, { makeDecisionsScreen } from '../src/tui/decisions.ts'
 import tracesScreen, { makeTracesScreen } from '../src/tui/traces.ts'

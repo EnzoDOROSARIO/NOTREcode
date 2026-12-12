@@ -8,7 +8,7 @@ neutrals and the Foldkit theme's default accent; no motion tokens, no contrast o
 
 **Landed.** `.agents/skills/{unslop,emil-design-eng,animate,review-animations,remove-animations,mobile-native,break-ui,learn-taste,animation-performance}`
 (copied with `LICENSE` and `PROVENANCE.md`), applied through [apps/web/DESIGN.md](../../../../apps/web/DESIGN.md),
-the `@maocode/design` preset (motion/easing/tracking tokens, graphite ramps, cobalt accent, mobile-native globals) and
+the `@notrecode/design` preset (motion/easing/tracking tokens, graphite ramps, cobalt accent, mobile-native globals) and
 the checks in `apps/web/test/redesign.system.test.ts`.
 
 | Item                                                  | Source                        | Verdict | Why                                                                                                                                                                                                                                      | Where it lands                                                        | Proof                                                                                                                                               |

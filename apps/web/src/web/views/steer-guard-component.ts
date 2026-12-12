@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 import { buttonClasses } from '../ui/button-classes.ts'

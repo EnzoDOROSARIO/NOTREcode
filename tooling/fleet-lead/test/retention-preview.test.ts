@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
+import { withInvocation } from '@notrecode/kernel'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { IntegrationEntry } from '../../../plugins/integration-queue/src/contracts.ts'

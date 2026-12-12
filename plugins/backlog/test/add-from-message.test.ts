@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
-import { menuEntries } from '@maocode/web-plugin/menu-items'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
+import { menuEntries } from '@notrecode/web-plugin/menu-items'
 import { Schema } from 'effect'
 import { backlogCreate } from '../src/contracts.ts'
 import { addCommand, addMessageMenuItem } from '../src/ui-metadata.ts'

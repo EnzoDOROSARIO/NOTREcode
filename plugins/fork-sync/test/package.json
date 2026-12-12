@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/fork-sync-test",
+  "name": "@notrecode/fork-sync-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,10 +8,10 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/fork-sync": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/fork-sync": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

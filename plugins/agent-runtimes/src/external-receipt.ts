@@ -1,4 +1,4 @@
-import { ExternalAgentFailure, ExternalProcessResult } from '@maocode/agent-runtime-contracts'
+import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts'
 import { Effect, Option, Schema } from 'effect'
 
 /**

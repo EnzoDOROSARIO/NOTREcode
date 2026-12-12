@@ -1,4 +1,4 @@
-import { PageAccessibilitySnapshot } from '@maocode/webmcp/contracts'
+import { PageAccessibilitySnapshot } from '@notrecode/webmcp/contracts'
 import { Schema } from 'effect'
 
 /** `Accessibility.getFullAXTree`'s answer, decoded for the fields the comparison reads. */

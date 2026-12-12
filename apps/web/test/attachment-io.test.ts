@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@maocode/kernel'
-import { describeError } from '@maocode/web-plugin/errors'
+import { OperationDenied } from '@notrecode/kernel'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect } from 'effect'
 import { pathReadFailure, readFiles } from '../src/web/shell/thread/attachment-io.ts'
 

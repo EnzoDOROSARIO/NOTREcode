@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { serveRestart } from '@maocode/runtime-contracts/serve-restart'
+import { Host } from '@notrecode/host'
+import { serveRestart } from '@notrecode/runtime-contracts/serve-restart'
 import { Duration, Effect, Option, Path, Schedule } from 'effect'
 import type { BrowserOpener } from '../browser-open.ts'
 import { diskConfig } from '../disk-config.ts'

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, definePlugin, type KernelShape, Verdict } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { CallerGrant, contribute, definePlugin, type KernelShape, Verdict } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

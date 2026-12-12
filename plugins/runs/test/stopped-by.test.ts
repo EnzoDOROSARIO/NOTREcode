@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
-import { agent, human } from '@maocode/kernel-test/invocation'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Effect, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { RunStates, runsCancel, runsGet, runsWatch, runsStart } from '../src/index.ts'

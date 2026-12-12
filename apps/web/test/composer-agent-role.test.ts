@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import type { AgentInfo } from '@maocode/agent-loop/contracts'
+import type { AgentInfo } from '@notrecode/agent-loop/contracts'
 import { type ShellModel, ShellMessage } from '../src/web/shell/shell-model.ts'
 import { showThread, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'

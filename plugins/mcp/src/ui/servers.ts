@@ -1,7 +1,7 @@
 import { Command, Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button, Popover } from '@effect/ui-kit'
-import { secretsList } from '@maocode/runtime-contracts/secrets'
+import { secretsList } from '@notrecode/runtime-contracts/secrets'
 import {
   ServerConfig,
   ServerConfigReport,
@@ -16,16 +16,16 @@ import {
   mcpServersRemove,
 } from '../contracts.ts'
 import { Effect, Layer, Schema } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote, settingsPanel, srOnly, truncate } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { IslandEvents, IslandParams, type IslandModule } from '@maocode/web-plugin'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { switchControl } from '@maocode/web-plugin/switch'
+import { classes, inlineError, phoneTargets, settingsNote, settingsPanel, srOnly, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, IslandParams, type IslandModule } from '@notrecode/web-plugin'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { switchControl } from '@notrecode/web-plugin/switch'
 import { type FormField, ServerForm, ServerModel } from './server-model.ts'
 import { mcpServersSettingsSection } from '../ui-metadata.ts'
 

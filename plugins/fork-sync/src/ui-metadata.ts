@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › General › Fork (owner round 26, r26-img5; GitHub's Sync fork box): what the checkout is, how far it is from
@@ -15,7 +15,7 @@ export const forkSettingsSection = {
   keywords: 'fork upstream sync update changelog release remote origin',
   description: 'How this NOTREcode checkout compares with upstream, and syncing it.',
   rank: 5,
-  source: { _tag: 'Island', module: '@maocode/fork-sync/ui/fork-card' },
+  source: { _tag: 'Island', module: '@notrecode/fork-sync/ui/fork-card' },
 } satisfies UiContribution
 
 /** The status bar's `Upstream · N`, the update chip's fork variant: drawn only while a sync is due, it opens the card. */
@@ -25,5 +25,5 @@ export const forkChip = {
   slot: 'statusbar.items',
   id: 'fork-sync.chip',
   title: 'Sync fork',
-  source: { _tag: 'Island', module: '@maocode/fork-sync/ui/fork-chip' },
+  source: { _tag: 'Island', module: '@notrecode/fork-sync/ui/fork-chip' },
 } satisfies UiContribution

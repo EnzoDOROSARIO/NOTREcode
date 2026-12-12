@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Participant } from '@maocode/kernel'
-import { messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import type { Participant } from '@notrecode/kernel'
+import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { capabilitiesAccept, capabilitiesGrant } from '../src/contracts.ts'

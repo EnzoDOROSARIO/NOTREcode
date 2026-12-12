@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsList } from '@maocode/threads/contracts'
+import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Exit, FileSystem } from 'effect'
 import { workspacesStartDefault, workspacesStartOptions, workspacesStartThread } from '../src/contracts.ts'
 import { autoWorkspaceKernel, initGitRepo, initRepo, services } from './harness.ts'

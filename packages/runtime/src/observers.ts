@@ -1,4 +1,4 @@
-import { type Contribution, definePlugin, type EachContribution, type Plugin } from '@maocode/kernel'
+import { type Contribution, definePlugin, type EachContribution, type Plugin } from '@notrecode/kernel'
 import { type Duration, Effect, Latch, Ref } from 'effect'
 
 const quietTurns = 32

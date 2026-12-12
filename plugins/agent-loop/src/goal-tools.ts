@@ -1,8 +1,8 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { registered } from './registry.ts'
 
-/** What the loop reads of `goals.get` (`@maocode/goals`, called by id: the loop works without the goals plugin). */
+/** What the loop reads of `goals.get` (`@notrecode/goals`, called by id: the loop works without the goals plugin). */
 const GoalOfThread = Schema.Struct({ goal: Schema.NullOr(Schema.Struct({ phase: Schema.String })) })
 const decodeGoal = Schema.decodeUnknownOption(GoalOfThread)
 

@@ -1,5 +1,5 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { SecretBackendFailure } from '@maocode/runtime-contracts/secret-backends'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { SecretBackendFailure } from '@notrecode/runtime-contracts/secret-backends'
 import { Config, Duration, Effect, FileSystem, Option, Path, Redacted, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

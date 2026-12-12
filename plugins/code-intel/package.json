@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/code-intel",
+  "name": "@notrecode/code-intel",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,13 +14,13 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

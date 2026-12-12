@@ -1,5 +1,5 @@
-import { contribute, type Contribution, type EachContribution } from '@maocode/kernel'
-import { type SecretBackend, registerSecretBackend, type SecretBackendsReport, secretBackends } from '@maocode/runtime-contracts/secret-backends'
+import { contribute, type Contribution, type EachContribution } from '@notrecode/kernel'
+import { type SecretBackend, registerSecretBackend, type SecretBackendsReport, secretBackends } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect } from 'effect'
 
 /** The configured ids first, in their sequence, then every other backend by its own number. */

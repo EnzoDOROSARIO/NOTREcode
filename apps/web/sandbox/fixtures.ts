@@ -1,7 +1,7 @@
 import { Schema } from 'effect'
-import { installationDoctor } from '@maocode/runtime/doctor-contracts'
-import { healthDismiss, healthList } from '@maocode/observability/health'
-import type { AnyOperation } from '@maocode/kernel'
+import { installationDoctor } from '@notrecode/runtime/doctor-contracts'
+import { healthDismiss, healthList } from '@notrecode/observability/health'
+import type { AnyOperation } from '@notrecode/kernel'
 import type { SceneFixtureEntry } from '../../../tooling/ui-scenes/contracts.ts'
 
 /**

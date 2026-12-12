@@ -40,7 +40,7 @@ export interface ProtocolCase {
  * What any `ExternalProtocol` must satisfy, whatever CLI it speaks: a registry resolves it by id and refuses an id
  * nothing registered by name, one turn carries the prompt in its arguments or on stdin (or only on the session it
  * declares), and a line it does not know is
- * not an event. A third-party adapter runs these before wiring its CLI in; `@maocode/agent-runtimes` is the runtime
+ * not an event. A third-party adapter runs these before wiring its CLI in; `@notrecode/agent-runtimes` is the runtime
  * that then drives it.
  */
 export const protocolCases: ReadonlyArray<ProtocolCase> = [

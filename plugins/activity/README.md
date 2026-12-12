@@ -1,4 +1,4 @@
-# @maocode/activity
+# @notrecode/activity
 
 What happened recently, as one timeline. `activity.list` fans out over the kinds owners contribute to the internal
 `activity.scan` seam, merges them newest first and reports each kind beside the entries. Nothing is stored here and
@@ -57,7 +57,7 @@ command that digs in (`notre runs inspect <id>`, `notre traces get <id>`), or `n
 `src/exposures.ts` holds the data the runtime built-in turns into contributions: `activity.list` as a tool with a text
 render (the non-ok kinds print under the entries) for every channel, `activity.scan` as internal, and the `Activity`
 panel kind (module `activity.js`, `multiple: true`). They live here, not in the plugin, because this package depends on
-`@maocode/kernel` and `effect` only.
+`@notrecode/kernel` and `effect` only.
 
 ## Tests
 

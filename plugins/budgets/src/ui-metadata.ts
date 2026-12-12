@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /** Settings › Budgets: spend limits per window and the runs they hold. Listed while budgets is on. */
@@ -13,7 +13,7 @@ export const budgetsSettingsSection = {
   icon: 'pause',
   keywords: 'limit spend cost tokens pause held runs',
   description: 'Spend limits per window, and the runs they hold.',
-  source: { _tag: 'Island', module: '@maocode/budgets/ui/budgets' },
+  source: { _tag: 'Island', module: '@notrecode/budgets/ui/budgets' },
 } satisfies UiContribution
 
 /**
@@ -27,7 +27,7 @@ export const budgetChipItem = {
   id: 'budgets.chip',
   title: 'Budget',
   rank: 400,
-  source: { _tag: 'Island', module: '@maocode/budgets/ui/chip' },
+  source: { _tag: 'Island', module: '@notrecode/budgets/ui/chip' },
 } satisfies UiContribution
 
 const BudgetIdInput = Schema.Struct({ budgetId: Schema.NonEmptyString })

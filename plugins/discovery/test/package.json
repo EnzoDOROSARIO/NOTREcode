@@ -1,14 +1,14 @@
 {
-  "name": "@maocode/discovery-test",
+  "name": "@notrecode/discovery-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/discovery": "workspace:*",
-    "@maocode/federation": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/discovery": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }
 }

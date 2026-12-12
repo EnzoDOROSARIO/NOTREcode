@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/agent-toolkit",
+  "name": "@notrecode/agent-toolkit",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,15 +14,15 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/memory": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/skills": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/memory": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/skills": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

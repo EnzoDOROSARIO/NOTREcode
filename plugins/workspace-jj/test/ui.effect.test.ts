@@ -1,9 +1,9 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { toolsCorePlugin } from '@maocode/tools-core'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { workspaceJjPlugin } from '../src/index.ts'
 import { type PullRequestSummary, threadPullRequestList } from '../src/pull-request-contracts.ts'
@@ -67,7 +67,7 @@ const opened = (message: typeof PullRequestMessage.Type = loaded([])) =>
 
 /**
  * The layout package's seam as a fixture: `ui.contributions` with no contribution of its own. Workspace selects it by
- * id (`plugin.ts`), never through `@maocode/docklayout/contracts`, so this is the kernel a workspace-only installation
+ * id (`plugin.ts`), never through `@notrecode/docklayout/contracts`, so this is the kernel a workspace-only installation
  * runs — and the panel kind still arrives.
  */
 const uiContributions = defineOperation({
@@ -115,9 +115,9 @@ describe('Pull request panel', () => {
         // panel (`vcs-history.effect.test.ts`) is the plugin's second kind, and the Workspaces board (two panels
         // keep their own filter and folds, `workspaces-ui.effect.test.ts`) its third.
         [
-          ['pull-request', 'Pull request', true, 'Island', '@maocode/workspace-jj/ui/pull-request'],
-          ['vcs-history', 'VCS graph', true, 'Island', '@maocode/workspace-jj/ui/vcs-history'],
-          ['workspaces', 'Workspaces', true, 'Island', '@maocode/workspace-jj/ui/workspaces'],
+          ['pull-request', 'Pull request', true, 'Island', '@notrecode/workspace-jj/ui/pull-request'],
+          ['vcs-history', 'VCS graph', true, 'Island', '@notrecode/workspace-jj/ui/vcs-history'],
+          ['workspaces', 'Workspaces', true, 'Island', '@notrecode/workspace-jj/ui/workspaces'],
         ],
       )
       // The contributed module is this package's own `./ui/pull-request` export: a mountable component and its events.

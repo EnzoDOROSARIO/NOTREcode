@@ -1,12 +1,12 @@
-import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@maocode/runtime'
-import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@maocode/runtime/schemas'
+import { type BuiltinPlugin, InstallationConfigFile, runtimeSettings } from '@notrecode/runtime'
+import { settingFallbackKey, settingKindKey, settingRequiresKey, settingSourceKey, settingUnitKey } from '@notrecode/runtime/schemas'
 import { Schema } from 'effect'
 import type { ConfigScope, PluginSettings, SettingInfo } from './contracts.ts'
 
 type JsonSchema = { readonly [key: string]: Schema.Json }
 
 /**
- * How the layers of one setting combine, mirroring `mergeConfig` in `@maocode/runtime`:
+ * How the layers of one setting combine, mirroring `mergeConfig` in `@notrecode/runtime`:
  * `override` (the strongest layer wins), `stricter` (the strictest approval mode wins), `concat` (directories add up),
  * `builtin-config` (the strongest layer holding the plugin's `config` object replaces the others whole).
  */

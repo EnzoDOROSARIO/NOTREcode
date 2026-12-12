@@ -7,7 +7,7 @@ off the rows before each shot.
 
 Fixture: the thread "Questions check" has one person turn and one scripted reply. `web-dev` asked four questions
 before the first read of the thread: "Which mockup should the settings card use?", "Rename the package to
-@maocode/app?", "Keep the old API for one release?" and "Drop the legacy exporter?" (withdrawn). The thread was then
+@notrecode/app?", "Keep the old API for one release?" and "Drop the legacy exporter?" (withdrawn). The thread was then
 opened once in each viewport, which sets the viewer's `threads.seen`. After that read, three things changed:
 
 - "Ship the composer behind a flag?" was asked.

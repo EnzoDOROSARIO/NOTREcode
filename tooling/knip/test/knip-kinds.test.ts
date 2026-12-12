@@ -43,7 +43,7 @@ const fixtures: ReadonlyArray<Fixture> = [
   {
     // knip skips a workspace whose package.json configures neither scripts nor dependencies (workspace.ts), so the
     // dependency is declared on the root package, which knip always keeps.
-    knip: knipConfig({ ignoreDependencies: ['^@maocode/'] }),
+    knip: knipConfig({ ignoreDependencies: ['^@notrecode/'] }),
     files: {
       'package.json': JSON.stringify({ name: 'fixture', private: true, type: 'module' }, null, 2),
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',

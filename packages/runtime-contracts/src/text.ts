@@ -124,7 +124,7 @@ export class TextKit {
 
   /**
    * A live timer of something still running: whole seconds (`0s`, `5s`, `1m 05s`), so every view that ticks on the same
-   * wall second (`@maocode/web-plugin/live-clock`) shows the same value for the same start.
+   * wall second (`@notrecode/web-plugin/live-clock`) shows the same value for the same start.
    */
   static readonly elapsed = (options: { readonly since: number; readonly now: number }): string => {
     const seconds = Math.floor(Math.max(0, options.now - options.since) / 1_000)

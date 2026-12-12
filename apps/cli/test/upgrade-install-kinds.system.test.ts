@@ -65,8 +65,8 @@ describe('notre upgrade --run from a real install layout', () => {
 
           // Each installer's layout. The stamp travels with the copy: it records provenance, and it must not change the
           // install kind the bundle detects for itself.
-          const npmDist = path.join(scratch, 'prefix', 'lib', 'node_modules', '@maocode', 'cli', 'dist')
-          const pnpmDist = path.join(scratch, 'pnpm', 'global', '5', 'node_modules', '@maocode', 'cli', 'dist')
+          const npmDist = path.join(scratch, 'prefix', 'lib', 'node_modules', '@notrecode', 'cli', 'dist')
+          const pnpmDist = path.join(scratch, 'pnpm', 'global', '5', 'node_modules', '@notrecode', 'cli', 'dist')
           yield* fs.makeDirectory(path.dirname(npmDist), { recursive: true })
           yield* fs.makeDirectory(path.dirname(pnpmDist), { recursive: true })
           yield* fs.copy(dist, npmDist)
@@ -93,14 +93,14 @@ describe('notre upgrade --run from a real install layout', () => {
 
           const fromNpm = yield* upgrade(path.join(npmDist, 'notre.mjs'))
           assert.strictEqual(fromNpm.exitCode, 0, fromNpm.stderr)
-          assert.include(fromNpm.stdout, 'would run  npm install --global @maocode/cli@latest', fromNpm.stdout)
+          assert.include(fromNpm.stdout, 'would run  npm install --global @notrecode/cli@latest', fromNpm.stdout)
           assert.notInclude(fromNpm.stdout, 'pnpm add --global', 'an npm install is not upgraded with pnpm')
           const npmEvidence = installedKind.exec(fromNpm.stdout)?.[2] ?? ''
           assert.isTrue(npmEvidence.startsWith(npmDist), `the evidence is where the code runs: ${fromNpm.stdout}`)
 
           const fromPnpm = yield* upgrade(path.join(pnpmDist, 'notre.mjs'))
           assert.strictEqual(fromPnpm.exitCode, 0, fromPnpm.stderr)
-          assert.include(fromPnpm.stdout, 'would run  pnpm add --global @maocode/cli@latest', fromPnpm.stdout)
+          assert.include(fromPnpm.stdout, 'would run  pnpm add --global @notrecode/cli@latest', fromPnpm.stdout)
           assert.notInclude(fromPnpm.stdout, 'npm install --global', 'a pnpm install is not upgraded with npm')
           const pnpmEvidence = installedKind.exec(fromPnpm.stdout)?.[2] ?? ''
           assert.isTrue(pnpmEvidence.startsWith(pnpmDist), `the evidence is where the code runs: ${fromPnpm.stdout}`)

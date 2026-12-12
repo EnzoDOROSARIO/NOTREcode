@@ -1,4 +1,4 @@
-import { pageCallOp, pageToolsOp } from '@maocode/webmcp/contracts'
+import { pageCallOp, pageToolsOp } from '@notrecode/webmcp/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { click, openMenu, type Viewport } from './dev-session.ts'

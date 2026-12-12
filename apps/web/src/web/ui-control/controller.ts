@@ -9,7 +9,7 @@ import {
   type UiRunResult,
   type UiSnapshot,
   uiSnapshotFindings,
-} from '@maocode/ui-control'
+} from '@notrecode/ui-control'
 import { Deferred, Effect, Schema } from 'effect'
 import type { ShellMessage, ShellMessages, ShellModel } from '../shell/shell-model.ts'
 import type { ShellAction } from '../shell-actions.ts'

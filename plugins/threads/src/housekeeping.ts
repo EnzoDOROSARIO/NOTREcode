@@ -1,4 +1,4 @@
-import { Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@notrecode/kernel'
 import { Clock, Duration, Effect, Option } from 'effect'
 import type { ArchiveHold, HousekeepingThread, Thread, ThreadsStorageFailure } from './contracts.ts'
 import { threadsArchive, threadsArchiveHolds } from './contracts.ts'

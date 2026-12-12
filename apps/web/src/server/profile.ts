@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { defaultAgentCatalog } from '@maocode/agent-loop/settings'
-import { capabilityBuiltins } from '@maocode/capability-builtins/builtins'
-import { type Capability, serverCapabilities } from '@maocode/capability-builtins'
-import { withConfigBuiltin } from '@maocode/config/builtin'
-import type { ScriptedStep } from '@maocode/models'
-import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { builtinPlugins, type BuiltinPlugin } from '@maocode/runtime'
+import { defaultAgentCatalog } from '@notrecode/agent-loop/settings'
+import { capabilityBuiltins } from '@notrecode/capability-builtins/builtins'
+import { type Capability, serverCapabilities } from '@notrecode/capability-builtins'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
+import type { ScriptedStep } from '@notrecode/models'
+import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
+import { builtinPlugins, type BuiltinPlugin } from '@notrecode/runtime'
 
 /** The tools the dev agent may call: the demo plugin's (`demo.write` has an `ask` guard) and its goal tools. */
 const demoAgentTools: ReadonlyArray<string> = ['demo.write', 'demo.notify', 'goals.get', 'goals.create', 'goals.complete', 'goals.block', 'goals.extend']
@@ -44,7 +44,7 @@ const webCapabilities: ReadonlySet<Capability> = new Set([...serverCapabilities,
 
 /**
  * The kernel built-ins the web app needs: the runtime's own (threads, runs, usage, decisions), the capability built-ins
- * the CLI declares (one shared list in `@maocode/capability-builtins`), and the dev app's default agent. The dev entry
+ * the CLI declares (one shared list in `@notrecode/capability-builtins`), and the dev app's default agent. The dev entry
  * passes the demo tool plugin as an extra base plugin; every capability is reached through the same operations the CLI
  * and agents use.
  */

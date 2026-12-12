@@ -1,15 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runConformance } from '@maocode/conformance'
-import { Kernel } from '@maocode/kernel'
-import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { packsPreview, pluginsConfigure, pluginsInstall } from '@maocode/plugin-manager/contracts'
-import { builtinPlugins, local } from '@maocode/runtime'
+import { runConformance } from '@notrecode/conformance'
+import { Kernel } from '@notrecode/kernel'
+import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
+import { packsPreview, pluginsConfigure, pluginsInstall } from '@notrecode/plugin-manager/contracts'
+import { builtinPlugins, local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path } from 'effect'
 import hello from '../guide/hello-plugin/src/plugin.ts'
 
 /**
- * A home inside this package, as an installation would be: the installed copy imports `effect` and `@maocode/*` from
+ * A home inside this package, as an installation would be: the installed copy imports `effect` and `@notrecode/*` from
  * the nearest node_modules, which is the docs package's.
  */
 const scratchHome = Effect.gen(function* () {

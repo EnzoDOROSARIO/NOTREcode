@@ -1,4 +1,4 @@
-import { Caller, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { Effect, Ref, Schema } from 'effect'
 import { PairingCodes, pairingAccept, pairingMethods } from '../contracts.ts'
 

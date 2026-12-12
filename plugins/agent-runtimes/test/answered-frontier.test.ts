@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { ExternalThreadHistory } from '../src/history.ts'
 
 /**

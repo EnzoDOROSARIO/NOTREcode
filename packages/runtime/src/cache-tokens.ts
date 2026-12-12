@@ -1,5 +1,5 @@
 import type { NotrecodeConfig } from './config.ts'
-import { cacheTokenSources } from '@maocode/cache/settings'
+import { cacheTokenSources } from '@notrecode/cache/settings'
 import { Effect, Redacted } from 'effect'
 import { Secrets } from './secrets.ts'
 

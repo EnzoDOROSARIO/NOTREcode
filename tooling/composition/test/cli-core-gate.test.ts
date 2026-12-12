@@ -25,7 +25,7 @@ const WorkspaceManifest = Schema.fromJsonString(Schema.Struct({ name: Schema.Str
 
 /**
  * Every package the workspace holds — `apps/*`, `packages/*` and `plugins/*` — by manifest name. A distribution names its
- * core from this set, and a library of it (`@maocode/cli-plugin`) is as legitimate a core entry as a plugin.
+ * core from this set, and a library of it (`@notrecode/cli-plugin`) is as legitimate a core entry as a plugin.
  */
 const workspacePackageNames = (root: string) =>
   Effect.gen(function* () {

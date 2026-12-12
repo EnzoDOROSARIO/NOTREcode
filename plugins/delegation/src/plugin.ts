@@ -1,13 +1,13 @@
-import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
-import { contributeUi, type ToolView, uiContributions } from '@maocode/runtime-contracts/ui'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { contributeUi, type ToolView, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { threadFactsContribution } from './thread-facts.ts'
-import { firstModelResponse, makeStagger, type StaggerOptions } from '@maocode/fanout'
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { runsGet, runsKinds, runsList } from '@maocode/runs'
-import { type Migration, migrate } from '@maocode/storage'
-import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@maocode/threads/contracts'
-import { triggersCreate, triggersDisable, triggersUpdate } from '@maocode/triggers/contracts'
+import { firstModelResponse, makeStagger, type StaggerOptions } from '@notrecode/fanout'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, withInvocation, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { runsGet, runsKinds, runsList } from '@notrecode/runs'
+import { type Migration, migrate } from '@notrecode/storage'
+import { type Message, messagesList, messagesSend, threadsCreate, threadsGet, threadsLink, threadsModel } from '@notrecode/threads/contracts'
+import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/triggers/contracts'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { childSettled } from './child-settled.ts'
@@ -38,8 +38,8 @@ import {
   turnSubagentsItem,
   turnSubagentsLiveItem,
 } from './ui-metadata.ts'
-import { RunStates } from '@maocode/runs/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { RunStates } from '@notrecode/runs/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 export interface DelegationOptions {
   /** How deep delegation may nest: a coordinator's children are depth 1, their children depth 2. Default 2. */
@@ -904,7 +904,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         // Off by default: it adds prompt bytes where `delegation.report` already carries the same results.
         ...(injectSettled ? [childSettled({ sql, result: lastResult })] : []),
         // Its panel: one coordinator thread's children, with Open (that child's thread) and Stop (its run, behind a
-        // confirm); and its rows of the composer stack, the children still working. Selected by id rather than through `@maocode/docklayout/contracts`, which would close the
+        // confirm); and its rows of the composer stack, the children still working. Selected by id rather than through `@notrecode/docklayout/contracts`, which would close the
         // docklayout → mcp → tools-core → … → delegation workspace cycle; a kernel without the layout plugin simply
         // keeps no entry.
         contributeEach({

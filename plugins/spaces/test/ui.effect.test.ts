@@ -1,9 +1,9 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
 
 import { Effect } from 'effect'
 import { PageChangedSinceRead, type PageRevision, type PageSummary, SpacesStorageFailure, type SpaceSummary } from '../src/contracts.ts'
@@ -83,10 +83,10 @@ describe('Spaces panel', () => {
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'spaces' ? [entry] : []))
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.title, panel.multiple, panel.source._tag, panel.source._tag === 'Island' ? panel.source.module : '']),
-        [['spaces', 'Spaces', true, 'Island', '@maocode/spaces/ui/spaces']],
+        [['spaces', 'Spaces', true, 'Island', '@notrecode/spaces/ui/spaces']],
       )
       // The entry and the module name the same panel: a kind whose module the page cannot load draws nothing.
-      assert.deepStrictEqual(spacesPanel.source, { _tag: 'Island', module: '@maocode/spaces/ui/spaces' })
+      assert.deepStrictEqual(spacesPanel.source, { _tag: 'Island', module: '@notrecode/spaces/ui/spaces' })
     }).pipe(Effect.provide(database)),
   )
 

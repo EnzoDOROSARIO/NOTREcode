@@ -1,4 +1,4 @@
-import { makeKernel, type Plugin } from '@maocode/kernel'
+import { makeKernel, type Plugin } from '@notrecode/kernel'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
@@ -10,12 +10,12 @@ import { basePlugin } from './fixtures.ts'
  * its own operations that probe the sandbox (read a file, invoke an operation, resolve a secret, crash, hang, ping, pid).
  */
 const isolatedSource = (options: { readonly id: string; readonly fixtures: string }) => `
-import { contribute, defineOperation, definePlugin, invoke } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, invoke } from '@notrecode/kernel'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { Context, Effect, FileSystem, Option, Redacted, Schema } from 'effect'
 import { born, explode, greet } from '${options.fixtures}'
 
-// The same key as @maocode/runtime's Secrets: the child provides it.
+// The same key as @notrecode/runtime's Secrets: the child provides it.
 const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('notrecode/runtime/Secrets')
 
 const read = defineOperation({ id: '${options.id}.read', kind: 'query', input: Schema.Struct({ path: Schema.String }), output: Schema.String })
@@ -107,7 +107,7 @@ export const emptyGrant: IsolationGrant = { read: [], write: [], childProcess: f
 
 /**
  * A plugin source holding one generated shim (`<id>.plugin.ts`, exporting `isolated`) and the plugin's content next to
- * it, inside this package so the child resolves `@maocode/kernel` and `effect` like an installed plugin does.
+ * it, inside this package so the child resolves `@notrecode/kernel` and `effect` like an installed plugin does.
  */
 export const isolatedWorkspace = (options: {
   readonly id: string

@@ -1,4 +1,4 @@
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import type { CatchUpStatus, Recap } from './contracts.ts'
 

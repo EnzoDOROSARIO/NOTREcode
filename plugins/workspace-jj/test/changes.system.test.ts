@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ContextCards } from '@maocode/runtime-contracts/context-cards'
+import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { Effect, FileSystem, Path } from 'effect'
 import { workspacesChanges, workspacesCreate, workspacesSnapshot } from '../src/contracts.ts'
 import { changesCard } from '../src/ui-metadata.ts'

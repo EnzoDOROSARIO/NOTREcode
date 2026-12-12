@@ -1,5 +1,5 @@
-import type { PinRef } from '@maocode/kernel'
-import { type Migration, transaction } from '@maocode/storage'
+import type { PinRef } from '@notrecode/kernel'
+import { type Migration, transaction } from '@notrecode/storage'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalRemember } from './approval.ts'

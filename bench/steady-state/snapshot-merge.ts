@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import { Console, Effect, Stdio } from 'effect'
 import { step } from '../../apps/tui/src/app/loop.ts'
 import { TuiModel } from '../../apps/tui/src/app/model.ts'

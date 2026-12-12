@@ -1,11 +1,11 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
-import { leftoversPlugin } from '@maocode/leftovers'
-import { leftoversList, leftoversRemove } from '@maocode/leftovers/contracts'
-import { threadsArchive, threadsCreate, threadsPurge } from '@maocode/threads/contracts'
-import { threadsPlugin } from '@maocode/threads'
-import { toolsCorePlugin } from '@maocode/tools-core'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import { leftoversPlugin } from '@notrecode/leftovers'
+import { leftoversList, leftoversRemove } from '@notrecode/leftovers/contracts'
+import { threadsArchive, threadsCreate, threadsPurge } from '@notrecode/threads/contracts'
+import { threadsPlugin } from '@notrecode/threads'
+import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, FileSystem, Path } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -25,7 +25,7 @@ const executable = (name: string) =>
   }).pipe(Effect.provide(services))
 
 /** JJ has no identity on a fresh machine: the children get one explicitly instead of touching the user's config. */
-const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** Threads and workspaces in one kernel, plus the leftovers plugin that fans out over kind `workspace`. */
 const kernelWith = (options: { readonly jj?: string } = {}) =>

@@ -2,13 +2,13 @@ import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computePlugin, computeProviders } from '@maocode/compute'
-import { fleetEnroll, fleetPlugin, fleetRun } from '@maocode/fleet'
-import { makeKernel } from '@maocode/kernel'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { computeAdapterCreate, computeAdapterDestroy, computeAdapterStart, computePlugin, computeProviders } from '@notrecode/compute'
+import { fleetEnroll, fleetPlugin, fleetRun } from '@notrecode/fleet'
+import { makeKernel } from '@notrecode/kernel'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Option, Path, Redacted } from 'effect'
 import { cloudIsolation, MicrovmCloudCli, microvmCloudPlugin, type MicrovmCloudPluginOptions } from '../src/index.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 /**
  * The managed-backend adapter: a libkrun microVM on Microsandbox's cloud, driven through the pinned `msb` CLI. The claims
@@ -24,7 +24,7 @@ import { makeTestCoordinator } from '@maocode/fleet/testing'
  *
  * The `msb` binary here is a scoped fixture (a shell script) that records every argv and plays the sandbox: the
  * `exec` it receives is the real launch wrapper, whose `$@` is the image's `/usr/local/bin/notre`, played by a shim that
- * execs the real `@maocode/fleet/worker-main`. Nothing here proves the hosted API itself; see the README's proof gate.
+ * execs the real `@notrecode/fleet/worker-main`. Nothing here proves the hosted API itself; see the README's proof gate.
  */
 
 /** The pinned CLI version the adapter accepts. */
@@ -63,7 +63,7 @@ const msbFixture = (dir: Scratch) =>
     const bin = path.join(dir.root, 'bin')
     yield* fs.makeDirectory(bin, { recursive: true })
     yield* fs.makeDirectory(dir.state, { recursive: true })
-    const workerMain = yield* path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main')))
+    const workerMain = yield* path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main')))
     /** The image's `/usr/local/bin/notre`: `notre worker join <url> <flags>` on the real worker entry point. */
     const shim = path.join(bin, 'notre')
     yield* fs.writeFileString(

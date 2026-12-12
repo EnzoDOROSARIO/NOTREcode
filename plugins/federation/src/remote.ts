@@ -1,4 +1,4 @@
-import { type InvokeError, Kernel, type Participant, OperationDenied, WireError } from '@maocode/kernel'
+import { type InvokeError, Kernel, type Participant, OperationDenied, WireError } from '@notrecode/kernel'
 import {
   type Message,
   type MessagesEvent,
@@ -8,7 +8,7 @@ import {
   messagesList,
   messagesSend,
   messagesWatch,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Data, Effect, Option, Queue, Ref, Schema, Stream, type Cause } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'
@@ -101,7 +101,7 @@ const resourceEvent =
 const protocolFailure = (operationId: string, detail: string) =>
   new ThreadsStorageFailure({
     message: `the host answered ${operationId} with a value this client cannot decode: ${detail}`,
-    hint: 'both installations must run the same @maocode/threads contract; update the lagging installation and retry',
+    hint: 'both installations must run the same @notrecode/threads contract; update the lagging installation and retry',
   })
 
 const unreachable = (target: string) => (cause: { readonly message: string }) =>

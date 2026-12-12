@@ -1,4 +1,4 @@
-import { Caller, defineCliCommand, Output, render } from '@maocode/cli-plugin'
+import { Caller, defineCliCommand, Output, render } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { memoryNote, AnyNoteScope, NoteKind } from '../contracts.ts'
 

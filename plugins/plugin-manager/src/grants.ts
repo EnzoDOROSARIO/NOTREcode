@@ -1,5 +1,5 @@
-import type { IsolationGrant } from '@maocode/plugin-host'
-import type { PluginManifest } from '@maocode/runtime'
+import type { IsolationGrant } from '@notrecode/plugin-host'
+import type { PluginManifest } from '@notrecode/runtime'
 
 type Manifest = Omit<PluginManifest, 'id'>
 

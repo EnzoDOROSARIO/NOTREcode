@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { AgentEvent } from '@maocode/agent-loop/contracts'
-import type { RunEvent } from '@maocode/runs/contracts'
+import type { AgentEvent } from '@notrecode/agent-loop/contracts'
+import type { RunEvent } from '@notrecode/runs/contracts'
 import { Effect, Stream } from 'effect'
 import { TurnSteps } from '../src/web/shell/turn-steps.ts'
 
 /**
- * The turns a plugin's thread list follows (`@maocode/web-plugin/page-sources`): the shell reduces `agent.events` to what a
+ * The turns a plugin's thread list follows (`@notrecode/web-plugin/page-sources`): the shell reduces `agent.events` to what a
  * row needs, so the threads plugin reads no agent contract (agent-loop depends on threads).
  */
 const event = (tag: 'StepStarted' | 'TurnFinished' | 'TextDelta' | 'ApprovalNeeded', step: number): AgentEvent =>

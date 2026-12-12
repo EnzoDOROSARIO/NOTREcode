@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Deferred, Effect, Queue, Schema, Stream } from 'effect'
 import { EventBus, EventBuses, EventTopic } from '../src/index.ts'
 

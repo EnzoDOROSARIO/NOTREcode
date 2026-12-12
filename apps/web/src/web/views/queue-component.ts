@@ -1,17 +1,17 @@
 import { Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { agentQueueList, QueuedMessage } from '@maocode/agent-loop/queue'
-import { Quotes } from '@maocode/threads/contracts'
+import { agentQueueList, QueuedMessage } from '@notrecode/agent-loop/queue'
+import { Quotes } from '@notrecode/threads/contracts'
 import { Effect, Queue as Mailbox, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { unlessNotExposed } from '../errors.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { gripGlyph } from '@maocode/web-plugin/grip'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { QueueChange } from './queue-change.ts'
-import { stackCard, stackIcons, stackReadable, stackText } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackReadable, stackText } from '@notrecode/web-plugin/stack-card'
 
 /**
  * The thread's queued messages, the bottom card of DSH's stack above the composer: what a person queued while a turn

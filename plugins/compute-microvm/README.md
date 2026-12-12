@@ -1,10 +1,10 @@
-# @maocode/compute-microvm — provider `microvm`
+# @notrecode/compute-microvm — provider `microvm`
 
-MicroVMs on a machine you own, for [@maocode/compute](../compute/README.md): the default way to get workers
+MicroVMs on a machine you own, for [@notrecode/compute](../compute/README.md): the default way to get workers
 (boat.dev-style, but self-hosted). Renting cloud VMs is the opt-in alternative ([compute-hetzner](../compute-hetzner)).
 
 A host is this machine (`transport: "local"`) or one reached over ssh through the shared ssh layer
-(`@maocode/compute/ssh`, the one compute-ssh uses: absolute client path, `BatchMode=yes`, secrets on stdin only).
+(`@notrecode/compute/ssh`, the one compute-ssh uses: absolute client path, `BatchMode=yes`, secrets on stdin only).
 `create` probes the host read-only and takes the first engine it fully supports, strongest isolation first:
 
 | Engine         | Needs on the host                                                                                                                                         | Isolation                                                                               | Token handover                                       | Fork                  |
@@ -284,7 +284,7 @@ Until then it is a provider an installation must switch on with all of the above
    results written to `verification/results/`, machine-local).
 
 9. `test/cloud-adapter.system.test.ts` (the managed backend, `microvm-cloud`; a scoped `msb` fixture that records
-   every argv and plays the sandbox, and a **real** `@maocode/fleet/worker-main` behind the image's `notre`): an
+   every argv and plays the sandbox, and a **real** `@notrecode/fleet/worker-main` behind the image's `notre`): an
    installation with no secret resolver, a bare-name `msb`, a floating tag or no `coordinatorUrl` is refused with the
    setting named and starts no child at all; the lifecycle argv is pinned (create by name from the digest,
    `exec --remote --stream --no-tty` with the launch wrapper, `stop`/`rm` by exact name, never `--label`); and one
@@ -326,7 +326,7 @@ exposure once the runtime loads the plugin (`notre ops exposed --refresh`), like
 
 ## Progress
 
-Built 2026-11-25 (wave 3): shared ssh layer moved to `@maocode/compute/ssh`, `Shell.containerRun` shared with
+Built 2026-11-25 (wave 3): shared ssh layer moved to `@notrecode/compute/ssh`, `Shell.containerRun` shared with
 compute-docker, `Machine.isolation` / `forkedFrom`, `compute.fork` + `compute.adapter.fork` in the compute contract,
 engines and fork here. Round 2: renamed from `compute-firecracker`, plain docker opt-in, `compute.adapter.forkBatch`,
 smolvm warm pool, rootless Firecracker with the Effect relay, CP6 passed on the Pi. Round 3: warm-pool refill after

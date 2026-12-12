@@ -10,7 +10,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { claimProcessName, titleProcess } from '@maocode/host'
+import { claimProcessName, titleProcess } from '@notrecode/host'
 import {
   type AnyOperation,
   type Contribution,
@@ -26,7 +26,7 @@ import {
   type Plugin,
   ResolutionError,
   WireError,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import { Cause, Context, Deferred, Effect, Exit, FiberMap, Option, Queue, Redacted, Schema, Scope, Stdio, Stream } from 'effect'
 import { Codec } from './codec.ts'
 import { PluginApiChildModules, pluginApiRegistry } from '../plugin-api.ts'
@@ -46,7 +46,7 @@ import {
 type Json = typeof Schema.Json.Type
 type Spec = Contribution['spec']
 
-/** Same keys as `@maocode/runtime`'s services: a context entry is found by its key, so the plugin's own import resolves to these. */
+/** Same keys as `@notrecode/runtime`'s services: a context entry is found by its key, so the plugin's own import resolves to these. */
 const Secrets = Context.Service<{ readonly resolve: (ref: string) => Effect.Effect<Redacted.Redacted<string>, unknown> }>('notrecode/runtime/Secrets')
 const PluginControl = Context.Service<{ readonly settingsOf: (id: string) => Effect.Effect<Json | undefined> }>('notrecode/runtime/PluginControl')
 
@@ -101,7 +101,7 @@ const unsupported = (what: string) =>
 
 /**
  * The plugin API this child provides: the host names each module's file, and a shim next to the plugin reads this
- * registry, so the plugin's `import '@maocode/kernel'` gets the very kernel the bridge speaks. Lazy on purpose: a
+ * registry, so the plugin's `import '@notrecode/kernel'` gets the very kernel the bridge speaks. Lazy on purpose: a
  * module loads only when the plugin imports the shim that asks for it, so an isolated child pays for what it uses.
  */
 const registerPluginApi = (args: ReadonlyArray<string>) =>

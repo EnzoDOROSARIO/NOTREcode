@@ -5,9 +5,9 @@ import { describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
-import { ReachEdge } from '@maocode/web-plugin/reach-edge'
-import { pageSlots, slotSource } from '@maocode/web-plugin/page-sources'
-import { CodeHighlight } from '@maocode/web-plugin/markdown'
+import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
+import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import {
   CopyMessage,
   HistoryReserve,
@@ -84,7 +84,7 @@ const opened = (panel: string, seed: Partial<TimelineFacts> = {}) =>
     timelineChannels.of(panel).publish(facts(seed))
     const s = yield* HtmlScene.make(Timeline, { panel })
     s.expectMount(MentionCards({}))
-    // The answer's closed `ts` fence is coloured by the one highlighter (`@maocode/web-plugin/highlight`).
+    // The answer's closed `ts` fence is coloured by the one highlighter (`@notrecode/web-plugin/highlight`).
     if (seed.items === undefined) s.expectMount(CodeHighlight({ code: 'export const add = (a: number, b: number) => a + b', language: 'ts' }))
     return s
   })

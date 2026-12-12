@@ -1,5 +1,5 @@
-import { CallerGrant, type Participant, withInvocation } from '@maocode/kernel'
-import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
 /**

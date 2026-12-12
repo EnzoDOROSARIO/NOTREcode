@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Cause, Exit, Schema } from 'effect'
-import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
-import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
+import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
+import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { builtinPlugins } from '../src/builtins.ts'
 import { PluginManifest, requiredPlugins } from '../src/manifest.ts'
 

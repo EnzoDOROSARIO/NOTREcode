@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Deferred, Effect, PubSub, Queue, Ref, Schema, Stream } from 'effect'
 
 export class NotFound extends Schema.TaggedError<NotFound>()('NotFound', { id: Schema.String }) {}

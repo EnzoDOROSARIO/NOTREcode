@@ -6,7 +6,7 @@ import { rolldown } from 'rolldown'
  * What a thin terminal loads (plans/03-harness.md "Shared kernel for terminal sessions", chunk E5): a REPL or a TUI
  * attached to the shared server is one client, so it must never pull a project runtime, the agent loop or a model
  * provider into its own process. The check is the module list of a real bundle, because a static import that looks
- * harmless (`./chat.ts` for a title helper) drags `@maocode/runtime` in behind it.
+ * harmless (`./chat.ts` for a title helper) drags `@notrecode/runtime` in behind it.
  *
  * Static edges only (`chunk.imports`): the same binary also ships the in-process path, which `call.ts` reaches with
  * `await import('../runtime.ts')`. A dynamic chunk is code a thin client never loads; it is the fallback command's, and
@@ -32,7 +32,7 @@ const forbidden: ReadonlyArray<{ readonly label: string; readonly pattern: RegEx
  * 718 600 B since 2026-12-06: the TUI titles a new thread with the shared `ThreadTitles` rule (thin TUI 718 432 B).
  * 719 200 B since 2026-12-06: the TUI's mid-draft @ completion, $EDITOR palette row and history Esc (thin TUI 719 030 B).
  * 722 500 B since 2026-12-06: fs.list/readText contracts and the notification-rules screen (thin TUI 721 025 B, same 322 modules).
- * 724 000 B since 2026-12-06: the status line draws the plugins' status items (`@maocode/runtime-contracts/status-items`,
+ * 724 000 B since 2026-12-06: the status line draws the plugins' status items (`@notrecode/runtime-contracts/status-items`,
  * thin TUI 723 440 B).
  * 724 600 B since 2026-12-06: the `agents.ofThread` contract and the inbox's tab counts (thin TUI 724 251 B).
  * 725 200 B since 2026-12-06: `models.recommend`'s `starts` (thin TUI 724 873 B; the `agents.setDefault` contract measured with it is gone).
@@ -121,7 +121,7 @@ describe('the thin clients’ import graph', () => {
 
   /**
    * `start.ts` is what every command parses before it dispatches, `--help` and the TUI's first frame included. A value
-   * import of `runtime.ts` (for `SharedRuntime`, 2026-11-30) put `@maocode/runtime`'s whole graph there: 527 KB, every
+   * import of `runtime.ts` (for `SharedRuntime`, 2026-11-30) put `@notrecode/runtime`'s whole graph there: 527 KB, every
    * built-in's contracts and `node:http`, about 100 ms of `--help` on emi. A command that boots imports it itself.
    */
   it.effect(
@@ -139,7 +139,7 @@ describe('the thin clients’ import graph', () => {
 
   /**
    * `cli.queriesViaDaemon`: a query that finds a running shared daemon reads its slot and posts one call, so neither the
-   * slot reader nor the call may reach a runtime. The call lived in `remote.ts`, whose static `@maocode/runtime` import
+   * slot reader nor the call may reach a runtime. The call lived in `remote.ts`, whose static `@notrecode/runtime` import
    * (secret store, config) put the whole catalogue back on that path: 2 186 → 1 535 M instructions for
    * `notre threads list` once it moved to `server-call.ts` (Apple M4, 2026-12-06).
    */
@@ -160,7 +160,7 @@ describe('the thin clients’ import graph', () => {
 
   /**
    * The off-plugin guard runs before `notre help <group>`, `notre server status` and every hand-written command a plugin's
-   * operations stand behind. It used to import `@maocode/runtime` to read the built-in catalogue: about a hundred chunks
+   * operations stand behind. It used to import `@notrecode/runtime` to read the built-in catalogue: about a hundred chunks
    * (every built-in's contracts and settings), 1 877 → 1 082 M instructions for `notre server status` once it reads the
    * generated placements instead (Apple M4, 2026-12-06). Dynamic imports count here, since the guard awaits them on the
    * way to its answer; the one edge left is the configured-condition fallback (`builtin-condition.ts`), which only a

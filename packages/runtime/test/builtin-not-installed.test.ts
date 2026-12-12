@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { builtin, local, type ProfileOptions, runtimeInfo } from '../src/index.ts'
 import { importIfInstalled } from '../src/not-installed.ts'
@@ -7,7 +7,7 @@ import { environment, platform, scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})
 
-/** What Node and Bun throw for `import('@maocode/gone')` when no such package is installed beside the build. */
+/** What Node and Bun throw for `import('@notrecode/gone')` when no such package is installed beside the build. */
 const notInstalled = (name: string) =>
   Object.assign(new Error(`Cannot find package '${name}' imported from /opt/notre/chunks/x.mjs`), { code: 'ERR_MODULE_NOT_FOUND' })
 
@@ -38,7 +38,7 @@ describe('a built-in whose package is not installed', () => {
       const dirs = yield* scratch
       const builtins = [
         fixture({ id: 'fixture-present' }),
-        fixture({ id: 'fixture-gone', load: () => Promise.reject(notInstalled('@maocode/fixture-gone')) }),
+        fixture({ id: 'fixture-gone', load: () => Promise.reject(notInstalled('@notrecode/fixture-gone')) }),
         fixture({ id: 'fixture-dependent', requires: ['fixture-gone'] }),
       ]
       const ids = yield* boot({ home: dirs.home, profile: { project: dirs.project, pluginLoad: 'off', builtins } })
@@ -58,7 +58,7 @@ describe('a built-in whose package is not installed', () => {
 
   it.live('an optional part of an entry is undefined when its package is missing, and rethrows anything else', () =>
     Effect.gen(function* () {
-      assert.isUndefined(yield* Effect.promise(() => importIfInstalled(() => Promise.reject(notInstalled('@maocode/fixture-gone')))))
+      assert.isUndefined(yield* Effect.promise(() => importIfInstalled(() => Promise.reject(notInstalled('@notrecode/fixture-gone')))))
       assert.strictEqual(yield* Effect.promise(() => importIfInstalled(() => Promise.resolve('loaded'))), 'loaded')
       const thrown = yield* Effect.flip(Effect.tryPromise(() => importIfInstalled(() => Promise.reject(new Error('fixture threw')))))
       assert.include(String(thrown.cause), 'fixture threw')

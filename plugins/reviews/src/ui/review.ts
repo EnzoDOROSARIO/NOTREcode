@@ -1,25 +1,25 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Button, Menu, MenuTrigger } from '@effect/ui-kit'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
-import { pagePathOpeners } from '@maocode/web-plugin/path-openers'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { pagePathOpeners } from '@notrecode/web-plugin/path-openers'
 import { type DiffFile, type DiffLine } from '../contracts.ts'
 import { ThreadDiff, reviewsMarkViewed, reviewsThreadDiff } from '../thread-diff.ts'
 import { diffColors } from './diff-colors.ts'
 import { Effect, Queue, Schema, Stream } from 'effect'
-import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { ThreadId, islandParams } from '@maocode/web-plugin/island-params'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { fsReadImage, fsReadText } from '@maocode/tools-core/contracts'
-import { Highlight } from '@maocode/web-plugin/highlight'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { classes, inlineError, settingsNote, settingsPanel, truncate } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { ThreadId, islandParams } from '@notrecode/web-plugin/island-params'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { fsReadImage, fsReadText } from '@notrecode/tools-core/contracts'
+import { Highlight } from '@notrecode/web-plugin/highlight'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 
 /**
  * The Review panel (`plans/work/ui-parity.md`, redesigned in r54 after GitHub's "Files changed", Graphite, Linear's
@@ -39,7 +39,7 @@ import { PanelUrl } from '@maocode/web-plugin/url-state'
  * Files panel's comments and the timeline's annotations join, sent with the person's next message.
  */
 
-/** One line's tokens as the Files viewer's highlighter coloured them (`@maocode/web-plugin/highlight`, golden rule 15). */
+/** One line's tokens as the Files viewer's highlighter coloured them (`@notrecode/web-plugin/highlight`, golden rule 15). */
 const Tokens = Schema.Array(Schema.Struct({ text: Schema.String, tone: Schema.NullOr(Schema.Literals(Highlight.tones)) }))
 type Tokens = typeof Tokens.Type
 

@@ -128,7 +128,7 @@ const drawn = {
       Effect.gen(function* () {
         // The usage plugin's meter line shares the observability folder's scenes (`plugins/observability/ui/scenes.ts`).
         if (scene.startsWith('health-meter')) {
-          const meter = yield* loading(() => import('@maocode/observability/ui/thread-meter'))
+          const meter = yield* loading(() => import('@notrecode/observability/ui/thread-meter'))
           yield* mountIsland({
             component: meter.default.component,
             events: meter.default.events,
@@ -155,21 +155,21 @@ const drawn = {
         // The chips read the focused thread from `IslandParams`: a scene focuses none.
         const layer = Layer.merge(kernelLayer(client), Layer.succeed(IslandParams, {}))
         if (scene.endsWith('-accounts')) {
-          const accounts = yield* loading(() => import('@maocode/ai-accounts/ui/accounts'))
+          const accounts = yield* loading(() => import('@notrecode/ai-accounts/ui/accounts'))
           return yield* mountIsland({ component: accounts.default.component, events: accounts.default.events, props: {}, element, layer, onEvent: () => {} })
         }
         if (scene.endsWith('-status')) {
-          const status = yield* loading(() => import('@maocode/ai-accounts/ui/status'))
+          const status = yield* loading(() => import('@notrecode/ai-accounts/ui/status'))
           return yield* mountIsland({ component: status.default.component, events: status.default.events, props: {}, element, layer, onEvent: () => {} })
         }
-        const harnesses = yield* loading(() => import('@maocode/ai-accounts/ui/harnesses'))
+        const harnesses = yield* loading(() => import('@notrecode/ai-accounts/ui/harnesses'))
         yield* mountIsland({ component: harnesses.default.component, events: harnesses.default.events, props: {}, element, layer, onEvent: () => {} })
       }),
   },
   budgets: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/budgets/ui/budgets'))
+        const module = yield* loading(() => import('@notrecode/budgets/ui/budgets'))
         yield* mountIsland({ component: module.Budgets, events: module.BudgetsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
         // The New budget form is what its button opens: the scene presses it, as a person would.
         if (scene === 'budgets-phone-new') yield* pressWhenDrawn(element, '#budgets-add')
@@ -180,12 +180,12 @@ const drawn = {
       Effect.gen(function* () {
         // The Ready work panel is the plugin's second island: its rows, with the claimed item opened on why it waits.
         if (scene.startsWith('backlog-ready')) {
-          const ready = yield* loading(() => import('@maocode/backlog/ui/ready'))
+          const ready = yield* loading(() => import('@notrecode/backlog/ui/ready'))
           yield* mountIsland({ component: ready.Ready, events: ready.ReadyEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
           yield* pressUntilShown(element, { press: '[data-ready-row="k3f9"]', shows: '[data-ready-open="k3f9"]' })
           return
         }
-        const module = yield* loading(() => import('@maocode/backlog/ui/board'))
+        const module = yield* loading(() => import('@notrecode/backlog/ui/board'))
         // The feed scrolls to its newest entry above the docked capture box, which only a panel of fixed height shows.
         const feed = scene.startsWith('backlog-feed')
         const box = feed ? panelBox(element, scene === 'backlog-feed-phone' ? '100dvh' : '720px') : element
@@ -205,7 +205,7 @@ const drawn = {
   workstream: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/workstream/ui/work'))
+        const module = yield* loading(() => import('@notrecode/workstream/ui/work'))
         yield* mountIsland({
           component: module.Work,
           events: module.WorkEvents,
@@ -220,7 +220,7 @@ const drawn = {
   inbox: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/inbox/ui/notifications'))
+        const module = yield* loading(() => import('@notrecode/inbox/ui/notifications'))
         yield* mountIsland({
           component: module.NotificationInbox,
           events: module.NotificationInboxEvents,
@@ -234,7 +234,7 @@ const drawn = {
   portals: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/portals/ui/portals'))
+        const module = yield* loading(() => import('@notrecode/portals/ui/portals'))
         yield* mountIsland({
           component: module.Portals,
           events: module.PortalsEvents,
@@ -249,7 +249,7 @@ const drawn = {
   'agent-browser': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/agent-browser/ui/browser-panel'))
+        const module = yield* loading(() => import('@notrecode/agent-browser/ui/browser-panel'))
         yield* mountIsland({
           component: module.BrowserPanel,
           events: module.BrowserPanelEvents,
@@ -264,7 +264,7 @@ const drawn = {
   leftovers: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/leftovers/ui/panel'))
+        const module = yield* loading(() => import('@notrecode/leftovers/ui/panel'))
         yield* mountIsland({
           component: module.default.component,
           events: module.default.events,
@@ -280,14 +280,14 @@ const drawn = {
   activity: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/activity/ui/activity'))
+        const module = yield* loading(() => import('@notrecode/activity/ui/activity'))
         yield* mountIsland({ component: module.Activity, events: module.ActivityEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   checkpoints: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/checkpoints/ui/checkpoints'))
+        const module = yield* loading(() => import('@notrecode/checkpoints/ui/checkpoints'))
         yield* mountIsland({
           component: module.Checkpoints,
           events: module.CheckpointsEvents,
@@ -305,35 +305,35 @@ const drawn = {
   skills: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/skills/ui/skills'))
+        const module = yield* loading(() => import('@notrecode/skills/ui/skills'))
         yield* mountIsland({ component: module.Skills, events: module.SkillsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   drop: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/drop/ui/drop'))
+        const module = yield* loading(() => import('@notrecode/drop/ui/drop'))
         yield* mountIsland({ component: module.Drops, events: module.DropsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   'secret-sharing': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/secret-sharing/ui/secrets'))
+        const module = yield* loading(() => import('@notrecode/secret-sharing/ui/secrets'))
         yield* mountIsland({ component: module.Secrets, events: module.SecretsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   evals: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/evals/ui/evals'))
+        const module = yield* loading(() => import('@notrecode/evals/ui/evals'))
         yield* mountIsland({ component: module.Evals, events: module.EvalsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   'host-open': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/host-open/ui/picker'))
+        const module = yield* loading(() => import('@notrecode/host-open/ui/picker'))
         yield* mountIsland({
           component: module.OpenInEditorPicker,
           events: module.default.events,
@@ -347,7 +347,7 @@ const drawn = {
   'project-scripts': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/project-scripts/ui/scripts-menu'))
+        const module = yield* loading(() => import('@notrecode/project-scripts/ui/scripts-menu'))
         yield* mountIsland({
           component: module.ProjectScriptsMenu,
           events: module.default.events,
@@ -361,7 +361,7 @@ const drawn = {
   'project-checks': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/project-checks/ui/results-card'))
+        const module = yield* loading(() => import('@notrecode/project-checks/ui/results-card'))
         // The timeline row the card sits in: its own block, so the card's margins stay inside the island's box.
         const row = document.createElement('div')
         row.style.display = 'flow-root'
@@ -380,7 +380,7 @@ const drawn = {
   reviews: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/reviews/ui/review'))
+        const module = yield* loading(() => import('@notrecode/reviews/ui/review'))
         yield* mountIsland({
           component: module.Review,
           events: module.ReviewEvents,
@@ -395,7 +395,7 @@ const drawn = {
   processes: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/processes/ui/processes'))
+        const module = yield* loading(() => import('@notrecode/processes/ui/processes'))
         yield* mountIsland({
           component: module.Processes,
           events: module.ProcessesEvents,
@@ -411,7 +411,7 @@ const drawn = {
   'plugin-manager': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/plugin-manager/ui/update'))
+        const module = yield* loading(() => import('@notrecode/plugin-manager/ui/update'))
         yield* mountIsland({
           component: module.UpdateNotrecode,
           events: module.default.events,
@@ -425,7 +425,7 @@ const drawn = {
   disk: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/disk/ui/panel'))
+        const module = yield* loading(() => import('@notrecode/disk/ui/panel'))
         yield* mountIsland({
           component: module.Disk,
           events: module.DiskEvents,
@@ -439,7 +439,7 @@ const drawn = {
   plans: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/plans/ui/plans'))
+        const module = yield* loading(() => import('@notrecode/plans/ui/plans'))
         yield* mountIsland({ component: module.Plans, events: module.PlansEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
         // The open plan is what a press on its row shows: the gate and the parked step are its scenes.
         if (scene === 'plans-populated' || scene === 'plans-phone') yield* pressWhenDrawn(element, '[data-plan-open="p-gate"]')
@@ -449,7 +449,7 @@ const drawn = {
   participants: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/participants/ui/profile'))
+        const module = yield* loading(() => import('@notrecode/participants/ui/profile'))
         yield* mountIsland({
           component: module.ProfileSettings,
           events: module.ProfileSettingsEvents,
@@ -463,7 +463,7 @@ const drawn = {
   'notification-routing': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/notification-routing/ui/settings'))
+        const module = yield* loading(() => import('@notrecode/notification-routing/ui/settings'))
         yield* mountIsland({
           component: module.NotificationRules,
           events: module.default.events,
@@ -479,7 +479,7 @@ const drawn = {
       Effect.gen(function* () {
         // The commenter's Comment bar, where a composer would be: it reads nothing until the person sends.
         if (scene.startsWith('comments-bar')) {
-          const bar = yield* loading(() => import('@maocode/comments/ui/bar'))
+          const bar = yield* loading(() => import('@notrecode/comments/ui/bar'))
           yield* mountIsland({
             component: bar.default.component,
             events: bar.default.events,
@@ -490,7 +490,7 @@ const drawn = {
           })
           return
         }
-        const module = yield* loading(() => import('@maocode/comments/ui/message'))
+        const module = yield* loading(() => import('@notrecode/comments/ui/message'))
         // The discussions open as a popover under the button, or a sheet over the whole phone screen.
         const box = panelBox(element, state === 'phone' ? '100dvh' : '480px')
         yield* mountIsland({
@@ -516,7 +516,7 @@ const drawn = {
   invites: {
     draw: ({ element, client, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/invites/ui/share'))
+        const module = yield* loading(() => import('@notrecode/invites/ui/share'))
         // Share opens its sheet over the page, a sheet at the phone's foot: the box is the page the sheet covers.
         const box = panelBox(element, state === 'phone' ? '100dvh' : '560px')
         yield* mountIsland({
@@ -535,7 +535,7 @@ const drawn = {
   members: {
     draw: ({ element, client, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/members/ui/approvals'))
+        const module = yield* loading(() => import('@notrecode/members/ui/approvals'))
         yield* mountIsland({
           component: module.default.component,
           events: module.default.events,
@@ -550,7 +550,7 @@ const drawn = {
   'tools-core': {
     draw: ({ element, client, state, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/tools-core/ui/files'))
+        const module = yield* loading(() => import('@notrecode/tools-core/ui/files'))
         yield* mountIsland({
           component: module.default.component,
           events: module.default.events,
@@ -572,7 +572,7 @@ const drawn = {
   relay: {
     draw: ({ element, client, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/relay/ui/devices'))
+        const module = yield* loading(() => import('@notrecode/relay/ui/devices'))
         yield* mountIsland({
           component: module.default.component,
           events: module.default.events,
@@ -586,14 +586,14 @@ const drawn = {
   runs: {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/runs/ui/runs'))
+        const module = yield* loading(() => import('@notrecode/runs/ui/runs'))
         yield* mountIsland({ component: module.Runs, events: module.RunsEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   artifacts: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/artifacts/ui/media'))
+        const module = yield* loading(() => import('@notrecode/artifacts/ui/media'))
         yield* mountIsland({
           component: module.Media,
           events: module.MediaEvents,
@@ -608,7 +608,7 @@ const drawn = {
   'thread-notify': {
     draw: ({ element, client }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/thread-notify/ui/subscriptions'))
+        const module = yield* loading(() => import('@notrecode/thread-notify/ui/subscriptions'))
         yield* mountIsland({
           component: module.Subscriptions,
           events: module.SubscriptionsEvents,
@@ -623,7 +623,7 @@ const drawn = {
   diagrams: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/diagrams/ui/mermaid'))
+        const module = yield* loading(() => import('@notrecode/diagrams/ui/mermaid'))
         // The fence each scene's block holds, as the Markdown renderer hands it (`markdown.code:mermaid`); none while loading.
         const fences = new Map([
           ['diagrams-empty', ''],
@@ -651,7 +651,7 @@ const drawn = {
   team: {
     draw: ({ element, client, scene }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/team/ui/team'))
+        const module = yield* loading(() => import('@notrecode/team/ui/team'))
         yield* mountIsland({ component: module.Team, events: module.TeamEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
         // The notes open under the row whose Comments was pressed, with the island's own handler.
         if (scene === 'team-comments')
@@ -664,21 +664,21 @@ const drawn = {
         // The status item is data the page draws with its one generic chip (`StatusItem`), as the status bar does.
         if (scene.startsWith('watchtower-status')) {
           const [chip, declared] = yield* Effect.all([
-            loading(() => import('@maocode/web-plugin/status-item')),
-            loading(() => import('@maocode/watchtower/ui-metadata')),
+            loading(() => import('@notrecode/web-plugin/status-item')),
+            loading(() => import('@notrecode/watchtower/ui-metadata')),
           ])
           const island = chip.statusItemIsland(declared.watchtowerStatus)
           yield* mountIsland({ component: island.component, events: island.events, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
           return
         }
-        const module = yield* loading(() => import('@maocode/watchtower/ui/watchtower'))
+        const module = yield* loading(() => import('@notrecode/watchtower/ui/watchtower'))
         yield* mountIsland({ component: module.Watchtower, events: module.WatchtowerEvents, props: {}, element, layer: kernelLayer(client), onEvent: () => {} })
       }),
   },
   'ui-kit': {
     draw: ({ element, client, scene, state }: SceneDraw) =>
       Effect.gen(function* () {
-        const module = yield* loading(() => import('@maocode/ui-kit/ui/kit'))
+        const module = yield* loading(() => import('@notrecode/ui-kit/ui/kit'))
         const box = panelBox(element, state === 'phone' ? '100dvh' : '800px')
         // The kit's examples may read what any island reads (`KitRequirements`): the page's connection and its params, none here.
         yield* mountIsland({

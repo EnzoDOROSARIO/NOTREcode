@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, isBuiltinEnabled } from '@maocode/runtime'
+import { builtinPlugins, isBuiltinEnabled } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Path, type Schema } from 'effect'
 import { builtinPlacements } from '../src/exposed/builtin-operations.gen.ts'
 import { pluginState } from '../src/exposed/plugin-state.ts'

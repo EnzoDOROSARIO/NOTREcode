@@ -92,7 +92,7 @@ its still picture on the CPU path. Halftone's two ⚠ cells are single runs wher
 ## Adaptive canvas scale (r43, 2026-12-06)
 
 Every animated theme's worker (`serveThemeScene` and the scene worker) now steps its canvas through 1, 0.75, 0.5 and 0.35
-of its pixels while its frames stay late (`AdaptiveResolution` in `@maocode/web-plugin/theme-scene-resolution`: median
+of its pixels while its frames stay late (`AdaptiveResolution` in `@notrecode/web-plugin/theme-scene-resolution`: median
 tick gap over 1.25× the budget or median draw over the budget across 30 ticks), and back up after 4 s of draws under 40%
 of the budget (the wait doubles each time an up step had to be undone). `node bench/theme-frames/frames.ts`, software
 profile (SwiftShader), 1280×800@2, Apple M4, scratch instance, 6 s each:

@@ -1,5 +1,5 @@
-import { type ParticipantKind, defineOperation } from '@maocode/kernel'
-import { Message, Thread } from '@maocode/threads/contracts'
+import { type ParticipantKind, defineOperation } from '@notrecode/kernel'
+import { Message, Thread } from '@notrecode/threads/contracts'
 import { Context, Schema } from 'effect'
 import { FederationError } from './errors.ts'
 import { Did, HostUrl, ResourceId } from './resources.ts'

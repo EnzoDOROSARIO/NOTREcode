@@ -9,7 +9,7 @@ import {
   type UnaryKind,
   whenLoaded,
   WireError,
-} from '@maocode/kernel'
+} from '@notrecode/kernel'
 import {
   fsApplyPatch,
   fsEdit,
@@ -22,7 +22,7 @@ import {
   shellOutput,
   shellRun,
   workspaceRoot,
-} from '@maocode/tools-core/contracts'
+} from '@notrecode/tools-core/contracts'
 import { Context, Effect, Option, Schema } from 'effect'
 import type { Coordinator, LeaseExpired, WorkerUnavailable } from './coordinator.ts'
 import type { Snapshot, SnapshotFailed } from './snapshot.ts'

@@ -1,4 +1,4 @@
-import { contribute, definePlugin, type GenerationInfo, type KernelShape, type Plugin } from '@maocode/kernel'
+import { contribute, definePlugin, type GenerationInfo, type KernelShape, type Plugin } from '@notrecode/kernel'
 import {
   Cause,
   Clock,
@@ -18,7 +18,7 @@ import {
   Stream,
   SubscriptionRef,
 } from 'effect'
-import { Host, type NetworkSandboxRefused, probeNetworkWrapper, refusedWrapper, resolveNetworkWrapper, unshareName } from '@maocode/host'
+import { Host, type NetworkSandboxRefused, probeNetworkWrapper, refusedWrapper, resolveNetworkWrapper, unshareName } from '@notrecode/host'
 import { ChildProcessSpawner } from 'effect/process'
 import * as Digest from 'effect/crypto/Digest'
 import { importClosure } from './closure.ts'
@@ -71,7 +71,7 @@ export interface PluginHostOptions {
   readonly loaders?: ReadonlyArray<ModuleLoader>
   /**
    * Runs once per plugin source directory before its files are imported: it writes the `node_modules` shims a plugin
-   * file's bare imports (`@maocode/kernel`, `effect`) resolve through, and answers what an isolated child imports to
+   * file's bare imports (`@notrecode/kernel`, `effect`) resolve through, and answers what an isolated child imports to
    * register the same instances. A host without it resolves nothing, so a plugin file may import only its own files.
    */
   readonly prepareSource?: (directory: string) => Effect.Effect<ReadonlyArray<PluginApiChildModule>, PluginApiShimFailed, FileSystem.FileSystem | Path.Path>
@@ -355,7 +355,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
     /** The installation root that holds `effect` (and with it the kernel): what an isolated child must read to import them. */
     const defaultRuntimeRoots = (runner: string) =>
       Effect.gen(function* () {
-        const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@maocode/kernel')], url =>
+        const files = yield* Effect.forEach([import.meta.resolve('effect'), import.meta.resolve('@notrecode/kernel')], url =>
           Effect.flatMap(Effect.orDie(path.fromFileUrl(new URL(url))), file => fs.realPath(file)),
         )
         const roots: Array<string> = []
@@ -509,7 +509,7 @@ export const makePluginHost = (options: PluginHostOptions) =>
 
     /**
      * Prepares the directories of the files about to be imported, once each: the caller's preparation writes the plugin
-     * API shims, so a plugin file importing `@maocode/kernel` resolves the running copy instead of a missing package.
+     * API shims, so a plugin file importing `@notrecode/kernel` resolves the running copy instead of a missing package.
      * A directory whose shims cannot be written still loads: the plugin may import only its own files, and the import
      * error names the package it could not find.
      */

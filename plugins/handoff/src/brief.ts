@@ -1,4 +1,4 @@
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { AgentRef, HandoffBrief } from './contracts.ts'
 

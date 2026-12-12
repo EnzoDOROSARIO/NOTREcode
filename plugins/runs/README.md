@@ -1,4 +1,4 @@
-# @maocode/runs
+# @notrecode/runs
 
 Durable runs: a run body survives crashes and restarts, skips the activities it already committed, waits for human approvals, timers and named events across processes, can be paused, cancelled and retried, and refuses to resume on different plugins unless asked. Replaces the retired [`poc/durability`](../../poc/README.md#proofs-of-concept) spike (custom journal backend).
 
@@ -50,14 +50,14 @@ Durable runs: a run body survives crashes and restarts, skips the activities it 
 ## Usage
 
 A plugin that only declares run kinds imports `runKind`, `activity`, `awaitApproval`, `awaitEvent`, `awaitTimer`,
-`runChild` and `RunScope` from `@maocode/runs/authoring` and the operations from `@maocode/runs/contracts`: neither reaches
+`runChild` and `RunScope` from `@notrecode/runs/authoring` and the operations from `@notrecode/runs/contracts`: neither reaches
 the engine or XState, so the plugin's bundle chunk stays small (the CLI's `profile` chunk relies on it). The package index
 re-exports both plus `runsPlugin`.
 
 ```ts
-import { definePlugin, invoke, layer } from '@maocode/kernel'
-import { activity, awaitApproval, recoverRuns, runKind, runsPlugin, runsStart } from '@maocode/runs'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { definePlugin, invoke, layer } from '@notrecode/kernel'
+import { activity, awaitApproval, recoverRuns, runKind, runsPlugin, runsStart } from '@notrecode/runs'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Layer, Schema } from 'effect'
 
 const deployPlugin = definePlugin({
@@ -187,7 +187,7 @@ a failed child failing the parent and a parent retry retrying it; `runs.skip` re
 completing; a hung first attempt timed out and retried under `TestClock`, an exhausted schedule failing the run. Each
 was checked to fail with its feature removed. Recorded CLI output: `apps/cli/artifacts/runs-inspector-session.txt`.
 
-Tests: `test/waits.test.ts` (`TestClock`): a 30-minute timer parked in one kernel fires in the next one without re-running the committed activity; an event wait resumes from another process with its data and ignores a redelivery; an event wait times out; a cancelled waiting run never fires. `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points. The removed `poc/durability` spike's scenarios moved here. 11. **Contracts carry no machine.** `RunState`, `PendingApproval`, `PendingWait` and the machine's id and version live in `src/run-schemas.ts`; `run-machine.ts` (XState) and `contracts.ts` both import them, so `@maocode/runs/contracts` reaches neither XState nor the machine. A browser bundle (the web page, `@maocode/sdk/client`) imports only Schemas; `packages/sdk/test/browser-entry.test.ts` and `apps/web/test/bundle-budget.test.ts` fail if XState comes back.
+Tests: `test/waits.test.ts` (`TestClock`): a 30-minute timer parked in one kernel fires in the next one without re-running the committed activity; an event wait resumes from another process with its data and ignores a redelivery; an event wait times out; a cancelled waiting run never fires. `test/runs.test.ts` restarts in-process (new kernel, same sqlite file): skip-committed with boot recovery, approval across restart, reject + retry, a returned rejection that continues the run (with and without a reason, replayed by `runs.retry`), cancel (in flight and parked), pause/resume, PlanDrift/rePin, retry of a failed activity, watch with cursor resume, kind validation and the encoded boundary, epoch fencing. `test/crash.system.test.ts` shares one child process (`test/run-worker.ts`) killed with SIGKILL at two crash points. The removed `poc/durability` spike's scenarios moved here. 11. **Contracts carry no machine.** `RunState`, `PendingApproval`, `PendingWait` and the machine's id and version live in `src/run-schemas.ts`; `run-machine.ts` (XState) and `contracts.ts` both import them, so `@notrecode/runs/contracts` reaches neither XState nor the machine. A browser bundle (the web page, `@notrecode/sdk/client`) imports only Schemas; `packages/sdk/test/browser-entry.test.ts` and `apps/web/test/bundle-budget.test.ts` fail if XState comes back.
 
 ## Replay and run records
 

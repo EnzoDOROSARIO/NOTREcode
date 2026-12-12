@@ -1,4 +1,4 @@
-import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@maocode/cli-plugin'
+import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@notrecode/cli-plugin'
 import { Clock, Effect, Schema } from 'effect'
 import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../contracts.ts'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'

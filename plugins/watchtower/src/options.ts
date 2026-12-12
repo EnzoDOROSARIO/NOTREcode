@@ -1,4 +1,4 @@
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { FeatureStatus, type Source, Source as SourceSchema } from './contracts.ts'
 

@@ -1,4 +1,4 @@
-import type { Capture, ReplayRecord } from '@maocode/replay'
+import type { Capture, ReplayRecord } from '@notrecode/replay'
 import { Effect, Option, Ref, Schema } from 'effect'
 import type { InjectedMessage } from './messages.ts'
 

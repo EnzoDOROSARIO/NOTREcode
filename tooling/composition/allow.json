@@ -3,17 +3,17 @@
   "imports": [
     {
       "file": "apps/cli/src/commands/logs.ts",
-      "specifier": "@maocode/memory/redaction",
+      "specifier": "@notrecode/memory/redaction",
       "reason": "`notre logs` redacts secrets with the one redaction implementation, so log output and the memory plugin agree on what a secret is."
     },
     {
       "file": "apps/cli/src/commands/logs.ts",
-      "specifier": "@maocode/processes/cli/processes",
+      "specifier": "@notrecode/processes/cli/processes",
       "reason": "`notre logs <name>` prints one process's log through the read the processes plugin declares, so the command and `notre processes logs <name>` are one implementation; only a named process reaches it."
     },
     {
       "file": "apps/cli/src/commands/setup.ts",
-      "specifier": "@maocode/plugin-manager/cli/setup-walk",
+      "specifier": "@notrecode/plugin-manager/cli/setup-walk",
       "reason": "`notre setup` walks the onboarding steps through the plugin manager's setup walk, the engine `notre plugins add` also walks, so both commands are one implementation; `setup` keeps only its boot, its --skip/--unskip writes and its terminal, pipe and --yes routing."
     },
     {
@@ -30,59 +30,59 @@
     },
     {
       "file": "apps/cli/src/repl-loop.ts",
-      "specifier": "@maocode/agent-loop/modes",
+      "specifier": "@notrecode/agent-loop/modes",
       "reason": "The REPL prints and switches agent modes, so it reads the loop's mode definitions as data."
     },
     {
       "file": "apps/cli/src/repl-loop.ts",
-      "specifier": "@maocode/agent-loop/context-reminder",
+      "specifier": "@notrecode/agent-loop/context-reminder",
       "reason": "The REPL prints the loop's context reminder as the one quiet line the web row and the TUI draw, through the loop's own pure formatter (a Schema and a string function, no services). It stays its own subpath, not `contracts`, so the web boot chunk that loads the loop's contracts does not carry it."
     }
   ],
   "runtimeStatic": [
     {
       "file": "packages/runtime/src/config.ts",
-      "specifier": "@maocode/federation/redaction",
+      "specifier": "@notrecode/federation/redaction",
       "reason": "A config value a federation mount exposes is redacted while the profile is decoded, before any plugin loads: the helper is pure and belongs in a contract module."
     },
     {
       "file": "packages/runtime/src/doctor-plugin.ts",
-      "specifier": "@maocode/observability/health",
+      "specifier": "@notrecode/observability/health",
       "reason": "The doctor contributes an implementation for `health.list`, so it names the operation definition; that definition lives in `health`, not `contracts`."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/events-bus",
+      "specifier": "@notrecode/events-bus",
       "reason": "The boot composes the root services as one Layer, before any plugin: the event bus's layer is part of that composition."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/observability/decisions-sql",
+      "specifier": "@notrecode/observability/decisions-sql",
       "reason": "Same composition: the decision ring the kernel writes is the observability plugin's SQL-backed layer."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/observability/health",
+      "specifier": "@notrecode/observability/health",
       "reason": "Same composition: the health registry every plugin reports to."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/observability/usage-store-sql",
+      "specifier": "@notrecode/observability/usage-store-sql",
       "reason": "Same composition: the usage store the runtime passes to the built-ins."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/relay/carrier",
+      "specifier": "@notrecode/relay/carrier",
       "reason": "Same composition: the carrier the relay built-in uses to host its channels."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
-      "specifier": "@maocode/storage-sqlite",
+      "specifier": "@notrecode/storage-sqlite",
       "reason": "Same composition: the SQLite driver layer everything above is provided with."
     },
     {
       "file": "packages/runtime/src/share-links-mount.ts",
-      "specifier": "@maocode/share-links/page",
+      "specifier": "@notrecode/share-links/page",
       "reason": "The `/share/<token>` route renders the share page with the share-links plugin's renderer; the route is transport, the logic is `shareLinks.open`."
     }
   ]

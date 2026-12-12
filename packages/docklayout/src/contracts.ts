@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { uiContextCards, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
+import { defineOperation } from '@notrecode/kernel'
+import { uiContextCards, uiContributions, uiModule, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
 import { PresetShape } from './layout/schema.ts'

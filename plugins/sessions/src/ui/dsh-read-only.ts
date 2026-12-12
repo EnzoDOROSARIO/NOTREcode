@@ -1,9 +1,9 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Effect, Schema, Stream } from 'effect'
 import { sessionsDshWatch } from '../contracts.ts'
 

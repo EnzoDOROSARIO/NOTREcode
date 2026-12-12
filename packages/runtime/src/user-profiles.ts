@@ -1,4 +1,4 @@
-import { ApprovalModes, approvalModes, type ApprovalMode } from '@maocode/runtime-contracts/approvals'
+import { ApprovalModes, approvalModes, type ApprovalMode } from '@notrecode/runtime-contracts/approvals'
 import { Effect, Option, Schema } from 'effect'
 import { ProfileParts } from './profile-parts.ts'
 import { sharedProfileProblem } from './shared-profile.ts'

@@ -37,7 +37,7 @@ host="${NOTRECODE_VPS_HOST:?set NOTRECODE_VPS_HOST=user@host}"
 port="${NOTRECODE_VPS_PORT:-7340}"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 rsync -az --delete --exclude node_modules --exclude .jj --exclude .git --exclude '*.db' --exclude '*.db-*' --exclude dist "$root/" "$host:/opt/notrecode/"
-ssh "$host" "cd /opt/notrecode && pnpm install --frozen-lockfile --prod=false --filter @maocode/deploy... \
+ssh "$host" "cd /opt/notrecode && pnpm install --frozen-lockfile --prod=false --filter @notrecode/deploy... \
   && install -m 644 deploy/scripts/notrecode-threads.service /etc/systemd/system/notrecode-threads.service \
   && systemctl daemon-reload && systemctl enable notrecode-threads && systemctl restart notrecode-threads \
   && bash deploy/scripts/vps-deploy.sh --check-readiness http://127.0.0.1:${port}/health"

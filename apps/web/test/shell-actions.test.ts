@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { WebMcpBridge } from '@maocode/webmcp/bridge'
-import { pagePanels } from '@maocode/web-plugin/page-panels'
+import { WebMcpBridge } from '@notrecode/webmcp/bridge'
+import { pagePanels } from '@notrecode/web-plugin/page-panels'
 import { Effect } from 'effect'
-import { emptyLayout, Layouts } from '@maocode/docklayout/tree'
+import { emptyLayout, Layouts } from '@notrecode/docklayout/tree'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelActions } from '../src/web/shell/panel-actions.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'

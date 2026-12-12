@@ -1,5 +1,5 @@
-import { css } from '@maocode/design/css'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { css } from '@notrecode/design/css'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Schema, Stream } from 'effect'
 import { dockRegion, inspectMode } from '../contracts.ts'
 import type { SlotNode } from '../slot-tree.ts'

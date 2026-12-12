@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage } from '@maocode/threads/contracts'
+import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
 import { FindInThread } from '../src/web/find-in-thread.ts'
 
 /**

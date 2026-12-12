@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {
@@ -30,7 +30,7 @@ const installationChannels = [inAppChannel, 'desktop', 'phone']
 
 /**
  * A rules judge standing in for `decide.ask`: no model, one deterministic rule over the evidence. It is a real
- * implementation of the seam, loaded instead of `@maocode/decide`, which is why the router reaches the judge by
+ * implementation of the seam, loaded instead of `@notrecode/decide`, which is why the router reaches the judge by
  * operation id and depends on no decide package.
  */
 const RulesAsk = defineOperation({

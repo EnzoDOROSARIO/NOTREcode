@@ -1,6 +1,6 @@
-import { Caller, defineCliCommand, Output, render } from '@maocode/cli-plugin'
-import { messageText } from '@maocode/threads/cli/message-text'
-import { type Message, messagesList, threadsGet } from '@maocode/threads/contracts'
+import { Caller, defineCliCommand, Output, render } from '@notrecode/cli-plugin'
+import { messageText } from '@notrecode/threads/cli/message-text'
+import { type Message, messagesList, threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { runsList } from '../contracts.ts'
 import { digestMarkdown, digestThread } from './thread-digest.ts'
@@ -39,8 +39,8 @@ const digest = (thread: string) =>
   })
 
 /**
- * `notre threads digest` reads a thread's newest run beside its messages, and `@maocode/runs` is the package that already
- * depends on `@maocode/threads` (the reverse edge would be a workspace cycle), so this command is declared here.
+ * `notre threads digest` reads a thread's newest run beside its messages, and `@notrecode/runs` is the package that already
+ * depends on `@notrecode/threads` (the reverse edge would be a workspace cycle), so this command is declared here.
  */
 export const digestThreadCommand = defineCliCommand({
   args: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id (default: $NOTRE_THREAD_ID).' }) }),

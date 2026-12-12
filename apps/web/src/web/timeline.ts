@@ -9,7 +9,7 @@ import {
   Quotes,
   RemoteStalls,
   remoteStallPartKind,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 

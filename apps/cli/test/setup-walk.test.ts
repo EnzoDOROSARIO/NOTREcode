@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Option, Queue, Ref, Schema, Terminal, type Cause, type Scope } from 'effect'
-import { runSteps, type StepCalls } from '@maocode/plugin-manager/cli/setup-walk'
+import { runSteps, type StepCalls } from '@notrecode/plugin-manager/cli/setup-walk'
 import { cliErrors } from '../src/errors.ts'
 import { bufferedOutput } from '../src/output.ts'
 

@@ -4,7 +4,7 @@
  * One snapshot per installation: a reading, not a history; the history that matters (the ledger) is small.
  */
 
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { DiskStore, DiskThread, DiskLedgerRow } from './contracts.ts'

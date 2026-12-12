@@ -1,5 +1,5 @@
-import { Kernel } from '@maocode/kernel'
-import { modelsList } from '@maocode/models/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { modelsList } from '@notrecode/models/contracts'
 import { Clock, Data, type Duration, Effect, Fiber, FileSystem, Option, Path, Random, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

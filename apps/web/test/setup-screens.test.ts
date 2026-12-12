@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type { OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
 import { SetupScreens } from '../src/web/views/setup-screens.ts'
 
 /**

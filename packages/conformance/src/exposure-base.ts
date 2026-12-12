@@ -1,5 +1,5 @@
-import { contribute, definePlugin } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 
 /** A base implementation of `tools.exposed`, so a plugin's own `exposeTools` marks load and read without the MCP plugin. */

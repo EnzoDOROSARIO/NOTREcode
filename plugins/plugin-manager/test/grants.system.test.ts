@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { local } from '@maocode/runtime'
+import { Kernel } from '@notrecode/kernel'
+import { local } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { Lockfile, pluginsEnable, pluginsInstall, pluginsPermissions, pluginsUpdate } from '../src/contracts.ts'
 import { allowUnenforcedNetwork, managerBuiltins, scratch } from './harness.ts'
@@ -23,8 +23,8 @@ const writeVault = (options: { readonly directory: string; readonly version: str
     )
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'vault.ts'),
-      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { Secrets } from '@maocode/runtime'
+      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { Secrets } from '@notrecode/runtime'
 import { Effect, Redacted, Schema } from 'effect'
 
 const read = defineOperation({ id: 'vault.read', kind: 'query', input: Schema.Struct({ alias: Schema.String }), output: Schema.String })

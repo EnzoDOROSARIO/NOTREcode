@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { connect, connectLocal } from '@maocode/sdk'
+import { connect, connectLocal } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'

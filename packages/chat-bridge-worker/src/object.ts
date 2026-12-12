@@ -18,7 +18,7 @@ import {
   encodeRelayWelcome,
   type RelayEvent,
   type RelayRequest,
-} from '@maocode/chat-discord/relay-wire'
+} from '@notrecode/chat-discord/relay-wire'
 
 // workerd globals, typed by @cloudflare/workers-types; `declare` emits nothing, so the bundle imports nothing for them.
 declare const WebSocketPair: typeof WorkerWebSocketPair

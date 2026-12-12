@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Deferred, Effect, Fiber, Option, Ref } from 'effect'
 import type { SleepInhibitorShape } from '../src/inhibitor.ts'
 import { WorkerHold } from '../src/worker-hold.ts'

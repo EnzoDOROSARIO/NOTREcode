@@ -1,4 +1,4 @@
-import { addressChanges, urlRestoredEvent } from '@maocode/web-plugin/address-changes'
+import { addressChanges, urlRestoredEvent } from '@notrecode/web-plugin/address-changes'
 import { Option, Schema, Stream } from 'effect'
 
 /**
@@ -9,7 +9,7 @@ import { Option, Schema, Stream } from 'effect'
  * secrets and transient state (an open menu, a hover, a running mutation) stay out of the URL.
  *
  * Unknown parameters are preserved: `?as=` picks a participant, the boot flags (`BootFlags`) pick a boot path, and a
- * plugin's own parameters (`@maocode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
+ * plugin's own parameters (`@notrecode/web-plugin`'s `PanelUrl` and `urlParams`, namespaced `p.<plugin>.…`) ride along untouched.
  */
 
 /** The flags that pick which page boots, before any view or connection exists; each is present or absent. */

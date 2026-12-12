@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Context, Effect, FileSystem, Option, Path, Queue, Schema, type Scope } from 'effect'
 
 /**
@@ -6,7 +6,7 @@ import { Context, Effect, FileSystem, Option, Path, Queue, Schema, type Scope } 
  * whose default writes nothing, so a runtime nobody configured (a test, a third-party boot) behaves as before; the
  * built-in entry provides the installation home.
  */
-export const CliLedger = Context.Reference<{ readonly home: string | null }>('@maocode/agent-runtimes/CliLedger', { defaultValue: () => ({ home: null }) })
+export const CliLedger = Context.Reference<{ readonly home: string | null }>('@notrecode/agent-runtimes/CliLedger', { defaultValue: () => ({ home: null }) })
 
 /** One CLI process group a turn started, and the server process that owns it. */
 const Entry = Schema.Struct({ pid: Schema.Int, owner: Schema.Int, runtime: Schema.String, runId: Schema.String })

@@ -1,5 +1,5 @@
 import { UiSchema } from '@effect/ui'
-import type { ReplayMarker } from '@maocode/threads/contracts'
+import type { ReplayMarker } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /**

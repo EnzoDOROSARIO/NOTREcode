@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@maocode/agent-runtime-contracts'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { accountsAdd, accountsMarkRefused, accountsObserveRateLimits, accountsStatus } from '../src/contracts.ts'

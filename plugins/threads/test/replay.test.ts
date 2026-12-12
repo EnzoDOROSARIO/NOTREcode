@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { messagesSend, modelChangePartKind, threadsReplay } from '../src/contracts.ts'
 import { agentRedactionPlugin, threadsPlugin } from '../src/index.ts'

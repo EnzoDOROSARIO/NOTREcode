@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { AccountView } from '@maocode/ai-accounts/contracts'
+import { AccountView } from '@notrecode/ai-accounts/contracts'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

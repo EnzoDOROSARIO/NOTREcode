@@ -83,7 +83,7 @@ jobs:
         working-directory: apps/cli/dist
         run: |
           if ! grep -l '"/index.html"' chunks/*.mjs >/dev/null; then
-            echo "::error::the bundle does not embed the web UI: the runtime must import @maocode/web-app so its asset module is in the graph"
+            echo "::error::the bundle does not embed the web UI: the runtime must import @notrecode/web-app so its asset module is in the graph"
             exit 1
           fi
 

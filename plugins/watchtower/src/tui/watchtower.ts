@@ -1,8 +1,8 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs, type ScreenRowsContext } from '@notrecode/cli-plugin/tui'
 import { Result, Schema } from 'effect'
 import { type FeatureMap, FeatureMap as FeatureMapSchema, ScanResult, WatchDiff } from '../contracts.ts'
 import { Comparison } from '../render.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The Watchtower screen (VISION 3.29, the TUI half): the projects watchtower watches with when each was last scanned, the

@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ClientInfo, type ConnectionRegistry } from '@maocode/transport'
+import { defineOperation } from '@notrecode/kernel'
+import { ClientInfo, type ConnectionRegistry } from '@notrecode/transport'
 import { Context, Schema } from 'effect'
 
 /**

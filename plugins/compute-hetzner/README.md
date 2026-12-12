@@ -1,6 +1,6 @@
-# @maocode/compute-hetzner
+# @notrecode/compute-hetzner
 
-Compute provider `hetzner` for [@maocode/compute](../compute/README.md): a Hetzner Cloud server per machine, booted with
+Compute provider `hetzner` for [@notrecode/compute](../compute/README.md): a Hetzner Cloud server per machine, booted with
 cloud-init that installs Node and starts the fleet worker with the machine's one-time enrollment token; release deletes
 the server. Answers the cloud-VM part of `MUST` L8 ([plans/14-gap-audit.md](../../plans/14-gap-audit.md)).
 

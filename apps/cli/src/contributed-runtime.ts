@@ -14,9 +14,9 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
-} from '@maocode/cli-plugin'
-import { Kernel, type Plugin } from '@maocode/kernel'
-import { Runtime, type RuntimeServices, Secrets } from '@maocode/runtime'
+} from '@notrecode/cli-plugin'
+import { Kernel, type Plugin } from '@notrecode/kernel'
+import { Runtime, type RuntimeServices, Secrets } from '@notrecode/runtime'
 import { ConfigProvider, Effect, Scope, Stream } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { type Capability, capabilities } from './capabilities.ts'
@@ -34,8 +34,8 @@ import type { CliServices } from './shared-runtime.ts'
 const isCapability = (name: string): name is Capability => capabilities.some(capability => capability === name)
 
 /**
- * A contribution types the plugins it boots without the runtime's service list (`CliPlugin`, so `@maocode/cli-plugin` never
- * depends on `@maocode/runtime`); the CLI is the side that provides those services, so it is the side that names them.
+ * A contribution types the plugins it boots without the runtime's service list (`CliPlugin`, so `@notrecode/cli-plugin` never
+ * depends on `@notrecode/runtime`); the CLI is the side that provides those services, so it is the side that names them.
  */
 const bootedPlugins = (plugins: ReadonlyArray<CliPlugin>): ReadonlyArray<Plugin<RuntimeServices>> => {
   // SAFETY: `CliPlugin` is `Plugin<never>`, whose `setup` requires nothing the runtime does not already hold: every service

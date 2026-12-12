@@ -1,4 +1,4 @@
-import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { type Mention, Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { rankByLabel } from './fuzzy.ts'
 import type { Command, Field, Model } from './model.ts'
 

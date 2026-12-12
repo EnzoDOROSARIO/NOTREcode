@@ -2,7 +2,7 @@
 import { BrowserHost } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { documentColumnClass } from '@maocode/web-plugin/document-column'
+import { documentColumnClass } from '@notrecode/web-plugin/document-column'
 import { DocumentColumn, documentWidthOverride, documentWidthPatch } from '../src/web/views/column-handle-component.ts'
 import { DocumentWidth } from '../src/web/document-width.ts'
 import { appeared } from './fixtures/appeared.ts'

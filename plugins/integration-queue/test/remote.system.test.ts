@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { withInvocation } from '@maocode/kernel'
-import { type CheckDefinition, checksGet } from '@maocode/project-checks/contracts'
+import { withInvocation } from '@notrecode/kernel'
+import { type CheckDefinition, checksGet } from '@notrecode/project-checks/contracts'
 import { Effect, Fiber, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { integrationsEnqueue } from '../src/contracts.ts'
@@ -13,9 +13,9 @@ import { asThread, boot, collect, database, initRepo, jj, platform, preparedThre
  */
 const gitEnvironment = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 
@@ -89,7 +89,7 @@ const movesRemoteDuringGate = (input: { readonly marker: string; readonly checko
       'test -e "$1" && exit 0',
       'printf "blocked\\n" > "$2/blocked"',
       'git -C "$2" add blocked',
-      'git -C "$2" -c user.name="Notrecode Test" -c user.email="test@maocode.local" commit -m "competing change"',
+      'git -C "$2" -c user.name="Notrecode Test" -c user.email="test@notrecode.local" commit -m "competing change"',
       'git -C "$2" push origin HEAD:main',
       ': > "$1"',
     ].join('\n'),

@@ -11,11 +11,11 @@ import { Effect, FileSystem, Path } from 'effect'
 const settingsSubpaths = new Set(['config', 'contracts', 'options', 'schemas', 'settings'])
 
 /** The plugin API itself, not a built-in: every entry and every settings Schema uses `definePlugin`/`defineOperation`. */
-// `@maocode/host` is the platform service tag (OS, addresses), not a plugin implementation.
-const allowedPackages = new Set(['@maocode/kernel', '@maocode/host'])
+// `@notrecode/host` is the platform service tag (OS, addresses), not a plugin implementation.
+const allowedPackages = new Set(['@notrecode/kernel', '@notrecode/host'])
 
 /** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
-const contractPackages = new Set(['@maocode/runtime-contracts'])
+const contractPackages = new Set(['@notrecode/runtime-contracts'])
 
 /** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `content-builtins.ts`). */
 const entryFile = /(?:^|\/)(?:builtins|[\w-]+-builtins?)\.ts$/u
@@ -34,10 +34,10 @@ const offenders = (file: string, source: string) =>
     const specifier = match[2]
     const clause = match[1]
     if (specifier === undefined || clause === undefined) return []
-    if (!specifier.startsWith('@maocode/') || !loadsValue(clause)) return []
+    if (!specifier.startsWith('@notrecode/') || !loadsValue(clause)) return []
     if (allowedPackages.has(specifier)) return []
     if ([...contractPackages].some(name => specifier.startsWith(`${name}/`))) return []
-    const packageName = specifier.slice('@maocode/'.length)
+    const packageName = specifier.slice('@notrecode/'.length)
     const subpath = packageName.slice(packageName.indexOf('/') + 1)
     if (packageName.includes('/') && settingsSubpaths.has(subpath)) return []
     const line = source.slice(0, match.index).split('\n').length
@@ -65,18 +65,18 @@ describe('built-in entries', () => {
 
     it('tell a value import from a type-only one', () => {
       const flagged = [
-        "import { healthPlugin } from '@maocode/observability'",
-        "import { usagePlugin, type UsageStore } from '@maocode/observability'",
-        "import { agentPresetsBuiltin } from '@maocode/agent-presets/builtin'",
-        "import { SecretStoresOptions } from '@maocode/secret-stores'",
-        "import { MembersOptions } from '@maocode/members/plugin'",
+        "import { healthPlugin } from '@notrecode/observability'",
+        "import { usagePlugin, type UsageStore } from '@notrecode/observability'",
+        "import { agentPresetsBuiltin } from '@notrecode/agent-presets/builtin'",
+        "import { SecretStoresOptions } from '@notrecode/secret-stores'",
+        "import { MembersOptions } from '@notrecode/members/plugin'",
       ]
       const allowed = [
-        "import type { DecisionRing } from '@maocode/observability'",
-        "import { type UsageStore, type DecisionRing } from '@maocode/observability'",
-        "import { BacklogSettings } from '@maocode/backlog/settings'",
-        "import { Tuning } from '@maocode/mcp/contracts'",
-        "import { definePlugin } from '@maocode/kernel'",
+        "import type { DecisionRing } from '@notrecode/observability'",
+        "import { type UsageStore, type DecisionRing } from '@notrecode/observability'",
+        "import { BacklogSettings } from '@notrecode/backlog/settings'",
+        "import { Tuning } from '@notrecode/mcp/contracts'",
+        "import { definePlugin } from '@notrecode/kernel'",
         "import { Effect, Schema } from 'effect'",
       ]
       assert.deepStrictEqual(

@@ -16,21 +16,21 @@ import {
   LoginInstructions,
 } from '../contracts.ts'
 import { accountsImportFrom, ImportResult, type ImportRow } from '../import-contracts.ts'
-import type { IslandModule } from '@maocode/web-plugin'
+import type { IslandModule } from '@notrecode/web-plugin'
 import { Clock, Context, Effect, Schema, Stream } from 'effect'
-import { copyText, CopyUnavailable } from '@maocode/web-plugin/clipboard'
+import { copyText, CopyUnavailable } from '@notrecode/web-plugin/clipboard'
 import { AccountNames } from '../account-names.ts'
 import { AccountParts } from './parts.ts'
 import { QuotaWindowView } from './quota-window.ts'
 
 /** DSH's Add account dialog, the one the AI accounts panel opens: fetched only when Add an account is pressed. */
 const AddAccountChild = Component.lazy('AddAccountDialog', () => import('./add-account.ts').then(module => module.AddAccountDialog))
-import { inlineError, settingsPanel } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { changeSignals } from '@maocode/web-plugin/change-signals'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { inlineError, settingsPanel } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { changeSignals } from '@notrecode/web-plugin/change-signals'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 
 /**
  * Settings › Accounts as an Effect UI component: the CLI logins detected on this machine, one row per account with its
@@ -602,5 +602,5 @@ export const AccountsNoDeps = AccountsDef.make({
 /** Accounts on Effect UI: its Commands read and write through the page's connection, provided by the island. */
 export const Accounts = AccountsNoDeps.pipe(Component.provide([LoadAccounts.layer, AddFound.layer, CheckAccount.layer, CopyShell.layer]))
 
-/** Settings › Accounts as the island its `SettingsSection` loads (`@maocode/ai-accounts/ui/accounts`). */
+/** Settings › Accounts as the island its `SettingsSection` loads (`@notrecode/ai-accounts/ui/accounts`). */
 export default { component: Accounts, events: AccountsEvents } satisfies IslandModule<typeof AccountsEvents.Type>

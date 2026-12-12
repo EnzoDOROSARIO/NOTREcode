@@ -1,7 +1,7 @@
 import type { RunSummary, RunTimeline, TimelineEntry, ToolFailureKind } from './contracts.ts'
 import { describeFailure, type FailureRow, summarizeFailures } from './failures.ts'
 import type { EventRow, SignalHistoryRow, WaitHistoryRow } from './journal.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { RunStates } from './contracts.ts'
 
 /** `350ms`, `4.2s`, `3m05s`, `2h10m`: short enough for a column. */

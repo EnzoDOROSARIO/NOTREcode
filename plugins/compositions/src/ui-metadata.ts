@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Compositions panel as data: the palette opens it, and the shell loads its code only then, from the plugin's own
@@ -15,5 +15,5 @@ export const compositionsPanel = {
   description: 'Proposed changes to how operations compose, and every version.',
   icon: 'plan',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/compositions/ui/compositions' },
+  source: { _tag: 'Island', module: '@notrecode/compositions/ui/compositions' },
 } satisfies UiContribution

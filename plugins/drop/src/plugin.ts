@@ -1,6 +1,6 @@
-import { EventBus, type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { CallerGrant, CallerOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict } from '@maocode/kernel'
-import { Secrets, type SecretsShape } from '@maocode/runtime-contracts/secrets'
+import { EventBus, type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { CallerGrant, CallerOwner, contribute, contributeEach, CurrentInvocation, definePlugin, Kernel, Verdict } from '@notrecode/kernel'
+import { Secrets, type SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { Clock, Context, Effect, Layer, Option, Redacted, Schema, Stream } from 'effect'
 import { type Aead, KeyAgreement, type Kdf, SecureRandom } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
@@ -831,7 +831,7 @@ export const makeDropPlugin = (options: DropPluginOptions = {}) =>
           select: operation => operation.id === 'activity.scan',
           build: () => ({ phase: 'impl', name: 'drop', match: { keys: [dropActivityKind] }, run: drop.scan }),
         }),
-        // Its panel (J2): selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout
+        // Its panel (J2): selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout
         // plugin keeps this entry and drop never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

@@ -1,15 +1,15 @@
-import { CallerGrant, CurrentInvocation, type Invocation, Kernel, type Participant, Verdict, withInvocation } from '@maocode/kernel'
-import { ModelRequest, modelsList } from '@maocode/models/contracts'
-import { NotificationKinds } from '@maocode/runtime-contracts/notifications'
-import type { UsageEntry } from '@maocode/runtime-contracts/usage'
-import { runsGet, runsPause, runsResume, runsRetry } from '@maocode/runs'
-import { threadsGet } from '@maocode/threads/contracts'
+import { CallerGrant, CurrentInvocation, type Invocation, Kernel, type Participant, Verdict, withInvocation } from '@notrecode/kernel'
+import { ModelRequest, modelsList } from '@notrecode/models/contracts'
+import { NotificationKinds } from '@notrecode/runtime-contracts/notifications'
+import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import { runsGet, runsPause, runsResume, runsRetry } from '@notrecode/runs'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schema, type Scope } from 'effect'
 import type { AlertRecipients, Budget, BudgetEntry, BudgetStatus } from './contracts.ts'
 import { budgetAlertKey, budgetsExceededKind, budgetsProducer, budgetsThresholdKind } from './notification.ts'
 import { type QuotaBaseline, type RunLink, scopeColumn, type SpendColumn, type Store, type Totals } from './store.ts'
 import { BudgetWindows, type WindowSpan } from './windows.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 export interface EngineOptions {
   readonly store: Store

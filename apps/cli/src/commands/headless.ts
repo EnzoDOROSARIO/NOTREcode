@@ -1,8 +1,8 @@
-import { agentsList } from '@maocode/agent-loop/contracts'
-import { type KernelShape } from '@maocode/kernel'
-import { usageReport } from '@maocode/observability/contracts'
-import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@maocode/threads/contracts'
-import { approvalsSetMode } from '@maocode/tools-core/contracts'
+import { agentsList } from '@notrecode/agent-loop/contracts'
+import { type KernelShape } from '@notrecode/kernel'
+import { usageReport } from '@notrecode/observability/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
+import { approvalsSetMode } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { formats } from '../format.ts'
@@ -349,7 +349,7 @@ export const runHeadless = (options: HeadlessOptions) => {
                   firstRunId: turn.success.run.runId,
                   follow: runId => Effect.ignore(turns.attach({ kernel, threadId: thread.id, runId, after: undefined, emit: emitter.emit })),
                   supervise: Effect.gen(function* () {
-                    const { TriggersRuntime } = yield* Effect.promise(() => import('@maocode/runtime'))
+                    const { TriggersRuntime } = yield* Effect.promise(() => import('@notrecode/runtime'))
                     if (!TriggersRuntime.supervise(runtime.config)) return
                     const { superviseTriggers } = yield* Effect.promise(() => import('../repl-loop.ts'))
                     yield* superviseTriggers(kernel)

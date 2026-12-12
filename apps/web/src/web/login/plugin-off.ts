@@ -1,4 +1,4 @@
-import type { PluginSummary } from '@maocode/runtime/plugin-switch-contracts'
+import type { PluginSummary } from '@notrecode/runtime/plugin-switch-contracts'
 import { Option } from 'effect'
 
 const matches = (pattern: string, operationId: string) => (pattern.endsWith('.*') ? operationId.startsWith(pattern.slice(0, -1)) : pattern === operationId)

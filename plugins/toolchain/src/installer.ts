@@ -1,5 +1,5 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { findOnPath } from '@maocode/runtime-contracts/which'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { findOnPath } from '@notrecode/runtime-contracts/which'
 import { Duration, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { PackageManagerName } from './contracts.ts'

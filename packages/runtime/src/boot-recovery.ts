@@ -1,4 +1,4 @@
-import type { RecoveryReport } from '@maocode/runs/contracts'
+import type { RecoveryReport } from '@notrecode/runs/contracts'
 import { Clock, Deferred, Duration, Effect, Exit, Option } from 'effect'
 
 /**

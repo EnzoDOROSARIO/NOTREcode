@@ -1,4 +1,4 @@
-import type { TransportClient } from '@maocode/transport/client'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Context, Predicate } from 'effect'
 
 /** The host's existing connection. All calls keep the same kernel checks as the page's other calls. */
@@ -14,7 +14,7 @@ export const isNotExposed = (error: unknown): boolean =>
   Predicate.isTagged(error, 'OperationDenied') && Predicate.hasProperty(error, 'by') && error.by === 'transport'
 
 /**
- * The idempotency key a confirm button sends with its write (`idempotencyKeyField` in `@maocode/kernel`), so a double press or
+ * The idempotency key a confirm button sends with its write (`idempotencyKeyField` in `@notrecode/kernel`), so a double press or
  * a retry after a lost answer acts once (owner 2026-12-11). `of` names an intent by what it acts on — the run and the
  * approval a card answers, the preview a land confirms — so every press of the same confirm sends the same key with no
  * state to keep; `fresh` is for a form whose intent has no such name (adding an account, creating an invite): make it

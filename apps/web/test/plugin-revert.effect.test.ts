@@ -2,8 +2,8 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { HistoryEntry } from '@maocode/plugin-host/contracts'
-import type { PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
+import type { HistoryEntry } from '@notrecode/plugin-host/contracts'
+import type { PluginDetail, PluginSummary } from '@notrecode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
   AskRevert,

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The catch-up bar of a thread's timeline (`thread.body`, after the timeline): it lands the reader on the "Since you
@@ -11,5 +11,5 @@ export const catchUpBar = {
   id: 'catch-up.bar',
   after: ['core:timeline'],
   title: 'Catch-up',
-  source: { _tag: 'Island', module: '@maocode/catch-up/ui/bar' },
+  source: { _tag: 'Island', module: '@notrecode/catch-up/ui/bar' },
 } satisfies UiContribution

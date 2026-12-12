@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { semanticColors } from '@maocode/design/preset'
+import { semanticColors } from '@notrecode/design/preset'
 import { Effect } from 'effect'
 import { buildTimeout, productionBuild } from './production-build.ts'
 

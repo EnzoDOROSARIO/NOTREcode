@@ -2,7 +2,7 @@
 import { UiSchema } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import { documentColumnFallback, pageColumnOf } from '@maocode/web-plugin/document-column'
+import { documentColumnFallback, pageColumnOf } from '@notrecode/web-plugin/document-column'
 import { Effect, Schema } from 'effect'
 import { PanelPage } from '../src/web/shell/panel-page.ts'
 import { documentWidthPatch } from '../src/web/views/column-handle-component.ts'

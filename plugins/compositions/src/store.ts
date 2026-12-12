@@ -1,4 +1,4 @@
-import { type Migration, transaction } from '@maocode/storage'
+import { type Migration, transaction } from '@notrecode/storage'
 import { Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { CompositionDocument } from './format.ts'

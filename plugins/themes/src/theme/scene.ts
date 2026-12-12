@@ -1,4 +1,4 @@
-import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { defineThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 import { glassLayer } from './glass.ts'
 
 /**

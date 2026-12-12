@@ -87,8 +87,8 @@ const ledgerFiles = {
     entry: 'src/ledger.ts',
     capabilities: { operations: ['ledger.*'] },
   }),
-  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const Entry = Schema.Struct({ id: Schema.String, title: Schema.String })

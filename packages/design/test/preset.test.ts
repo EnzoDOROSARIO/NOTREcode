@@ -85,7 +85,7 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
   ['accent-fg', ['accent']],
 ]
 
-describe('@maocode/design preset', () => {
+describe('@notrecode/design preset', () => {
   const variants = themeNames.flatMap(theme => (['light', 'dark'] as const).map(scheme => ({ theme, scheme })))
 
   it('every text role reaches 4.5:1 on each surface it sits on, in every theme, light and dark', () => {

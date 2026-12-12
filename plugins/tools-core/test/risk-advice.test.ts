@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { approvalsGetMode, fsWrite, shellRun } from '../src/contracts.ts'
 import { agentIn, alice, workspace } from './harness.ts'
 
 /**
  * A rules judge standing in for `decide.ask`: no model, one deterministic answer per test. It is a real implementation
- * of the seam, loaded instead of `@maocode/decide`, which is why the approval policy reaches the judge by operation id
+ * of the seam, loaded instead of `@notrecode/decide`, which is why the approval policy reaches the judge by operation id
  * and depends on no decide package.
  */
 const RulesAsk = defineOperation({

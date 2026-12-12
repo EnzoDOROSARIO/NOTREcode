@@ -1,20 +1,20 @@
-import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@maocode/agent-loop/contracts'
-import { agentContext } from '@maocode/agent-loop/context'
-import { budgetsStatus } from '@maocode/budgets/contracts'
-import { ComposerCommands } from '@maocode/cli-plugin/composer-commands'
+import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { agentContext } from '@notrecode/agent-loop/context'
+import { budgetsStatus } from '@notrecode/budgets/contracts'
+import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { ApprovalAnswers } from './approval-answers.ts'
-import { StatusItemText } from '@maocode/runtime-contracts/status-items'
-import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@maocode/goals/contracts'
-import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@maocode/inbox/contracts'
-import { toolsList } from '@maocode/mcp/contracts'
-import { renderedFromFormatter, renderOutput } from '@maocode/runtime-contracts/render'
-import { RenderFormatterOutput } from '@maocode/runtime-contracts/render-formatter-output'
-import { modelsList } from '@maocode/models/contracts'
-import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@maocode/reviews/contracts'
-import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@maocode/runs/contracts'
-import { type Connection, errorHint, OperationDenied, ResolutionError } from '@maocode/sdk/client'
-import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@maocode/threads/contracts'
-import { tuiPairOp } from '@maocode/tui-mcp/contracts'
+import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
+import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
+import { inboxAct, inboxCounts, inboxList, inboxMarkRead, inboxWatch } from '@notrecode/inbox/contracts'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
+import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
+import { modelsList } from '@notrecode/models/contracts'
+import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@notrecode/reviews/contracts'
+import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
+import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
+import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
+import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
 import { Cause, Clock, Effect, Option, Result, Schema, Stream } from 'effect'
 import { type Command, type Feature, type Msg, type QuestionCard, type Subscription, TuiModel } from './model.ts'
 import { ScreenRegistry } from './screens/index.ts'
@@ -36,10 +36,10 @@ const StarterTasks = Schema.Struct({
 
 /**
  * The mention menu's operation, read from the module that declares it when the menu opens rather than at boot: every
- * `defineOperation` call of `@maocode/tools-core/contracts` is kept by the bundler, so a thin TUI importing that module
+ * `defineOperation` call of `@notrecode/tools-core/contracts` is kept by the bundler, so a thin TUI importing that module
  * for this one id paid ~15 KB of its own bundle for a menu a session may never open.
  */
-const mentionOperation = () => import('@maocode/tools-core/contracts').then(module => module.fsMentions)
+const mentionOperation = () => import('@notrecode/tools-core/contracts').then(module => module.fsMentions)
 
 /** A plugin screen whose module did not load: the banner names what failed and the fix, never a bare stack. */
 class ScreenLoadFailed extends Schema.TaggedError<ScreenLoadFailed>()('ScreenLoadFailed', {

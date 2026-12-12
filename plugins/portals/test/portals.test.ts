@@ -1,4 +1,4 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import {
@@ -9,14 +9,14 @@ import {
   makeApprovalIssuer,
   withApproval,
   withInvocation,
-} from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { makeMembersPlugin } from '@maocode/members'
-import { orgsCreate, threadsShare } from '@maocode/members/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { makeNodeHttpServer } from '@maocode/transport'
+} from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { makeMembersPlugin } from '@notrecode/members'
+import { orgsCreate, threadsShare } from '@notrecode/members/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { HttpServer } from 'effect/http'
 import { TestClock } from 'effect/testing'

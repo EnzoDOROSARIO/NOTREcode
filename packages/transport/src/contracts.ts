@@ -1,9 +1,9 @@
-import type { AnyOperation } from '@maocode/kernel'
+import type { AnyOperation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**
  * Operation contracts as JSON Schema with a fingerprint (ported from `poc/interop`, moved here from
- * `@maocode/language-host/manifest`, which re-exports it): the compatibility key `operations.contracts` serves and the
+ * `@notrecode/language-host/manifest`, which re-exports it): the compatibility key `operations.contracts` serves and the
  * transport handshake compares. Browser-safe: Effect Schema and SHA-256 only (WebCrypto where the page has it).
  */
 export const OperationContract = Schema.Struct({

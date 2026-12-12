@@ -1,5 +1,5 @@
-import type { OperationDef } from '@maocode/kernel'
-import type { ClientError } from '@maocode/web-plugin/errors'
+import type { OperationDef } from '@notrecode/kernel'
+import type { ClientError } from '@notrecode/web-plugin/errors'
 import { Context, Effect } from 'effect'
 import type { LayoutDocumentMissing, LayoutPresetMissing, LayoutStorageFailure } from './contracts.ts'
 import type { PresetShape } from './layout/schema.ts'
@@ -36,7 +36,7 @@ export class LayoutStore extends Context.Service<LayoutStore, LayoutStoreShape>(
 
 /**
  * A kernel call as the transport client (or the kernel itself) makes it: the operation's own error, or the transport's.
- * `ClientError` comes from `@maocode/web-plugin/errors`, a dependency this package already has, so the layout bundle
+ * `ClientError` comes from `@notrecode/web-plugin/errors`, a dependency this package already has, so the layout bundle
  * never carries the transport runtime.
  */
 export type Invoke = <I, O, E>(operation: OperationDef<I, O, E, 'query' | 'mutation'>, input: I) => Effect.Effect<O, E | ClientError>

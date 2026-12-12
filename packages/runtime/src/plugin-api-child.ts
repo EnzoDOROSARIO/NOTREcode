@@ -10,24 +10,24 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
  * plugin files in its own process; `plugin-api-child.test.ts` fails when the two drift.
  */
 const loaders = new Map<string, () => Promise<object>>([
-  ['@maocode/kernel', () => import('@maocode/kernel')],
-  ['@maocode/mcp', () => loadPlugin('@maocode/mcp')],
-  ['@maocode/mcp/contracts', () => import('@maocode/mcp/contracts')],
-  ['@maocode/runtime', () => import('@maocode/runtime')],
-  ['@maocode/docklayout/contracts', () => import('@maocode/docklayout/contracts')],
-  ['@maocode/runtime-contracts/ui', () => import('@maocode/runtime-contracts/ui')],
-  ['@maocode/docklayout/serve-ui', () => import('@maocode/docklayout/serve-ui')],
+  ['@notrecode/kernel', () => import('@notrecode/kernel')],
+  ['@notrecode/mcp', () => loadPlugin('@notrecode/mcp')],
+  ['@notrecode/mcp/contracts', () => import('@notrecode/mcp/contracts')],
+  ['@notrecode/runtime', () => import('@notrecode/runtime')],
+  ['@notrecode/docklayout/contracts', () => import('@notrecode/docklayout/contracts')],
+  ['@notrecode/runtime-contracts/ui', () => import('@notrecode/runtime-contracts/ui')],
+  ['@notrecode/docklayout/serve-ui', () => import('@notrecode/docklayout/serve-ui')],
   ['effect', () => import('./plugin-api-effect.ts')],
   ['effect/process', () => import('effect/process')],
   ['effect/encoding', () => import('effect/encoding')],
   ['effect/sql', () => import('effect/sql')],
   ['@effect/platform-node/NodeSocket', () => import('@effect/platform-node/NodeSocket')],
-  ['@maocode/storage', () => import('@maocode/storage')],
-  ['@maocode/tools-core/workspace', () => import('@maocode/tools-core/workspace')],
-  ['@maocode/runtime-contracts/http-streams', () => import('@maocode/runtime-contracts/http-streams')],
-  ['@maocode/runtime-contracts/page-commands', () => import('@maocode/runtime-contracts/page-commands')],
-  ['@maocode/runtime-contracts/redacted-string', () => import('@maocode/runtime-contracts/redacted-string')],
-  ['@maocode/runtime-contracts/secrets', () => import('@maocode/runtime-contracts/secrets')],
+  ['@notrecode/storage', () => import('@notrecode/storage')],
+  ['@notrecode/tools-core/workspace', () => import('@notrecode/tools-core/workspace')],
+  ['@notrecode/runtime-contracts/http-streams', () => import('@notrecode/runtime-contracts/http-streams')],
+  ['@notrecode/runtime-contracts/page-commands', () => import('@notrecode/runtime-contracts/page-commands')],
+  ['@notrecode/runtime-contracts/redacted-string', () => import('@notrecode/runtime-contracts/redacted-string')],
+  ['@notrecode/runtime-contracts/secrets', () => import('@notrecode/runtime-contracts/secrets')],
 ])
 
 /** The specifiers this file answers: the drift the test guards. */

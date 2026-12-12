@@ -1,5 +1,5 @@
-import type { Participant } from '@maocode/kernel'
-import { NotificationKinds, type NotificationKind, notificationOccurrenceKey } from '@maocode/runtime-contracts/notifications'
+import type { Participant } from '@notrecode/kernel'
+import { NotificationKinds, type NotificationKind, notificationOccurrenceKey } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 
 /** The producer identity an external agent's terminal notification is published under. */

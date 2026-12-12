@@ -1,9 +1,9 @@
-# @maocode/carrier-iroh
+# @notrecode/carrier-iroh
 
 The iroh carrier of the path ladder: the same end-to-end channel the relay carries, over one QUIC connection and one
 bi-stream between two installations that already know each other's did:key. No port is opened, no relay is needed on a
 LAN or when a direct path is known, and hole punching is coordinated by iroh relays when UDP has to cross NAT. Opt-in
-and **off by default**, like `@maocode/relay`, because iroh's relays are a third party.
+and **off by default**, like `@notrecode/relay`, because iroh's relays are a third party.
 
 Plan and decisions: .tmp/plans/help-link.md §7 and "Decisions 2026-11-26" (the help-session plan). Proven on
 this machine first by the `poc/iroh-carrier` proof of concept (removed once this plugin landed; its README stays in history): `@number0/iroh` 1.2.0 loads on Node and Bun,
@@ -20,7 +20,7 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
 - **The key is unchanged.** The installation's Ed25519 seed is the iroh secret key, so the endpoint id a peer dials is
   the key the did:key embeds: dialing takes the did from the offer, not a second identity (plan §7.2).
 - **Records are opaque.** The carrier frames what it is given with a 2-byte big-endian length (max 65 535 B, refused
-  above it) and never reads a key or a plaintext frame. `@maocode/relay`'s `channel.ts` handshake, match code (`SAS`),
+  above it) and never reads a key or a plaintext frame. `@notrecode/relay`'s `channel.ts` handshake, match code (`SAS`),
   record counters and key ratchet run unchanged over it, so QUIC-TLS is an extra layer and never the trust anchor.
 - **The path is reported, both sides.** `Carrier.path.kind` is `iroh-direct` or `iroh-relayed`, `via` the selected
   address or relay URL from `connection.paths()`, so both screens can say `direct (iroh) 127.0.0.1:51358` or
@@ -38,11 +38,11 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
 
 ## Entries
 
-| Entry                           | Exports                                                                                                                                                                                                                |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/carrier-iroh`         | `IrohCarrier` (service), `irohCarrierLayer(options)`, `makeIrohCarrier(options)`, `irohDirectCarrier(carriers)`, `IrohOptions`, `relaySettingOf`, `IrohUnavailable`, `IrohCarrierFailed`, `carrierIrohPlugin(options)` |
-| `@maocode/carrier-iroh/config`  | `IrohOptions`, `relaySettingOf`, `bindAddressOf`, so a runtime declares the built-in from the Schema without loading the binding                                                                                       |
-| `@maocode/carrier-iroh/carrier` | `IrohCarrier`, `irohCarrierLayer`, `makeIrohCarrier`, `maxRecordBytes`, the `IrohCarriers`/`IrohReach` types                                                                                                           |
+| Entry                             | Exports                                                                                                                                                                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/carrier-iroh`         | `IrohCarrier` (service), `irohCarrierLayer(options)`, `makeIrohCarrier(options)`, `irohDirectCarrier(carriers)`, `IrohOptions`, `relaySettingOf`, `IrohUnavailable`, `IrohCarrierFailed`, `carrierIrohPlugin(options)` |
+| `@notrecode/carrier-iroh/config`  | `IrohOptions`, `relaySettingOf`, `bindAddressOf`, so a runtime declares the built-in from the Schema without loading the binding                                                                                       |
+| `@notrecode/carrier-iroh/carrier` | `IrohCarrier`, `irohCarrierLayer`, `makeIrohCarrier`, `maxRecordBytes`, the `IrohCarriers`/`IrohReach` types                                                                                                           |
 
 The capability is a Context service, not an operation: a `Carrier` is a live socket, not a serializable value, so the
 carrier family stays a seam between plugins (the way `RelayPeerApp` and `ModelsConfig` are). A consumer that races
@@ -59,7 +59,7 @@ const peer = yield * carriers.dial({ identity, did, addresses, relayUrl })
 
 `packages/runtime/src/carrier-iroh-builtin.ts` declares the built-in from `IrohOptions` and imports this package only when
 it is enabled. Its setup probes the binding once and, when it loaded, registers `irohDirectCarrier(carriers)` in
-`@maocode/relay`'s `RelayCarriers` for as long as the generation lives. The relay then listens on iroh while
+`@notrecode/relay`'s `RelayCarriers` for as long as the generation lives. The relay then listens on iroh while
 `relay.serve` runs, lists the iroh reach in `code` offers, and races it on a join: see the relay README's "Path ladder".
 `IrohUnavailable` becomes the relay's `CarrierUnavailable` and `IrohCarrierFailed` its `CarrierDialFailed`, each with
 its hint. Enable it with `notre plugins enable carrier-iroh`; `notre config set carrier-iroh.relays '[]'` keeps n0 out.

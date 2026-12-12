@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
-import { claimProcessName, Host, titleProcess } from '@maocode/host'
+import { claimProcessName, Host, titleProcess } from '@notrecode/host'
 import {
   Cause,
   Clock,

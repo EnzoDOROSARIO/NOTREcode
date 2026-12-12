@@ -1,16 +1,16 @@
 /* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. `commands/repl.ts` and `commands/repl-loop`'s own tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
-import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@maocode/agent-loop/contracts'
-import { ContextReminder } from '@maocode/agent-loop/context-reminder'
-import { agentMode, agentPlanApprove } from '@maocode/agent-loop/modes'
-import { SlashArgv } from '@maocode/cli-plugin/argv'
-import { type ContributedSlash, ComposerCommands } from '@maocode/cli-plugin/composer-commands'
-import { modelsList } from '@maocode/models/contracts'
-import { type PendingApproval, runsGet, runsWatch, RunStates } from '@maocode/runs/contracts'
-import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@maocode/threads/contracts'
-import type { RuntimeInfo } from '@maocode/runtime'
-import { fsMentions, shellRun } from '@maocode/tools-core/contracts'
+import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
+import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
+import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
+import { SlashArgv } from '@notrecode/cli-plugin/argv'
+import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { modelsList } from '@notrecode/models/contracts'
+import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
+import type { RuntimeInfo } from '@notrecode/runtime'
+import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { commandTable, replCommands } from './command-table.ts'
 import { cliErrors, type CliFailure } from './errors.ts'
 import type { GeneratedCall } from './exposed/call.ts'
@@ -26,7 +26,7 @@ import { turnRender } from './turn-render.ts'
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk
  * E2): `repl.ts` wires it to this process's kernel, `shared-server/thin-repl.ts` to a connection, and neither the
- * terminal handling nor the slash commands below know which. Nothing here imports `@maocode/runtime` or
+ * terminal handling nor the slash commands below know which. Nothing here imports `@notrecode/runtime` or
  * `../runtime.ts` (a type-only import aside): a thin client would drag a project runtime into the terminal.
  */
 
@@ -239,7 +239,7 @@ export interface StatusSession {
 /**
  * What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info`
  * answer. `RuntimeInfo` is the operation's own output type (a type-only import: the thin client must not load
- * `@maocode/runtime`), so a field the contract renames breaks this file instead of printing `undefined`.
+ * `@notrecode/runtime`), so a field the contract renames breaks this file instead of printing `undefined`.
  */
 export const statusLines = (info: RuntimeInfo, session: StatusSession): ReadonlyArray<string> => [
   `thread  ${session.threadId ?? '(new with the next message)'}`,
@@ -255,7 +255,7 @@ export const statusLines = (info: RuntimeInfo, session: StatusSession): Readonly
  * (`tooling/plugin-boundaries`), and because "what keeps running while the prompt is up" is the loop's question.
  */
 export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'operations' | 'stream'>) {
-  const { triggersRun } = yield* Effect.promise(() => import('@maocode/triggers/contracts'))
+  const { triggersRun } = yield* Effect.promise(() => import('@notrecode/triggers/contracts'))
   if (!(yield* kernel.operations).some(operation => operation.id === triggersRun.id)) return
   yield* kernel.stream(triggersRun, {}).pipe(
     Stream.runDrain,
@@ -1073,8 +1073,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               yield* options.slashFallback(['context', current.threadId])
               return false
             case 'status': {
-              // Lazily: `@maocode/runtime` is the one import a thin client must not pay for (the type above is free).
-              const { runtimeInfo } = yield* Effect.promise(() => import('@maocode/runtime'))
+              // Lazily: `@notrecode/runtime` is the one import a thin client must not pay for (the type above is free).
+              const { runtimeInfo } = yield* Effect.promise(() => import('@notrecode/runtime'))
               const info = yield* calls.invoke(runtimeInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
               for (const line of statusLines(info, current)) yield* out.line(line)
               return false

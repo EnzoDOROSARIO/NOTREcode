@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WorkstreamBoard, WorkstreamMarkdown, type WorkFile } from '@maocode/workstream'
+import { WorkstreamBoard, WorkstreamMarkdown, type WorkFile } from '@notrecode/workstream'
 
 /**
  * `workstream.board` stages every item and ask the same way, from evidence only: an item is landed once a `Work-Done`

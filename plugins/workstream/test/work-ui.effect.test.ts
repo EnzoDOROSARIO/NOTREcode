@@ -2,9 +2,9 @@ import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
-import { toasts } from '@maocode/web-plugin/toast'
-import { panelClasses } from '@maocode/web-plugin/panel'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { panelClasses } from '@notrecode/web-plugin/panel'
 import { Effect, Option, Schema } from 'effect'
 import type { BoardRow, BoardView } from '../src/contracts.ts'
 import { WorkstreamHeadline } from '../src/headline.ts'
@@ -160,7 +160,7 @@ const opened = (url: Partial<typeof workUrl.defaults> = {}, opening = WorkMessag
 describe('Workstreams panel', () => {
   it.effect('is a panel kind any number of times, drawn by its own island, opened by the thread card on a thread and a row', () =>
     Effect.sync(() => {
-      assert.deepStrictEqual(workPanel.source, { _tag: 'Island', module: '@maocode/workstream/ui/work' })
+      assert.deepStrictEqual(workPanel.source, { _tag: 'Island', module: '@notrecode/workstream/ui/work' })
       assert.strictEqual(workPanel.multiple, true)
       assert.deepStrictEqual(workPanel.params, ['thread', 'item'])
       assert.strictEqual(workIsland.component !== undefined, true)

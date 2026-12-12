@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * The row's state glyph (DSH's): a ring that pulses while a turn works, a half ring while it waits, a cross when it

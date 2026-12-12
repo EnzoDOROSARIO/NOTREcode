@@ -1,4 +1,4 @@
-import { WireError } from '@maocode/kernel'
+import { WireError } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 
 type Json = typeof Schema.Json.Type

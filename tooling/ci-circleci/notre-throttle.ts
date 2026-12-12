@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { CallerGrant, CallerOwner, contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, whenLoaded } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import { CallerGrant, CallerOwner, contribute, CurrentInvocation, defineOperation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from 'effect'
 import { triggersGet } from '../../plugins/triggers/src/contracts.ts'

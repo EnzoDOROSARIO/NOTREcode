@@ -1,4 +1,4 @@
-import { migrate } from '@maocode/storage'
+import { migrate } from '@notrecode/storage'
 import { Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'

@@ -1,12 +1,12 @@
 import { Command, Component, Mount, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { describeError } from '@maocode/web-plugin/errors'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Effect, Queue, Schema, Stream } from 'effect'
 import { Comment, commentsAdd, commentsResolve, commentsWatch, ThreadComments } from '../contracts.ts'
 
@@ -118,7 +118,7 @@ const Model = Schema.Struct({
 })
 type Model = typeof Model.Type
 
-/** The page's phone width (`@maocode/design` preset `phone`): the popover is a sheet there, placed by CSS alone. */
+/** The page's phone width (`@notrecode/design` preset `phone`): the popover is a sheet there, placed by CSS alone. */
 const phoneQuery = '(max-width: 767px)'
 
 /**

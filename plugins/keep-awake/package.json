@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/keep-awake",
+  "name": "@notrecode/keep-awake",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -15,13 +15,13 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

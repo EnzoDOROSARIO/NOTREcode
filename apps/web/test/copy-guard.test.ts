@@ -113,7 +113,7 @@ const labelsOf = (text: string): ReadonlyArray<string> => copyOf(text).labels
 const callsItAHost = /\bHosts?\b/u
 
 /**
- * A label that names the harness instead of the thing: a package specifier (`@maocode/inbox`), a command or operation
+ * A label that names the harness instead of the thing: a package specifier (`@notrecode/inbox`), a command or operation
  * id (`notification-inbox/Load`), or a bare module name (`thread-panel`, `setting_styles`). A dotted contract path
  * (`host.id`) is not one: it is not a label at all.
  */
@@ -221,7 +221,7 @@ describe('the copy a pane shows the person', () => {
     assert.deepStrictEqual(rulesForLabel('Host not found'), ['host-server'])
     assert.deepStrictEqual(rulesForLabel('host.id'), [])
     assert.deepStrictEqual(rulesForLabel('notification-inbox/Load'), ['internal-scaffolding'])
-    assert.deepStrictEqual(rulesForLabel('@maocode/inbox'), ['internal-scaffolding'])
+    assert.deepStrictEqual(rulesForLabel('@notrecode/inbox'), ['internal-scaffolding'])
     assert.deepStrictEqual(rulesForLabel('thread-panel'), ['internal-scaffolding'])
     assert.deepStrictEqual(rulesForLabel('NEEDS ATTENTION'), ['all-caps'])
     assert.deepStrictEqual(rulesForLabel('MCP servers'), [])

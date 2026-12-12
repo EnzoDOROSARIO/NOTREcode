@@ -1,4 +1,4 @@
-import { KeyIdentities, type KeyIdentity } from '@maocode/federation/identity'
+import { KeyIdentities, type KeyIdentity } from '@notrecode/federation/identity'
 import { Cause, Clock, Duration, Effect, Exit, Fiber, Layer, Option, Queue, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -466,7 +466,7 @@ class RelayWebSocket implements Socket.WebSocketLike {
 /**
  * A `Socket.WebSocketConstructor` that opens `relay://` and `relays://` URLs through the relay with these device
  * credentials and leaves every other URL to `underlying`. With it, `connect(transportUrlOf(credentials), { token })`
- * from `@maocode/transport/client` works unchanged in a browser or in Node.
+ * from `@notrecode/transport/client` works unchanged in a browser or in Node.
  */
 const relayWebSocketConstructor = (options: {
   readonly credentials: DeviceCredentials

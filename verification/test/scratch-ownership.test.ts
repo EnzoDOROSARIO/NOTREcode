@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
-import { makeOwners } from '@maocode/leftovers'
+import { Host } from '@notrecode/host'
+import { makeOwners } from '@notrecode/leftovers'
 import { Effect, FileSystem, Path } from 'effect'
 import { Scratch } from '../src/scratch/instance.ts'
 

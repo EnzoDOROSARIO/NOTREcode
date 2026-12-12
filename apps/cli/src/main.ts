@@ -6,10 +6,10 @@
  * shares), the hint is printed without it. A bare `notre --version` answers here, loading no chunk; `--json --version`,
  * a build `notre-lkg` started and everything else take the full path. It also turns on Node's module compile cache before
  * it loads its first chunk: a source checkout pays the TypeScript strip on every run, and a bundle pays a chunk graph's
- * compile, and the cache drops most of either (`@maocode/host/compile-cache`).
+ * compile, and the cache drops most of either (`@notrecode/host/compile-cache`).
  */
-import { bootEntry, enableCompileCache } from '@maocode/host/compile-cache'
-import { claimProcessName, titleProcess } from '@maocode/host/process-name'
+import { bootEntry, enableCompileCache } from '@notrecode/host/compile-cache'
+import { claimProcessName, titleProcess } from '@notrecode/host/process-name'
 import { versionLabel } from './version.ts'
 import { supervisorEntryOf } from './supervisor-entry.ts'
 

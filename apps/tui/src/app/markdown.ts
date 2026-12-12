@@ -1,4 +1,4 @@
-import { type List, parseBlocks } from '@maocode/docklayout/markdown'
+import { type List, parseBlocks } from '@notrecode/docklayout/markdown'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import type { Theme } from './theme.ts'

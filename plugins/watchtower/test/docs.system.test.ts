@@ -1,7 +1,7 @@
 import * as NodeHttpServer from '@effect/platform-node/NodeHttpServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect, Layer, Ref } from 'effect'
 import { FetchHttpClient, HttpServer, HttpServerResponse } from 'effect/http'
 import { watchtowerDiff, watchtowerReport, watchtowerScan } from '../src/contracts.ts'

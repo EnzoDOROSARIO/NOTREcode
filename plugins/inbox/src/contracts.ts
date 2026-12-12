@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ParticipantRef } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ParticipantRef } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import {
   type NotificationAction,
@@ -8,7 +8,7 @@ import {
   notifyAct,
   notifyPublish,
   notifyResolve,
-} from '@maocode/runtime-contracts/notifications'
+} from '@notrecode/runtime-contracts/notifications'
 import { ActionNotAllowed, NotificationActionFailed, NotificationClosed } from './center/actions-contracts.ts'
 import { CenterFields, InboxSnooze, type InboxTab, InboxView } from './center/storage-contract.ts'
 

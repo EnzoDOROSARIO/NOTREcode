@@ -2,15 +2,15 @@
  * A picked `@` reference as DSH draws it (`@dshfiles/rich-composer`'s `ReferenceChip`, MIT): inline text in the accent
  * colour, a small icon (or the prefix its kind writes, `/` for a skill) and what the reference names — a thread's title,
  * a file's name, a skill's name, an agent's name in its own identity colour on a wash — with no box around it. Each kind
- * reads the way its plugin declares in its `MentionSource`'s `chip` (`@maocode/runtime-contracts/ui`): the label, the
+ * reads the way its plugin declares in its `MentionSource`'s `chip` (`@notrecode/runtime-contracts/ui`): the label, the
  * hover card's lines and the page command a click runs. A kind no plugin declares stays the text it was typed as.
  *
- * The wire format stays the token in the text (`@maocode/runtime-contracts/mention-tokens`), so agents, the CLI and the
+ * The wire format stays the token in the text (`@notrecode/runtime-contracts/mention-tokens`), so agents, the CLI and the
  * terminal read what they always read; this module only decides how a token looks.
  */
-import { AgentTones } from '@maocode/agents/agent-glyphs'
-import type { Mention, MentionKind } from '@maocode/runtime-contracts/mention-tokens'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { AgentTones } from '@notrecode/agents/agent-glyphs'
+import type { Mention, MentionKind } from '@notrecode/runtime-contracts/mention-tokens'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { Schema } from 'effect'
 import { css } from '../design/css.ts'
 

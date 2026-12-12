@@ -1,6 +1,6 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelError, ModelId } from '@maocode/models/contracts'
-import { ReadError, ThreadArchived } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelError, ModelId } from '@notrecode/models/contracts'
+import { ReadError, ThreadArchived } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /**

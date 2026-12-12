@@ -5,9 +5,9 @@ import { Effect } from 'effect'
 import { pairPhoneLauncher, pairPhonePanel } from '../src/ui-metadata.ts'
 import { MintPairing, PairPhoneMessage, PairPhoneNoDeps } from '../src/ui/pair-phone.ts'
 import { Configure, Mint, PairPhonePopoverNoDeps, PairPopoverMessage } from '../src/ui/pair-phone-popover.ts'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Popover, PopoverEvents } from '@effect/ui-kit'
-import { encodeQr } from '@maocode/web-plugin/qr-encode'
+import { encodeQr } from '@notrecode/web-plugin/qr-encode'
 
 const opened = PopoverEvents.RequestedOpen({ triggerId: 'pair-phone', reason: 'trigger-press' })
 const closed = PopoverEvents.RequestedClose({ reason: 'outside-press' })
@@ -28,10 +28,10 @@ const pairing = (warnings: ReadonlyArray<string> = []) => ({
 
 describe('Pair a phone', () => {
   it('the rail foot item is the popover island, right before Settings; the panel stays for a tab', () => {
-    assert.deepStrictEqual(pairPhoneLauncher.source, { _tag: 'Island', module: '@maocode/web-auth/ui/pair-phone-popover' })
+    assert.deepStrictEqual(pairPhoneLauncher.source, { _tag: 'Island', module: '@notrecode/web-auth/ui/pair-phone-popover' })
     assert.strictEqual(pairPhoneLauncher.slot, 'shell.rail-foot')
     assert.isTrue(pairPhoneLauncher.rank > 500 && pairPhoneLauncher.rank < 600, 'after the theme switch (500), before Settings (600)')
-    assert.strictEqual(pairPhonePanel.source.module, '@maocode/web-auth/ui/pair-phone')
+    assert.strictEqual(pairPhonePanel.source.module, '@notrecode/web-auth/ui/pair-phone')
   })
 
   it.effect('scene: mints nothing until the press, then draws the QR code, the link and its expiry', () =>

@@ -1,5 +1,5 @@
-import type { Isolation } from '@maocode/compute/contracts'
-import { Shell } from '@maocode/compute/shell'
+import type { Isolation } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
 import type { EngineReport, HostProbe } from './contracts.ts'
 import { type EngineId, engineIds, type MicrovmComputeOptions, type MicrovmHost } from './options.ts'
 

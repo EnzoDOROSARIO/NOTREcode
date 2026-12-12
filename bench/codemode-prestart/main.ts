@@ -21,7 +21,7 @@
 // This is a bench, not a test: it never asserts on time, and the numbers are the machine's (see the README).
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
+import { Host, layerNode } from '@notrecode/host'
 import { Clock, Effect, Layer, Option, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CallReply, Sandbox } from '../../plugins/codemode/src/sandbox.ts'

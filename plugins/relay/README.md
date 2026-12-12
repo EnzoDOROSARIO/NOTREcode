@@ -1,11 +1,11 @@
-# @maocode/relay
+# @notrecode/relay
 
 Reach an installation behind NAT from a phone or from another installation ([peers](#installation-peers-vt8)), without opening a port: the installation dials out to a relay, the phone
 dials the same relay, and everything between them is end-to-end encrypted. The relay forwards opaque strings and never
 sees a key, a token or a plaintext frame. Pairing is a QR code (`notre pair`); each paired phone is a device with its own
 did:key, its own scoped token and its own exposure, listed and revocable. Inspired by Paseo's relay (PS2) and Happier's
 pairing (HA1); gaps H23 and F9 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md). Two pairing methods ship here, on
-the `@maocode/pairing` protocol: `link` (a one-time link and its QR, `notre pair`) and `code` (a reusable door a person
+the `@notrecode/pairing` protocol: `link` (a one-time link and its QR, `notre pair`) and `code` (a reusable door a person
 reads out, `notre get-help --method code` + `notre join`). Threat model:
 [plans/08-security.md](../../plans/08-security.md#relay-threat-model).
 
@@ -17,15 +17,15 @@ phone (browser)                    relay (Node or Durable Object)              i
 
 ## Entries
 
-| Entry                      | Exports                                                                                                                                                                                         |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `PairingDoors`, `terminalQr`, `relayCryptoLayer` |
-| `@maocode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                                          |
-| `@maocode/relay/client`    | Browser-safe: `pairDevice`, `pairByCode`, `openChannel`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`          |
-| `@maocode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                                |
-| `@maocode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`NOTRECODE_RELAY_HOST`, `NOTRECODE_RELAY_PORT`)                                        |
-| `@maocode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                          |
-| `@maocode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel`       |
+| Entry                        | Exports                                                                                                                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/relay`           | `relayPlugin(options)`, `RelayOptions`, `runRelayHost`, `installationAddress`, `makeRelayHub`, `makeRelayApp`, `rendezvousOf`, `PairingLinks`, `PairingDoors`, `terminalQr`, `relayCryptoLayer` |
+| `@notrecode/relay/contracts` | The operations below, `Device`, `Pairing`, `RelayStatus`, `RelayEvent`, `RelayFailure`                                                                                                          |
+| `@notrecode/relay/client`    | Browser-safe: `pairDevice`, `pairByCode`, `openChannel`, `relayWebSocketConstructor`, `layerRelayWebSocket`, `transportUrlOf`, `DeviceCredentials`, `PairingLinks`, `relayCryptoLayer`          |
+| `@notrecode/relay/hub`       | Platform-neutral relay core (`makeRelayHub`, `parseRelayPath`, limits, close codes); the Durable Object (`deploy/src/relay-object.ts`) drives it                                                |
+| `@notrecode/relay/node`      | `serveRelay({ port?, host?, limits?, tap? })`; `node plugins/relay/src/node.ts` runs a standalone relay (`NOTRECODE_RELAY_HOST`, `NOTRECODE_RELAY_PORT`)                                        |
+| `@notrecode/relay/config`    | `RelayOptions` alone, so the runtime declares the built-in without loading the plugin; `RelayPeerApp` (where a composition root hands its federation app to the relay)                          |
+| `@notrecode/relay/peer`      | Installation peers (VT8): `PeerUrls` (`relays://…/v1/rendezvous/<id>/<did>`), `makeRelayHttpClient` (scoped: federation's HTTP client over the relay, pooled channels), `serveHttpTunnel`       |
 
 | Operation         | Kind     | Channels                                                   | Notes                                                                                                                                                                                                                                                                                                             |
 | ----------------- | -------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -90,7 +90,7 @@ live handshake) and cleared on confirmation (`test/confirmation.test.ts`).
 
 ### The two pairing methods (`link`, `code`)
 
-Pairing is a protocol with pluggable methods ([`@maocode/pairing`](../pairing/README.md)); this plugin contributes both
+Pairing is a protocol with pluggable methods ([`@notrecode/pairing`](../pairing/README.md)); this plugin contributes both
 methods every installation has, each with `strength: 'normal'` and `match: { keys: [id] }`, so `pairing.offer`,
 `pairing.accept`, `pairing.decide` and `pairing.watch` route on the method and nothing in the kernel learns what a
 carrier is. Both end in the same `devices.*` registry, so a device's exposure, lifetime, approval and revocation do not
@@ -314,7 +314,7 @@ apps/web/test/relay-pair.system.test.ts deploy/test/relay.system.test.ts`:
    approval**, and the approval creates a confirmed one whose token the channel mints and hands to the joiner (no token is ever written to
    the request row; `pairing-methods.test.ts` checks a joiner that hung up before the approval); a refusal pairs nothing; five refusals burn the door; an expired door is refused, as is
    a joiner pinning another installation's key.
-10. `pairing-methods.test.ts` (through `@maocode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
+10. `pairing-methods.test.ts` (through `@notrecode/pairing`): `pairing.methods` lists `link` (link + QR, no decision) and
     `code` (one code, owner decides); a link offer pairs through `pairing.accept` and `pairing.watch` reports the device;
     `grant.confirm` holds a link device until `devices.confirm`; a code offer parks the joiner until `pairing.decide`,
     which creates the device and whose `Paired` event carries the same code; five refusals burn it; and a paired phone is

@@ -10,7 +10,7 @@ WebMCP: you pair a browser tab with its own random id, and an agent — Chrome's
 
 1. **Let an agent drive your tab**: click Pair WebMCP in the tab you mean, then `notre page tools --remote --pairing <id>` lists what it registered and `notre page call page.layout.open …` changes it, through the same exposure, guards and approvals as a click.
 2. **Reading and arranging, not deciding**: an agent opens the thread you mean, arranges panels, types a draft or reads `page.state`; approving a tool call, sending the draft and accepting a review stay with you, and a model-supplied `confirm` is refused.
-3. **Test the real app through tools instead of selectors**: a browser test calls `page.layout.open`, `page.palette.open` or `threads.create` with `@maocode/webmcp/driver` and reads `page.state`, so a redesign does not break it.
+3. **Test the real app through tools instead of selectors**: a browser test calls `page.layout.open`, `page.palette.open` or `threads.create` with `@notrecode/webmcp/driver` and reads `page.state`, so a redesign does not break it.
 4. **A page this installation serves needs no setup**: loopback and every origin this installation itself serves (`notre serve`'s address, a wildcard bind's LAN addresses, `federation.publicUrl`) pair; another origin is added to `webmcp.origins`.
 
 ## Key settings

@@ -1,4 +1,4 @@
-import { defineAnimatedTheme } from '@maocode/web-plugin/theme-scene'
+import { defineAnimatedTheme } from '@notrecode/web-plugin/theme-scene'
 import { glassLayer } from './glass.ts'
 import { glyphReef } from './glyph-reef-scene.ts'
 

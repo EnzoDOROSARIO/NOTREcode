@@ -1,6 +1,6 @@
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate, type Migration } from '@maocode/storage'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate, type Migration } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -17,7 +17,7 @@ import {
   layoutPresetsSave,
   LayoutStorageFailure,
 } from './contracts.ts'
-import { contextCardsImpl, statusItemsImpl, uiContextCards, uiContributions, uiModule, uiStatusItems } from '@maocode/runtime-contracts/ui'
+import { contextCardsImpl, statusItemsImpl, uiContextCards, uiContributions, uiModule, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { LayoutDocument } from './layout/document.ts'
 import { Documents } from './layout/migrate.ts'
 import { Layouts } from './layout/ops.ts'
@@ -37,7 +37,7 @@ export const migrations: ReadonlyArray<Migration> = [
     ),
   },
   {
-    // The package was `@maocode/layout` (tables `layout_*`) until 2026-11-25; carry its saved layouts and presets over.
+    // The package was `@notrecode/layout` (tables `layout_*`) until 2026-11-25; carry its saved layouts and presets over.
     id: '002-docklayout-from-layout',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
       Effect.gen(function* () {

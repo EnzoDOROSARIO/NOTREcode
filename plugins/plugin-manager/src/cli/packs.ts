@@ -1,4 +1,4 @@
-import { Caller, Confirm, defineCliCommand, failure, installationOf, Output, readInput, render } from '@maocode/cli-plugin'
+import { Caller, Confirm, defineCliCommand, failure, installationOf, Output, readInput, render } from '@notrecode/cli-plugin'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   AnyPack,

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, layer } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, layer } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { DeferredTools } from '../src/deferred.ts'
 import { toolsetFor } from '../src/tools.ts'

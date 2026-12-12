@@ -1,6 +1,6 @@
-import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render } from '@maocode/cli-plugin'
-import { runsList } from '@maocode/runs/contracts'
-import { threadsGet } from '@maocode/threads/contracts'
+import { Caller, type CallerShape, defineCliCommand, failure, Output, readInput, render } from '@notrecode/cli-plugin'
+import { runsList } from '@notrecode/runs/contracts'
+import { threadsGet } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import { agentInterrupt, agentSteer, turnRunKind } from '../contracts.ts'
 

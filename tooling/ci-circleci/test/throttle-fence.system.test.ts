@@ -156,9 +156,9 @@ const checkout = () =>
       PATH: process.env['PATH'] ?? '',
       HOME: home,
       GIT_AUTHOR_NAME: 'notrecode CI',
-      GIT_AUTHOR_EMAIL: 'ci@maocode.invalid',
+      GIT_AUTHOR_EMAIL: 'ci@notrecode.invalid',
       GIT_COMMITTER_NAME: 'notrecode CI',
-      GIT_COMMITTER_EMAIL: 'ci@maocode.invalid',
+      GIT_COMMITTER_EMAIL: 'ci@notrecode.invalid',
       GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z',
       GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z',
     }

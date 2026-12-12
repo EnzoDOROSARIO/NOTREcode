@@ -1,4 +1,4 @@
-import { Host, testOwnerEnv } from '@maocode/host'
+import { Host, testOwnerEnv } from '@notrecode/host'
 import { Duration, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

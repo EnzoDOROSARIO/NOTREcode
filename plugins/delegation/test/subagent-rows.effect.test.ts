@@ -2,7 +2,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { subagentRowsItem, subagentWorkingItem } from '../src/ui-metadata.ts'
 import subagentRowsIsland, { LoadSubagentRows, SubagentRows, SubagentRowsMessage, SubagentRowsNoDeps } from '../src/ui/subagent-rows.ts'
@@ -43,7 +43,7 @@ describe('the subagent line of the composer stack', () => {
         id: 'delegation.rows',
         rank: 120,
         title: 'Subagents',
-        source: { _tag: 'Island', module: '@maocode/delegation/ui/subagent-rows' },
+        source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagent-rows' },
       })
       assert.deepStrictEqual(
         [subagentWorkingItem.slot, subagentWorkingItem.id, subagentWorkingItem.source],

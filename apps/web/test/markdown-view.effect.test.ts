@@ -5,10 +5,10 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Schema } from 'effect'
-import { InlineRefs } from '@maocode/web-plugin/inline-refs'
-import { type Block, linkTarget, parseBlocks } from '@maocode/web-plugin/markdown-blocks'
-import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@maocode/web-plugin/markdown'
-import { pageSlots } from '@maocode/web-plugin/page-sources'
+import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
+import { type Block, linkTarget, parseBlocks } from '@notrecode/web-plugin/markdown-blocks'
+import { CodeHighlight, type MarkdownRefs, markdownNodes, refNodes } from '@notrecode/web-plugin/markdown'
+import { pageSlots } from '@notrecode/web-plugin/page-sources'
 
 /** The timeline's Markdown on Effect UI (`views/markdown-view.ts`): the parser's blocks drawn as elements, never HTML. */
 const Prose = Html.component({
@@ -208,7 +208,7 @@ describe('markdown on Effect UI', () => {
     }),
   )
 
-  // One highlighter for every view (`@maocode/web-plugin/highlight`): a closed fence in a language it knows is coloured
+  // One highlighter for every view (`@notrecode/web-plugin/highlight`): a closed fence in a language it knows is coloured
   // once its text is final; a fence still streaming, or in a language it does not know, stays plain text.
   it.effect('highlights a closed fence in a language the highlighter knows, and leaves a streaming or unknown one plain', () =>
     Effect.gen(function* () {

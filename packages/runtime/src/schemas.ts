@@ -1,8 +1,8 @@
 import { Schema } from 'effect'
 
 /**
- * The runtime Schemas plugin contracts reference, with nothing else: `@maocode/runtime/schemas` keeps a browser bundle
- * that imports `@maocode/config/contracts` from pulling the runtime (server, builtins, every plugin).
+ * The runtime Schemas plugin contracts reference, with nothing else: `@notrecode/runtime/schemas` keeps a browser bundle
+ * that imports `@notrecode/config/contracts` from pulling the runtime (server, builtins, every plugin).
  */
 
 /** A store could not read or write a document. `malformed`: it holds something that is not one JSON object. */

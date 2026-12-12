@@ -1,4 +1,4 @@
-# @maocode/comments
+# @notrecode/comments
 
 People's comments on a thread's messages (multiplayer M7, [plans/work/multiplayer.md](../../plans/work/multiplayer.md)):
 a discussion anchored on one message, replies under it, Resolve and Reopen, and `@name` mentions that reach the person's
@@ -23,7 +23,7 @@ and viewers do not. `canComment` in every answer says which, so a page draws Com
 Without the members plugin nobody is refused. The anchored message is read through `messages.list` as the caller, so a
 caller who cannot read the thread cannot comment on it either way.
 
-Mentions: `@maocode/comments/mentions` is an observer of `comments.add` the runtime hands the inbox (`mentionObservers`),
+Mentions: `@notrecode/comments/mentions` is an observer of `comments.add` the runtime hands the inbox (`mentionObservers`),
 so neither plugin imports the other; the inbox gives every participant a comment mentions (`@id` or a directory name,
 resolved like a message's mentions) a `mentioned` row on that thread titled "Lee mentioned you in a comment"; the commenter
 never gets one.

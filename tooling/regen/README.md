@@ -1,4 +1,4 @@
-# @maocode/regen
+# @notrecode/regen
 
 One command that rewrites every generated file from its source, and one list that says which files those are. Nobody
 merges a generated file: it is regenerated.

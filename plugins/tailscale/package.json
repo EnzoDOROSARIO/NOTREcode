@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/tailscale",
+  "name": "@notrecode/tailscale",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -12,11 +12,11 @@
     "./options": "./src/options.ts"
   },
   "dependencies": {
-    "@maocode/drop": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-app": "workspace:*",
+    "@notrecode/drop": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-app": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

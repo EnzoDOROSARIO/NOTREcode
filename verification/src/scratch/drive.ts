@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { chromium, type Locator, type Page } from '@playwright/test'
 import { Effect, Exit, FileSystem, Option, Path, Result, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

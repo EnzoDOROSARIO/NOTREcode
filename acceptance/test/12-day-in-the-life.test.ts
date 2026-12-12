@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { connect } from '@maocode/sdk'
-import { hmacHex, macLayer } from '@maocode/triggers'
+import { connect } from '@notrecode/sdk'
+import { hmacHex, macLayer } from '@notrecode/triggers'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { run, succeeded } from './support/processes.ts'
 import { buildCli, installation, jjEnvironment, jjRepository, json, notreOk, platform, serve } from './support/installation.ts'

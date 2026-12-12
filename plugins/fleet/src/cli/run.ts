@@ -1,4 +1,4 @@
-import { defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
+import { defineCliCommand, failure, Output, render, Server } from '@notrecode/cli-plugin'
 import { Config, Effect, Option, Schema } from 'effect'
 import { fleetRun, type FleetRunInput } from '../contracts.ts'
 import { onFleet } from './fleet.ts'

@@ -1,14 +1,14 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, phoneTargets } from '@maocode/web-plugin/design'
-import { panelClasses, panelIcons, PanelParts } from '@maocode/web-plugin/panel'
-import { describeError } from '@maocode/web-plugin/errors'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
+import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Schema } from 'effect'
 import { type ReviewSummary, reviewsList } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The pending-reviews panel (`plans/work/plugin-ui.md` §4, row G `reviews`): every review waiting for a decision, with

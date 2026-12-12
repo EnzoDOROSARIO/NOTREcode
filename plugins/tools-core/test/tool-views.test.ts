@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ToolViews } from '@maocode/runtime-contracts/tool-view'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { toolViews } from '../src/tool-views.ts'
 

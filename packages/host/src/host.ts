@@ -7,7 +7,7 @@ import { nodeHost } from './node.ts'
  * and an entry point that provides nothing keeps working; a test or another runtime provides its own with
  * `Layer.succeed(Host, …)`.
  */
-export const Host = Context.Reference<HostShape>('@maocode/host/Host', { defaultValue: () => nodeHost })
+export const Host = Context.Reference<HostShape>('@notrecode/host/Host', { defaultValue: () => nodeHost })
 
 /** Provides the Node adapter explicitly, at an entry point that wants to say so. */
 export const layerNode: Layer.Layer<never> = Layer.succeed(Host, nodeHost)

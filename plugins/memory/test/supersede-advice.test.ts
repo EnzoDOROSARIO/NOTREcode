@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
 import { Effect, Ref, Schema } from 'effect'
 import { type Note, memoryList, memorySearch } from '../src/contracts.ts'
 import { memoryPlugin } from '../src/index.ts'

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { messageText } from '@maocode/threads/cli/message-text'
+import { messageText } from '@notrecode/threads/cli/message-text'
 import { Effect, type Scope } from 'effect'
 import { recordOutput, runCliIn, runMainIn, scratch, startCli, withScript } from './harness.ts'
 

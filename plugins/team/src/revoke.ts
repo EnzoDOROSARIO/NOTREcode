@@ -1,6 +1,6 @@
-import { FederatedRequest } from '@maocode/federation/contracts'
-import { contribute, CurrentInvocation, Kernel, OperationDenied } from '@maocode/kernel'
-import { messagesWatch } from '@maocode/threads/contracts'
+import { FederatedRequest } from '@notrecode/federation/contracts'
+import { contribute, CurrentInvocation, Kernel, OperationDenied } from '@notrecode/kernel'
+import { messagesWatch } from '@notrecode/threads/contracts'
 import { Clock, Effect, Option, Schedule, Stream } from 'effect'
 import type { TeamGrantRow } from './store.ts'
 

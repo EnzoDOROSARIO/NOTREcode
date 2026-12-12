@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { WebToolsConfig } from '@maocode/web-tools/config'
+import { definePlugin } from '@notrecode/kernel'
+import { WebToolsConfig } from '@notrecode/web-tools/config'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { nodeDns } from './lazy-dns.ts'
@@ -26,7 +26,7 @@ export const webToolsBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: a boot evaluates neither the HTML parser nor the providers until the entry is enabled.
     load: async config => {
-      const { webToolsPlugin } = await loadPlugin('@maocode/web-tools')
+      const { webToolsPlugin } = await loadPlugin('@notrecode/web-tools')
       // A Node host can dial the address the guard approved (`node:http` with a guarded resolver); a host without one
       // keeps the guard-then-fetch order of the platform client.
       const { layerNodeHttpOptions } = await import('@effect/platform-node/NodeHttpClient')

@@ -2,12 +2,12 @@
  * The composer's field as its other modules find and use it, apart from the editor's own code (`composer-editor.ts`),
  * so a module that only reads the draft loads no DOM class.
  */
-import { composerEditorTag } from '@maocode/web-plugin/composer'
+import { composerEditorTag } from '@notrecode/web-plugin/composer'
 import type { ComposerEditor } from './composer-editor.ts'
 
 /** The editor's element name, and the event every edit sends after its `input` (its `detail` the draft): one pair the
- * page's composer and every plugin's lent one (`@maocode/web-plugin/composer`) share. */
-export { composerDrafted, composerEditorTag } from '@maocode/web-plugin/composer'
+ * page's composer and every plugin's lent one (`@notrecode/web-plugin/composer`) share. */
+export { composerDrafted, composerEditorTag } from '@notrecode/web-plugin/composer'
 
 /** The event ↑, ↓ or Escape sends when it walks the recall (`composer-recall.ts`), its `detail` the step. */
 export const composerRecalled = 'draft-recall'

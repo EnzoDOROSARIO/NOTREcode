@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import type { FileChange } from '../src/contracts.ts'
 import { clipPatch, defaultMaxPatchBytes, diffFiles } from '../src/patch.ts'
 

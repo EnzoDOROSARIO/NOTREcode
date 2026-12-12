@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { setupLink } from '../src/setup-link.ts'

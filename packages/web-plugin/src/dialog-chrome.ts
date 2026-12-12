@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { buttonClasses } from './button-classes.ts'
 import { iconMasks } from './icons.ts'
 
@@ -7,7 +7,7 @@ import { iconMasks } from './icons.ts'
  * One frame for every dialog and sheet a view draws itself (owner round 40: "Close button should be a ghost icon
  * button"): the layer, its backdrop, the card, the title row with a ghost × in its corner, and the footer of actions.
  * Linear's and Raycast's dialogs, at DSH's scale: 8 px corners, 20 px inside (16 on a phone, where the card is a bottom
- * sheet), a 14 px title, the palette's elevation. The page dialog (`@maocode/ui-control/dialog`) and Settings keep their
+ * sheet), a 14 px title, the palette's elevation. The page dialog (`@notrecode/ui-control/dialog`) and Settings keep their
  * own hosts and take the close button from here.
  */
 export const dialogClasses = {

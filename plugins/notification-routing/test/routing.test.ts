@@ -1,8 +1,18 @@
 import { assert, describe, it } from '@effect/vitest'
-import { CallerGrant, contribute, defineOperation, definePlugin, type Invocation, Kernel, type KernelShape, makeKernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import {
+  CallerGrant,
+  contribute,
+  defineOperation,
+  definePlugin,
+  type Invocation,
+  Kernel,
+  type KernelShape,
+  makeKernel,
+  withInvocation,
+} from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'

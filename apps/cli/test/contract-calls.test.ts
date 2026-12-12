@@ -1,5 +1,5 @@
 import { describe, expectTypeOf, it } from 'vitest'
-import type { RuntimeInfo } from '@maocode/runtime'
+import type { RuntimeInfo } from '@notrecode/runtime'
 import { statusLines } from '../src/repl-loop.ts'
 
 /**

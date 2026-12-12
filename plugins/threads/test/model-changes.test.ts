@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type Message, type MessagePart, ModelChanges } from '@maocode/threads/contracts'
+import { type Message, type MessagePart, ModelChanges } from '@notrecode/threads/contracts'
 
 const agent = { id: 'agent:default', kind: 'agent' as const, installation: null }
 

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type Invocation } from '@maocode/kernel'
-import { activity, runKind } from '@maocode/runs'
+import { contribute, CurrentInvocation, defineOperation, definePlugin, invoke, type Invocation } from '@notrecode/kernel'
+import { activity, runKind } from '@notrecode/runs'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 
 /** A fresh installation home and project directory; `variables` are the only environment the runtime sees. */

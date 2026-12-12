@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/tweet-context",
+  "name": "@notrecode/tweet-context",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,10 +11,10 @@
     "./config": "./src/config.ts"
   },
   "dependencies": {
-    "@maocode/artifacts": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
+    "@notrecode/artifacts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:"
   },
   "notrecode": {

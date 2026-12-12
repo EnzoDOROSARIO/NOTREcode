@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/docs",
+  "name": "@notrecode/docs",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,22 +13,22 @@
   "dependencies": {
     "@astrojs/starlight": "0.42.0",
     "@effect/platform-node": "catalog:",
-    "@maocode/conformance": "workspace:*",
-    "@maocode/discover-ui": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/plugin-manager": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/conformance": "workspace:*",
+    "@notrecode/discover-ui": "workspace:*",
+    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/plugin-manager": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "astro": "7.3.1",
     "effect": "catalog:",
     "starlight-links-validator": "0.26.0"
   },
   "devDependencies": {
-    "@maocode/cli": "workspace:*",
+    "@notrecode/cli": "workspace:*",
     "@playwright/test": "catalog:"
   }
 }

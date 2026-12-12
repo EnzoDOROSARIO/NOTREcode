@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { threadsDiff, threadsFork, threadsTree } from '../src/contracts.ts'
 import { LineageVisibility, threadsPlugin } from '../src/index.ts'

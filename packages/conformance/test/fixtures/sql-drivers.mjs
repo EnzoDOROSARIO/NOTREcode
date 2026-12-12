@@ -4,8 +4,8 @@
  * never a module the test process imports: the JSON on stdout is the payload (`AdapterReport`).
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { AdapterReport, sqlStorageConformance } from '@maocode/conformance/adapters'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { AdapterReport, sqlStorageConformance } from '@notrecode/conformance/adapters'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Console, Context, Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 

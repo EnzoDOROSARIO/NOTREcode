@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/chat-bridge-worker-test",
+  "name": "@notrecode/chat-bridge-worker-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,9 +7,9 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/chat-bridge": "workspace:*",
-    "@maocode/chat-bridge-worker": "workspace:*",
-    "@maocode/chat-discord": "workspace:*",
+    "@notrecode/chat-bridge": "workspace:*",
+    "@notrecode/chat-bridge-worker": "workspace:*",
+    "@notrecode/chat-discord": "workspace:*",
     "effect": "catalog:",
     "wrangler": "catalog:"
   }

@@ -1,5 +1,5 @@
-import { CurrentInvocation } from '@maocode/kernel'
-import type { Migration } from '@maocode/storage'
+import { CurrentInvocation } from '@notrecode/kernel'
+import type { Migration } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'

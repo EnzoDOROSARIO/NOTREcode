@@ -1,5 +1,5 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { SqlClient, Statement } from 'effect/sql'
 import { type BusTransport, type EventBusShape, EventBuses, EventTopic, sqliteTransport } from '../src/index.ts'

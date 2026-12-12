@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { type Process, processesCount, processesList, processesShutdown, processesStart } from '../src/contracts.ts'
 import { processesPlugin } from '../src/index.ts'

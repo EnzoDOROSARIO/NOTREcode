@@ -6,7 +6,7 @@
  * token or leaves the caret beside the wrong letter.
  *
  * The wire format does not change: `value` is the draft as text, every reference written as its token
- * (`@maocode/runtime-contracts/mention-tokens`), and `selectionStart`, `selectionEnd` and `setSelectionRange` count in
+ * (`@notrecode/runtime-contracts/mention-tokens`), and `selectionStart`, `selectionEnd` and `setSelectionRange` count in
  * that text, where a reference is as long as its token and a caret is never inside one. The drafts store, the shared
  * draft's CRDT, the other people's carets, the `@` list and the agent loop read and write that string as they read a
  * textarea's. The browser keeps what an editor owes a person: the caret, selection, IME composition, Undo of typing, a
@@ -21,7 +21,7 @@
  * `mention-card.ts` answers), Escape closes the card and puts the caret back in the text after it, and the next arrow
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
-import { Mentions, type MentionSpan } from '@maocode/runtime-contracts/mention-tokens'
+import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
 import { Attachments } from './attachments.ts'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
 import { type DraftCaret, ImageDraft } from './image-draft.ts'

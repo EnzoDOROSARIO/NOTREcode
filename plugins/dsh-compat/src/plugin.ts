@@ -1,6 +1,6 @@
-import { Host } from '@maocode/host'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { Host } from '@notrecode/host'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {

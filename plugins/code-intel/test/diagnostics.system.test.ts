@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fsApplyPatch, fsWrite } from '@maocode/tools-core/contracts'
+import { fsApplyPatch, fsWrite } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import type { CodeIntelSettings } from '../src/contracts.ts'
 import { codeDiagnostics, codeSymbols } from '../src/contracts.ts'

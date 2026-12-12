@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 
 /**

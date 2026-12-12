@@ -1,6 +1,6 @@
-import type { PluginSummary } from '@maocode/plugin-manager/contracts'
-import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
-import { SettingsCategory, settingsCategoryTitles } from '@maocode/runtime-contracts/settings-category'
+import type { PluginSummary } from '@notrecode/plugin-manager/contracts'
+import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
+import { SettingsCategory, settingsCategoryTitles } from '@notrecode/runtime-contracts/settings-category'
 import { Option, Schema } from 'effect'
 import type { PluginOrigin, PluginStatusFilter } from './url-state.ts'
 

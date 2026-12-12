@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/secret-vaults",
+  "name": "@notrecode/secret-vaults",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,10 +9,10 @@
     "./settings": "./src/settings.ts"
   },
   "dependencies": {
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/secret-stores": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/secret-stores": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

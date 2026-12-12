@@ -3,8 +3,8 @@ import { Menu, MenuEvents } from '@effect/ui-kit'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { PlanView } from '@maocode/agent-plan/contracts'
-import { Load, Message, PlanProgressNoDeps } from '@maocode/agent-plan/ui/plan-progress'
+import type { PlanView } from '@notrecode/agent-plan/contracts'
+import { Load, Message, PlanProgressNoDeps } from '@notrecode/agent-plan/ui/plan-progress'
 import { Effect } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import type { Participant } from '@maocode/kernel'
+import type { Participant } from '@notrecode/kernel'
 import {
   approvalReasons,
   PlanIdInvalid,

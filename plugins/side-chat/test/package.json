@@ -1,19 +1,19 @@
 {
-  "name": "@maocode/side-chat-test",
+  "name": "@notrecode/side-chat-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/side-chat": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/side-chat": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

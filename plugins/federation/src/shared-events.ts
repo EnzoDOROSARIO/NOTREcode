@@ -1,5 +1,5 @@
-import { type InvokeError, Kernel, type KernelShape, contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { messagesWatch, type ThreadsEvent, threadsWatch } from '@maocode/threads/contracts'
+import { type InvokeError, Kernel, type KernelShape, contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { messagesWatch, type ThreadsEvent, threadsWatch } from '@notrecode/threads/contracts'
 import { Context, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { FederatedRequest, resourcesResolve } from './contracts.ts'
 import { FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
@@ -436,7 +436,7 @@ export class SharedEvents {
                         error =>
                           new InvalidRecord({
                             reason: `the installation hosting the resource answered an invalidation this one cannot read: ${error.message}`,
-                            hint: 'both installations must run the same @maocode/federation contract; update the lagging one and resubscribe',
+                            hint: 'both installations must run the same @notrecode/federation contract; update the lagging one and resubscribe',
                           }),
                       ),
                     ),

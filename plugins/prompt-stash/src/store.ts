@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { SqlError } from 'effect/sql/SqlError'
@@ -7,7 +7,7 @@ import { PromptStorageFailure, SavedPrompt } from './contracts.ts'
 /**
  * Migrated from `@dshfiles/prompt-stash` `src/store.ts` (MIT). The DSH plugin stored one JSON-domain table through
  * `@deepseek-ai/dsh-storage-domain`; here the same rows live in this plugin's own SQLite table, migrated and recorded
- * by `@maocode/storage-sqlite`, so any entry point that provides a `SqlClient` can load it.
+ * by `@notrecode/storage-sqlite`, so any entry point that provides a `SqlClient` can load it.
  *
  * Delta from upstream: the library revision is persisted next to the prompts (upstream derived it from the stored
  * edits and the process start time, so it could serve a revision below one a reader already saw after a restart).

@@ -1,4 +1,4 @@
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import type { TeamFeedProblem, TeamVisibilityLevel } from './contracts.ts'
 import { type FeedAttendance, nobodyWatching } from './presence.ts'

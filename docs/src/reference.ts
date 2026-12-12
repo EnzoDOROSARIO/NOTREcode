@@ -1,4 +1,4 @@
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { Option, Schema } from 'effect'
 import type { Command, Registry, Setting, Tool } from './collect.ts'
 

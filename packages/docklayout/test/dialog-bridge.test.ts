@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeDialogHost } from '@maocode/ui-control/dialog'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { Effect, Fiber } from 'effect'
 import { decodeFrameRequest, encodeFrameReply } from '../src/ui/frame-protocol.ts'
 import { PluginUi } from '../src/ui/sources.ts'

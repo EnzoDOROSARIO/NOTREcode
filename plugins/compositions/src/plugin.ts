@@ -12,11 +12,11 @@ import {
   type PlanExplanation,
   type Contribution,
   Verdict,
-} from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { migrate } from '@maocode/storage'
+} from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Option, Path, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type CompositionBlock, coreBlocks } from './blocks.ts'

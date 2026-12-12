@@ -1,7 +1,7 @@
-import { defineOperation } from '@maocode/kernel'
-import { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
-import { PluginTag } from '@maocode/runtime-contracts/plugin-tag'
-import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
+import { defineOperation } from '@notrecode/kernel'
+import { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
+import { PluginTag } from '@notrecode/runtime-contracts/plugin-tag'
+import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Schema } from 'effect'
 import { PluginPlacement } from './schemas.ts'
 

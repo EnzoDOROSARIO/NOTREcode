@@ -1,4 +1,4 @@
-import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@maocode/runtime'
+import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime'
 import { Effect, Option, Stream } from 'effect'
 import { expect } from './expect.ts'
 import { type AdapterCase, type AdapterImplementation, runAdapterSuite } from './run.ts'

@@ -1,4 +1,4 @@
-import { type BusTransport, EventBuses, EventTopic } from '@maocode/events-bus'
+import { type BusTransport, EventBuses, EventTopic } from '@notrecode/events-bus'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 import { expect } from './expect.ts'
 import { type AdapterCase, type AdapterImplementation, runAdapterSuite } from './run.ts'

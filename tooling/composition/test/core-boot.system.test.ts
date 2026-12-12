@@ -69,7 +69,7 @@ describe('a core-only build', () => {
         assert.include(typo.stderr, 'Did you mean notre plugins?')
 
         const missing = yield* notre(['budgets', 'status'])
-        assert.include(missing.stderr, 'the budgets plugin is not installed in this build of notre (@maocode/budgets is missing)')
+        assert.include(missing.stderr, 'the budgets plugin is not installed in this build of notre (@notrecode/budgets is missing)')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     120_000,
   )

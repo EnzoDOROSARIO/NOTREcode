@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute-microvm",
+  "name": "@notrecode/compute-microvm",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,18 +10,18 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/compute": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/observability": "workspace:*",
+    "@notrecode/compute": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/observability": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*"
   }
 }

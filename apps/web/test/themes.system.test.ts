@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { ThemeColors } from '@maocode/design/theme'
-import { themeCatalog } from '@maocode/themes'
+import { ThemeColors } from '@notrecode/design/theme'
+import { themeCatalog } from '@notrecode/themes'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem } from 'effect'
 import { openMenu, openSession, pickOption, platform, seeAttached, seeGone, seeText, seeVisible, type Viewport } from './dev-session.ts'

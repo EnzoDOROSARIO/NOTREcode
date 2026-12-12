@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { stackCard, stackIcons, stackRow, stackText } from '@maocode/web-plugin/stack-card'
+import { stackCard, stackIcons, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Effect } from 'effect'
 import { openSession, platform, type Viewport } from './dev-session.ts'
 

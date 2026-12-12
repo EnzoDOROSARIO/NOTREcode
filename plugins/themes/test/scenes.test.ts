@@ -7,7 +7,9 @@ import { sceneNames, sceneSvg } from '../src/theme/scene.ts'
 describe('the theme scenes', () => {
   it('draws every scene a theme names', () => {
     const named = themeCatalog.flatMap(theme =>
-      [theme.light?.decoration, theme.dark?.decoration].flatMap(decoration => (decoration?.module === '@maocode/themes/theme/scene' ? [decoration.name] : [])),
+      [theme.light?.decoration, theme.dark?.decoration].flatMap(decoration =>
+        decoration?.module === '@notrecode/themes/theme/scene' ? [decoration.name] : [],
+      ),
     )
     expect(named.filter(name => !sceneNames.includes(name))).toEqual([])
     expect(new Set(named).size).toBe(sceneNames.length)

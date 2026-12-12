@@ -1,8 +1,8 @@
-import type { IslandParams } from '@maocode/web-plugin'
-import type { Registry } from '@maocode/docklayout/ui/body'
-import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@maocode/docklayout/tree'
+import type { IslandParams } from '@notrecode/web-plugin'
+import type { Registry } from '@notrecode/docklayout/ui/body'
+import { documentVersion, type Layout, type LayoutDocument, type Panel } from '@notrecode/docklayout/tree'
 import { islands } from '../effect-ui/islands.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import type { KernelClient } from '../kernel-client.ts'
 
 /**

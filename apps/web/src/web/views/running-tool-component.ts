@@ -2,7 +2,7 @@ import { Command, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Clock, Duration, Effect, Schema, Stream } from 'effect'
 import { css } from '../design/css.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * DSH's running tool beside the composer's model (owner round 5, r5-img8): a spinner, the tool or command the turn runs

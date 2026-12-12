@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Scene } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { elsewherePanel } from '../src/ui-metadata.ts'
 import elsewhereIsland, {
@@ -81,7 +81,7 @@ const drawn = (s: { get: (locator: Locator.Locator) => Locator.Node }): string =
 
 describe('Running elsewhere on Effect UI', () => {
   it.effect('the module the page imports for that entry is this package’s own export, and is this island', () =>
-    Effect.promise(() => import('@maocode/runs/ui/elsewhere')).pipe(
+    Effect.promise(() => import('@notrecode/runs/ui/elsewhere')).pipe(
       Effect.map(module => {
         // The generated import table names `elsewherePanel.source.module` by hand, so the export and the entry must agree.
         assert.strictEqual(module.default.events, IslandEvents)
@@ -101,7 +101,7 @@ describe('Running elsewhere on Effect UI', () => {
         description: 'Work this installation runs on other machines.',
         icon: 'monitor',
         multiple: true,
-        source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },
+        source: { _tag: 'Island', module: '@notrecode/runs/ui/elsewhere' },
       }),
     ),
   )

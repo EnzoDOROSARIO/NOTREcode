@@ -1,4 +1,4 @@
-# @maocode/members
+# @notrecode/members
 
 Multiplayer permissions as a plugin: organizations, projects, members, roles, invitations and private or shared threads, enforced by `admit` guards and stream wrappers on the thread, message, agent and run operations. Closes VT3/VT4 (M10/M11) in [plans/14-gap-audit.md](../../plans/14-gap-audit.md).
 

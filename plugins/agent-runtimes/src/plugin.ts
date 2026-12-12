@@ -10,12 +10,12 @@ import {
   agentsList,
   NothingToRun,
   SteerUnsupported,
-} from '@maocode/agent-loop'
-import { agentQueueAdd } from '@maocode/agent-loop/queue'
-import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
-import { EventBus } from '@maocode/events-bus'
-import { Host } from '@maocode/host'
-import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@maocode/kernel'
+} from '@notrecode/agent-loop'
+import { agentQueueAdd } from '@notrecode/agent-loop/queue'
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { EventBus } from '@notrecode/events-bus'
+import { Host } from '@notrecode/host'
+import { contribute, CurrentInvocation, definePlugin, Kernel, Verdict, whenLoaded } from '@notrecode/kernel'
 import {
   awaitEvent,
   RunStateConflict,
@@ -29,12 +29,12 @@ import {
   runsSignal,
   runsStart,
   type RunSummary,
-} from '@maocode/runs'
-import { messagesSend, ThreadArchived, threadsGet } from '@maocode/threads/contracts'
+} from '@notrecode/runs'
+import { messagesSend, ThreadArchived, threadsGet } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
 import {
   type ExternalAgentDefinition,
@@ -53,7 +53,7 @@ import {
   protocolRegistry,
   UnknownProtocol,
   vibeProtocolId,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'
@@ -63,7 +63,7 @@ import { ExternalReceipt, intentStep, launchStep } from './external-receipt.ts'
 import { cliInstalled } from './cli-installed.ts'
 import { CliLedger, makeCliLedger } from './cli-ledger.ts'
 import { KeeperClient } from './keeper/client.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 import { ClaudeSessions, type WarmTurn } from './claude-session.ts'
 
 const activeStates = ['queued', 'running', 'waitingApproval', 'waiting', 'paused'] as const

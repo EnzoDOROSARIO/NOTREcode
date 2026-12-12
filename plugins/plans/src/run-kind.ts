@@ -1,4 +1,4 @@
-import { runKind } from '@maocode/runs/authoring'
+import { runKind } from '@notrecode/runs/authoring'
 import { Schema } from 'effect'
 import { PlanRunInput, planRunKind } from './contracts.ts'
 import { runPlan, type PlanSettings, PlanSteps } from './step-runner.ts'

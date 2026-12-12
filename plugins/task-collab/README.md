@@ -1,11 +1,11 @@
-# @maocode/task-collab
+# @notrecode/task-collab
 
 Task collaboration on the backlog: publish an item to a pool of agents, let several of them claim it and contribute,
 verify the result with a command or a reviewer agent before it counts as complete, and sign a receipt for every
 contribution and verification with the installation key. Closes VT6 in
 [plans/14-gap-audit.md](../../plans/14-gap-audit.md#18-recommendations-from-the-vision-intent-check-2026-11-24).
 
-A layer on [`@maocode/backlog`](../backlog/README.md), reached through the kernel only (`backlog.get/claim/release/
+A layer on [`@notrecode/backlog`](../backlog/README.md), reached through the kernel only (`backlog.get/claim/release/
 comment/move/list`, plus `backlog.done` for `doneWhen: verified`); the backlog plugin gains only that one attributed
 branch, never a task concept of its own.
 

@@ -1,4 +1,4 @@
-import type { Plugin } from '@maocode/kernel'
+import type { Plugin } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import type { BuiltinManifest, BuiltinPlugin, RuntimeServices } from './builtins.ts'
 import { missingPackageOf } from './not-installed.ts'

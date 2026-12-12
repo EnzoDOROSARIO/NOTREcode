@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { threadsCreate } from '@maocode/threads/contracts'
-import { projectsAdd } from '@maocode/threads/projects'
+import { threadsCreate } from '@notrecode/threads/contracts'
+import { projectsAdd } from '@notrecode/threads/projects'
 import { Effect, Exit, FileSystem, Path } from 'effect'
 import { vcsLog } from '../src/vcs-contracts.ts'
 import { initGitRepo, initRepo, services, testGit, vcsGraphKernel, workspaceKernel } from './harness.ts'

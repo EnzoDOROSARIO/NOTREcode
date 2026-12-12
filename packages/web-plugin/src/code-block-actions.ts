@@ -1,4 +1,4 @@
-import type { CodeBlockAction } from '@maocode/runtime-contracts/ui'
+import type { CodeBlockAction } from '@notrecode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 import { filledInput } from './menu-items.ts'
 

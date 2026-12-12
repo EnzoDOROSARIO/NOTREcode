@@ -1,11 +1,11 @@
 import { UiSchema, type View } from '@effect/ui'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Effect, Schema } from 'effect'
 import { classes, phoneTargets, truncate } from './design/common.ts'
 import { css } from './design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from './ui/button-classes.ts'
 import { Ui } from './ui/parts.ts'
 

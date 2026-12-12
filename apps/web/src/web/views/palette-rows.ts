@@ -1,4 +1,4 @@
-import type { PaletteScope, RowKind } from '@maocode/runtime-contracts/ui'
+import type { PaletteScope, RowKind } from '@notrecode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 import { fuzzyRank } from '../fuzzy.ts'
 import type { PaletteEntry, PaletteQuery, ShellAction } from '../shell-actions.ts'

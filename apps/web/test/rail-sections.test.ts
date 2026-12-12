@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Layouts } from '@maocode/docklayout/tree'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
+import { Layouts } from '@notrecode/docklayout/tree'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { RailOrganize } from '../src/web/shell/rail-organize.ts'

@@ -1,5 +1,5 @@
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { Message, ParticipantRef, Thread } from '@maocode/threads/contracts'
+import type { Message, ParticipantRef, Thread } from '@notrecode/threads/contracts'
 import { makeInputDecoder } from '../src/input/keys.ts'
 import type { Model } from '../src/app/model.ts'
 import { TuiModel } from '../src/app/model.ts'

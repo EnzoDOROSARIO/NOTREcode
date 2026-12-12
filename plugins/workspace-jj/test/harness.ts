@@ -1,10 +1,10 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { type Invocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { threadsPlugin } from '@maocode/threads'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { human } from '@maocode/kernel-test/invocation'
+import { type Invocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { threadsPlugin } from '@notrecode/threads'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, FileSystem, Layer, Path } from 'effect'
 import type { HttpClient } from 'effect/http'
 import { vcsGraphPlugin, workspaceJjPlugin } from '../src/index.ts'
@@ -16,15 +16,15 @@ const database = temporaryDatabase('workspaces.db')
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
 /** No user config: a host template (such as a default description for a new change) must not change what jj records. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local', JJ_CONFIG: '/dev/null' }
 
 /** Git needs a committer too, and a local submodule needs the file protocol: both are set per child, never globally. */
 const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

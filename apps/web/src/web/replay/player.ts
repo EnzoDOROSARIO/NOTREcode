@@ -1,4 +1,4 @@
-import type { AnyOperation, Participant } from '@maocode/kernel'
+import type { AnyOperation, Participant } from '@notrecode/kernel'
 import {
   Archive,
   Codec,
@@ -9,14 +9,14 @@ import {
   type ReplayUnsupported,
   replayConnection,
   VirtualTime,
-} from '@maocode/replay'
+} from '@notrecode/replay'
 import { Cause, Effect, Layer, Option, Schema, Scope, Stream } from 'effect'
 import { Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart, type ThreadViewStep } from '../shell/thread/thread-view-part.ts'
 import { replayKernel, replayParticipant, replayTransport } from './transport.ts'
 
 /**
  * Plays a `.notrereplay` through the real thread view: its dispatch (`ThreadViewPart.update`), its Commands and its
- * Subscriptions, with `@maocode/replay`'s strict connection answering every call. The archive's `ui-input` records are
+ * Subscriptions, with `@notrecode/replay`'s strict connection answering every call. The archive's `ui-input` records are
  * what the page dispatched, so playback is a fold of recorded inputs through the same update the browser runs;
  * `witness` records name the Messages those inputs generated, and the player checks the view produced them once — it
  * never injects a generated Message a second time. Nothing here mounts a socket, a kernel, a process or a file.

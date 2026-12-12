@@ -1,4 +1,4 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Effect, type Schema } from 'effect'
 import { type Message, type MessagePart, type MessagesEvent, messagesList, messagesWatch } from './contracts.ts'
 

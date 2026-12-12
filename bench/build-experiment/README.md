@@ -14,8 +14,8 @@ node bench/build-experiment/measure.ts --only cpu   # cli | serve | tui | web | 
 | `build.ts`                           | Builds the variants below with the CLI's pinned rolldown, appends build times to `dist/build-times.jsonl`                                         |
 | `measure.ts`                         | hyperfine (`-N`, warmup 3) for commands that exit; spawn → ready line for servers; appends to `dist/results.jsonl` with `uptime` before and after |
 | `entries/sdk-first-call.ts`          | `connectLocal()`, one `threads.list`, close; prints `firstCallMs` (time since process start)                                                      |
-| `entries/sdk-first-call-bundled.mjs` | The same against `@maocode/sdk/bundled` (`node packages/sdk/build.ts` first)                                                                      |
-| `entries/runtime-boot.ts`            | Imports `@maocode/runtime`, boots the local profile, prints `readyMs`                                                                             |
+| `entries/sdk-first-call-bundled.mjs` | The same against `@notrecode/sdk/bundled` (`node packages/sdk/build.ts` first)                                                                      |
+| `entries/runtime-boot.ts`            | Imports `@notrecode/runtime`, boots the local profile, prints `readyMs`                                                                             |
 | `results-2026-11-25.jsonl`           | The raw results behind the plan's table (60 rows)                                                                                                 |
 | `build-times-2026-11-25.jsonl`       | The raw build times                                                                                                                               |
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { renderOutput } from '@maocode/runtime-contracts/render'
-import type { Message } from '@maocode/threads/contracts'
+import { renderOutput } from '@notrecode/runtime-contracts/render'
+import type { Message } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { type Goal, goalExposures, GoalRules, operations } from '../src/index.ts'
 

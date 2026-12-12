@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, Fiber, FileSystem, Path, Ref, Scope, Stream } from 'effect'
 import { BrowserRefused } from '../src/contracts.ts'

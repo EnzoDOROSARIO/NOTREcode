@@ -1,4 +1,4 @@
-import type { Message, MessagePart, ParticipantRef } from '@maocode/threads/contracts'
+import type { Message, MessagePart, ParticipantRef } from '@notrecode/threads/contracts'
 import { decompress } from 'fzstd'
 import { Option, Schema } from 'effect'
 import { redact, redactPart } from '../redact-part.ts'

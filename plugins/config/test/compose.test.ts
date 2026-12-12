@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { builtinPlugins, ConfigLayers, distributionProfile, UserProfileFile, UserProfiles } from '@maocode/runtime'
+import { builtinPlugins, ConfigLayers, distributionProfile, UserProfileFile, UserProfiles } from '@notrecode/runtime'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { ConfigStores, makeConfigService } from '../src/index.ts'

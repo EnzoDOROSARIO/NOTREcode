@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { BacklogSettings } from '@maocode/backlog/settings'
+import { definePlugin } from '@notrecode/kernel'
+import { BacklogSettings } from '@notrecode/backlog/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
@@ -25,12 +25,12 @@ export const backlogBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['backlog.*'], permissions: ['process', 'net'] },
     },
     load: async config => {
-      const { backlogPlugin } = await loadPlugin('@maocode/backlog')
+      const { backlogPlugin } = await loadPlugin('@notrecode/backlog')
       return [
         definePlugin({
           id: 'backlog',
           version: '0.1.0',
-          operations: (await import('@maocode/backlog/contracts')).operations,
+          operations: (await import('@notrecode/backlog/contracts')).operations,
           setup: Effect.gen(function* () {
             const secrets = yield* Secrets
             return yield* backlogPlugin({ ...config, resolveSecret: ref => secrets.resolve(ref) }).setup

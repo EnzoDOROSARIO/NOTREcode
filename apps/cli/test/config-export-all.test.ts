@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
-import { ConfigExport } from '@maocode/config/contracts'
+import { ConfigExport } from '@notrecode/config/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 

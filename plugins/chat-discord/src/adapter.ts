@@ -1,4 +1,4 @@
-import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection, type ChatHandlers } from '@maocode/chat-bridge/contracts'
+import { type ChatAdapter, ChatAdapterFailed, chatCommandNames, type ChatConnection, type ChatHandlers } from '@notrecode/chat-bridge/contracts'
 import { Duration, Effect, Option, Queue, type Redacted, Ref, Stream, SubscriptionRef } from 'effect'
 import { HttpClient } from 'effect/http'
 import type { Socket } from 'effect/socket'

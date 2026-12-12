@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/cli-plugin",
+  "name": "@notrecode/cli-plugin",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,8 +13,8 @@
     "./argv": "./src/argv.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

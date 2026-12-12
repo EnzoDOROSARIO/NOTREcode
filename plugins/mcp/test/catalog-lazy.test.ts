@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, type KernelShape, makeKernel } from '@maocode/kernel'
+import { definePlugin, type KernelShape, makeKernel } from '@notrecode/kernel'
 import { Effect, Layer } from 'effect'
 import { ToolDescribes } from '../src/catalog.ts'
 import { toolsIds, toolsList, toolsSurface } from '../src/contracts.ts'

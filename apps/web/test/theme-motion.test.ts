@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { themeCatalog } from '@maocode/themes'
-import { defineThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { themeCatalog } from '@notrecode/themes'
+import { defineThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 import { Effect } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
@@ -23,8 +23,8 @@ const recorder = defineThemeDecoration(options => {
 const decorations = () =>
   Promise.resolve({
     themeDecorations: {
-      '@maocode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }),
-      '@maocode/themes/theme/scene': () => Promise.resolve({ default: recorder }),
+      '@notrecode/themes/theme/koi-pond': () => Promise.resolve({ default: recorder }),
+      '@notrecode/themes/theme/scene': () => Promise.resolve({ default: recorder }),
     },
   })
 

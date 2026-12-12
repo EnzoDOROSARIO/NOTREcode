@@ -1,9 +1,9 @@
-import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { TableLayout } from '@maocode/runtime-contracts/render'
+import { type CliFailure, defineCliCommand, failure, Output, render, Server } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { TableLayout } from '@notrecode/runtime-contracts/render'
 import { Effect, Schema, Terminal } from 'effect'
 import { fleetEnroll, fleetWorkers, type WorkerSummary } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * What a read says when nothing on this installation hosts a coordinator: the subject an empty result would print, and

@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentRun } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentRun } from '@notrecode/agent-loop'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { runsGet } from '@notrecode/runs'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Ref, type Scope } from 'effect'
 import {
   agentExternalAccount,
@@ -62,7 +62,7 @@ const sessionCarrier = (carried: Ref.Ref<ReadonlyArray<Carried>>) =>
   })
 
 /**
- * A stand-in for `@maocode/ai-accounts` behind the seam this package defines: it leases the first account in
+ * A stand-in for `@notrecode/ai-accounts` behind the seam this package defines: it leases the first account in
  * `preference` that is neither excluded nor refused, as a `CLAUDE_CONFIG_DIR`, and records refusals.
  */
 const accountRouter = (input: {

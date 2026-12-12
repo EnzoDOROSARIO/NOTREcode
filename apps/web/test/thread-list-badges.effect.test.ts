@@ -2,14 +2,14 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
-import type { Thread } from '@maocode/threads/contracts'
-import { IslandEvents, IslandParams } from '@maocode/web-plugin'
+import type { Thread } from '@notrecode/threads/contracts'
+import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
 import { pageRegistry } from '../src/web/shell/page-registry.ts'
-import { ThreadList } from '@maocode/threads/ui/thread-list'
+import { ThreadList } from '@notrecode/threads/ui/thread-list'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

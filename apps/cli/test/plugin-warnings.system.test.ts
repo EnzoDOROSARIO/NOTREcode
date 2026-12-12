@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { runChild, type ChildRun } from '@maocode/kernel-test/child'
+import { runChild, type ChildRun } from '@notrecode/kernel-test/child'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 const root = new URL('../../../', import.meta.url)

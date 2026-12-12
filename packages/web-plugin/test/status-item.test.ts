@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { StatusItem } from '@maocode/runtime-contracts/ui'
+import type { StatusItem } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { IslandEvents } from '../src/island.ts'
 import { StatusItemMessage, statusItemComponent } from '../src/status-item.ts'

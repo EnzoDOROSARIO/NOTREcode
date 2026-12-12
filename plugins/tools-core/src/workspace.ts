@@ -1,4 +1,4 @@
-import { invoke } from '@maocode/kernel'
+import { invoke } from '@notrecode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, type PlatformError } from 'effect'
 import { FsFailure, PathOutsideWorkspace, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { isNotFound, toFsFailure } from './fs-errors.ts'

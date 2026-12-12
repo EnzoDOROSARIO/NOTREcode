@@ -13,7 +13,7 @@ import { teamPanel } from '../src/ui-metadata.ts'
 describe('Team is the team plugin’s panel', () => {
   it('is a panel kind drawn by the plugin’s island, keeping its choices in its own URL state', () => {
     assert.deepInclude(teamPanel, { plugin: 'team', id: 'team', multiple: false })
-    assert.deepStrictEqual(teamPanel.source, { _tag: 'Island', module: '@maocode/team/ui/team' })
+    assert.deepStrictEqual(teamPanel.source, { _tag: 'Island', module: '@notrecode/team/ui/team' })
     assert.strictEqual(Island.component, Team)
     assert.strictEqual(teamUrl.nameOf({ instance: 'p3', name: 'picked' }), 'p.team.p3.picked')
   })

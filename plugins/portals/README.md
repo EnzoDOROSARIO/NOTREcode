@@ -1,4 +1,4 @@
-# @maocode/portals
+# @notrecode/portals
 
 A portal is one local port of a thread owner's machine, reachable by every participant who may read the thread, with an
 expiry, a revoke and an audit trail. Amp Portals parity without a central server: the target is always `127.0.0.1`, a

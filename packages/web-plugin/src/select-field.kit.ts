@@ -11,8 +11,8 @@ export const selectFieldKit: KitEntry = {
   id: 'select-field',
   title: 'Select field',
   group: 'Forms',
-  source: "import { SelectField } from '@maocode/web-plugin/select-field'",
-  covers: ['@maocode/web-plugin/select-field', '@effect/ui-kit#Select'],
+  source: "import { SelectField } from '@notrecode/web-plugin/select-field'",
+  covers: ['@notrecode/web-plugin/select-field', '@effect/ui-kit#Select'],
   description: "One choice from a short list: the kit's Select with NOTREcode's trigger, popup and check. The value is the caller's; a pick emits Changed.",
   keywords: ['dropdown', 'picker', 'choose', 'option'],
   props: [

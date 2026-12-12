@@ -1,6 +1,6 @@
-import { contribute, whenLoaded } from '@maocode/kernel'
-import { leftoverFailure, leftoversReap, leftoversScan } from '@maocode/leftovers/contracts'
-import type { Leftover, Outcome } from '@maocode/leftovers/contracts'
+import { contribute, whenLoaded } from '@notrecode/kernel'
+import { leftoverFailure, leftoversReap, leftoversScan } from '@notrecode/leftovers/contracts'
+import type { Leftover, Outcome } from '@notrecode/leftovers/contracts'
 import { Clock, Effect } from 'effect'
 import type { Coordinator } from './coordinator.ts'
 

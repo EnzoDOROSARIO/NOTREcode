@@ -1,5 +1,5 @@
-import { DecisionCallers } from '@maocode/runtime-contracts/decision-advice'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { DecisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { improveSettingsSection } from './ui-metadata.ts'
 import {
   type ApprovalRequired,
@@ -15,14 +15,14 @@ import {
   type Participant,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { modelsInvoke } from '@maocode/models/contracts'
-import { type RunSummary, runsReject, runsRetry } from '@maocode/runs/contracts'
-import { migrate } from '@maocode/storage'
-import { type Message, messagesSend } from '@maocode/threads/contracts'
-import { fsApplyPatch } from '@maocode/tools-core/contracts'
-import { Workspace } from '@maocode/tools-core/workspace'
+} from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { type RunSummary, runsReject, runsRetry } from '@notrecode/runs/contracts'
+import { migrate } from '@notrecode/storage'
+import { type Message, messagesSend } from '@notrecode/threads/contracts'
+import { fsApplyPatch } from '@notrecode/tools-core/contracts'
+import { Workspace } from '@notrecode/tools-core/workspace'
 import { Cause, Clock, Effect, Exit, FileSystem, Option, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -116,7 +116,7 @@ const proposalLines = [
 
 /**
  * What the loop reads of `budgets.status`: enough to say whether it may spend and, if not, what a person changes. Declared
- * here rather than imported, so the plugin boots without `@maocode/budgets` and an installation without it fails closed.
+ * here rather than imported, so the plugin boots without `@notrecode/budgets` and an installation without it fails closed.
  */
 const BudgetCeiling = Schema.Struct({
   metric: Schema.String,

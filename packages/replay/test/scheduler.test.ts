@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation } from '@maocode/kernel'
-import { OperationFailed } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
+import { OperationFailed } from '@notrecode/kernel'
 import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
 import { VirtualTime } from '../src/clock.ts'
 import type { ReplayRecord } from '../src/records.ts'

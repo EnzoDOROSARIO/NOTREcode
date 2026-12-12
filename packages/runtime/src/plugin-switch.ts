@@ -1,5 +1,5 @@
-import type { PluginSurface } from '@maocode/runtime-contracts/plugin-surface'
-import { contribute, Kernel, type GenerationInfo } from '@maocode/kernel'
+import type { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
+import { contribute, Kernel, type GenerationInfo } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'

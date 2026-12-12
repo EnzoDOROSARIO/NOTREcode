@@ -1,12 +1,12 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { processesList, processesShutdown } from '@maocode/processes/contracts'
-import { processesPlugin, processesSupervisorPlugin } from '@maocode/processes'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { makeKernel } from '@notrecode/kernel'
+import { processesList, processesShutdown } from '@notrecode/processes/contracts'
+import { processesPlugin, processesSupervisorPlugin } from '@notrecode/processes'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer } from 'effect'
 import { projectScriptsRun, projectScriptsStop } from '../src/contracts.ts'
-import { makeProjectScriptsPlugin } from '@maocode/project-scripts'
+import { makeProjectScriptsPlugin } from '@notrecode/project-scripts'
 
 /**
  * A script run under the real process supervisor (additions A4): pressing it twice keeps one process, and Stop stops it.

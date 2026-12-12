@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/invites",
+  "name": "@notrecode/invites",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,23 +14,23 @@
   "dependencies": {
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
-    "@maocode/design": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/members": "workspace:*",
-    "@maocode/participants": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/tunnel": "workspace:*",
-    "@maocode/web-auth": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/participants": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/tunnel": "workspace:*",
+    "@notrecode/web-auth": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/web-auth": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/web-auth": "workspace:*",
     "happy-dom": "catalog:"
   }
 }

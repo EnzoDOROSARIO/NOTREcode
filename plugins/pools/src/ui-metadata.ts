@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Pools panel as data, in the shape `ui.contributions` lists: the palette, the layout and the TUI reach it without
@@ -18,5 +18,5 @@ export const poolsPanel = {
   description: 'Accounts shared between installations, their leases and ledger.',
   icon: 'users',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/pools/ui/pools' },
+  source: { _tag: 'Island', module: '@notrecode/pools/ui/pools' },
 } satisfies UiContribution

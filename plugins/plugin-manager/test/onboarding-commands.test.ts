@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Tracer } from 'effect'
 import { onboardingStatus, pluginsList } from '../src/contracts.ts'
 import { scratch, session } from './harness.ts'

@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * A closed ```` ```mermaid ```` fence drawn as its diagram (`markdown.code:mermaid`): the timeline's answers, the
@@ -11,5 +11,5 @@ export const mermaidBlock = {
   slot: 'markdown.code:mermaid',
   id: 'diagrams.mermaid',
   title: 'Mermaid diagram',
-  source: { _tag: 'Island', module: '@maocode/diagrams/ui/mermaid' },
+  source: { _tag: 'Island', module: '@notrecode/diagrams/ui/mermaid' },
 } satisfies UiContribution

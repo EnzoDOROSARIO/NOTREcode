@@ -1,4 +1,4 @@
-# @maocode/web-tools
+# @notrecode/web-tools
 
 Web access for agents and people (gap H16): `web.fetch` turns a URL into readable markdown, `web.search` asks a search
 provider. Both are read-only queries that spend no model tokens, and both are exposed on every channel from one

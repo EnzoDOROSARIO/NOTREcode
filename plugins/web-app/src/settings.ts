@@ -1,4 +1,4 @@
-import { WebServer } from '@maocode/runtime-contracts/servers'
+import { WebServer } from '@notrecode/runtime-contracts/servers'
 import { Schema } from 'effect'
 
 /**

@@ -43,7 +43,7 @@ describe('Settings › WebMCP on Effect UI', () => {
       title: 'WebMCP',
       group: 'plugins',
       keywords: 'browser agent pair mcp-b',
-      source: { _tag: 'Island', module: '@maocode/webmcp/ui/settings' },
+      source: { _tag: 'Island', module: '@notrecode/webmcp/ui/settings' },
     })
   })
 

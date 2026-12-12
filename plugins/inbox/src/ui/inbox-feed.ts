@@ -1,4 +1,4 @@
-import { KernelClient } from '@maocode/web-plugin/client'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Stream } from 'effect'
 import { type InboxEvent, inboxWatch } from '../contracts.ts'
 

@@ -1,5 +1,5 @@
-import { ContentHash } from '@maocode/kernel/hash'
-import { type Contribution, contribute, defineOperation, Kernel } from '@maocode/kernel'
+import { ContentHash } from '@notrecode/kernel/hash'
+import { type Contribution, contribute, defineOperation, Kernel } from '@notrecode/kernel'
 import { Config, Duration, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

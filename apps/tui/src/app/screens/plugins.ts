@@ -1,6 +1,6 @@
 import { Result, Schema } from 'effect'
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from './spec.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const Requirement = Schema.Struct({
   kind: Schema.String,

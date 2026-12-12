@@ -1,5 +1,5 @@
-import { CurrentInvocation, type Invocation, type KernelShape, type Participant, withInvocation } from '@maocode/kernel'
-import type { Connection } from '@maocode/sdk/client'
+import { CurrentInvocation, type Invocation, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Stream } from 'effect'
 
 /**

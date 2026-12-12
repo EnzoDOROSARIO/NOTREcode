@@ -1,6 +1,6 @@
 import { UiSchema, type View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Schema } from 'effect'
 import type { KernelClient } from './client.ts'
 import type { IslandParams } from './island.ts'
@@ -57,7 +57,7 @@ export interface KitEntry {
   readonly source: string
   /**
    * What this entry stands for, so the kit's coverage check knows a shared component has an example: a package export
-   * (`@maocode/web-plugin/count-badge`) or one export of a package (`@effect/ui-kit#Button`).
+   * (`@notrecode/web-plugin/count-badge`) or one export of a package (`@effect/ui-kit#Button`).
    */
   readonly covers: ReadonlyArray<string>
   readonly description: string

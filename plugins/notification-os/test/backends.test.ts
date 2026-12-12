@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Participant } from '@maocode/kernel'
-import type { NotificationEvent } from '@maocode/runtime-contracts/notifications'
+import type { Participant } from '@notrecode/kernel'
+import type { NotificationEvent } from '@notrecode/runtime-contracts/notifications'
 import { clickedAction, deliverable, invocationOf } from '../src/index.ts'
 
 const owner: Participant = { id: 'owner', kind: 'human' }

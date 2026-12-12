@@ -1,4 +1,4 @@
-import { type Migration, migrate } from '@maocode/storage'
+import { type Migration, migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { PresenceStorageFailure, WatcherKind, WatchVia } from './contracts.ts'

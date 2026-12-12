@@ -1,4 +1,4 @@
-import { ProcessNames } from '@maocode/processes/names'
+import { ProcessNames } from '@notrecode/processes/names'
 import type { OwnerUsage, ThreadUsage } from './contracts.ts'
 import { HostParse, type PsRow } from './parse.ts'
 

@@ -1,8 +1,8 @@
-import { RenderFormatterOutput } from '@maocode/runtime-contracts/render-formatter-output'
-import { secretReferenceFormat } from '@maocode/runtime-contracts/secret-reference'
+import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
+import { secretReferenceFormat } from '@notrecode/runtime-contracts/secret-reference'
 /* oxlint-disable antislop/no-export-bag -- this module is the models contract seam: every consumer (the agent loop, budgets, codemode, the SDK) reads the operation contracts and the pure `providerOf`/`modelNameOf` mappers and `ScriptedScript` from it, and a boot must read the settings Schema and the scripted-turn format from here rather than from the plugin package whose root carries the whole runtime. */
-import { defineOperation } from '@maocode/kernel'
-import { UsagePurpose } from '@maocode/runtime-contracts/usage-purpose'
+import { defineOperation } from '@notrecode/kernel'
+import { UsagePurpose } from '@notrecode/runtime-contracts/usage-purpose'
 import { Context, Effect, Schema } from 'effect'
 
 export const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
@@ -352,7 +352,7 @@ export const modelsList = defineOperation({
 
 /**
  * Which configured account pays for a call. The default reads `models.accounts` from the settings (the pinned id, else
- * the first account for the provider); an account plugin (`@maocode/ai-accounts`) contributes a stronger impl that
+ * the first account for the provider); an account plugin (`@notrecode/ai-accounts`) contributes a stronger impl that
  * selects among several. Returns references only, never a key.
  */
 export const modelsAccount = defineOperation({

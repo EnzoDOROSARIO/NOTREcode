@@ -1,10 +1,10 @@
 import { assert, beforeAll, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@maocode/kernel'
+import { Kernel, withInvocation } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { local, type ProfileOptions, Runtime, runtimeInfo, TrustError, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
-/** The project lives inside this package so its plugin files resolve `@maocode/kernel` from `node_modules`. */
+/** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */
 const fixture = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
@@ -20,7 +20,7 @@ const fixture = Effect.gen(function* () {
   const plugin = (greeting: string) =>
     fs.writeFileString(
       pluginFile,
-      `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+      `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const say = defineOperation({ id: 'hello.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'hello', version: '1.0.0', operations: [say], setup: Effect.succeed([contribute(say).impl({ name: 'hi', run: () => Effect.succeed('${greeting}') })]) })

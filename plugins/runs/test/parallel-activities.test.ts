@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { definePlugin, invoke, type KernelShape, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
+import { definePlugin, invoke, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Schema } from 'effect'
 import { activity, awaitApproval, runKind, runsApprove, runsGet, runsStart } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'

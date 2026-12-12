@@ -1,5 +1,5 @@
-import { ComputeFailure, Isolation } from '@maocode/compute/contracts'
-import { defineOperation } from '@maocode/kernel'
+import { ComputeFailure, Isolation } from '@notrecode/compute/contracts'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 import { EngineId } from './options.ts'
 

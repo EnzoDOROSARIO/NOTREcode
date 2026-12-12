@@ -1,6 +1,6 @@
 import { assert, describe, expect, it } from '@effect/vitest'
-import { OperationDenied, resolutionError } from '@maocode/kernel'
-import type { Connection } from '@maocode/sdk/client'
+import { OperationDenied, resolutionError } from '@notrecode/kernel'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, type Schema, Stream } from 'effect'
 import { runCommand } from '../src/app/commands.ts'
 import { Layout } from '../src/app/layout.ts'

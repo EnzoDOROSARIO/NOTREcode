@@ -77,7 +77,7 @@ const PackageManifest = Schema.Struct({
   exports: Schema.optionalKey(Schema.Union([Schema.String, Schema.Record(Schema.String, Schema.Json)])),
 })
 
-/** `@maocode/x` and `@maocode/x/sub` → the workspace package's directory, from its own `package.json` `name`. */
+/** `@notrecode/x` and `@notrecode/x/sub` → the workspace package's directory, from its own `package.json` `name`. */
 const workspaceIndex = (root: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
@@ -111,7 +111,7 @@ export interface ImportGraph {
 const browserSafeGraph = (options: {
   /** The module a page imports, as an absolute path. */
   readonly entry: string
-  /** The repository the entry's `@maocode/*` imports resolve in. */
+  /** The repository the entry's `@notrecode/*` imports resolve in. */
   readonly repository: string
 }): Effect.Effect<ImportGraph, PlatformError.PlatformError | PlatformError.BadArgument, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {

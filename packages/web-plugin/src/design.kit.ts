@@ -5,8 +5,8 @@ export const designKit: KitEntry = {
   id: 'design-utilities',
   title: 'Design utilities',
   group: 'Layout',
-  source: "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@maocode/web-plugin/design'",
-  covers: ['@maocode/web-plugin/design'],
+  source: "import { truncate, srOnly, inlineError, phoneTargets, classes } from '@notrecode/web-plugin/design'",
+  covers: ['@notrecode/web-plugin/design'],
   description:
     'Styles more than one view draws with: one line cut with an ellipsis, words only a screen reader reads, an inline error, 44 px targets on a phone, a settings note.',
   keywords: ['truncate', 'ellipsis', 'screen reader', 'a11y', 'error', 'touch'],

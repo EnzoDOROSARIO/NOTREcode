@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { pageCallOp, PageAccessibilitySnapshot, PageVisibleErrors } from '@maocode/webmcp/contracts'
+import { pageCallOp, PageAccessibilitySnapshot, PageVisibleErrors } from '@notrecode/webmcp/contracts'
 import { Effect, Schema } from 'effect'
 import { AxTree, compareWithPlatform, platformNames } from './ax-tree.ts'
 import { openSession, platform, seeAttached, type Viewport, webmcpBrowser } from './dev-session.ts'

@@ -1,5 +1,5 @@
 import { type AliasTable, commandAliases } from './command-aliases.ts'
-import type { AliasClash } from '@maocode/runtime-contracts/cli-aliases'
+import type { AliasClash } from '@notrecode/runtime-contracts/cli-aliases'
 import type { CommandEntry } from './command-table.ts'
 import { commandGroups, commandTable, everydayGroups } from './command-table.ts'
 import { summaryOf } from './exposed/description.ts'

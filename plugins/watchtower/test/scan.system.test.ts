@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 import { Effect, FileSystem } from 'effect'
 import { watchtowerDiff, watchtowerReport, watchtowerScan } from '../src/contracts.ts'
 import { watchtowerPlugin } from '../src/index.ts'

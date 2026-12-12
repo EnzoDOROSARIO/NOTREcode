@@ -1,5 +1,5 @@
 // Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
-import { ContextReminder } from '@maocode/agent-loop/context-reminder'
+import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
 import {
   Interrupts,
   interruptPartKind,
@@ -8,7 +8,7 @@ import {
   modelChangePartKind,
   RemoteStalls,
   remoteStallPartKind,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'

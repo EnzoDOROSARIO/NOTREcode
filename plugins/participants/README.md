@@ -1,4 +1,4 @@
-# @maocode/participants
+# @notrecode/participants
 
 A display name, a kind badge, a color and an optional avatar for every identity this installation sees — the local person, agents, paired devices, peers and services — plus a nickname each viewer may set for itself. Tailscale-shaped: a sensible default, editable by the identity's owner, and carried across installations. Every renderer (web, TUI, CLI) reads the same resolved profile, so a thread shows "Ada Lovelace" instead of `agent:librarian` or a raw did.
 

@@ -1,7 +1,7 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape } from '@maocode/kernel'
+import { type KernelShape } from '@notrecode/kernel'
 import {
   PairingCodes,
   pairingAccept,
@@ -11,11 +11,11 @@ import {
   pairingRequests,
   pairingWatch,
   type PairingWatchEvent,
-} from '@maocode/pairing/contracts'
-import { pairingPlugin } from '@maocode/pairing'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { connect } from '@maocode/transport/client'
+} from '@notrecode/pairing/contracts'
+import { pairingPlugin } from '@notrecode/pairing'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { connect } from '@notrecode/transport/client'
 import { Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, Path, Queue, Ref, Schedule, Schema, Scope, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { SqlClient } from 'effect/sql'

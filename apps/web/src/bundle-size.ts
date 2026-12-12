@@ -23,7 +23,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  *
  * Lowered 330 000 → 320 000 initial and 70 000 → 66 000 entry on 2026-11-25 (h-design-3, plans/17 WB7), measured with
  * `node apps/web/src/bundle-size.ts` on the same M-series Mac. The cuts, each loaded on first open instead of at boot:
- * the palette's form, call and render code with `tools.list`'s contract (`views/palette-tools-body.ts`: `@maocode/mcp`
+ * the palette's form, call and render code with `tools.list`'s contract (`views/palette-tools-body.ts`: `@notrecode/mcp`
  * render and schema-fields), and the plugin-manager, config and backlog contracts (Settings and the board read their
  * data when they open; their Models hold the decoded values through `views/contract-value.ts`; onboarding loads the
  * plugin-manager contract with its first status read). Before 327 507 initial / 64 593 entry; after the cuts
@@ -43,7 +43,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * agent presets, the feature map, share links, purge, `tools.ids`) and the entry crossed 65 000 without one regressing commit
  * to bisect (64 209 at the shell-actions commit, 64 604 at `notre acp`, 64 907 at the inbox categories, 65 193 when batch 8
  * landed, 65 235 on main). The cut is not a revert: the wake menu's contract (`views/wake-menu.ts`:
- * `@maocode/triggers/contracts`, 11 309 B rendered) now loads with the menu's first call, the WB7 pattern; the header still
+ * `@notrecode/triggers/contracts`, 11 309 B rendered) now loads with the menu's first call, the WB7 pattern; the header still
  * draws its button before any wake exists. Initial 317 791 → 316 084. The budgets stay: the next view that needs more goes
  * lazy, like this one.
  *
@@ -152,7 +152,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * checklist names (`BlockingStep`) and the child's host.
  *
  * Initial 333 300 → 335 100 for the page dialog (slice 7, fleet order U6): 333 240 → 335 090 B gz. The page holds one
- * dialog host and its contract (`@maocode/ui-control/dialog`, 1 262 B gz: the question's Schema the shell Model decodes
+ * dialog host and its contract (`@notrecode/ui-control/dialog`, 1 262 B gz: the question's Schema the shell Model decodes
  * and the host the subscription listens to) and the shell's wiring (+534 in the entry: the answer Command, the listener,
  * the overlay's lazy host and its snapshot rows). Tried first: the frame and `@effect/ui-kit`'s AlertDialog are lazy (a
  * chunk shared with Settings' frame, 7 477 B gz, never initial); the host cannot load later, because a question asked
@@ -186,7 +186,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  *
  * Initial 336 500 → 337 100 for "Since you left" (slice 22): 336 473 → 337 032 B gz, the thread view's reader place
  * (its three messages, `SeeThread`, the page-visibility follower), the timeline's `Since` row and its accent style.
- * Tried first: `threads.seen` and `threads.see` live in their own contract module (`@maocode/threads/seen`), loaded
+ * Tried first: `threads.seen` and `threads.see` live in their own contract module (`@notrecode/threads/seen`), loaded
  * with the first opened thread (−134 B gz).
  *
  * Initial 337 100 → 337 400 for the image gallery (slice 24): 336 985 → 337 370 B gz, the thumbnail's button, the thread
@@ -551,7 +551,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  */
 /*
  * Initial 315 610 → 315 850 on 2026-12-04 for the one provider brand set (owner round 18,
- * `@maocode/web-plugin/provider-icon`): measured on this Mac on the combined stack 58 476 / 315 354 → 58 847 / 315 753
+ * `@notrecode/web-plugin/provider-icon`): measured on this Mac on the combined stack 58 476 / 315 354 → 58 847 / 315 753
  * B gz (the stack tip with the r18 slices on top reads 58 841 / 315 739); the entry stays under its budget. The
  * composer's model chip draws it at boot, so its eleven brand classes and the name → brand table sit in the entry; the
  * marks themselves are stylesheet masks. Tried first: rounding the long mask paths (no entry change: the masks are not
@@ -559,7 +559,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  */
 /*
  * Initial +40 B (314 080 → 314 120 on main) on 2026-12-04 for one Mermaid frame shared by the chat and plugin panels (golden rule 15):
- * measured 314 058 → 314 090 B gz on this Mac. The renderer and the frame stay lazy (`@maocode/web-plugin/diagram-frame`,
+ * measured 314 058 → 314 090 B gz on this Mac. The renderer and the frame stay lazy (`@notrecode/web-plugin/diagram-frame`,
  * a 965 B gz shared chunk); what grew is the preload list of the views that import it (entry +7, thread view +23). Tried
  * first: a page-named renderer hook in the entry (314 190), the hook named from the first plugin island (314 119), and
  * the frame grouped with the markdown parser (315 274: the group joined the initial chunks).
@@ -665,7 +665,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  */
 /*
  * Initial 322 430 → 322 560 on 2026-12-05 for the backlog rebuild (owner round 26): the timeline's Markdown renderer
- * moved from apps/web to `@maocode/web-plugin/markdown` so the board's feed, peek and comments draw Markdown with the
+ * moved from apps/web to `@notrecode/web-plugin/markdown` so the board's feed, peek and comments draw Markdown with the
  * same renderer (golden rule 15). Measured on this Mac with `node apps/web/src/bundle-size.ts`: main@origin 322 404 B gz
  * (entry 60 415), the line's tip 322 464 (entry 60 453). The renderer draws a thread's first page, so it cannot be lazy.
  * Tried first, measured on an earlier base: the helpers grouped under a namespace class (+14 B over the kept shape), an
@@ -724,7 +724,7 @@ import { type BuiltChunk, type BuiltFile, buildWeb } from './build.ts'
  * Initial 324 010 → 324 290 on 2026-12-05 for the usage request log (owner round 28 item 11): `ModelRequest` names its
  * `purpose`, and the models contract is read by the first paint (the composer's model chip). Measured on this Mac with
  * `node apps/web/src/bundle-size.ts`: main@origin 6afce024 initial 323 940 B gz, with the change 324 163 (+223). Tried
- * first, measured on an earlier base: the purpose literals in their own module (`@maocode/runtime-contracts/usage-purpose`)
+ * first, measured on an earlier base: the purpose literals in their own module (`@notrecode/runtime-contracts/usage-purpose`)
  * instead of the whole usage contract (+915 → +274), the outcome literals kept out of it (+235). The Usage page itself
  * is lazy. ~100 B above the line's tip. Stacked on round 28's chrome raise: both raises add up until measured.
  */

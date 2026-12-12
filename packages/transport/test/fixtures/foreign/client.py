@@ -3,7 +3,7 @@
 Everything it knows about the server comes from what the server publishes about itself: `operations.contracts` names
 each operation, its kind, its JSON Schemas (draft 2020-12) and its compatibility fingerprint. A caller written anywhere
 rebuilds that fingerprint from the served schemas — the first 16 hex characters of the SHA-256 of the canonical JSON of
-`{id, kind, input, output[, error]}`, the same hash `@maocode/transport` computes — so it can tell whether the contract
+`{id, kind, input, output[, error]}`, the same hash `@notrecode/transport` computes — so it can tell whether the contract
 it was written against still holds, and refuses to send a call when it does not. That refusal is the caller's job: the
 server decodes with the operation's own Schema and never learns which contract the caller remembers.
 

@@ -1,6 +1,6 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { ScreenSpecs } from '@notrecode/cli-plugin/tui'
 
 import { Effect, Schema } from 'effect'
 import { threadsArchive, threadsPurge, threadsPurgeable } from '../src/contracts.ts'

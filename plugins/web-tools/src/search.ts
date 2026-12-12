@@ -1,4 +1,4 @@
-import { Kernel, type WireError } from '@maocode/kernel'
+import { Kernel, type WireError } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import {
   ProviderSearchOutput,

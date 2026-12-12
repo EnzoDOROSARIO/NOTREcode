@@ -1,5 +1,5 @@
-import { allowPeerOperations, capabilitiesAccept, capabilitiesList, type HeldCapability } from '@maocode/federation/contracts'
-import { contribute, type EachContribution, Kernel, whenLoaded } from '@maocode/kernel'
+import { allowPeerOperations, capabilitiesAccept, capabilitiesList, type HeldCapability } from '@notrecode/federation/contracts'
+import { contribute, type EachContribution, Kernel, whenLoaded } from '@notrecode/kernel'
 import { Effect, Exit } from 'effect'
 import { type Profile, participantsAnnounce, participantsAvatar, participantsGet, participantsSet } from './contracts.ts'
 

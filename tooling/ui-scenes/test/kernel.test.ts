@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { defineOperation, localParticipant } from '@maocode/kernel'
+import { defineOperation, localParticipant } from '@notrecode/kernel'
 import { Effect, Exit, Fiber, Option, Schema, Stream } from 'effect'
 import type { SceneFixtureEntry } from '../contracts.ts'
 import { SceneKernel } from '../kernel.ts'

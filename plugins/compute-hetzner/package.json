@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/compute-hetzner",
+  "name": "@notrecode/compute-hetzner",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,20 +9,20 @@
     "./options": "./src/options.ts"
   },
   "dependencies": {
-    "@maocode/compute": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
+    "@notrecode/compute": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/observability": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "rolldown": "catalog:"
   }
 }

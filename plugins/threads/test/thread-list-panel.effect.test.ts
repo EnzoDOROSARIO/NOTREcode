@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import Landing from '../src/ui/thread-list-landing.ts'
 import Island, { LoadThreadsPage, ReadClock, ThreadList, ThreadListLanding, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
@@ -18,11 +18,11 @@ import { phoneLandingThreads, threadListPanel } from '../src/ui-metadata.ts'
 describe('the thread list is the threads plugin’s panel', () => {
   it('is a panel kind drawn by the plugin’s island, with its own URL parameters, and a landing item for the phone', () => {
     assert.deepInclude(threadListPanel, { plugin: 'threads', id: 'threads', multiple: false })
-    assert.deepStrictEqual(threadListPanel.source, { _tag: 'Island', module: '@maocode/threads/ui/thread-list' })
+    assert.deepStrictEqual(threadListPanel.source, { _tag: 'Island', module: '@notrecode/threads/ui/thread-list' })
     assert.strictEqual(Island.component, ThreadList)
     assert.strictEqual(listUrl.nameOf({ instance: '', name: 'q' }), 'p.threads.q')
     assert.deepInclude(phoneLandingThreads, { plugin: 'threads', slot: 'shell.phone-landing' })
-    assert.deepStrictEqual(phoneLandingThreads.source, { _tag: 'Island', module: '@maocode/threads/ui/thread-list-landing' })
+    assert.deepStrictEqual(phoneLandingThreads.source, { _tag: 'Island', module: '@notrecode/threads/ui/thread-list-landing' })
     assert.strictEqual(Landing.component, ThreadListLanding)
   })
 

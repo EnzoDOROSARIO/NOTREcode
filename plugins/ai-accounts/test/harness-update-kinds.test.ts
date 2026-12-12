@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { ConfigProvider, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import type { StoredPlan } from '../src/update-plans.ts'

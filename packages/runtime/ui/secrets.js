@@ -43,7 +43,7 @@ const field = {
   font: 'inherit',
 }
 
-/** A 24-unit stroked outline as a CSS mask filled by `currentColor`: the page's own icons (`@maocode/web-plugin/icons`). */
+/** A 24-unit stroked outline as a CSS mask filled by `currentColor`: the page's own icons (`@notrecode/web-plugin/icons`). */
 const glyph = body => ({
   display: 'inline-flex',
   flex: 'none',

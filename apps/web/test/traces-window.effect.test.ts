@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { tracesList } from '@maocode/observability/traces'
+import { tracesList } from '@notrecode/observability/traces'
 import { Effect, Layer, Schema } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { mountIsland } from '../src/web/effect-ui/island.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
-import { Traces, TracesEvents } from '@maocode/observability/ui/traces'
+import { Traces, TracesEvents } from '@notrecode/observability/ui/traces'
 import { appeared } from './fixtures/appeared.ts'
 
 /**

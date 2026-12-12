@@ -1,7 +1,7 @@
 import * as NodeHttpClient from '@effect/platform-node/NodeHttpClient'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { HttpClient, HttpClientRequest, HttpServer } from 'effect/http'
 import { loadAssetsFrom, type WebAssets, webAppRoute } from '../src/index.ts'

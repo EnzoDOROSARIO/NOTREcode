@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, definePlugin } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { contribute, CurrentInvocation, definePlugin } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import {
   type Message,
   type MessagesEvent,
@@ -10,7 +10,7 @@ import {
   ThreadNotFound,
   threadsGet,
   ThreadsStorageFailure,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Ref, Schema, Semaphore, Stream } from 'effect'
 import {
   DshLiveDisabled,

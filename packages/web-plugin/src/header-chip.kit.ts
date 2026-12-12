@@ -6,8 +6,8 @@ export const headerChipKit: KitEntry = {
   id: 'header-chip',
   title: 'Header chip',
   group: 'Actions',
-  source: "import { headerChip } from '@maocode/web-plugin/header-chip'",
-  covers: ['@maocode/web-plugin/header-chip'],
+  source: "import { headerChip } from '@notrecode/web-plugin/header-chip'",
+  covers: ['@notrecode/web-plugin/header-chip'],
   description:
     "DSH's top-bar chip: the thread header's quiet 28 px control, an icon and a few muted words, a hover fill, a chevron when it opens a list. Status items and the header's plugin chips share it.",
   keywords: ['toolbar', 'status', 'chip', 'header'],

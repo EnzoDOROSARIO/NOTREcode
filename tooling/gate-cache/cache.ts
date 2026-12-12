@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import * as Digest from 'effect/crypto/Digest'
 import { Console, Effect, FileSystem, Option, Path, Schema } from 'effect'
 

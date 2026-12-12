@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/advisor",
+  "name": "@notrecode/advisor",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,20 +9,20 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/budgets": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/members": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*"
   }
 }

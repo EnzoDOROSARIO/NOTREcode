@@ -1,4 +1,4 @@
-import { Kernel, WireError } from '@maocode/kernel'
+import { Kernel, WireError } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { listTools } from './catalog.ts'
 import {

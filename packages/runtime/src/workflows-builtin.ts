@@ -30,5 +30,5 @@ export const workflowsBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['threads', 'runs', 'delegation', 'triggers'], operations: ['agent.run'] },
       capabilities: { operations: ['workflows.run'] },
     },
-    load: async config => [(await loadPlugin('@maocode/workflows')).workflowsPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/workflows')).workflowsPlugin(config)],
   })

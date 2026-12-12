@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Deferred, Effect, Fiber, FileSystem, Logger, Option, Path, Ref, Schema, type Scope } from 'effect'
 import { ServedAddress, served } from '../src/served.ts'
 

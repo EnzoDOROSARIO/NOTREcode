@@ -7,11 +7,11 @@ import { cliTree } from '../src/cli.ts'
 import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
 import { generatedFor, needsCurrent } from '../src/exposed/load.ts'
 import type { ExposedOperation } from '../src/exposed/manifest.ts'
-import { ContentHash } from '@maocode/kernel/hash'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
+import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
@@ -522,8 +522,8 @@ const notesFiles = {
     entry: 'src/notes.ts',
     capabilities: { operations: ['notes.*'] },
   }),
-  'src/notes.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/notes.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 const Note = Schema.Struct({ id: Schema.String, text: Schema.String, tags: Schema.Array(Schema.String), priority: Schema.Literals(['low', 'high']) })
 const add = defineOperation({
@@ -588,7 +588,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        // Inside the package, so the installed plugin resolves @maocode/kernel, @maocode/mcp and effect from its node_modules.
+        // Inside the package, so the installed plugin resolves @notrecode/kernel, @notrecode/mcp and effect from its node_modules.
         const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${Date.now()}-${Math.random().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')
@@ -626,7 +626,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         // The shims beside the installed plugin are what resolve its imports to this process's copies. Without them the
         // plugin loads only because notrecode's packages happen to resolve from a node_modules above it, which a CI
         // runner's install does not provide (the install then fails on an import error, not on the plugin itself).
-        const shims = path.join(home, 'plugins', 'notes', 'node_modules', '@maocode', 'kernel', 'package.json')
+        const shims = path.join(home, 'plugins', 'notes', 'node_modules', '@notrecode', 'kernel', 'package.json')
         assert.isTrue(yield* fs.exists(shims), `install writes the plugin API shims beside the plugin: ${shims}`)
 
         // The installed plugin's group reaches the full tree (`--all`); the tiered screen keeps to declared everyday ones.
@@ -756,8 +756,8 @@ const journalFiles = {
     entry: 'src/journal.ts',
     capabilities: { operations: ['journal.*'] },
   }),
-  'src/journal.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/journal.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const Entry = Schema.Struct({ id: Schema.String, text: Schema.String, words: Schema.Array(Schema.String) })
@@ -868,8 +868,8 @@ const ledgerFiles = {
     entry: 'src/ledger.ts',
     capabilities: { operations: ['ledger.*'] },
   }),
-  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/ledger.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const Entry = Schema.Struct({ id: Schema.String, title: Schema.String })

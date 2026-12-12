@@ -1,4 +1,4 @@
-import { LanOptions } from '@maocode/carrier-lan/config'
+import { LanOptions } from '@notrecode/carrier-lan/config'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -9,5 +9,5 @@ export const carrierLanBuiltin = (): BuiltinPlugin =>
     enabledByDefault: false,
     config: LanOptions,
     manifest: { tags: ['remote'], area: 'advanced', name: 'LAN carrier', capabilities: { operations: [], permissions: ['net'] } },
-    load: async config => [(await loadPlugin('@maocode/carrier-lan')).carrierLanPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/carrier-lan')).carrierLanPlugin(config)],
   })

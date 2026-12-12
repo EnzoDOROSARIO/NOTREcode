@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
-import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import { contribute, CurrentInvocation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 import { shellEnvironment, shellRun } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'

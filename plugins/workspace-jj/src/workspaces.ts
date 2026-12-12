@@ -1,6 +1,15 @@
-import { contribute, CurrentInvocation, type Contribution, type EachContribution, type InvokeError, Kernel, whenLoaded, withInvocation } from '@maocode/kernel'
-import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@maocode/threads/contracts'
-import { workspaceReadRoots, workspaceRoot } from '@maocode/tools-core/contracts'
+import {
+  contribute,
+  CurrentInvocation,
+  type Contribution,
+  type EachContribution,
+  type InvokeError,
+  Kernel,
+  whenLoaded,
+  withInvocation,
+} from '@notrecode/kernel'
+import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
+import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Clock, Config, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -61,7 +70,7 @@ import type { RecipeStore, WorkspaceStore } from './store.ts'
 import { withTrailers } from './trailers.ts'
 import { FileChanges } from './file-changes.ts'
 import type { VcsFileChange } from './vcs-contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** A thread has no workspace and the installation has no default one: both ways to find a root are gone. */
 class WorkspaceRootMissing extends Schema.TaggedError<WorkspaceRootMissing>()('WorkspaceRootMissing', {

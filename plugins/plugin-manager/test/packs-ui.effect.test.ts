@@ -2,10 +2,10 @@ import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
-import { toasts } from '@maocode/web-plugin/toast'
+import { toasts } from '@notrecode/web-plugin/toast'
 import { type PackPlan, PackSummary } from '../src/contracts.ts'
 import { Export, Install, LoadPacks, PacksMessage, PacksNoDeps, Preview } from '../src/ui/packs.ts'
 import { scratch, session } from './harness.ts'
@@ -17,7 +17,7 @@ import { scratch, session } from './harness.ts'
  * without the confirmation step.
  *
  * The panel is a plugin-owned Effect UI island (`ui-metadata.ts`): the layout lists its kind and the page fetches
- * `@maocode/plugin-manager/ui/packs` when it is drawn.
+ * `@notrecode/plugin-manager/ui/packs` when it is drawn.
  */
 
 /** Booting the runtime loads every built-in and writes a fresh home; the default 10 s is for a unit of code, not a boot. */
@@ -91,7 +91,7 @@ describe('Packs panel', () => {
         assert.isDefined(packs, 'the plugin manager offers a Packs panel: pack browsing has no view without it')
         assert.strictEqual(packs.plugin, 'plugin-manager')
         assert.strictEqual(packs.title, 'Packs')
-        assert.deepStrictEqual(packs.source, { _tag: 'Island', module: '@maocode/plugin-manager/ui/packs' })
+        assert.deepStrictEqual(packs.source, { _tag: 'Island', module: '@notrecode/plugin-manager/ui/packs' })
       }).pipe(Effect.provide(NodeServices.layer)),
     boots,
   )

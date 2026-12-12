@@ -1,8 +1,8 @@
-# @maocode/goals
+# @notrecode/goals
 
 Long-running goals per thread (gap H11): a goal keeps its thread's agent working across automatic continuation rounds
 until it is complete (with evidence), blocked, paused, out of rounds, out of budget or stalled. Durable in SQLite,
-continued by a trigger (`@maocode/triggers`), on every channel (agent tool, MCP, `notre goals …`, web palette, the web
+continued by a trigger (`@notrecode/triggers`), on every channel (agent tool, MCP, `notre goals …`, web palette, the web
 thread header and the TUI status line).
 
 Ported from DSH's goal domain and tools (`@deepseek-ai/dsh-tool-goal` through the

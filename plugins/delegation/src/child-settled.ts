@@ -1,8 +1,8 @@
-import { contributeEach, type EachContribution, Kernel } from '@maocode/kernel'
-import { runsGet } from '@maocode/runs'
+import { contributeEach, type EachContribution, Kernel } from '@notrecode/kernel'
+import { runsGet } from '@notrecode/runs'
 import { Effect, Option, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 /**
  * The seam a settled child reaches its coordinator through, without the coordinator polling `agent.children`: a

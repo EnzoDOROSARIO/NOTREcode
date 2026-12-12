@@ -4,7 +4,7 @@ import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { RunInspection, TraceDetail, TraceSpan, TraceSummary } from '../src/traces-schemas.ts'
 import { Effect } from 'effect'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { InspectRun, LoadTraces, OpenTrace, TracesEvents, TracesMessage, TracesNoDeps, tracesUrl } from '../src/ui/traces.ts'
 
 const summary = {

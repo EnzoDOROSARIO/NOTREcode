@@ -1,7 +1,7 @@
-import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { modelsInvoke, modelsRecommend } from '@maocode/models/contracts'
-import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@maocode/threads/contracts'
+import { contribute, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { modelsInvoke, modelsRecommend } from '@notrecode/models/contracts'
+import { type Message, messagesList, messagesSend, threadsGet, threadsRename, ThreadTitles } from '@notrecode/threads/contracts'
 import { Cause, Effect, Stream } from 'effect'
 import type { ThreadTitlesConfig } from './config.ts'
 import {

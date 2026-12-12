@@ -33,7 +33,7 @@ export const pluginsOffByDefault = Effect.gen(function* () {
 })
 
 /** jj needs an identity in a scratch repository, for the test's own commands and for the runtime's workspace commands. */
-export const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+export const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /**
  * The project the session opens, as an owner's always has one: without it the views of a project (checkpoints, approval

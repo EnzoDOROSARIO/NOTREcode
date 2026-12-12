@@ -1,10 +1,10 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContextCards, uiContributions } from '@maocode/runtime-contracts/ui'
-import { layoutPlugin } from '@maocode/docklayout/plugin'
-import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { uiContextCards, uiContributions } from '@notrecode/runtime-contracts/ui'
+import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { contribute, definePlugin, type Invocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import type { PlanItem } from '../src/contracts.ts'
@@ -150,7 +150,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
           plugin: 'agent-plan',
           slot: 'thread.composer.dock',
           'source._tag': 'Island',
-          'source.module': '@maocode/agent-plan/ui/plan',
+          'source.module': '@notrecode/agent-plan/ui/plan',
         },
       )
       const off = yield* Effect.gen(function* () {
@@ -174,7 +174,7 @@ describe('pinned step (Effect UI island in the thread header, drawn in apps/web/
       }).pipe(Effect.provide(SqlitePlatform.node({ filename })))
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'agent-plan.progress'),
-        { plugin: 'agent-plan', slot: 'thread.header.lead', rank: 100, 'source._tag': 'Island', 'source.module': '@maocode/agent-plan/ui/plan-progress' },
+        { plugin: 'agent-plan', slot: 'thread.header.lead', rank: 100, 'source._tag': 'Island', 'source.module': '@notrecode/agent-plan/ui/plan-progress' },
       )
       const off = yield* Effect.gen(function* () {
         // The default: the plan step left the header for the context column (owner rounds 38 and 39).

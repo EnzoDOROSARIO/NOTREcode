@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
-import { LayoutMessage } from '@maocode/docklayout'
+import { LayoutMessage } from '@notrecode/docklayout'
 import { shellPageActions } from '../src/web/page-actions.ts'
 import { type PaletteQuery, pageActions } from '../src/web/shell-actions.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'

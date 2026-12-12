@@ -2,10 +2,10 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { StatusItems } from '@maocode/runtime-contracts/status-items'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
-import { IslandEvents } from '@maocode/web-plugin'
+import { StatusItems } from '@notrecode/runtime-contracts/status-items'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { Source, SourceDiff } from '../src/contracts.ts'
 import { watchtowerPlugin } from '../src/index.ts'
@@ -87,7 +87,7 @@ describe('the Watchtower panel', () => {
         icon: 'eye',
         // Two panels are useful side by side (the gaps and the sources), each with its own scroll.
         multiple: true,
-        source: { _tag: 'Island', module: '@maocode/watchtower/ui/watchtower' },
+        source: { _tag: 'Island', module: '@notrecode/watchtower/ui/watchtower' },
       })
       // `Watchtower · N new` while the last scan found commits the last report does not have; a press opens the panel.
       assert.deepStrictEqual(watchtowerStatus, {

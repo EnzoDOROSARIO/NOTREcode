@@ -1,9 +1,9 @@
-import { notConfigured, registerAdapter, type ComputeAdapter } from '@maocode/compute/adapter'
-import { ComputeFailure, type ComputeSpec, type ProviderInfo } from '@maocode/compute/contracts'
-import { Shell } from '@maocode/compute/shell'
-import { runWorker } from '@maocode/fleet'
-import { Host } from '@maocode/host'
-import { definePlugin } from '@maocode/kernel'
+import { notConfigured, registerAdapter, type ComputeAdapter } from '@notrecode/compute/adapter'
+import { ComputeFailure, type ComputeSpec, type ProviderInfo } from '@notrecode/compute/contracts'
+import { Shell } from '@notrecode/compute/shell'
+import { runWorker } from '@notrecode/fleet'
+import { Host } from '@notrecode/host'
+import { definePlugin } from '@notrecode/kernel'
 import { Config, Effect, Exit, FileSystem, Path, Redacted, Scope, Stream } from 'effect'
 import type { PlatformError } from 'effect/PlatformError'
 import type { Digest } from 'effect/crypto'
@@ -13,7 +13,7 @@ import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 export interface LocalComputeOptions {
   /** Absolute Node executable that runs the worker. Default: the one running notrecode. */
   readonly nodePath?: string | undefined
-  /** The worker entry (`@maocode/fleet/worker-main`). Default: resolved from the installed fleet package. */
+  /** The worker entry (`@notrecode/fleet/worker-main`). Default: resolved from the installed fleet package. */
   readonly workerMain?: string | undefined
   /** Where each machine gets its directory (blob cache, snapshots, worker.log). Default `$TMPDIR/notrecode-compute`. */
   readonly homeRoot?: string | undefined
@@ -108,7 +108,7 @@ export const localComputePlugin = (options: LocalComputeOptions = {}) =>
       const host = yield* Host
       const services = yield* Effect.context<Services>()
       const nodePath = options.nodePath ?? host.execPath
-      const workerMain = options.workerMain ?? (yield* path.fromFileUrl(new URL(import.meta.resolve('@maocode/fleet/worker-main'))))
+      const workerMain = options.workerMain ?? (yield* path.fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main'))))
       if (!path.isAbsolute(nodePath))
         return registerAdapter(
           notConfigured({

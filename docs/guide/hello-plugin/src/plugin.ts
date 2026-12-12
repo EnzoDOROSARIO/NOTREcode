@@ -1,6 +1,6 @@
-import { contribute, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
-import { PluginControl } from '@maocode/runtime'
+import { contribute, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, Option, Schema } from 'effect'
 import { helloForget, helloGreet, helloMeet, NotMet, operations } from './contracts.ts'
 

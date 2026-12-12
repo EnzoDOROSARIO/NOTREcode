@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Context, Effect, type Option, Ref, Schema, type Scope } from 'effect'
 import type { HttpServerRequest, HttpServerResponse } from 'effect/http'
 import type { CarrierClosed, CarrierMalformed, CarrierPath, CarrierWriteFailed } from './carrier.ts'
@@ -17,9 +17,9 @@ export class RelayPeerApp extends Context.Service<RelayPeerApp, { readonly app: 
 
 /** `plugins.builtin.relay.config`. Off until `url` names a relay; `appUrl` is the page a pairing link opens. */
 export const RelayOptions = Schema.Struct({
-  /** The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one). */
+  /** The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one). */
   url: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^wss?:\/\//))).annotate({
-    description: "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@maocode/relay/node` relay or the Cloudflare one).",
+    description: "The relay's WebSocket URL, such as `wss://relay.example.com` (a `@notrecode/relay/node` relay or the Cloudflare one).",
   }),
   /** The web app a phone opens from the pairing link; the link fields travel in its fragment. */
   appUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^https?:\/\//))).annotate({
@@ -86,7 +86,7 @@ export class PortalRecordTooLarge extends Schema.TaggedError<PortalRecordTooLarg
 }) {}
 
 /**
- * One portal channel's raw records, as the relay carries them. The portals plugin (`@maocode/portals`) speaks its binary
+ * One portal channel's raw records, as the relay carries them. The portals plugin (`@notrecode/portals`) speaks its binary
  * wire protocol over `send`/`receive`; the relay only moves bytes and never reads them.
  */
 export interface PortalChannel {

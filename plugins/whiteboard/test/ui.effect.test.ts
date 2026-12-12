@@ -1,8 +1,8 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { IslandEvents } from '@maocode/web-plugin'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
 import type { BoardSummary } from '../src/contracts.ts'
 import { whiteboardPlugin } from '../src/index.ts'
@@ -74,11 +74,11 @@ describe('Whiteboards panel', () => {
       })
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.multiple, panel.source.module]),
-        [['whiteboard', true, '@maocode/whiteboard/ui/boards']],
+        [['whiteboard', true, '@notrecode/whiteboard/ui/boards']],
       )
       assert.strictEqual(BoardsIsland.component, Boards)
       assert.strictEqual(BoardsIsland.events, BoardsEvents)
-      assert.deepStrictEqual(boardsPanel.source, { _tag: 'Island', module: '@maocode/whiteboard/ui/boards' })
+      assert.deepStrictEqual(boardsPanel.source, { _tag: 'Island', module: '@notrecode/whiteboard/ui/boards' })
     }).pipe(Effect.provide(database)),
   )
 

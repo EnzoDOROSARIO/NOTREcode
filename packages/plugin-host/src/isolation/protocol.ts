@@ -1,4 +1,4 @@
-import { bands, participantKinds, scopeLevels, strengths } from '@maocode/kernel'
+import { bands, participantKinds, scopeLevels, strengths } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**

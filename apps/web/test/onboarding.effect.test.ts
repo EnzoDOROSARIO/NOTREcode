@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
 import { Effect } from 'effect'
 import {
   LoadOnboarding,

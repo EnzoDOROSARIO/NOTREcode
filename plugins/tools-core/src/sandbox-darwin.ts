@@ -1,5 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one macOS sandbox seam: `sandbox.ts` builds the profile, the command and the real paths from it, and its test checks the same three, so folding them into a class would only put a level between the mechanism and its proof. */
-import { denyNetworkProfile } from '@maocode/host'
+import { denyNetworkProfile } from '@notrecode/host'
 import { Effect, type FileSystem } from 'effect'
 
 /**

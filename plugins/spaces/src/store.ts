@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
@@ -14,7 +14,7 @@ import {
 import { PageSearch } from './search.ts'
 
 /**
- * Spaces in SQLite, following `@maocode/storage-sqlite`: one migration set owned by this plugin. The tree, the revision
+ * Spaces in SQLite, following `@notrecode/storage-sqlite`: one migration set owned by this plugin. The tree, the revision
  * history, pins and backlinks are rows here; a page body is never stored in these tables, it lives in its drafts document
  * and only a checkpoint's text lands in `space_page_revisions`.
  *

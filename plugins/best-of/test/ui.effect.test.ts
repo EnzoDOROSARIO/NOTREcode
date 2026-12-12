@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { BestOfBatch, BestOfCandidate, BestOfComparison, BestOfEvidence } from '@maocode/best-of/contracts'
-import { Kernel } from '@maocode/kernel'
+import type { BestOfBatch, BestOfCandidate, BestOfComparison, BestOfEvidence } from '@notrecode/best-of/contracts'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { AskBestOf, BestOfEvents, BestOfMessage, BestOfNoDeps, CancelBatch, KeepOthers, LoadBatches, OpenBatch } from '../src/ui/best-of.ts'
 import Island from '../src/ui/best-of.ts'
@@ -55,7 +55,7 @@ describe('Best-of panel', () => {
                 panel.source._tag === 'Island' ? panel.source.module : panel.source._tag,
               ]),
               // `multiple`: two Best-of panels are two independent views, which the last scene below proves.
-              [['best-of', 'Best of', true, 'Island', '@maocode/best-of/ui/best-of']],
+              [['best-of', 'Best of', true, 'Island', '@notrecode/best-of/ui/best-of']],
             )
             // The contributed module is this package's own `./ui/best-of` export: a mountable component and its events.
             assert.isDefined(Island.component)

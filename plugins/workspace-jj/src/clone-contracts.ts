@@ -1,6 +1,6 @@
-import { defineOperation } from '@maocode/kernel'
-import { KnownProject, ProjectBrowseRefused, ProjectUnavailable } from '@maocode/threads/projects'
-import { ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { KnownProject, ProjectBrowseRefused, ProjectUnavailable } from '@notrecode/threads/projects'
+import { ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /**

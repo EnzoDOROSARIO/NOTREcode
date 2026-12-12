@@ -13,8 +13,8 @@ const files = {
     entry: 'src/spoke.ts',
     capabilities: { operations: ['spoke.wipe'] },
   }),
-  'src/spoke.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/spoke.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const wipe = defineOperation({

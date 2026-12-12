@@ -1,4 +1,4 @@
-import { LentModules } from '@maocode/web-plugin/shared-modules'
+import { LentModules } from '@notrecode/web-plugin/shared-modules'
 import { Effect, Schema } from 'effect'
 import { build, type Plugin } from 'vite'
 import { yumcssExtractVite } from 'yumcss/vite'
@@ -8,7 +8,7 @@ import { css } from './web/design/css.ts'
  * Builds a plugin's Effect UI islands into its `ui/` folder, for a plugin the page does not bundle (one installed, or kept
  * in its own repository): `ui/<name>.js` is the island module (`UiSource.Island` `path`) and `ui/<name>.css` its atoms
  * (`style`). The view is the same file a bundled plugin ships under `src/ui/`: what the page lends
- * (`@maocode/web-plugin/shared-modules`) stays out of the build and is read from the page when the island loads, so the
+ * (`@notrecode/web-plugin/shared-modules`) stays out of the build and is read from the page when the island loads, so the
  * island runs on the page's own `KernelClient`, `IslandParams` and Schema instances. Everything else it imports (its
  * contracts, a library such as three.js) is bundled into the one file, since a module imported from `data:` can import
  * no sibling chunk.
@@ -127,7 +127,7 @@ const lendFromPage = (): Plugin => ({
     const refused = unlent(code)
     if (refused.length > 0)
       this.error(
-        `${id} imports ${refused.join(', ')}, which the page does not lend to plugin islands: use what LentModules in @maocode/web-plugin/shared-modules lists, or add it there with its measured page cost`,
+        `${id} imports ${refused.join(', ')}, which the page does not lend to plugin islands: use what LentModules in @notrecode/web-plugin/shared-modules lists, or add it there with its measured page cost`,
       )
     return null
   },

@@ -1,5 +1,5 @@
-import { contribute, type Contribution, invoke, type InvokeError, type Kernel } from '@maocode/kernel'
-import { type Diagnostic, fsApplyPatch, fsEdit, fsRead, fsWrite } from '@maocode/tools-core/contracts'
+import { contribute, type Contribution, invoke, type InvokeError, type Kernel } from '@notrecode/kernel'
+import { type Diagnostic, fsApplyPatch, fsEdit, fsRead, fsWrite } from '@notrecode/tools-core/contracts'
 import { ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Path } from 'effect'
 import { defaults, type CodeIntelSettings } from './contracts.ts'

@@ -1,4 +1,4 @@
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 
 export interface TranscriptContextInput {
   readonly parent: { readonly threadId: string; readonly title: string }

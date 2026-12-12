@@ -1,5 +1,5 @@
 import { assert, describe, layer } from '@effect/vitest'
-import { denyNetworkWrapper } from '@maocode/host'
+import { denyNetworkWrapper } from '@notrecode/host'
 import { Effect, Option } from 'effect'
 import { emptyGrant, isolatedWorkspace, loopbackServer, prefixRuns } from './isolation.ts'
 import { expectTag, platform } from './workspace.ts'

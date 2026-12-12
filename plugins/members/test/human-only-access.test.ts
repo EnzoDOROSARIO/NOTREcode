@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type InvokeError, type Invocation, withInvocation } from '@maocode/kernel'
+import { type InvokeError, type Invocation, withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import {
   membersAdd,

@@ -1,4 +1,4 @@
-import { UiSource } from '@maocode/webmcp/ui-source'
+import { UiSource } from '@notrecode/webmcp/ui-source'
 import type { Plugin } from 'vite'
 
 /**

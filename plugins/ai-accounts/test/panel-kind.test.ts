@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import Island from '../src/ui/panel.ts'
 import { accountsKernel } from './harness.ts'
@@ -40,7 +40,7 @@ describe('AI accounts panel kind', () => {
       })
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.multiple, panel.params, panel.source.module]),
-        [['ai-accounts', true, ['account'], '@maocode/ai-accounts/ui/panel']],
+        [['ai-accounts', true, ['account'], '@notrecode/ai-accounts/ui/panel']],
       )
       assert.isDefined(Island.component)
     }).pipe(Effect.scoped),

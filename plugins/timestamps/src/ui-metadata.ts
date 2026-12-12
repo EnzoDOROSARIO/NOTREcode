@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Where the time goes: beside a message's Copy (`timeline.message.meta`) and on the turn rail's card
@@ -8,7 +8,7 @@ import type { UiContribution } from '@maocode/runtime-contracts/ui'
  * A row with no time yet (a call still streaming: `at` is `0`) draws no stamp, and the shell skips it before loading.
  */
 export const stampEntries = (style: 'absolute' | 'relative'): ReadonlyArray<UiContribution> => {
-  const source = { _tag: 'Island', module: `@maocode/timestamps/ui/${style}` } as const
+  const source = { _tag: 'Island', module: `@notrecode/timestamps/ui/${style}` } as const
   const when = [{ param: 'at', not: '0' }] as const
   return [
     { _tag: 'SlotItem', plugin: 'timestamps', slot: 'timeline.message.meta', id: 'timestamps.message', title: 'Message time', when, source },

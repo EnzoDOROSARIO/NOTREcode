@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * The Markdown the timeline draws, as data and classes: the block parser, the link rule and the styles

@@ -6,7 +6,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { LoadThreadsPage, ReadClock, ThreadListMessage, ThreadListNoDeps } from '../src/ui/thread-list.ts'
 
 /**

@@ -1,6 +1,6 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
 import { Effect, Layer, Tracer } from 'effect'
 import { TestClock } from 'effect/testing'
 import { memoryUsageStore, tracesGet, tracesList, usagePlugin } from '../src/index.ts'

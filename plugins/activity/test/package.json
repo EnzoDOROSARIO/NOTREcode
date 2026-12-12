@@ -1,13 +1,13 @@
 {
-  "name": "@maocode/activity-test",
+  "name": "@notrecode/activity-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@maocode/activity": "workspace:*",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/activity": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

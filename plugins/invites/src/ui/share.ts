@@ -1,27 +1,27 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Popover } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { type ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsShare, threadsUnshare } from '@maocode/members/contracts'
-import { participantsResolve } from '@maocode/participants/contracts'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { anchoredPanel } from '@maocode/web-plugin/anchored-panel'
-import { askPerson } from '@maocode/web-plugin/ask-person'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { Intent, KernelClient } from '@maocode/web-plugin/client'
-import { copyText } from '@maocode/web-plugin/clipboard'
-import { classes, phoneTargets } from '@maocode/web-plugin/design'
-import { PageDialog } from '@maocode/web-plugin/dialog'
-import { QrCode, qrView as kitQr } from '@maocode/web-plugin/qr'
-import { describeError } from '@maocode/web-plugin/errors'
-import { headerChip } from '@maocode/web-plugin/header-chip'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { PageAddress } from '@maocode/web-plugin/page-address'
-import { SelectField } from '@maocode/web-plugin/select-field'
-import { onServerMachine } from '@maocode/web-plugin/viewer'
-import { tunnelStart, tunnelStatus, tunnelStop } from '@maocode/tunnel/contracts'
-import { webPublicOrigin } from '@maocode/web-auth/contracts'
+import { css } from '@notrecode/design/css'
+import { type ApprovalPolicy, type Right, ThreadAccess, threadsAccess, threadsShare, threadsUnshare } from '@notrecode/members/contracts'
+import { participantsResolve } from '@notrecode/participants/contracts'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { anchoredPanel } from '@notrecode/web-plugin/anchored-panel'
+import { askPerson } from '@notrecode/web-plugin/ask-person'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { Intent, KernelClient } from '@notrecode/web-plugin/client'
+import { copyText } from '@notrecode/web-plugin/clipboard'
+import { classes, phoneTargets } from '@notrecode/web-plugin/design'
+import { PageDialog } from '@notrecode/web-plugin/dialog'
+import { QrCode, qrView as kitQr } from '@notrecode/web-plugin/qr'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { headerChip } from '@notrecode/web-plugin/header-chip'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { PageAddress } from '@notrecode/web-plugin/page-address'
+import { SelectField } from '@notrecode/web-plugin/select-field'
+import { onServerMachine } from '@notrecode/web-plugin/viewer'
+import { tunnelStart, tunnelStatus, tunnelStop } from '@notrecode/tunnel/contracts'
+import { webPublicOrigin } from '@notrecode/web-auth/contracts'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesRevoke } from '../contracts.ts'
 
@@ -339,7 +339,7 @@ export class CreateShareInvite extends Command.Service<CreateShareInvite>()('inv
 export class MakeShareQr extends Command.Service<MakeShareQr>()('invites/MakeShareQr', { args: { link: Schema.String }, success: ShareMessage }) {
   static readonly layer = this.toLayer(
     Effect.succeed(({ link }: { readonly link: string }) =>
-      Effect.promise(() => import('@maocode/web-plugin/qr-encode')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.encodeQr(link) }))),
+      Effect.promise(() => import('@notrecode/web-plugin/qr-encode')).pipe(Effect.map(qr => ShareMessage.QrReady({ qr: qr.encodeQr(link) }))),
     ),
   )
 }

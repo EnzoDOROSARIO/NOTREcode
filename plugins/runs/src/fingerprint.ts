@@ -1,4 +1,4 @@
-import { ContentHash } from '@maocode/kernel/hash'
+import { ContentHash } from '@notrecode/kernel/hash'
 import { Schema } from 'effect'
 
 const JsonObject = Schema.Record(Schema.String, Schema.Json)

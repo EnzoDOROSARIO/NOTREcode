@@ -1,8 +1,8 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Redacted, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
-import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Secrets } from './secrets.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -79,7 +79,7 @@ export const tracingBuiltin = (): BuiltinPlugin =>
     },
     // Imported lazily: with tracing off (the default) a boot never evaluates the store, the OTLP encoder or the inspector.
     load: async config => {
-      const { makeTracingPlugin } = await import('@maocode/observability/tracing')
+      const { makeTracingPlugin } = await import('@notrecode/observability/tracing')
       const options = (headers: Readonly<Record<string, string>>) => ({
         ...(config.store?.enabled === false
           ? {}
@@ -146,7 +146,7 @@ export const healthBuiltin = (): BuiltinPlugin =>
     manifest: { tags: ['observability'], area: 'advanced', capabilities: { operations: ['health.*'] } },
     // Imported lazily: a boot never evaluates the health plugin's module.
     load: async config => {
-      const { healthPlugin } = await loadPlugin('@maocode/observability')
+      const { healthPlugin } = await loadPlugin('@notrecode/observability')
       const declared = healthPlugin()
       return [
         definePlugin({

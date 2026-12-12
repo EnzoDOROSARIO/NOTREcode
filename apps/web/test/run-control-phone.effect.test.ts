@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { BrowserHost } from '@effect/ui/html'
-import { notrecodePreset } from '@maocode/design/preset'
+import { notrecodePreset } from '@notrecode/design/preset'
 import { assert, describe, it } from '@effect/vitest'
-import type { ApprovalView } from '@maocode/runtime-contracts/ui'
-import { pageApprovalViews } from '@maocode/web-plugin/approval-views'
+import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
+import { pageApprovalViews } from '@notrecode/web-plugin/approval-views'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, FileSystem, Path } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'

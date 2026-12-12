@@ -26,5 +26,5 @@ export const prStewardBuiltin = (): BuiltinPlugin =>
       requires: { plugins: ['threads', 'triggers'] },
       capabilities: { operations: ['prSteward.*'], permissions: ['process'] },
     },
-    load: async config => [(await loadPlugin('@maocode/pr-steward')).prStewardPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/pr-steward')).prStewardPlugin(config)],
   })

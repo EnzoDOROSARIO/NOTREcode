@@ -1,15 +1,15 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@maocode/kernel'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel } from '@notrecode/kernel'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { ConfigProvider, Deferred, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { ConfigStore } from '../src/config-store.ts'
 import { sqliteConfigStore } from '../src/config-store-sqlite.ts'
 import { elsewhereProbeJobs, normalizeEndpoint } from '../src/elsewhere-server.ts'
 import { Secrets, layerEnvSecrets } from '../src/secrets.ts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { type ElsewhereProbe, type ElsewhereProbeJob } from '@maocode/runs/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { type ElsewhereProbe, type ElsewhereProbeJob } from '@notrecode/runs/contracts'
 
 /**
  * One endpoint, as a real socket: what it answered and what reached it. A redirect destination is its own server here,

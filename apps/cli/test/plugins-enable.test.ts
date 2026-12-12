@@ -5,7 +5,7 @@ import { runCliIn, scratch, type Scratch } from './harness.ts'
 
 /**
  * `notre plugins disable <id>` then `notre plugins enable <id>` failed on a trusted plugin: "the entry of trophy could not
- * be imported: @maocode/kernel is not provided by this notrecode process". Enabling reads the plugin's config Schema before
+ * be imported: @notrecode/kernel is not provided by this notrecode process". Enabling reads the plugin's config Schema before
  * it writes anything, and that import goes through the `node_modules` shims written beside the plugin, which resolve
  * through this process's module registry. A plugin that booted disabled was never loaded, so nothing had registered it.
  * `plugins info` failed the same way, which is the command a person runs to find out what is wrong.
@@ -21,8 +21,8 @@ const files = {
     config: 'configSchema',
     capabilities: { operations: ['trophy.count'] },
   }),
-  'src/trophy.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/trophy.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({ label: Schema.optionalKey(Schema.String) })

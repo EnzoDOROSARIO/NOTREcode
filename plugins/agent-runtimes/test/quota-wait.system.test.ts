@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentInterrupt, agentRun } from '@maocode/agent-loop'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { runsGet, runsRecord, runsRetry, runsWatch } from '@maocode/runs'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
+import { agentInterrupt, agentRun } from '@notrecode/agent-loop'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { runsGet, runsRecord, runsRetry, runsWatch } from '@notrecode/runs'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
 import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
 import { messagesOf, type Scratch, scratch, session, textOf } from './harness.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 /**
  * A kernel boot, a real SQLite database and one fake CLI process per case; the restart case boots two sessions on one
@@ -47,7 +47,7 @@ interface Script {
 }
 
 /**
- * A stand-in for `@maocode/ai-accounts` behind the seam this package defines, scripted per check: a strict check answers
+ * A stand-in for `@notrecode/ai-accounts` behind the seam this package defines, scripted per check: a strict check answers
  * `spent` as the reset `ExternalAccountUnavailable` carries, an exact account is re-leased as itself (or moved, or
  * refused), and every request is recorded so a case can prove what was never leased.
  */

@@ -1,8 +1,8 @@
-import type { AnyOperation, OperationDef, Participant, StreamKind, UnaryKind } from '@maocode/kernel'
-import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@maocode/kernel'
-import { Drift, type ReplayRecord } from '@maocode/replay'
-import type { Connection, EncodedCallError } from '@maocode/sdk/client'
-import { ProtocolError } from '@maocode/transport/client'
+import type { AnyOperation, OperationDef, Participant, StreamKind, UnaryKind } from '@notrecode/kernel'
+import { ApprovalRequired, InvalidInput, OperationDenied, PlanDrift, ResolutionError } from '@notrecode/kernel'
+import { Drift, type ReplayRecord } from '@notrecode/replay'
+import type { Connection, EncodedCallError } from '@notrecode/sdk/client'
+import { ProtocolError } from '@notrecode/transport/client'
 import { Effect, Option, Ref, Result, Schema, Stream } from 'effect'
 import { diverged, replayHint, TuiReplayDivergence } from './divergence.ts'
 
@@ -13,7 +13,7 @@ import { diverged, replayHint, TuiReplayDivergence } from './divergence.ts'
  * and its projected input must match a recorded call that nothing has claimed yet, and its recorded answer (or failure,
  * or stream deliveries) is what travels back. That is stricter than "the next record", and it has to be: the runtime
  * forks a Command per message, so a recording of two concurrent calls interleaves them, while a replay that had to claim
- * them in one fixed sequence would demand the same scheduling luck twice. `@maocode/replay`'s own scheduler is sequential
+ * them in one fixed sequence would demand the same scheduling luck twice. `@notrecode/replay`'s own scheduler is sequential
  * by design (the web player's dispatch is), so this adapter asks for the same strictness per call and adds the two claims
  * the fold then checks: every recorded call was asked for, and every recorded delivery was read.
  *

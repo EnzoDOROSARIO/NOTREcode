@@ -10,9 +10,9 @@ import {
   WireError,
   withApproval,
   withInvocation,
-} from '@maocode/kernel'
-import { Authenticate, type Authenticated } from '@maocode/transport'
-import { errorHint } from '@maocode/runtime-contracts/error-hints'
+} from '@notrecode/kernel'
+import { Authenticate, type Authenticated } from '@notrecode/transport'
+import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'

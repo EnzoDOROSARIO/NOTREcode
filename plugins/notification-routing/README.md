@@ -1,4 +1,4 @@
-# @maocode/notification-routing
+# @notrecode/notification-routing
 
 Who a notification reaches, and which channel may interrupt them now. A neutral router for the delivery seam: it resolves
 an event's audience to concrete recipients and answers, per recipient and channel, `deliver` or `suppress` with the
@@ -6,16 +6,16 @@ reason. It implements no channel and imports no inbox, so the center, a push ada
 dispatcher can all ask the same question, and a producer never depends on any of them.
 
 Part of the notification center work ([plan](../../plans/work/notifications.v2026-11-27.md)); chunk A froze the neutral
-producer contract in `@maocode/runtime-contracts/notifications`.
+producer contract in `@notrecode/runtime-contracts/notifications`.
 
 ## What it provides
 
-| Entry                                             | Exports                                                                                                         |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `@maocode/notification-routing`                   | `notificationRoutingPlugin(options?)`, `NotificationRoutingOptions`                                             |
-| `@maocode/notification-routing/contracts`         | `notify.route`, the settings operations, their Schemas and errors, `routeNotification` (the `NoAdapter` helper) |
-| `@maocode/notification-routing/quiet-hours`       | `quietMoment`, `quietAt`, `assertKnownZone`: the pure window math                                               |
-| `@maocode/notification-routing/preferences-store` | `makePreferencesStore`, `resolveDecision`, `quietWindowFor`, `migrations`                                       |
+| Entry                                               | Exports                                                                                                         |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/notification-routing`                   | `notificationRoutingPlugin(options?)`, `NotificationRoutingOptions`                                             |
+| `@notrecode/notification-routing/contracts`         | `notify.route`, the settings operations, their Schemas and errors, `routeNotification` (the `NoAdapter` helper) |
+| `@notrecode/notification-routing/quiet-hours`       | `quietMoment`, `quietAt`, `assertKnownZone`: the pure window math                                               |
+| `@notrecode/notification-routing/preferences-store` | `makePreferencesStore`, `resolveDecision`, `quietWindowFor`, `migrations`                                       |
 
 ## Operations
 

@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/evals-test",
+  "name": "@notrecode/evals-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,12 +8,12 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/config": "workspace:*",
-    "@maocode/evals": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime": "workspace:*",
+    "@notrecode/config": "workspace:*",
+    "@notrecode/evals": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

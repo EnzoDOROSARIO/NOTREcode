@@ -1,4 +1,4 @@
-import { redactText } from '@maocode/memory/redaction'
+import { redactText } from '@notrecode/memory/redaction'
 import type { DiffLine, ExcerptLine, TestFailure, TestFileResult, TestSummary } from './contracts.ts'
 import { maxDiffLines, maxExcerptLines, maxFileResults, maxLineChars } from './contracts.ts'
 

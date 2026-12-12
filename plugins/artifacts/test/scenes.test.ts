@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { fsReadImage } from '@maocode/tools-core/contracts'
+import { fsReadImage } from '@notrecode/tools-core/contracts'
 import { Effect } from 'effect'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'

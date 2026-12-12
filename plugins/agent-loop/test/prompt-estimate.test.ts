@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelMessage, ToolSpec } from '@maocode/models/contracts'
+import type { ModelMessage, ToolSpec } from '@notrecode/models/contracts'
 import { Conversation } from '../src/history.ts'
 
 const spec = (index: number): ToolSpec => ({

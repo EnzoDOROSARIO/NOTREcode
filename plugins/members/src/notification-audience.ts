@@ -1,6 +1,6 @@
-import { NotificationAudienceUnsupported, type NotificationRecipient } from '@maocode/runtime-contracts/notifications'
-import { runsApprove } from '@maocode/runs/contracts'
-import { threadsGet } from '@maocode/threads/contracts'
+import { NotificationAudienceUnsupported, type NotificationRecipient } from '@notrecode/runtime-contracts/notifications'
+import { runsApprove } from '@notrecode/runs/contracts'
+import { threadsGet } from '@notrecode/threads/contracts'
 import type { Visibility } from './contracts.ts'
 import { Policy, type Snapshot, type ThreadFacts } from './policy.ts'
 

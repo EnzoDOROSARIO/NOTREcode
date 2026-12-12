@@ -14,12 +14,12 @@
  * draft asks for no mention at all — it must not flicker shut and open on every keystroke.
  */
 import { Effect, Fiber, Queue, Stream } from 'effect'
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { popupMaxHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
-import { KeyboardList } from '@maocode/web-plugin/keyboard-list'
+import { iconMasks } from '@notrecode/web-plugin/icons'
+import { KeyboardList } from '@notrecode/web-plugin/keyboard-list'
 import { KernelClient } from '../kernel-client.ts'
 import { composerFieldIn } from './composer-field.ts'
 import { composerRequest, composerRequests } from './composer-requests.ts'

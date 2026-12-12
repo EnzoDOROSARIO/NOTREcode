@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import {
   type AnyOperation,
   type ApprovalIssuerShape,
@@ -10,15 +10,15 @@ import {
   WireError,
   withApproval,
   withInvocation,
-} from '@maocode/kernel'
-import { invoke } from '@maocode/kernel'
-import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@maocode/runs/authoring'
-import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@maocode/models/contracts'
-import { modelsLimits } from '@maocode/models'
-import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@maocode/threads/contracts'
+} from '@notrecode/kernel'
+import { invoke } from '@notrecode/kernel'
+import { activity, awaitApproval, awaitEvent, RunScope, StepRecords } from '@notrecode/runs/authoring'
+import { type AccountChoice, type Finish, type ModelRequest, ReasoningEffort, routeAttemptSink } from '@notrecode/models/contracts'
+import { modelsLimits } from '@notrecode/models'
+import { type MessagePart, type ModelChange, modelChangePartKind, messagesList } from '@notrecode/threads/contracts'
 import { Deferred, Duration, Effect, Ref, Schema } from 'effect'
-import { type Exposure, toolsExposed, toolsSearch } from '@maocode/mcp/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { type Exposure, toolsExposed, toolsSearch } from '@notrecode/mcp/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
@@ -95,7 +95,7 @@ type ToolOutcome = typeof ToolOutcome.Type
 const Nothing = Schema.Struct({})
 const Seq = Schema.Int
 
-/** `reviews.open` and `reviews.decision` (`@maocode/reviews`), by id: the loop works without the reviews plugin. */
+/** `reviews.open` and `reviews.decision` (`@notrecode/reviews`), by id: the loop works without the reviews plugin. */
 const GateOutcome = Schema.Union([Schema.TaggedStruct('Off', {}), Schema.TaggedStruct('Gated', { reviewId: Schema.String, event: Schema.String })])
 const ReviewStatus = Schema.Struct({ status: Schema.Literals(['reviewing', 'pending', 'accepted', 'changes-requested', 'rejected']) })
 const decodeReviewStatus = Schema.decodeUnknownEffect(ReviewStatus)
@@ -103,7 +103,7 @@ const decodeGate = Schema.decodeUnknownEffect(GateOutcome)
 /** How long a held turn waits for its review's wake before it reads the stored decision again. */
 const reviewRecheck = '5 minutes'
 
-/** `envelopes.invoke` (`@maocode/reviews`): an approval envelope admitted the call and ran it, or the call is outside it. */
+/** `envelopes.invoke` (`@notrecode/reviews`): an approval envelope admitted the call and ran it, or the call is outside it. */
 const EnvelopeAdmission = Schema.Union([
   Schema.TaggedStruct('Outside', { reason: Schema.String }),
   Schema.TaggedStruct('Admitted', {

@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type Plugin } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { local, requiredPlugins, type RuntimeServices } from '@maocode/runtime'
+import { Kernel, type Plugin } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { local, requiredPlugins, type RuntimeServices } from '@notrecode/runtime'
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).
 import { capabilities, cliBuiltins } from '../../../apps/cli/src/profile.ts'

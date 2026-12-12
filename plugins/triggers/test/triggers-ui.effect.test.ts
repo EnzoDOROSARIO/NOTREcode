@@ -213,7 +213,7 @@ describe('Settings › Triggers on Effect UI', () => {
 describe('Settings › Triggers is the triggers plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(triggersSettingsSection, { plugin: 'triggers', id: 'triggers', group: 'harness' })
-    assert.deepStrictEqual(triggersSettingsSection.source, { _tag: 'Island', module: '@maocode/triggers/ui/triggers' })
+    assert.deepStrictEqual(triggersSettingsSection.source, { _tag: 'Island', module: '@notrecode/triggers/ui/triggers' })
     assert.strictEqual(Island.component, Triggers)
   })
 

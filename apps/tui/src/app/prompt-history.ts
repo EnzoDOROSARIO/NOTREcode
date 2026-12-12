@@ -1,4 +1,4 @@
-import type { Message } from '@maocode/threads/contracts'
+import type { Message } from '@notrecode/threads/contracts'
 import type { Drafts, HistorySearch, HistoryWalk } from './draft-history.ts'
 import { fuzzyRank } from './fuzzy.ts'
 import type { Model } from './model.ts'

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import type { RowKind } from '@maocode/runtime-contracts/ui'
+import type { RowKind } from '@notrecode/runtime-contracts/ui'
 import { Effect, Fiber, Ref, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
 import { longPress, menuLongPress, type MenuTarget } from '../src/web/shell/row-press.ts'

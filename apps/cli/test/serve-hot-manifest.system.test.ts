@@ -23,8 +23,8 @@ const added = 'greet.cheer'
  */
 const pluginFile = (options: { readonly cheer: boolean }): string =>
   [
-    "import { contribute, defineOperation, definePlugin } from '@maocode/kernel'",
-    "import { exposeTools } from '@maocode/mcp'",
+    "import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'",
+    "import { exposeTools } from '@notrecode/mcp'",
     "import { Effect, Schema } from 'effect'",
     '',
     'const say = defineOperation({',

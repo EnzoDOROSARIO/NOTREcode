@@ -1,7 +1,7 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { connect } from '@maocode/transport/client'
+import { connect } from '@notrecode/transport/client'
 import { Effect, FileSystem, Layer, Path, Schema, type Scope } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { buildRunBundle } from './bundle.ts'
@@ -40,7 +40,7 @@ export interface Installation {
 
 /**
  * A fresh installation home, inside the acceptance package so plugin files dropped into `<home>/plugins` resolve
- * `@maocode/*` and `effect` from its node_modules (as an installation with those packages installed would). The project
+ * `@notrecode/*` and `effect` from its node_modules (as an installation with those packages installed would). The project
  * directory is beside it unless the test passes one (a JJ repository). Removed when the scope closes.
  */
 export const installation = (
@@ -106,7 +106,7 @@ export const serve = (cli: string, where: Installation, env: Readonly<Record<str
 export const client = (wsUrl: string, token: string) => connect(wsUrl, { token })
 
 /** JJ needs an author; commands that run `jj` (workspace provisioning) get the same one. */
-export const jjEnvironment = { JJ_USER: 'Notrecode Acceptance', JJ_EMAIL: 'acceptance@maocode.local' }
+export const jjEnvironment = { JJ_USER: 'Notrecode Acceptance', JJ_EMAIL: 'acceptance@notrecode.local' }
 
 /** A JJ repository with a `main` bookmark on a base revision holding `files`, and an empty working copy on top. */
 export const jjRepository = (directory: string, files: Readonly<Record<string, string>>) =>

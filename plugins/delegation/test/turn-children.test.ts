@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolView } from '@maocode/runtime-contracts/ui'
-import type { Message } from '@maocode/threads/contracts'
+import type { ToolView } from '@notrecode/runtime-contracts/ui'
+import type { Message } from '@notrecode/threads/contracts'
 import { Effect, type Schema } from 'effect'
 import { ChildOutcome, cliTurnChildren, oneLine } from '../src/turn-children.ts'
 

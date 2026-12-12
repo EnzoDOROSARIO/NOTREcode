@@ -1,6 +1,6 @@
-import { Host, resolveNetworkWrapper } from '@maocode/host'
-import type { ConformanceReport } from '@maocode/conformance/report'
-import { type GenerationInfo, Kernel, type KernelShape } from '@maocode/kernel'
+import { Host, resolveNetworkWrapper } from '@notrecode/host'
+import type { ConformanceReport } from '@notrecode/conformance/report'
+import { type GenerationInfo, Kernel, type KernelShape } from '@notrecode/kernel'
 import {
   type BuiltinPlugin,
   isBuiltinEnabled,
@@ -11,8 +11,8 @@ import {
   pluginApiVersion,
   requiredPlugins,
   satisfiesRange,
-} from '@maocode/runtime'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+} from '@notrecode/runtime'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Config, Context, Effect, FileSystem, Option, Path, Ref, Schema, SchemaIssue } from 'effect'
 import { Base64 } from 'effect/encoding'
 import {

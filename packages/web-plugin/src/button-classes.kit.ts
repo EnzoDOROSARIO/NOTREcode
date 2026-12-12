@@ -15,8 +15,8 @@ export const buttonKit: KitEntry = {
   id: 'button',
   title: 'Button',
   group: 'Actions',
-  source: "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@maocode/web-plugin/button-classes'",
-  covers: ['@effect/ui-kit#Button', '@maocode/web-plugin/button-classes'],
+  source: "import { Button } from '@effect/ui-kit'; import { buttonClasses } from '@notrecode/web-plugin/button-classes'",
+  covers: ['@effect/ui-kit#Button', '@notrecode/web-plugin/button-classes'],
   description:
     "The kit's Button (press by click, Space or Enter) dressed in one of buttonClasses: a variant and a size; a press shifts its fill, never its scale. At most one primary per view.",
   keywords: ['action', 'press', 'cta', 'icon button'],

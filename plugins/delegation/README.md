@@ -1,4 +1,4 @@
-# @maocode/delegation
+# @notrecode/delegation
 
 Coordinator and subagents on the [trigger primitive](../triggers/README.md). A coordinator agent calls `agent.delegate`
 with a list of tasks; each task becomes a child thread with its own agent turn, started in the background. The

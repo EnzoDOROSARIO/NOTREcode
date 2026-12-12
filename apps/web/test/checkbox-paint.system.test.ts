@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { css } from '@maocode/design/css'
-import { notrecodePreset } from '@maocode/design/preset'
+import { css } from '@notrecode/design/css'
+import { notrecodePreset } from '@notrecode/design/preset'
 import { chromium } from '@playwright/test'
 import { Effect } from 'effect'
 import { createStylesheet } from 'yumcss/css/create-stylesheet'

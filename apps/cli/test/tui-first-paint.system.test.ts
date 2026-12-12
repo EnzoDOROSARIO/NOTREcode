@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Thread } from '@maocode/threads/contracts'
+import { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { spawnPty } from './pty.ts'
 import { platform } from './shared-server.ts'
@@ -33,7 +33,7 @@ const CachedFrame = Schema.Struct({
 const encodeCachedFrame = Schema.encodeSync(Schema.fromJsonString(CachedFrame))
 
 /** A plugin whose setup never finishes, so the boot this command would wait for never answers. */
-const hold = `import { definePlugin } from '@maocode/kernel'
+const hold = `import { definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 
 export default definePlugin({ id: 'hold', version: '1.0.0', setup: Effect.never })

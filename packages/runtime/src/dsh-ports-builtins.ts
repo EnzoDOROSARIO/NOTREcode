@@ -1,8 +1,8 @@
-import { AgentPlanOptions } from '@maocode/agent-plan/contracts'
-import { definePlugin } from '@maocode/kernel'
-import { PoliciesOptions } from '@maocode/policies/contracts'
-import { ProjectChecksOptions } from '@maocode/project-checks/contracts'
-import { ReferencesOptions } from '@maocode/references/contracts'
+import { AgentPlanOptions } from '@notrecode/agent-plan/contracts'
+import { definePlugin } from '@notrecode/kernel'
+import { PoliciesOptions } from '@notrecode/policies/contracts'
+import { ProjectChecksOptions } from '@notrecode/project-checks/contracts'
+import { ReferencesOptions } from '@notrecode/references/contracts'
 import { Effect, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
@@ -23,7 +23,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: PoliciesOptions,
     manifest: { tags: ['security'], area: 'advanced', name: 'Policies', capabilities: { operations: ['policies.*'] } },
-    load: async config => [(await loadPlugin('@maocode/policies')).policiesPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/policies')).policiesPlugin(config)],
   }),
   builtin({
     id: 'references',
@@ -32,7 +32,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: ReferencesOptions,
     manifest: { tags: ['agents', 'vcs'], area: 'models', name: 'References', capabilities: { operations: ['references.*'], permissions: ['fs', 'process'] } },
     load: async config => {
-      const { referencesPlugin, operations } = await loadPlugin('@maocode/references')
+      const { referencesPlugin, operations } = await loadPlugin('@notrecode/references')
       return [
         definePlugin({
           id: 'references',
@@ -53,7 +53,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: AgentPlanOptions,
     manifest: { tags: ['agents'], area: 'models', name: 'Agent plan', capabilities: { operations: ['todos.*'] } },
-    load: async config => [(await loadPlugin('@maocode/agent-plan')).agentPlanPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/agent-plan')).agentPlanPlugin(config)],
   }),
   builtin({
     id: 'project-checks',
@@ -61,7 +61,7 @@ const dshPortBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: ProjectChecksOptions,
     manifest: { tags: ['vcs', 'agents'], area: 'models', name: 'Project checks', capabilities: { operations: ['checks.*'], permissions: ['process'] } },
-    load: async config => [(await loadPlugin('@maocode/project-checks')).projectChecksPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/project-checks')).projectChecksPlugin(config)],
   }),
 ]
 

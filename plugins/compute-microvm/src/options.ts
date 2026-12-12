@@ -1,5 +1,5 @@
-import { SshTarget } from '@maocode/compute/contracts'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { SshTarget } from '@notrecode/compute/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 const HostPath = Schema.String.check(Schema.isPattern(/^\//)).annotate({ description: 'An absolute path on the host.' })
@@ -38,7 +38,7 @@ export const MicrovmHost = Schema.Struct({
   kernelImage: Schema.optionalKey(HostPath),
   /**
    * Firecracker rootless networking: the relay command on the host, as words (`["node", "/opt/notrecode/relay.mjs"]`,
-   * the bundled `@maocode/compute-microvm/relay-main`). Needed only on a host without passwordless sudo.
+   * the bundled `@notrecode/compute-microvm/relay-main`). Needed only on a host without passwordless sudo.
    */
   relayCommand: Schema.optionalKey(Schema.NonEmptyArray(Schema.String)),
   /** Firecracker: ext4 root filesystem carrying `notre` and `guest/notrecode-guest-init.sh`; copied per machine. */
@@ -101,7 +101,7 @@ export const MicrovmComputeOptions = Schema.Struct({
   tools: Schema.optionalKey(Schema.Array(Schema.String)),
   /**
    * `compute.microvm.image.build`: a prebuilt fleet worker bundle on this machine (one ESM file). Default: bundle
-   * `@maocode/fleet/worker-main` with rolldown when an image is built.
+   * `@notrecode/fleet/worker-main` with rolldown when an image is built.
    */
   workerBundle: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\//))),
 })

@@ -1,5 +1,5 @@
-import { harnessVersionTargets } from '@maocode/agent-runtime-contracts'
-import { Kernel } from '@maocode/kernel'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { Kernel } from '@notrecode/kernel'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

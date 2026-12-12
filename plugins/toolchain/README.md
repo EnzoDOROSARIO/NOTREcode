@@ -1,4 +1,4 @@
-# @maocode/toolchain
+# @notrecode/toolchain
 
 The developer tools a host is held to (node, pnpm, git, jj), and how to raise one that is missing or too old.
 

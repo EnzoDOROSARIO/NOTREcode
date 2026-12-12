@@ -28,11 +28,11 @@ import { Effect, FileSystem, Option, Path, Ref, Schedule, Schema, Stream } from 
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   JJ_USER: 'Notrecode Test',
-  JJ_EMAIL: 'test@maocode.local',
+  JJ_EMAIL: 'test@notrecode.local',
 }
 
 /** The CLI entry this worktree runs, so the coordinator and the worker are the binary a service file would exec. */

@@ -247,7 +247,7 @@ describe('Models on Effect UI', () => {
 describe('Settings › Models is the models plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(modelsSettingsSection, { plugin: 'models', id: 'models', group: 'harness' })
-    assert.deepStrictEqual(modelsSettingsSection.source, { _tag: 'Island', module: '@maocode/models/ui/models' })
+    assert.deepStrictEqual(modelsSettingsSection.source, { _tag: 'Island', module: '@notrecode/models/ui/models' })
     assert.strictEqual(Island.component, Models)
   })
 

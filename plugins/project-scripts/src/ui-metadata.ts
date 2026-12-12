@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -17,7 +17,7 @@ export const scriptsMenu = {
   title: 'Run a script',
   // Owner round 38: in the thread's ⋯ on every width, beside Open; the palette runs a script by name.
   placement: 'menu',
-  source: { _tag: 'Island', module: '@maocode/project-scripts/ui/scripts-menu' },
+  source: { _tag: 'Island', module: '@notrecode/project-scripts/ui/scripts-menu' },
 } satisfies UiContribution
 
 /**

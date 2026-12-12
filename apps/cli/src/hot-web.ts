@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import type { KernelShape } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import type { KernelShape } from '@notrecode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

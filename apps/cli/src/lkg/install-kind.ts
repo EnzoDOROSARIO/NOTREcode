@@ -75,7 +75,7 @@ export const detectInstallation = (facts: InstallFacts): Installation => {
     }
   const script = facts.script ?? ''
   if (script.includes('/node_modules/') && (facts.checkout === undefined || !script.startsWith(facts.checkout))) {
-    const run = script.includes('/pnpm/') ? ['pnpm', 'add', '--global', '@maocode/cli@latest'] : ['npm', 'install', '--global', '@maocode/cli@latest']
+    const run = script.includes('/pnpm/') ? ['pnpm', 'add', '--global', '@notrecode/cli@latest'] : ['npm', 'install', '--global', '@notrecode/cli@latest']
     return { kind: 'npm', evidence: script, update: [run.join(' ')], builds: false, run }
   }
   if (facts.checkout !== undefined && facts.updateCommand !== undefined && bareCommand.test(facts.updateCommand))

@@ -1,7 +1,7 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { AlertDialog, type AlertDialogParts, Dialog } from '@effect/ui-kit'
-import { DialogChoice } from '@maocode/ui-control/dialog'
+import { DialogChoice } from '@notrecode/ui-control/dialog'
 import { Schema } from 'effect'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'

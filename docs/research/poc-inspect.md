@@ -16,7 +16,7 @@ Code: [plugins/inspect](../../plugins/inspect/README.md), a built-in **off by de
       `<plugin>.enabled` (default / installation / profile / project / thread);
    3. the contribution that put it in the slot (`ui.contributions ← inbox/ui-inbox`), with **explain**: the
       `operations.explain` plan of `ui.contributions`, windowed around this item's step;
-   4. what code it loads (`island @maocode/inbox/ui/bell`, `command page.webmcp.pair`);
+   4. what code it loads (`island @notrecode/inbox/ui/bell`, `command page.webmcp.pair`);
    5. how `web.regions` arranges it, and from which layer;
    6. actions **Hide this item** (`inspect.hide` → `web.regions`), **Disable plugin** (`plugins.disable`, then an
       Undo toast that runs `plugins.enable`) and **Plugin settings** (page command `settings.section`).
@@ -51,7 +51,7 @@ CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifa
 
 1. `plugins/inspect/test/provenance.test.ts` (real local runtime, default built-ins): `ui.provenance` for
    `thread.composer.dock` returns `goals.row` from `goals@0.1.0`, its hash, `enabledBy: default`, produced by
-   `ui.contributions ← goals/ui-goals (finalize)`, loading `island @maocode/goals/ui/goal-row`; `inspect.hide` hides
+   `ui.contributions ← goals/ui-goals (finalize)`, loading `island @notrecode/goals/ui/goal-row`; `inspect.hide` hides
    and shows it through `web.regions` (installation layer).
 2. `apps/web/test/inspect.system.test.ts` (real dev server + Chromium): Alt+click the inbox bell → card names `inbox`,
    nothing opens; explain lists `inbox/ui-inbox`; Disable plugin → the bell disappears, Undo → it is back; palette
@@ -105,7 +105,7 @@ CLI recording: [apps/cli/artifacts/inspect-provenance.txt](../../apps/cli/artifa
 6. Inspect mode as in-memory state of the plugin (a `SubscriptionRef` + a subscription op) → dropped: a plugin is
    rebuilt on every generation (any disable/enable would reset it) and module-level state is a smell; the setting
    `inspect.outlines`, re-read on each generation, does the job with no new stream op.
-7. Reading/writing config from the island through `@maocode/config/contracts` → package cycle (config → runtime →
+7. Reading/writing config from the island through `@notrecode/config/contracts` → package cycle (config → runtime →
    inspect). `inspect.hide` writes `config.set` server-side by id; the island calls `plugins.disable/enable` and
    `operations.explain` by id.
 8. `plugins.list` / `plugins.history` for version and hash → same cycle through plugin-manager, and history only knows

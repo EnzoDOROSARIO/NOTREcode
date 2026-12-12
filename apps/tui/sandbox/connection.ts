@@ -1,4 +1,4 @@
-import type { Connection } from '@maocode/sdk/client'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Stream } from 'effect'
 import type { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 

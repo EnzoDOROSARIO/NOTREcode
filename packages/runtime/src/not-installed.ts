@@ -5,11 +5,11 @@ const ModuleNotFound = Schema.Struct({ code: Schema.Literal('ERR_MODULE_NOT_FOUN
 const decodeModuleNotFound = Schema.decodeUnknownOption(ModuleNotFound)
 
 /**
- * The `@maocode` package a module-not-found error names, or none (plans/work/cli-core-split.md C1): a plugin this build
+ * The `@notrecode` package a module-not-found error names, or none (plans/work/cli-core-split.md C1): a plugin this build
  * does not ship is reported as not installed, while any other load failure stays what it was.
  */
 export const missingPackageOf = (error: unknown): Option.Option<string> =>
-  decodeModuleNotFound(error).pipe(Option.flatMap(found => Option.fromNullishOr(/@maocode\/[a-z0-9-]+/u.exec(found.message)?.[0])))
+  decodeModuleNotFound(error).pipe(Option.flatMap(found => Option.fromNullishOr(/@notrecode\/[a-z0-9-]+/u.exec(found.message)?.[0])))
 
 /**
  * `import()` of a module an entry can live without: `undefined` when its package is not installed beside this build, so a

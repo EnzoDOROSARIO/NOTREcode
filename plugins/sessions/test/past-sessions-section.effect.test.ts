@@ -13,7 +13,7 @@ import { pastSessionsSettingsSection } from '../src/ui-metadata.ts'
 describe('Settings › Past sessions is the sessions plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(pastSessionsSettingsSection, { plugin: 'sessions', id: 'past-sessions', group: 'harness' })
-    assert.deepStrictEqual(pastSessionsSettingsSection.source, { _tag: 'Island', module: '@maocode/sessions/ui/past-sessions' })
+    assert.deepStrictEqual(pastSessionsSettingsSection.source, { _tag: 'Island', module: '@notrecode/sessions/ui/past-sessions' })
     assert.strictEqual(Island.component, PastSessions)
   })
 

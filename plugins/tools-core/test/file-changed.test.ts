@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { fsEdit, fsRead, fsWrite } from '../src/contracts.ts'
 import { makeReadLedger } from '../src/read-ledger.ts'
@@ -57,7 +57,7 @@ describe('the file-changed injection', () => {
       assert.isDefined(changed)
       assert.strictEqual(changed.kind, 'file-changed')
       assert.strictEqual(changed.key, 'a.txt')
-      assert.strictEqual(changed.source, '@maocode/tools-core')
+      assert.strictEqual(changed.source, '@notrecode/tools-core')
       assert.include(changed.text, 'changed since you read it at')
       assert.notInclude(changed.text, 'changed outside the agent', 'paths and times, never the contents')
       yield* fs.writeFileString(path.join(root, 'a.txt'), 'changed twice, outside\n')

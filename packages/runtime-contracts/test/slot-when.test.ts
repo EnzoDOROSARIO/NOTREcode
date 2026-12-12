@@ -11,7 +11,7 @@ const stamp = {
   slot: 'timeline.tool.meta',
   id: 'timestamps.tool',
   when: [{ param: 'at', not: '0' }],
-  source: { _tag: 'Island', module: '@maocode/timestamps/ui/absolute' },
+  source: { _tag: 'Island', module: '@notrecode/timestamps/ui/absolute' },
 } as const
 
 const decode = Schema.decodeUnknownExit(UiContribution)

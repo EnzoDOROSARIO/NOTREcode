@@ -1,5 +1,5 @@
-import { ApprovalQuestions } from '@maocode/runtime-contracts/approval-buttons'
-import type { TransportClient } from '@maocode/transport/client'
+import { ApprovalQuestions } from '@notrecode/runtime-contracts/approval-buttons'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Option, Schema } from 'effect'
 import type { WaitingQuestion } from './run-control-facts.ts'
 

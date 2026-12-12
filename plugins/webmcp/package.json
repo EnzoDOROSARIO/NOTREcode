@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/webmcp",
+  "name": "@notrecode/webmcp",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -22,19 +22,19 @@
   },
   "dependencies": {
     "@effect/ui": "catalog:",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/design": "workspace:*",
-    "@maocode/docklayout": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
     "@mcp-b/global": "6.2.0",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/design": "workspace:*",
+    "@notrecode/docklayout": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
     "happy-dom": "catalog:"
   },
   "notrecode": {

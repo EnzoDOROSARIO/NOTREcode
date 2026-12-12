@@ -1,10 +1,10 @@
-import type { Kernel, KernelShape } from '@maocode/kernel'
-import type { Runtime, RuntimeShape, Secrets } from '@maocode/runtime'
+import type { Kernel, KernelShape } from '@notrecode/kernel'
+import type { Runtime, RuntimeShape, Secrets } from '@notrecode/runtime'
 import { Context } from 'effect'
 
 /**
  * Its own module, with type-only imports, because `cli.ts` reads `SharedRuntime` on every command: importing it from
- * `runtime.ts` put the whole `@maocode/runtime` graph (every built-in's contracts, the transport, `node:http`) in front of
+ * `runtime.ts` put the whole `@notrecode/runtime` graph (every built-in's contracts, the transport, `node:http`) in front of
  * every command's dispatch, `--help` included.
  */
 export interface CliServices {

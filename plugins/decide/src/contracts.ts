@@ -1,6 +1,6 @@
-import { defineOperation } from '@maocode/kernel'
-import { ModelError, ModelId } from '@maocode/models'
-import { DecisionVerdict, decisionAskId } from '@maocode/runtime-contracts/decision-advice'
+import { defineOperation } from '@notrecode/kernel'
+import { ModelError, ModelId } from '@notrecode/models'
+import { DecisionVerdict, decisionAskId } from '@notrecode/runtime-contracts/decision-advice'
 import { Schema } from 'effect'
 
 /**

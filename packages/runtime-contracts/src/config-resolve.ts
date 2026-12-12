@@ -1,4 +1,4 @@
-import { defineOperation, Kernel } from '@maocode/kernel'
+import { defineOperation, Kernel } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { SettingApply } from './settings.ts'
 

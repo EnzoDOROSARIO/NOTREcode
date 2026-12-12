@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, Kernel } from '@maocode/kernel'
-import { healthList, healthReport } from '@maocode/observability'
+import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { healthList, healthReport } from '@notrecode/observability'
 import { Deferred, Effect, Layer } from 'effect'
 import { local, runtimeInfo } from '../src/index.ts'
 import { environment, scratch } from './harness.ts'

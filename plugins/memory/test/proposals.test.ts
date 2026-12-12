@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, withInvocation } from '@maocode/kernel'
-import { agent } from '@maocode/kernel-test/invocation'
+import { makeKernel, withInvocation } from '@notrecode/kernel'
+import { agent } from '@notrecode/kernel-test/invocation'
 import { Effect } from 'effect'
 import {
   memoryApply,

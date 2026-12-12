@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { PluginApiShimFailed } from '@maocode/plugin-host'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { PluginApiShimFailed } from '@notrecode/plugin-host'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { Cause, Effect, Exit, Option } from 'effect'
 import { preparePluginApiSource } from '../src/plugin-api.ts'
 import { loadPluginEffect, packageMissingHint, PluginPackageMissing } from '../src/plugin-load.ts'
@@ -33,21 +33,21 @@ describe('preparePluginApiSource', () => {
 describe('loadPluginEffect', () => {
   it.effect('fails with PluginPackageMissing, naming the package and its recovery path, when the loader rejects', () =>
     Effect.gen(function* () {
-      // What `loadPlugin('@maocode/compute-ssh')` does on an installation whose node_modules no longer has the package.
-      const exit = yield* loadPluginEffect('@maocode/compute-ssh', () => Promise.reject(new Error("Cannot find package '@maocode/compute-ssh'"))).pipe(
+      // What `loadPlugin('@notrecode/compute-ssh')` does on an installation whose node_modules no longer has the package.
+      const exit = yield* loadPluginEffect('@notrecode/compute-ssh', () => Promise.reject(new Error("Cannot find package '@notrecode/compute-ssh'"))).pipe(
         Effect.exit,
       )
       const error = failureOf(exit)
       assert.instanceOf(error, PluginPackageMissing, Exit.isFailure(exit) ? Cause.pretty(exit.cause) : '')
-      assert.strictEqual(error instanceof PluginPackageMissing ? error.package : undefined, '@maocode/compute-ssh')
-      assert.include(error instanceof PluginPackageMissing ? error.message : '', '@maocode/compute-ssh')
+      assert.strictEqual(error instanceof PluginPackageMissing ? error.package : undefined, '@notrecode/compute-ssh')
+      assert.include(error instanceof PluginPackageMissing ? error.message : '', '@notrecode/compute-ssh')
       assert.strictEqual(error instanceof PluginPackageMissing ? error.hint : undefined, packageMissingHint)
     }),
   )
 
   it.effect('answers the module the loader resolved', () =>
     Effect.gen(function* () {
-      const module = yield* loadPluginEffect('@maocode/compute-ssh', () => Promise.resolve({ sshComputePlugin: 'plugin' }))
+      const module = yield* loadPluginEffect('@notrecode/compute-ssh', () => Promise.resolve({ sshComputePlugin: 'plugin' }))
       assert.deepStrictEqual(module, { sshComputePlugin: 'plugin' })
     }),
   )

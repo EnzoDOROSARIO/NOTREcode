@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layerFederatedInstallation } from '@maocode/federation/node'
-import { type Exposure, toolsExposed } from '@maocode/mcp/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { teamPlugin } from '@maocode/team'
+import { layerFederatedInstallation } from '@notrecode/federation/node'
+import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { teamPlugin } from '@notrecode/team'
 import { Effect, FileSystem, Layer, type Scope } from 'effect'
 import { adminOperations } from '../src/index.ts'
 

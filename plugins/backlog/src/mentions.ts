@@ -1,6 +1,6 @@
-import { contributeEach, type EachContribution, KernelHandle } from '@maocode/kernel'
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import { messagesList } from '@maocode/threads/contracts'
+import { contributeEach, type EachContribution, KernelHandle } from '@notrecode/kernel'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
+import { messagesList } from '@notrecode/threads/contracts'
 import { Effect, Option } from 'effect'
 import type { ItemDetail } from './contracts.ts'
 
@@ -58,7 +58,7 @@ export const backlogMentions = Effect.fn('backlog mentions')(function* (get: (id
       ].slice(0, maxMentioned)
       const items = yield* Effect.forEach(ids, id => Effect.option(get(id)))
       return items.flatMap((item): ReadonlyArray<Mentioned> =>
-        Option.isNone(item) ? [] : [{ kind: 'mention', key: `backlog:${item.value.item.id}`, source: '@maocode/backlog', text: itemText(item.value) }],
+        Option.isNone(item) ? [] : [{ kind: 'mention', key: `backlog:${item.value.item.id}`, source: '@notrecode/backlog', text: itemText(item.value) }],
       )
     }).pipe(Effect.orElseSucceed((): ReadonlyArray<Mentioned> => []))
 

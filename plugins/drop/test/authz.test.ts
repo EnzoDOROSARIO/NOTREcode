@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { DropCryptoLayer, DropFailure, dropAccept, dropAudit, dropDecline, dropKeysRegister, dropOpen, dropRevoke, dropSend, seal } from '@maocode/drop'
-import { CallerGrant, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
+import { DropCryptoLayer, DropFailure, dropAccept, dropAudit, dropDecline, dropKeysRegister, dropOpen, dropRevoke, dropSend, seal } from '@notrecode/drop'
+import { CallerGrant, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { KeyAgreement } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'

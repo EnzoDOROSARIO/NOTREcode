@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/share-links",
+  "name": "@notrecode/share-links",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,19 +10,19 @@
     "./page": "./src/page.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/memory": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/memory": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/presence": "workspace:*"
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/presence": "workspace:*"
   }
 }

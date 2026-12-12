@@ -1,5 +1,5 @@
-import type { Participant } from '@maocode/kernel'
-import { type NotificationAction, NotificationKinds } from '@maocode/runtime-contracts/notifications'
+import type { Participant } from '@notrecode/kernel'
+import { type NotificationAction, NotificationKinds } from '@notrecode/runtime-contracts/notifications'
 import { Schema } from 'effect'
 import { harnessUpdateNow } from './version-update-contract.ts'
 import { providerLabels, VersionProvider } from './version-contract.ts'

@@ -1,4 +1,4 @@
-# @maocode/swarm
+# @notrecode/swarm
 
 A swarm is a DAG of cheap tasks that share one prompt prefix: the packet's `spec` is the byte-identical head of every
 task's first message, and each task's own prompt is the tail. This plugin is slices S1–S3 of
@@ -63,7 +63,7 @@ The one driver after a start, one step per call and idempotent, so a resumed cal
    its claim fails the call with `SwarmClaimEscaped`, naming the task and every path, and **nothing is stacked or landed**.
    A clean layer is stacked with one `workspaces.stack` call onto the run's local scratch bookmark
    (`swarm/staging-<run>/l<index>`), which never moves the base: that is what "accepted" means.
-2. **Start the next layer** on the stacked tip, through `@maocode/fanout`'s loop, so a dependency carries code.
+2. **Start the next layer** on the stacked tip, through `@notrecode/fanout`'s loop, so a dependency carries code.
 3. **The writing join** is its own task, claim-checked like any other and started on the assembled candidate; a
    read-only join starts after the landing, on the landed tree.
 4. **Land once.** `workspaces.stackLand` moves the packet's `landing` bookmark to the whole chain with
@@ -95,7 +95,7 @@ Two things the first real run measured (2026-12-08, DeepSeek 4.1 Flash through O
 1. **Spacing on the first streamed element is too early.** The provider commits a prompt prefix to its cache when the
    call finishes, so the third task's first call read 98 % of its prompt from cache while the second task's, started
    ~200 ms after the first began, read 0 %. The swarm therefore waits for the previous task's call to **complete**
-   (`releaseOn: 'call-completed'`, a `@maocode/fanout` stagger option; delegation keeps the first-response default).
+   (`releaseOn: 'call-completed'`, a `@notrecode/fanout` stagger option; delegation keeps the first-response default).
 2. **The plan's arithmetic threshold cannot be met literally.** `tokens(system + tools + spec)` estimated with four
    characters to a token (7 379) exceeded the provider's whole measured call (6 654), so a 98 % hit still "failed" it.
    The pass rule reads the call's own measured input instead; the estimate is still reported as `atLeast`.

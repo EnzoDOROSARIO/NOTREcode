@@ -1,4 +1,4 @@
-import { type Kind, Kernel, type OperationDef, OperationFailed, type WireError } from '@maocode/kernel'
+import { type Kind, Kernel, type OperationDef, OperationFailed, type WireError } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import { PoolNotFound, PoolRefused, PoolsError, PoolsFailure } from './contracts.ts'
 

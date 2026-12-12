@@ -48,7 +48,7 @@ const nodeFileStamp: FileStampShape = {
 const noFileStamp: FileStampShape = { stamp: () => Effect.succeedNone }
 
 /** File change stamps. Defaults to the Node adapter like `Host`; a browser or worker entry provides `layerNone`. */
-export const FileStamp = Context.Reference<FileStampShape>('@maocode/host/FileStamp', { defaultValue: () => nodeFileStamp })
+export const FileStamp = Context.Reference<FileStampShape>('@notrecode/host/FileStamp', { defaultValue: () => nodeFileStamp })
 
 export const sameFileStamp = (left: FileChangeStamp, right: FileChangeStamp) =>
   left.kind === right.kind &&

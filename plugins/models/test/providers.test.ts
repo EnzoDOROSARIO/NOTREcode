@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
-import { makeKernel } from '@maocode/kernel'
-import { memoryUsageStore, usagePlugin } from '@maocode/observability'
+import { makeKernel } from '@notrecode/kernel'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
 import { Effect } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { modelsList, modelsRecommend } from '../src/contracts.ts'

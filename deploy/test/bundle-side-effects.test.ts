@@ -8,10 +8,10 @@ import { bundleWorker } from '../src/build-worker.ts'
 /**
  * Rolldown asks `keepSideEffects` about every module it meets in a Worker bundle. The answer is ownership: notrecode's own
  * packages have no top-level side effects, so marking them side-effect-free lets rolldown drop the exports nothing calls
- * — which is what keeps `@maocode/transport`'s `node:http` barrel out of workerd. Everything else must keep its declared
+ * — which is what keeps `@notrecode/transport`'s `node:http` barrel out of workerd. Everything else must keep its declared
  * side effects, because dropping a third-party module's top-level code silently changes what the bundle does.
  *
- * Ownership is this checkout's `packages/` and `plugins/`, plus an installed `@maocode/*` package. A directory that
+ * Ownership is this checkout's `packages/` and `plugins/`, plus an installed `@notrecode/*` package. A directory that
  * merely *names* `packages` or `plugins` — a vendored tree, or a dependency that ships its own `packages/` — is not
  * notrecode's.
  */
@@ -80,7 +80,7 @@ describe('Worker bundle: which modules keep their side effects', () => {
       }),
     )
 
-    it.effect('classifies this checkout and installed @maocode packages as notrecode-owned', () =>
+    it.effect('classifies this checkout and installed @notrecode packages as notrecode-owned', () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
@@ -91,8 +91,8 @@ describe('Worker bundle: which modules keep their side effects', () => {
           assert.isFalse(keepSideEffects(file), `${relative} is notrecode's own, so its unused exports may be dropped`)
         }
         for (const id of [
-          path.join(root, 'node_modules', '@maocode', 'transport', 'dist', 'index.js'),
-          '/store/.pnpm/@maocode+kernel@1.0.0/node_modules/@maocode/kernel/dist/index.js',
+          path.join(root, 'node_modules', '@notrecode', 'transport', 'dist', 'index.js'),
+          '/store/.pnpm/@notrecode+kernel@1.0.0/node_modules/@notrecode/kernel/dist/index.js',
         ]) {
           assert.isFalse(keepSideEffects(id), `${id} is an installed notrecode package`)
         }

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { CodeBlockAction } from '@maocode/runtime-contracts/ui'
+import type { CodeBlockAction } from '@notrecode/runtime-contracts/ui'
 import { codeBlockButtons } from '../src/code-block-actions.ts'
 
 /** The buttons a fenced block's bar draws (additions A6): the actions claiming its language, filled from the block. */

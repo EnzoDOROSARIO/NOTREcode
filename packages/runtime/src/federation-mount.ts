@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Context, Effect, Option, Ref } from 'effect'
 import type { MountedApp } from './server.ts'
 

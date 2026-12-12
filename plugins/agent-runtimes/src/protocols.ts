@@ -14,7 +14,7 @@ import {
   type McpGatewayServer,
   opencodeAgentId,
   vibeAgentId,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { copilotProtocol } from './protocol-copilot.ts'
@@ -745,10 +745,10 @@ export type { PermissionRequest } from './process.ts'
 /**
  * The protocols a boot resolves, which `externalAgentPlugin` reads here instead of holding a list of its own. A
  * `Context.Reference` whose default is the built-in adapters, so a runtime loaded from a plugin file needs no new service
- * and a provider adds its own with a layer over this one (the same shape as `Host` in `@maocode/host`): forgetting the
+ * and a provider adds its own with a layer over this one (the same shape as `Host` in `@notrecode/host`): forgetting the
  * layer still resolves the built-ins, never an empty registry.
  */
-export const Protocols = Context.Reference<ReadonlyArray<ExternalProtocol>>('@maocode/agent-runtimes/Protocols', {
+export const Protocols = Context.Reference<ReadonlyArray<ExternalProtocol>>('@notrecode/agent-runtimes/Protocols', {
   defaultValue: () => builtinProtocols,
 })
 

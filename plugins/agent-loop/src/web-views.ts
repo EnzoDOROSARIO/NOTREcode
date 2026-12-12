@@ -1,6 +1,6 @@
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { definePlugin, type Contribution, type EachContribution, type Plugin } from '@maocode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { definePlugin, type Contribution, type EachContribution, type Plugin } from '@notrecode/kernel'
 import { Context, Effect, FileSystem, Layer, Path, Scope } from 'effect'
 import { questionsAsk } from './question-contracts.ts'
 
@@ -70,7 +70,7 @@ const timelineViews = (
           slot: 'timeline.part:agent-loop.context-injection',
           id: 'agent-loop.context-updated',
           title: 'Context updated',
-          source: { _tag: 'Island' as const, module: '@maocode/agent-loop/ui/context-row' },
+          source: { _tag: 'Island' as const, module: '@notrecode/agent-loop/ui/context-row' },
         },
         ...loaded.entries.map(entry => ({
           _tag: 'SlotItem' as const,

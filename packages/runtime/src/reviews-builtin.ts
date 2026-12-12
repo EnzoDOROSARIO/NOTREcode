@@ -1,5 +1,5 @@
-import { ReviewMode } from '@maocode/reviews/contracts'
-import { ReviewsSettings } from '@maocode/reviews/settings'
+import { ReviewMode } from '@notrecode/reviews/contracts'
+import { ReviewsSettings } from '@notrecode/reviews/settings'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { resolveSetting } from './config-resolve.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -23,7 +23,7 @@ export const reviewsBuiltin = (): BuiltinPlugin =>
       capabilities: { operations: ['reviews.*', 'envelopes.*'] },
     },
     load: async config => {
-      const { envelopesPlugin, reviewsPlugin } = await loadPlugin('@maocode/reviews')
+      const { envelopesPlugin, reviewsPlugin } = await loadPlugin('@notrecode/reviews')
       return [
         reviewsPlugin({
           ...config,

@@ -31,7 +31,7 @@ const nightReef: ThemeContribution = {
   title: 'Night Reef',
   description: 'Coral and drifting light under a dark sea.',
   provenance: { source: 'dshfiles ui-styles gallery; scene from anthropics/claude-plugins-official theme-examples', license: 'MIT; scene Apache-2.0' },
-  dark: { colors: roles, decoration: { module: '@maocode/themes/theme/scene', name: 'night-reef', animation: { fps: 30, continuous: true } } },
+  dark: { colors: roles, decoration: { module: '@notrecode/themes/theme/scene', name: 'night-reef', animation: { fps: 30, continuous: true } } },
 }
 
 const decode = Schema.decodeUnknownResult(UiContribution)
@@ -58,12 +58,12 @@ describe('Theme contribution', () => {
       readonly name: string
       readonly animation?: { readonly fps: number; readonly continuous?: boolean }
     }) => decode({ ...nightReef, dark: { colors: roles, decoration } })
-    assert.isTrue(scene({ module: '@maocode/themes/theme/koi-pond', name: 'koi-pond', animation: { fps: 60, continuous: true } })._tag === 'Success')
-    assert.isTrue(scene({ module: '@maocode/themes/theme/night-sky', name: 'night-sky' })._tag === 'Success')
+    assert.isTrue(scene({ module: '@notrecode/themes/theme/koi-pond', name: 'koi-pond', animation: { fps: 60, continuous: true } })._tag === 'Success')
+    assert.isTrue(scene({ module: '@notrecode/themes/theme/night-sky', name: 'night-sky' })._tag === 'Success')
     for (const fps of [0, 121, 29.5])
-      assert.isTrue(scene({ module: '@maocode/themes/theme/scene', name: 'night-reef', animation: { fps, continuous: true } })._tag === 'Failure')
+      assert.isTrue(scene({ module: '@notrecode/themes/theme/scene', name: 'night-reef', animation: { fps, continuous: true } })._tag === 'Failure')
     assert.isTrue(
-      scene({ module: '@maocode/themes/theme/scene', name: 'night-reef', animation: { fps: 60 } })._tag === 'Failure',
+      scene({ module: '@notrecode/themes/theme/scene', name: 'night-reef', animation: { fps: 60 } })._tag === 'Failure',
       'continuous motion is declared',
     )
   })

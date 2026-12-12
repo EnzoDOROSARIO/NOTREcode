@@ -1,10 +1,10 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import type { ColumnCategory, Priority } from '../contracts.ts'
 
 /**
  * The board's glyphs, after Linear's set (docs/research/backlog-redesign-2026-12-05.md §1.4): a status circle per column
  * category and a priority mark per level, 14 px masks filled by `currentColor` like the page's own icons
- * (`@maocode/web-plugin/icons`). A glyph is decoration: the control or row around it carries the word.
+ * (`@notrecode/web-plugin/icons`). A glyph is decoration: the control or row around it carries the word.
  */
 const glyph = {
   display: 'inline-flex',

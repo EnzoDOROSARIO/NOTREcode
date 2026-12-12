@@ -3,7 +3,7 @@
  * to `ui.contributions`, each one query the page calls for a typed text and, before anything is typed, the rows it lists
  * at rest (Recent threads). The page knows no scope by name, so a plugin that is off takes its tab with it.
  */
-import { PaletteScope, uiContributions } from '@maocode/runtime-contracts/ui'
+import { PaletteScope, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Clock, Effect, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'

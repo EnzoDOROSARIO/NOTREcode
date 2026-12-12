@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { modelsListRender, modelsPlugin, modelsRecommend, scriptedModels } from '@maocode/models'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { modelsListRender, modelsPlugin, modelsRecommend, scriptedModels } from '@notrecode/models'
 import { Effect, Schema } from 'effect'
 import type { AccountView, AuthState } from '../src/contracts.ts'
 import { subscriptionRoute } from '../src/subscription-route.ts'

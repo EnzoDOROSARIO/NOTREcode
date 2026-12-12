@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/decide-test",
+  "name": "@notrecode/decide-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -8,11 +8,11 @@
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/decide": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/decide": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }
 }

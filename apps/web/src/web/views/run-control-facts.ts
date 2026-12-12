@@ -1,4 +1,4 @@
-import { PendingApproval, PendingWait } from '@maocode/runs/contracts'
+import { PendingApproval, PendingWait } from '@notrecode/runs/contracts'
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
 

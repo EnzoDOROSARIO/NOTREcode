@@ -1,4 +1,4 @@
-import { contribute, Kernel, type KernelShape, whenLoaded } from '@maocode/kernel'
+import { contribute, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
 import {
   type LeftoverOwner,
   leftoverFailure,
@@ -8,8 +8,8 @@ import {
   type Outcome,
   type OwnedRecord,
   type Owners,
-} from '@maocode/leftovers'
-import type { Leftover } from '@maocode/leftovers/contracts'
+} from '@notrecode/leftovers'
+import type { Leftover } from '@notrecode/leftovers/contracts'
 import { Effect, Schema } from 'effect'
 import type { Attention } from './attention.ts'
 import { Process } from './contracts.ts'

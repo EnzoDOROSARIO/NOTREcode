@@ -1,13 +1,13 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html, HtmlCommand } from '@effect/ui/html'
 import { Combobox, Menu } from '@effect/ui-kit'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Effect, Schema } from 'effect'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { HostCall } from '@maocode/web-plugin/host-call'
+import { HostCall } from '@notrecode/web-plugin/host-call'
 import { compactAge } from '../ui/compact-age.ts'
 
 /**

@@ -1,11 +1,11 @@
-# @maocode/agent-runtimes
+# @notrecode/agent-runtimes
 
 Drive an external agent CLI as a notrecode runtime: the same thread, the same isolated workspace, the same durable run
 and the same interrupt. Claude Code, OpenAI Codex, Command Code, OpenCode, Copilot, Vibe and pi are built in; the spawn/parse core is
 generic over a CLI protocol ([plans/09-decisions.md](../../plans/09-decisions.md) "Agent runtimes",
 [plans/11-feature-gap.md](../../plans/11-feature-gap.md) G15).
 
-The contract lives in [`@maocode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
+The contract lives in [`@notrecode/agent-runtime-contracts`](../../packages/agent-runtime-contracts/README.md): the operations, the
 option Schemas, the turn and event types and the `ExternalProtocol` port. This package is the six protocol adapters (Claude
 Code, Codex, OpenCode, Copilot, Vibe, pi) and the runtime that drives them, so a team with its own CLI imports the contract and
 registers a protocol instead of forking this package: its protocol joins the `Protocols` layer, its runtime names the id,
@@ -18,7 +18,7 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ## What it provides
 
-| Export (`@maocode/agent-runtimes`)                                                                                                                                    | What                                                                                                                                                                                                 |
+| Export (`@notrecode/agent-runtimes`)                                                                                                                                  | What                                                                                                                                                                                                 |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `claudeCodeRuntime(options?)`                                                                                                                                         | Plugin: `agent.run` for agent id `claude-code` through `claude -p` (+ `--resume`), plus an `agents.list`/`agents.get` entry.                                                                         |
 | `codexRuntime(options?)`                                                                                                                                              | Plugin: `agent.run` for agent id `codex` through `codex exec --json` (+ `exec resume`), plus an `agents.list`/`agents.get` entry.                                                                    |
@@ -52,9 +52,9 @@ it: `agent.run`'s `matchKey` is the agent id, so `claude-code` and `codex` are s
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { agentLoopPlugin } from '@maocode/agent-loop'
-import { builtin, builtinPlugins, local } from '@maocode/runtime'
-import { claudeCodeRuntime, codexRuntime } from '@maocode/agent-runtimes'
+import { agentLoopPlugin } from '@notrecode/agent-loop'
+import { builtin, builtinPlugins, local } from '@notrecode/runtime'
+import { claudeCodeRuntime, codexRuntime } from '@notrecode/agent-runtimes'
 import { Layer, Schema } from 'effect'
 
 const runtime = local({
@@ -110,7 +110,7 @@ choose browser sign-in.
      sandbox escalation (`item/permissions/requestApproval`) asks on the same card and grants `{ permissions, scope: 'turn' }`,
      `request_user_input` and an MCP server's one-field form become notrecode questions on the thread (a secret question is
      left unanswered rather than stored) while the run waits on its own approval card (`waitingApproval`, back to `running`
-     once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@maocode/runs`): the run
+     once the question is answered; deciding the card withdraws the question), and a method notrecode does not know gets a JSON-RPC error the person about each call the CLI asks about, on the run's own approval card (`awaitApproval(…, { live: true })` in `@notrecode/runs`): the run
      shows `waitingApproval`, the server waits, and `runs.approve` / `runs.reject` answers that process; `ask` mode opens
      the thread `untrusted` and read-only, `auto-edit` `on-request` and writable (t3code's mapping);
    - a Claude Code subagent (its `Agent` tool, run in the background): the subagent's tool calls become rows, its
@@ -215,7 +215,7 @@ plugin off (golden rule 1).
 
 The runtime does not know accounts; it defines the seam. `agent.external.account` (match key: the agent id) returns
 `{ account, environment, host }`: the CLI is spawned with that environment (a string sets a variable, `null` removes an
-inherited one such as `ANTHROPIC_API_KEY`). `@maocode/ai-accounts` registers it and leases a Claude or Codex profile
+inherited one such as `ANTHROPIC_API_KEY`). `@notrecode/ai-accounts` registers it and leases a Claude or Codex profile
 (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). When the CLI fails before posting any content and its failure text reads as a
 quota (`usage limit`, `rate limit`, `quota`, …) or sign-in refusal, the turn reports `agent.external.accountFailed` and
 runs again on the next account, up to `accountAttempts` (default 3) processes, inside the same journaled activity. The
@@ -288,7 +288,7 @@ set is open and the docs ask consumers to ignore what they do not know. Token co
 One `result` line is required — a CLI printing text, or a stream cut before its result, fails the turn with a message that
 names `-p --output-format json` and the install command.
 
-**The key.** A turn runs only on an `api/commandcode` account from `@maocode/ai-accounts`:
+**The key.** A turn runs only on an `api/commandcode` account from `@notrecode/ai-accounts`:
 
 ```sh
 notre secrets set COMMAND_CODE_API_KEY            # the value stays in the installation

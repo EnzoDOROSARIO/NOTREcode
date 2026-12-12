@@ -1,5 +1,5 @@
-import { makeKernel, type Plugin } from '@maocode/kernel'
-import { type IsolationGrant, type IsolationOptions, makePluginHost } from '@maocode/plugin-host'
+import { makeKernel, type Plugin } from '@notrecode/kernel'
+import { type IsolationGrant, type IsolationOptions, makePluginHost } from '@notrecode/plugin-host'
 import { Cause, Effect, Exit, FileSystem, Path } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -8,7 +8,7 @@ import type { SmokeCall } from './runtime-checks.ts'
 
 /** How an installed plugin runs untrusted: its content directory, entry and the grant its manifest asks for. */
 export interface IsolationTarget {
-  /** The plugin's content root; the child may read all of it. Its imports must resolve from there (`effect`, `@maocode/kernel`). */
+  /** The plugin's content root; the child may read all of it. Its imports must resolve from there (`effect`, `@notrecode/kernel`). */
   readonly directory: string
   /** The entry module, relative to `directory`. */
   readonly entry: string

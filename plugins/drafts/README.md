@@ -1,4 +1,4 @@
-# @maocode/drafts
+# @notrecode/drafts
 
 Shared drafts: several people and agents edit one prompt, plan or note at the same time, without a conflict. The content
 is a CRDT, so two editors that never saw each other's writes merge instead of one overwriting the other; the plugin
@@ -10,12 +10,12 @@ the built-in on is the opt-in.
 
 ## What it provides
 
-| Entry                       | Exports                                                                                                                                                       |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@maocode/drafts`           | `draftsPlugin`, `makeDraftsPlugin`, `makeFollower`, `makeStore`, `draftsTopic`, every contract, the bounds and their defaults                                 |
-| `@maocode/drafts/contracts` | Operation definitions, Schemas (`DraftSummary`, `DraftDocument`, `DraftEvent`), errors, `operations`: schema-only, so a page or another plugin imports no Yjs |
-| `@maocode/drafts/settings`  | `DraftsOptions`: the config Schema the runtime's settings registry reads                                                                                      |
-| `@maocode/drafts/text-diff` | `textDiff(before, after)`: the one replaced span between two texts, shared by the web editor binding and the server-side page writes                          |
+| Entry                         | Exports                                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@notrecode/drafts`           | `draftsPlugin`, `makeDraftsPlugin`, `makeFollower`, `makeStore`, `draftsTopic`, every contract, the bounds and their defaults                                 |
+| `@notrecode/drafts/contracts` | Operation definitions, Schemas (`DraftSummary`, `DraftDocument`, `DraftEvent`), errors, `operations`: schema-only, so a page or another plugin imports no Yjs |
+| `@notrecode/drafts/settings`  | `DraftsOptions`: the config Schema the runtime's settings registry reads                                                                                      |
+| `@notrecode/drafts/text-diff` | `textDiff(before, after)`: the one replaced span between two texts, shared by the web editor binding and the server-side page writes                          |
 
 | Operation         | Kind         | What                                                                                                                                                                                                                                |
 | ----------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -46,7 +46,7 @@ README. Recorded in [plans/09](../../plans/09-decisions.md).
 
 ## Storage and the bounded log
 
-SQLite, through `@maocode/storage-sqlite` (`migrate({ plugin: 'drafts' })`), WAL and a 5 s busy timeout so several
+SQLite, through `@notrecode/storage-sqlite` (`migrate({ plugin: 'drafts' })`), WAL and a 5 s busy timeout so several
 processes on one home share it. Base64 is stored as TEXT, not BLOB, because the `node`, `bun` and Durable Object drivers
 disagree on binary values and a draft is small next to a portable contract.
 
@@ -144,9 +144,9 @@ turns it off, and nothing else is required.
 ## Use
 
 ```ts
-import { CurrentInvocation, makeKernel, withInvocation } from '@maocode/kernel'
-import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@maocode/drafts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { CurrentInvocation, makeKernel, withInvocation } from '@notrecode/kernel'
+import { draftTextName, draftsCreate, draftsGet, draftsUpdate, draftsWatch } from '@notrecode/drafts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Stream } from 'effect'
 import { Base64 } from 'effect/encoding'
 import * as Y from 'yjs'
@@ -240,5 +240,5 @@ pass.
 ## Provenance
 
 Yjs 13.6.33 (MIT, `yjs/yjs`). Nothing ported from another project: the storage, the bounded log, the resume contract and
-the events-bus notices are written against notrecode's own contracts (`@maocode/kernel`, `@maocode/storage-sqlite`,
-`@maocode/events-bus`, `@maocode/mcp`).
+the events-bus notices are written against notrecode's own contracts (`@notrecode/kernel`, `@notrecode/storage-sqlite`,
+`@notrecode/events-bus`, `@notrecode/mcp`).

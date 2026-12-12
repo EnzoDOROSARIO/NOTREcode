@@ -2,8 +2,8 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, beforeEach, describe, it } from '@effect/vitest'
-import type { PackSummary, PluginDetail, PluginSummary } from '@maocode/plugin-manager/contracts'
-import { PluginOperationFailed } from '@maocode/plugin-manager/contracts'
+import type { PackSummary, PluginDetail, PluginSummary } from '@notrecode/plugin-manager/contracts'
+import { PluginOperationFailed } from '@notrecode/plugin-manager/contracts'
 import { Effect, Schema } from 'effect'
 import {
   AskDisable,

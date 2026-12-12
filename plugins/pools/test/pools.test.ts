@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { aiAccountsPlugin } from '@maocode/ai-accounts'
-import { accountsAdd, accountsObserveRateLimits } from '@maocode/ai-accounts/contracts'
-import { KeyIdentities } from '@maocode/federation'
-import { fleetPlugin } from '@maocode/fleet'
-import { modelsInvoke } from '@maocode/models/contracts'
-import { toolsCorePlugin } from '@maocode/tools-core'
+import { aiAccountsPlugin } from '@notrecode/ai-accounts'
+import { accountsAdd, accountsObserveRateLimits } from '@notrecode/ai-accounts/contracts'
+import { KeyIdentities } from '@notrecode/federation'
+import { fleetPlugin } from '@notrecode/fleet'
+import { modelsInvoke } from '@notrecode/models/contracts'
+import { toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, Exit, FileSystem, Layer, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { TestClock } from 'effect/testing'
@@ -24,7 +24,7 @@ import {
   withLease,
 } from '../src/index.ts'
 import { as, ask, human, localInstallation } from './harness.ts'
-import { makeTestCoordinator } from '@maocode/fleet/testing'
+import { makeTestCoordinator } from '@notrecode/fleet/testing'
 
 const alice = human('alice')
 const bob = human('bob')

@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
-import { codeIntelPlugin } from '@maocode/code-intel'
-import { definePlugin } from '@maocode/kernel'
-import { localConnection } from '@maocode/sdk'
-import { ShellJobs, Workspace, toolsCorePlugin } from '@maocode/tools-core'
+import { codeIntelPlugin } from '@notrecode/code-intel'
+import { definePlugin } from '@notrecode/kernel'
+import { localConnection } from '@notrecode/sdk'
+import { ShellJobs, Workspace, toolsCorePlugin } from '@notrecode/tools-core'
 import { Effect, Fiber, FileSystem, Layer, Path, type Scope } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -42,7 +42,7 @@ const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /**
  * The file and shell tools with a workspace of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
- * which the profile that boots tools-core provides at its entry point (`@maocode/capability-builtins`), and a test has no
+ * which the profile that boots tools-core provides at its entry point (`@notrecode/capability-builtins`), and a test has no
  * project to resolve. Same wiring, one temporary root.
  */
 const toolsIn = (root: string) => {

@@ -1,5 +1,5 @@
-import { type AnyOperation, isUnaryOperation, Kernel } from '@maocode/kernel'
-import type { ToolSpec } from '@maocode/models/contracts'
+import { type AnyOperation, isUnaryOperation, Kernel } from '@notrecode/kernel'
+import type { ToolSpec } from '@notrecode/models/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
 

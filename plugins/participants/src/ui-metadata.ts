@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › You: your picture, name and color, and the nicknames you keep for others, an Effect UI island
@@ -17,5 +17,5 @@ export const profileSection = {
   icon: 'users',
   rank: 0,
   keywords: 'participant user profile identity me name display name avatar picture photo color colour nickname people',
-  source: { _tag: 'Island', module: '@maocode/participants/ui/profile' },
+  source: { _tag: 'Island', module: '@notrecode/participants/ui/profile' },
 } satisfies UiContribution

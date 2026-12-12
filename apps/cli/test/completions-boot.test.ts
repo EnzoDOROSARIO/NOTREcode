@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { BootTrace } from '@maocode/kernel'
+import { BootTrace } from '@notrecode/kernel'
 import { Effect, Schema, type Scope } from 'effect'
 import { runCliIn, scratch } from './harness.ts'
 

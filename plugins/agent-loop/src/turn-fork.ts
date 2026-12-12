@@ -1,6 +1,6 @@
-import { Kernel } from '@maocode/kernel'
-import type { JournaledStep } from '@maocode/runs/contracts'
-import { threadsFork } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import type { JournaledStep } from '@notrecode/runs/contracts'
+import { threadsFork } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
 import type { TurnInput } from './turn.ts'
 

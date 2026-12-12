@@ -1,4 +1,4 @@
-# @maocode/fleet
+# @notrecode/fleet
 
 Remote work for this installation: workers dial out, enroll with a short-lived token, advertise what they can do, receive
 a content-addressed snapshot of the workspace and run test files or shell commands under a lease. Placement is a kernel
@@ -52,9 +52,9 @@ Path-taking mutations say they run only when the user asked, as the kernel contr
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
-import { makeKernel } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { fleetEnroll, fleetPlugin, makeCoordinator, runWorker } from '@maocode/fleet'
+import { makeKernel } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { fleetEnroll, fleetPlugin, makeCoordinator, runWorker } from '@notrecode/fleet'
 import { Effect, Layer } from 'effect'
 
 const program = Effect.gen(function* () {

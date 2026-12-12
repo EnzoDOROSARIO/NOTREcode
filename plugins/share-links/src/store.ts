@@ -1,4 +1,4 @@
-import type { Migration } from '@maocode/storage'
+import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ShareCreator, ShareLink, ShareLinkInclude, ShareLinkMode, ShareLinksFailure } from './contracts.ts'

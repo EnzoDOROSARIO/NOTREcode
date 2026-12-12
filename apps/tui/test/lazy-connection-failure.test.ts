@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Connection } from '@maocode/sdk/client'
+import type { Connection } from '@notrecode/sdk/client'
 import { Effect, Schema } from 'effect'
 import { lazyConnection, TuiConnectFailed } from '../src/lazy-connection.ts'
 

@@ -1,18 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { runsRecord } from '@maocode/runs'
-import { messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate } from '@maocode/workspace-jj/contracts'
+import { Kernel, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { runsRecord } from '@notrecode/runs'
+import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate } from '@notrecode/workspace-jj/contracts'
 import { Effect, FileSystem, Path, Schema, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { agentRun } from '../src/index.ts'
 import { scratch, session } from './harness.ts'
 
 /** JJ has no identity on a fresh machine: the child processes get one explicitly instead of touching the user's config. */
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 const jj = (args: ReadonlyArray<string>, cwd: string) =>
   Effect.scoped(

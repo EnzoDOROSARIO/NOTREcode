@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@maocode/kernel'
-import { isNotExposed } from '@maocode/web-plugin/client'
+import { OperationDenied } from '@notrecode/kernel'
+import { isNotExposed } from '@notrecode/web-plugin/client'
 import { describeError, explainError } from '../src/web/errors.ts'
 import { ReviewCardMessage, ReviewCardPart } from '../src/web/shell/thread/review-card-part.ts'
 import { RunControlMessage, RunControlPart } from '../src/web/shell/thread/run-control-part.ts'

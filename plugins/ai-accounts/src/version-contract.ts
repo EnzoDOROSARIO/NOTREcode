@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Schema } from 'effect'
 
 export const VersionProvider = Schema.Literals(['claude', 'codex', 'opencode', 'copilot', 'vibe', 'gemini', 'cursor'])

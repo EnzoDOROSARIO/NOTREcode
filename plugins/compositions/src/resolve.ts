@@ -1,4 +1,4 @@
-import type { ArrangementSpec, ContributionRef, Rearrangement } from '@maocode/kernel'
+import type { ArrangementSpec, ContributionRef, Rearrangement } from '@notrecode/kernel'
 import { Hash, Option, Schema } from 'effect'
 import type { ConfigureChange } from './contracts.ts'
 import { type BlockUse, type CompositionDocument, type ContributionRule, ruleKey, ScopeRefSchema } from './format.ts'

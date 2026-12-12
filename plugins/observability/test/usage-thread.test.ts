@@ -1,7 +1,7 @@
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
-import { activity, runKind, runsPlugin, runsStart } from '@maocode/runs'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
+import { activity, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
 import {

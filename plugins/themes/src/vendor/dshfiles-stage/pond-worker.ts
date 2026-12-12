@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { serveThemeScene } from '@maocode/web-plugin/theme-scene-worker'
+import { serveThemeScene } from '@notrecode/web-plugin/theme-scene-worker'
 import { drawTop, drawUnder } from '../koipond/draw.ts'
 import { createFish3D } from '../koipond/fish3d.ts'
 import { createProps3D } from '../koipond/props3d.ts'

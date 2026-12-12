@@ -1,12 +1,12 @@
-import type { Authenticated } from '@maocode/transport'
-import { Unauthenticated } from '@maocode/transport'
-import { migrate } from '@maocode/storage'
+import type { Authenticated } from '@notrecode/transport'
+import { Unauthenticated } from '@notrecode/transport'
+import { migrate } from '@notrecode/storage'
 import { Clock, Context, Effect, Layer, Option } from 'effect'
 import { Digest, SecureRandom } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import { webAuthDefaults } from './settings.ts'
 import { idleAtOf, lastSeenEveryMillis, type LiveSession, makeWebStore, migrationLedger, migrations, type WebStore } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * A browser session as the transport's credential resolver: the runtime asks it after `server.tokens` misses, so the

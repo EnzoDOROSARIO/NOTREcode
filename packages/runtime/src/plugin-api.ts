@@ -1,4 +1,4 @@
-import { findNearbyFile, type PluginApiChildModule, PluginApiShimFailed, pluginApiRegistry, writePluginApiShims } from '@maocode/plugin-host'
+import { findNearbyFile, type PluginApiChildModule, PluginApiShimFailed, pluginApiRegistry, writePluginApiShims } from '@notrecode/plugin-host'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { registeredPluginApiModules } from './plugin-api-registry.ts'
 

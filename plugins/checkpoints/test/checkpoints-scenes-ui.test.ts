@@ -8,8 +8,8 @@ import { Effect, Exit, Layer, Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 import { SceneIndex } from '../../../tooling/ui-scenes/discovery.ts'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
-import { IslandParams } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
+import { IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { AskConfirm, CheckpointsMessage, CheckpointsNoDeps, LoadCheckpoints, LoadDiff, Rewind } from '../src/ui/checkpoints.ts'
 
 /**

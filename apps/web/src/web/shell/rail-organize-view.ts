@@ -1,11 +1,11 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { SelectField } from '@maocode/web-plugin/select-field'
+import { SelectField } from '@notrecode/web-plugin/select-field'
 import { Schema } from 'effect'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { classes, truncate } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { gripGlyph } from '@maocode/web-plugin/grip'
+import { gripGlyph } from '@notrecode/web-plugin/grip'
 import { PaletteCommand, pageCommandId } from '../ui-control/palette-command.ts'
 import { styles as settingStyles } from '../views/setting-styles.ts'
 

@@ -1,7 +1,7 @@
-import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@maocode/kernel'
+import { CurrentInvocation, type Invocation, type KernelShape, OperationDenied, WireError, InvalidInput } from '@notrecode/kernel'
 import { Clock, Effect, Option, Schema, Semaphore, Stream } from 'effect'
 import { HttpServer, HttpServerRequest, HttpServerResponse } from 'effect/http'
-import { makeNodeHttpServer, type ProtocolRange } from '@maocode/transport'
+import { makeNodeHttpServer, type ProtocolRange } from '@notrecode/transport'
 import {
   type FederatedParticipant,
   type SignedHostRecord,

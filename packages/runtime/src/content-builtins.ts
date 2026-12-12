@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Path, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
@@ -23,7 +23,7 @@ const PromptStashConfig = Schema.Struct({
   }),
 })
 
-/** Mirrors `WhiteboardOptions` in `@maocode/whiteboard`, so reading the built-in list never loads the plugin. */
+/** Mirrors `WhiteboardOptions` in `@notrecode/whiteboard`, so reading the built-in list never loads the plugin. */
 const WhiteboardConfig = Schema.Struct({
   maxSceneBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64 * 1024, maximum: 64 * 1024 * 1024 }))).annotate({
     description: 'Largest serialized scene (elements, images, background) one board stores, in bytes. Default 921 600 (900 KiB).',
@@ -42,12 +42,12 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     config: SkillsConfig,
     manifest: { tags: ['agents'], area: 'models', name: 'Skills', capabilities: { operations: ['skills.*'], permissions: ['fs'] } },
     load: async config => {
-      const { skillsPlugin } = await loadPlugin('@maocode/skills')
+      const { skillsPlugin } = await loadPlugin('@notrecode/skills')
       return [
         definePlugin({
           id: 'skills',
           version: '0.1.0',
-          operations: (await import('@maocode/skills/contracts')).operations,
+          operations: (await import('@notrecode/skills/contracts')).operations,
           setup: Effect.gen(function* () {
             const control = yield* PluginControl
             const path = yield* Path.Path
@@ -71,7 +71,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: true,
     config: Schema.Struct({}),
     manifest: { tags: ['ui'], area: 'general', name: 'New tab launcher', capabilities: { operations: [] } },
-    load: async () => [(await loadPlugin('@maocode/launcher')).launcherPlugin()],
+    load: async () => [(await loadPlugin('@notrecode/launcher')).launcherPlugin()],
   }),
   builtin({
     id: 'prompt-stash',
@@ -79,7 +79,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: PromptStashConfig,
     manifest: { tags: ['agents'], area: 'general', name: 'Prompt library', capabilities: { operations: ['prompts.*'] } },
-    load: async config => [(await loadPlugin('@maocode/prompt-stash')).promptStashPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/prompt-stash')).promptStashPlugin(config)],
   }),
   // Off by default: its eight verbs join every agent's tool list once it is on.
   builtin({
@@ -88,7 +88,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: WhiteboardConfig,
     manifest: { tags: ['ui', 'collaboration'], area: 'general', name: 'Whiteboard', capabilities: { operations: ['whiteboard.*'] } },
-    load: async config => [(await loadPlugin('@maocode/whiteboard')).whiteboardPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/whiteboard')).whiteboardPlugin(config)],
   }),
   // Off by default: a design tool for whoever builds views. Once on, the UI kit panel opens from the palette and its
   // one query (`kit.catalog`) joins the tool list.
@@ -98,7 +98,7 @@ const contentBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
     enabledByDefault: false,
     config: Schema.Struct({}),
     manifest: { tags: ['ui'], area: 'general', name: 'UI kit', capabilities: { operations: ['kit.*'] } },
-    load: async () => [(await loadPlugin('@maocode/ui-kit')).uiKitPlugin()],
+    load: async () => [(await loadPlugin('@notrecode/ui-kit')).uiKitPlugin()],
   }),
 ]
 

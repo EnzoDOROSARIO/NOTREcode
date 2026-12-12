@@ -12,8 +12,8 @@ import {
   Server,
   type ServerShape,
   type ServerTarget,
-} from '@maocode/cli-plugin'
-import { type KernelShape, type OperationDef, type UnaryKind } from '@maocode/kernel'
+} from '@notrecode/cli-plugin'
+import { type KernelShape, type OperationDef, type UnaryKind } from '@notrecode/kernel'
 import { Effect, Schema, Stream } from 'effect'
 import { TestsRunOutput } from '../src/contracts.ts'
 import { testsRunCommand } from '../src/cli/tests.ts'

@@ -1,5 +1,5 @@
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { classes } from './design.ts'
 import { iconMasks, isMask } from './icons.ts'
 import { Identity } from './identity.ts'

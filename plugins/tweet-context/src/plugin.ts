@@ -1,5 +1,5 @@
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Layer, Schema } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { makeAnimationFrames } from './animation-frames.ts'

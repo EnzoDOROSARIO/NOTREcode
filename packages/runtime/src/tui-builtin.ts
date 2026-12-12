@@ -1,4 +1,4 @@
-import { TuiMcpOptions } from '@maocode/tui-mcp/contracts'
+import { TuiMcpOptions } from '@notrecode/tui-mcp/contracts'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -15,5 +15,5 @@ export const tuiBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: TuiMcpOptions,
     manifest: { tags: ['ui'], area: 'general', name: 'Terminal channel', hosts: ['tui'], capabilities: { operations: ['tui.*'] } },
-    load: async config => [(await loadPlugin('@maocode/tui-mcp')).makeTuiMcpPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/tui-mcp')).makeTuiMcpPlugin(config)],
   })

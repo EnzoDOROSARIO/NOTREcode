@@ -1,13 +1,13 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Account } from '@maocode/models'
-import { testOwnerLoss } from '@maocode/host'
-import { OwnerTokens, Runtime, server, withLocalParticipant } from '@maocode/runtime'
+import { Account } from '@notrecode/models'
+import { testOwnerLoss } from '@notrecode/host'
+import { OwnerTokens, Runtime, server, withLocalParticipant } from '@notrecode/runtime'
 import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Option, Path, Schema, Stdio } from 'effect'
 import { Command, Flag } from 'effect/cli'
 import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
-import { offlineModelFlag } from '@maocode/capability-builtins/builtins'
+import { offlineModelFlag } from '@notrecode/capability-builtins/builtins'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
 import { webViteConfig } from './vite-config.ts'
@@ -306,8 +306,8 @@ export const startDev = Effect.fn('web dev start')(function* (options: DevOption
 
   // A plugin file under a plugin directory imports notrecode's packages through shims that read this process's copies, as
   // under `notre serve` (`apps/cli/src/start.ts`): without it the dev kernel refuses every plugin file that imports one.
-  const { registerPluginApiModules } = yield* Effect.promise(() => import('@maocode/runtime/plugin-api-registry'))
-  registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+  const { registerPluginApiModules } = yield* Effect.promise(() => import('@notrecode/runtime/plugin-api-registry'))
+  registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
   // Built on the dev session's scope: the kernel, its storage and the transport live until the session ends.
   const runtimeContext = yield* Layer.build(

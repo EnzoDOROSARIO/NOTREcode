@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { layerStaticTokens } from '@maocode/transport'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { layerStaticTokens } from '@notrecode/transport'
 import { type Duration, Effect, Option, Queue, Schema, Stream } from 'effect'
 import { HttpEffect } from 'effect/http'
 import { makeHttpApp, type McpServeOptions, mcpPlugin } from '../src/index.ts'

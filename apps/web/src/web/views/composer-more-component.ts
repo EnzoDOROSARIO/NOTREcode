@@ -1,16 +1,16 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { type ComposerCommand, uiContributions } from '@maocode/runtime-contracts/ui'
+import { type ComposerCommand, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { classes, popupHeight } from '../design/common.ts'
 import { css } from '../design/css.ts'
 import { describeError } from '../errors.ts'
-import { iconMasks, isMask } from '@maocode/web-plugin/icons'
+import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
 import { KernelClient } from '../kernel-client.ts'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { composerRequest } from './composer-requests.ts'
-import { folderPicker } from '@maocode/web-plugin/folder-picker'
+import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 
 /**
  * DSH's more-actions menu beside the composer's model (owner round 5, r5-img7): the actions a thread's plugins offer

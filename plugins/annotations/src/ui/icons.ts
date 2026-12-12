@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /** The page's 16 px mask glyph, in the text role of where it sits. */
 const maskBase = {

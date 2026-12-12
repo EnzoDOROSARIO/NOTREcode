@@ -1,4 +1,4 @@
-import { definePlugin } from '@maocode/kernel'
+import { definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { RuntimeConfig } from './config.ts'
@@ -32,8 +32,8 @@ export const compositionsBuiltin = (): BuiltinPlugin =>
       },
     },
     load: async () => {
-      const { compositionsPlugin, operations } = await loadPlugin('@maocode/compositions')
-      const { commandHookBlock } = await import('@maocode/external-hooks/block')
+      const { compositionsPlugin, operations } = await loadPlugin('@notrecode/compositions')
+      const { commandHookBlock } = await import('@notrecode/external-hooks/block')
       return [
         definePlugin({
           id: 'compositions',

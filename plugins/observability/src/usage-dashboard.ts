@@ -1,4 +1,4 @@
-import type { UsageEntry } from '@maocode/runtime-contracts/usage'
+import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
 import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './contracts.ts'
 
 /**

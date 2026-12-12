@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, withInvocation } from '@maocode/kernel'
-import type { CheckDefinition } from '@maocode/project-checks/contracts'
+import { type KernelShape, withInvocation } from '@notrecode/kernel'
+import type { CheckDefinition } from '@notrecode/project-checks/contracts'
 import { Effect, FileSystem, Path, Schedule, Schema, Stream, Tracer } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type IntegrationEntry, IntegrationSourcePinConflict, integrationsEnqueue, integrationsList, isSettled } from '../src/contracts.ts'
@@ -14,9 +14,9 @@ import { asThread, boot, database, gateTracer, initRepo, jj, platform, preparedT
  */
 const gitEnvironment = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

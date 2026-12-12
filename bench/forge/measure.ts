@@ -1,4 +1,4 @@
-import { testOwnerEnv } from '@maocode/host'
+import { testOwnerEnv } from '@notrecode/host'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Schema, Stream, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

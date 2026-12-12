@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import type { SecretBackend } from '@maocode/runtime-contracts/secret-backends'
+import { Host } from '@notrecode/host'
+import type { SecretBackend } from '@notrecode/runtime-contracts/secret-backends'
 import { Digest } from 'effect/crypto'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

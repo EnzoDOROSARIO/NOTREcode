@@ -1,4 +1,4 @@
-# @maocode/discovery
+# @notrecode/discovery
 
 Public discovery over federation: an installation opts in to publish what it offers — agents, skills, packs and compute
 offers — as entries signed with its installation Ed25519 key, with a TTL and a signed revocation. Other installations
@@ -8,7 +8,7 @@ entry but can never forge one. Closes **VT16** in
 discovery between installations; a public directory (DHT, gossip, ATProto) remains open.
 
 Off by default: the built-in is `enabledByDefault: false`, and even enabled it publishes nothing until a kind is listed in
-`discovery.publish`. It depends on [`@maocode/federation`](../federation/README.md) for identity and the signed peer
+`discovery.publish`. It depends on [`@notrecode/federation`](../federation/README.md) for identity and the signed peer
 channel; publishing and listing work without federation loaded, search needs it.
 
 ## Operations

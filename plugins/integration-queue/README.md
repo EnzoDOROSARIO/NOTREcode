@@ -1,4 +1,4 @@
-# @maocode/integration-queue
+# @notrecode/integration-queue
 
 An opt-in queue that lands thread workspaces **one batch at a time per target**. `workspaces.integrate` rebases a thread
 and moves its base in one call, so two threads integrating at once race, and nothing runs the project's checks on the
@@ -13,11 +13,11 @@ Off by default (`plugins.builtin.integration-queue.enabled: true` turns it on; t
 
 ## What it provides
 
-| Export                                             | What                                                                                                            |
-| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `integrationQueuePlugin(options?)`                 | The queue (`integration-queue@0.1.0`): the four operations, the `integrations.batch` run kind, the pump.        |
-| `IntegrationQueueOptions`                          | The config Schema; the runtime built-in decodes it from `plugins.builtin.integration-queue.config`.             |
-| contracts (`@maocode/integration-queue/contracts`) | `integrations.enqueue/list/cancel/watch`, `IntegrationEntry`, `IntegrationStatus`, errors (each with a `hint`). |
+| Export                                               | What                                                                                                            |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `integrationQueuePlugin(options?)`                   | The queue (`integration-queue@0.1.0`): the four operations, the `integrations.batch` run kind, the pump.        |
+| `IntegrationQueueOptions`                            | The config Schema; the runtime built-in decodes it from `plugins.builtin.integration-queue.config`.             |
+| contracts (`@notrecode/integration-queue/contracts`) | `integrations.enqueue/list/cancel/watch`, `IntegrationEntry`, `IntegrationStatus`, errors (each with a `hint`). |
 
 ### Operations
 

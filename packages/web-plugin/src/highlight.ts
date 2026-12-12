@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import { Effect } from 'effect'
 import type { HighlighterCore, LanguageRegistration } from 'shiki/core'
 

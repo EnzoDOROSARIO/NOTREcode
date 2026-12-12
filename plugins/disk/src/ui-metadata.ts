@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Storage panel: the volume and its floor, each thread's workspace ranked by what reclaiming it would free, the
@@ -19,7 +19,7 @@ const diskPanel = {
   // when a Leftovers row links to it (`page.panel.open { kind: 'disk', params: { path: <root> } }`).
   params: [],
   keywords: 'disk space storage cleanup reclaim prune workspace node_modules cache volume free space',
-  source: { _tag: 'Island', module: '@maocode/disk/ui/panel' },
+  source: { _tag: 'Island', module: '@notrecode/disk/ui/panel' },
 } satisfies UiContribution
 
 export const diskUi = [diskPanel] satisfies ReadonlyArray<UiContribution>

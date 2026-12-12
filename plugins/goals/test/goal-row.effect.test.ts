@@ -2,7 +2,7 @@ import { Subscription } from '@effect/ui'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import { goalRowItem } from '../src/ui-metadata.ts'
 import goalRowIsland, { EditGoal, GoalRow, GoalRowMessage, GoalRowNoDeps, StartGoalRow, StopGoal, ToggleGoal } from '../src/ui/goal-row.ts'
@@ -53,7 +53,7 @@ describe('the Ongoing Goal row of the composer stack', () => {
         id: 'goals.row',
         rank: 200,
         title: 'Goal',
-        source: { _tag: 'Island', module: '@maocode/goals/ui/goal-row' },
+        source: { _tag: 'Island', module: '@notrecode/goals/ui/goal-row' },
       })
       assert.strictEqual(goalRowIsland.component, GoalRow)
       assert.strictEqual(goalRowIsland.events, IslandEvents)

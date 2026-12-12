@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { serverClients, serverHistory } from '@maocode/server-clients'
+import { serverClients, serverHistory } from '@notrecode/server-clients'
 import { Option, Schema } from 'effect'
 import scenes from '../ui/scenes.ts'
 

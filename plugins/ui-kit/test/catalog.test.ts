@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { KitCatalogs } from '../src/catalog.ts'
 import { kitCatalog } from '../src/contracts.ts'
@@ -35,7 +35,7 @@ describe('kit.catalog', () => {
       const catalog = yield* kernel.invoke(kitCatalog, {})
       assert.deepStrictEqual(catalog.failures, [])
       const button = catalog.components.find(component => component.id === 'button')
-      assert.strictEqual(button?.declaredBy, '@maocode/web-plugin/kit-entries')
+      assert.strictEqual(button?.declaredBy, '@notrecode/web-plugin/kit-entries')
       assert.includeMembers(button?.examples.map(example => example.id) ?? [], ['primary', 'disabled', 'loading', 'sizes'])
       const radii = catalog.tokens.find(group => group.id === 'radii')
       assert.deepStrictEqual(
@@ -74,7 +74,7 @@ describe('kit.catalog', () => {
     Effect.gen(function* () {
       const loaded = yield* KitCatalogs.load({
         '@example/broken/kit-entries': () => Promise.reject(new Error('Cannot find module')),
-        '@maocode/web-plugin/kit-entries': () => import('@maocode/web-plugin/kit-entries'),
+        '@notrecode/web-plugin/kit-entries': () => import('@notrecode/web-plugin/kit-entries'),
       })
       const catalog = KitCatalogs.of(loaded)
       assert.deepStrictEqual(catalog.failures, [{ source: '@example/broken/kit-entries', message: 'Cannot find module' }])
@@ -92,7 +92,7 @@ describe('kit.catalog', () => {
       })
       assert.deepStrictEqual(
         panels.map(panel => [panel.id, panel.multiple, panel.source.module]),
-        [['ui-kit', true, '@maocode/ui-kit/ui/kit']],
+        [['ui-kit', true, '@notrecode/ui-kit/ui/kit']],
       )
     }),
   )

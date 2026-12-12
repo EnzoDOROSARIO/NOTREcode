@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import type { PluginUiReach } from './contracts.ts'
 
 /** `prefix.*` matches every operation under the prefix; any other pattern is one operation id. */

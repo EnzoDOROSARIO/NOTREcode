@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message, ReplayMarker, ThreadReplay } from '@maocode/threads/contracts'
+import type { Message, ReplayMarker, ThreadReplay } from '@notrecode/threads/contracts'
 import { ScrubberEvents } from '../src/web/replay/scrub.ts'
 import { ThreadReplayEvent, ThreadReplays, type ThreadReplayState } from '../src/web/replay/thread-replay.ts'
 

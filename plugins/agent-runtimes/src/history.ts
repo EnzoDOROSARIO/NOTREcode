@@ -1,7 +1,7 @@
-import { Kernel } from '@maocode/kernel'
-import { interruptPartKind, type Message, messagesList, Quotes } from '@maocode/threads/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { interruptPartKind, type Message, messagesList, Quotes } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@maocode/agent-runtime-contracts'
+import { ExternalSpent, sessionMarkerKind, sessionSpentKind } from '@notrecode/agent-runtime-contracts'
 
 const Page = 500
 const participantIdOf = (agent: string) => `agent:${agent}`

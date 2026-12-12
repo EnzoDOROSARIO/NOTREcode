@@ -47,7 +47,7 @@ const warmStone = {
 /** A theme whose text roles sit under AA on purpose (Alucard's red and yellow do): the fit has to lift them. */
 const faint: ThemeRoles = { ...warmStone.light, faint: '#a9a7a5', muted: '#999795', warning: '#c99a2e', danger: '#e0716d', accent: '#8ea2ee' }
 
-describe('@maocode/design theme', () => {
+describe('@notrecode/design theme', () => {
   it('maps the dshfiles roles onto the semantic colors the preset paints for its default', () => {
     for (const scheme of ['light', 'dark'] as const) {
       const painted = ThemeColors.semantic({ scheme, roles: warmStone[scheme] })

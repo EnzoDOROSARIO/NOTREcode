@@ -1,4 +1,4 @@
-import type { Exposure } from '@maocode/mcp/contracts'
+import type { Exposure } from '@notrecode/mcp/contracts'
 
 /**
  * The drain controls on every channel: preview a move (`fleet.drainPlan`), move or finish (`fleet.drain`), follow it

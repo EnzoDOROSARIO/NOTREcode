@@ -1,4 +1,4 @@
-import { isThemeDecoration } from '@maocode/web-plugin/theme-decoration'
+import { isThemeDecoration } from '@notrecode/web-plugin/theme-decoration'
 
 /**
  * A theme card's picture (owner round 37: Koi Mosaic and Koi Pond read the same as swatches): the theme's own decoration

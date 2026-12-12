@@ -1,4 +1,4 @@
-import { Caller, type CliFailure, defineCliCommand, Output, render, renderElement } from '@maocode/cli-plugin'
+import { Caller, type CliFailure, defineCliCommand, Output, render, renderElement } from '@notrecode/cli-plugin'
 import { Effect, Schema, Stream } from 'effect'
 import { processesFollow, processesLogs } from '../contracts.ts'
 

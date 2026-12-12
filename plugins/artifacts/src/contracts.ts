@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { ThreadNotFound, ThreadsInvalidCursor, ThreadsStorageFailure } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { ThreadNotFound, ThreadsInvalidCursor, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 const Millis = Schema.Int

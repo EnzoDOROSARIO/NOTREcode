@@ -9,13 +9,13 @@ import {
   KernelHandle,
   type KernelHandleShape,
   whenLoaded,
-} from '@maocode/kernel'
-import { type Exposure, exposeTools } from '@maocode/mcp/contracts'
-import { activity, type RunScope, runKind } from '@maocode/runs/authoring'
-import { runsGet, runsStart } from '@maocode/runs/contracts'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
-import { serveUiFolder } from '@maocode/docklayout/serve-ui'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+} from '@notrecode/kernel'
+import { type Exposure, exposeTools } from '@notrecode/mcp/contracts'
+import { activity, type RunScope, runKind } from '@notrecode/runs/authoring'
+import { runsGet, runsStart } from '@notrecode/runs/contracts'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
+import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema, Scope, Semaphore, Stream } from 'effect'
 import type { Digest, SecureRandom } from 'effect/crypto'

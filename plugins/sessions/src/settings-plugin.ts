@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
-import type { WireError } from '@maocode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
+import type { WireError } from '@notrecode/kernel'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import type { HarnessSource, ImportItem, SettingsFile } from './settings-contracts.ts'
 import { sessionsSettingsApply, sessionsSettingsPreview } from './settings-contracts.ts'

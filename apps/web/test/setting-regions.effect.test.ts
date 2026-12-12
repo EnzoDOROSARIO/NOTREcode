@@ -2,7 +2,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { EffectiveSetting, SettingInfo } from '@maocode/config/contracts'
+import type { EffectiveSetting, SettingInfo } from '@notrecode/config/contracts'
 import { Effect, Schema } from 'effect'
 import { SettingShape } from '../src/web/views/setting-shape.ts'
 import { ConfigMessage, ConfigNoDeps, LoadConfig, SetConfigValue } from '../src/web/views/config-component.ts'

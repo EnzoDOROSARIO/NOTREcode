@@ -1,4 +1,4 @@
-import type { ModelRequest } from '@maocode/models/contracts'
+import type { ModelRequest } from '@notrecode/models/contracts'
 
 /**
  * The bytes a provider prompt cache keys on, in the order a request sends them: the tool definitions, then the system

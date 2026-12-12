@@ -1,102 +1,102 @@
 {
   "bootstrap": [
     {
-      "package": "@maocode/agent-loop",
-      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts → @maocode/agent-loop; plugins/agent-toolkit/src/toolkit.ts → @maocode/agent-loop/context; plugins/agent-presets/src/contracts.ts → @maocode/agent-loop/seams (+8)"
+      "package": "@notrecode/agent-loop",
+      "reason": "static import: plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop; plugins/agent-toolkit/src/toolkit.ts → @notrecode/agent-loop/context; plugins/agent-presets/src/contracts.ts → @notrecode/agent-loop/seams (+8)"
     },
     {
-      "package": "@maocode/ai-accounts",
-      "reason": "static import: plugins/agents/src/templates.ts → @maocode/ai-accounts/panel-contracts"
+      "package": "@notrecode/ai-accounts",
+      "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
     },
     {
-      "package": "@maocode/drop",
-      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @maocode/drop/seal; plugins/secret-sharing/src/sharing.ts → @maocode/drop/seal; plugins/secret-sharing/src/run.ts → @maocode/drop/seal"
+      "package": "@notrecode/drop",
+      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
     },
     {
-      "package": "@maocode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @maocode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @maocode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @maocode/federation/identity"
+      "package": "@notrecode/federation",
+      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
     },
     {
-      "package": "@maocode/inbox",
-      "reason": "static import: packages/runtime/src/builtins.ts → @maocode/inbox/contracts; apps/tui/src/app/commands.ts → @maocode/inbox/contracts; apps/tui/src/app/update.ts → @maocode/inbox/contracts"
+      "package": "@notrecode/inbox",
+      "reason": "static import: packages/runtime/src/builtins.ts → @notrecode/inbox/contracts; apps/tui/src/app/commands.ts → @notrecode/inbox/contracts; apps/tui/src/app/update.ts → @notrecode/inbox/contracts"
     },
     {
-      "package": "@maocode/leftovers",
-      "reason": "static import: plugins/threads/src/portable.ts → @maocode/leftovers; plugins/processes/src/supervisor-plugin.ts → @maocode/leftovers; plugins/processes/src/leftovers.ts → @maocode/leftovers (+1)"
+      "package": "@notrecode/leftovers",
+      "reason": "static import: plugins/threads/src/portable.ts → @notrecode/leftovers; plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers; plugins/processes/src/leftovers.ts → @notrecode/leftovers (+1)"
     },
     {
-      "package": "@maocode/memory",
-      "reason": "static import: apps/cli/src/commands/logs.ts → @maocode/memory/redaction"
+      "package": "@notrecode/memory",
+      "reason": "static import: apps/cli/src/commands/logs.ts → @notrecode/memory/redaction"
     },
     {
-      "package": "@maocode/models",
-      "reason": "static import: plugins/agent-loop/src/turn.ts → @maocode/models; plugins/agent-loop/src/context-report.ts → @maocode/models; plugins/agent-loop/src/compaction.ts → @maocode/models (+5)"
+      "package": "@notrecode/models",
+      "reason": "static import: plugins/agent-loop/src/turn.ts → @notrecode/models; plugins/agent-loop/src/context-report.ts → @notrecode/models; plugins/agent-loop/src/compaction.ts → @notrecode/models (+5)"
     },
     {
-      "package": "@maocode/observability",
-      "reason": "static import: packages/runtime/src/profiles.ts → @maocode/observability/decisions-sql; packages/runtime/src/profiles.ts → @maocode/observability/health; packages/runtime/src/profiles.ts → @maocode/observability/usage-store-sql (+2)"
+      "package": "@notrecode/observability",
+      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/observability/decisions-sql; packages/runtime/src/profiles.ts → @notrecode/observability/health; packages/runtime/src/profiles.ts → @notrecode/observability/usage-store-sql (+2)"
     },
     {
-      "package": "@maocode/processes",
-      "reason": "static import: plugins/host-monitor/src/attribute.ts → @maocode/processes/names; apps/cli/src/commands/logs.ts → @maocode/processes/cli/processes"
+      "package": "@notrecode/processes",
+      "reason": "static import: plugins/host-monitor/src/attribute.ts → @notrecode/processes/names; apps/cli/src/commands/logs.ts → @notrecode/processes/cli/processes"
     },
     {
-      "package": "@maocode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @maocode/relay/carrier"
+      "package": "@notrecode/relay",
+      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
     },
     {
-      "package": "@maocode/runs",
-      "reason": "static import: plugins/backlog/src/executor-dispatch.ts → @maocode/runs/authoring"
+      "package": "@notrecode/runs",
+      "reason": "static import: plugins/backlog/src/executor-dispatch.ts → @notrecode/runs/authoring"
     },
     {
-      "package": "@maocode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @maocode/share-links/page"
+      "package": "@notrecode/share-links",
+      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
     },
     {
-      "package": "@maocode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @maocode/skills/frontmatter"
+      "package": "@notrecode/skills",
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
     },
     {
-      "package": "@maocode/threads",
-      "reason": "static import: plugins/catch-up/src/plugin.ts → @maocode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts → @maocode/threads/projects"
+      "package": "@notrecode/threads",
+      "reason": "static import: plugins/catch-up/src/plugin.ts → @notrecode/threads/seen; plugins/workspace-jj/src/clone-contracts.ts → @notrecode/threads/projects"
     },
     {
-      "package": "@maocode/tools-core",
-      "reason": "static import: plugins/tweet-context/src/animation-frames.ts → @maocode/tools-core/workspace; plugins/host-open/src/plugin.ts → @maocode/tools-core/workspace; packages/capability-builtins/src/builtins.ts → @maocode/tools-core/sandbox-settings"
+      "package": "@notrecode/tools-core",
+      "reason": "static import: plugins/tweet-context/src/animation-frames.ts → @notrecode/tools-core/workspace; plugins/host-open/src/plugin.ts → @notrecode/tools-core/workspace; packages/capability-builtins/src/builtins.ts → @notrecode/tools-core/sandbox-settings"
     },
     {
-      "package": "@maocode/triggers",
-      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @maocode/triggers"
+      "package": "@notrecode/triggers",
+      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
     }
   ],
   "binary": [
     {
-      "package": "@maocode/ai-accounts",
-      "reason": "static import: plugins/agents/src/templates.ts → @maocode/ai-accounts/panel-contracts"
+      "package": "@notrecode/ai-accounts",
+      "reason": "static import: plugins/agents/src/templates.ts → @notrecode/ai-accounts/panel-contracts"
     },
     {
-      "package": "@maocode/drop",
-      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @maocode/drop/seal; plugins/secret-sharing/src/sharing.ts → @maocode/drop/seal; plugins/secret-sharing/src/run.ts → @maocode/drop/seal"
+      "package": "@notrecode/drop",
+      "reason": "static import: plugins/secret-sharing/src/plugin.ts → @notrecode/drop/seal; plugins/secret-sharing/src/sharing.ts → @notrecode/drop/seal; plugins/secret-sharing/src/run.ts → @notrecode/drop/seal"
     },
     {
-      "package": "@maocode/federation",
-      "reason": "static import: packages/runtime/src/config.ts → @maocode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @maocode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @maocode/federation/identity"
+      "package": "@notrecode/federation",
+      "reason": "static import: packages/runtime/src/config.ts → @notrecode/federation/redaction; plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity; plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity"
     },
     {
-      "package": "@maocode/relay",
-      "reason": "static import: packages/runtime/src/profiles.ts → @maocode/relay/carrier"
+      "package": "@notrecode/relay",
+      "reason": "static import: packages/runtime/src/profiles.ts → @notrecode/relay/carrier"
     },
     {
-      "package": "@maocode/share-links",
-      "reason": "static import: packages/runtime/src/share-links-mount.ts → @maocode/share-links/page"
+      "package": "@notrecode/share-links",
+      "reason": "static import: packages/runtime/src/share-links-mount.ts → @notrecode/share-links/page"
     },
     {
-      "package": "@maocode/skills",
-      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @maocode/skills/frontmatter"
+      "package": "@notrecode/skills",
+      "reason": "static import: plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter"
     },
     {
-      "package": "@maocode/triggers",
-      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @maocode/triggers"
+      "package": "@notrecode/triggers",
+      "reason": "static import: plugins/ai-accounts/src/quota-source.ts → @notrecode/triggers"
     }
   ]
 }

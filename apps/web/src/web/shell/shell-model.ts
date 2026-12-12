@@ -1,10 +1,10 @@
 import { UiSchema } from '@effect/ui'
 import { BadgeCounts } from './badge-cache.ts'
 import { KnownKinds } from './kind-cache.ts'
-import { PendingDialog } from '@maocode/ui-control/dialog'
-import { AgentInfo, ThreadModelRoute } from '@maocode/agent-loop/contracts'
-import { LayoutMessage, LayoutModel } from '@maocode/docklayout/ui/model'
-import { ModelInfo } from '@maocode/models/contracts'
+import { PendingDialog } from '@notrecode/ui-control/dialog'
+import { AgentInfo, ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { LayoutMessage, LayoutModel } from '@notrecode/docklayout/ui/model'
+import { ModelInfo } from '@notrecode/models/contracts'
 import { Schema } from 'effect'
 import { ThreadPanelRequest } from '../empty-actions.ts'
 import { PaletteCommand } from '../ui-control/palette-command.ts'
@@ -228,7 +228,7 @@ export const ShellModel = Schema.Struct({
   closedThreads: Schema.Array(Schema.String),
   /** The titles the shell names threads by (`threads.list`, kept current with `threads.watch`). */
   threadTitles: Schema.Array(ThreadTitle),
-  /** The thread ids in the order the thread list draws them (`@maocode/web-plugin/thread-order`): what Alt+↑/↓ walk. */
+  /** The thread ids in the order the thread list draws them (`@notrecode/web-plugin/thread-order`): what Alt+↑/↓ walk. */
   threadOrder: Schema.Array(Schema.String),
   /** Every thread tab's live panel, keyed by the layout's panel id. */
   threads: Schema.Record(Schema.String, ThreadPanelModel),

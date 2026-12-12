@@ -1,8 +1,8 @@
-import { turnRunKind } from '@maocode/agent-loop'
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
+import { turnRunKind } from '@notrecode/agent-loop'
+import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
 import { checkpointsPanel } from './ui-metadata.ts'
-import { runsStart } from '@maocode/runs'
-import { migrate } from '@maocode/storage'
+import { runsStart } from '@notrecode/runs'
+import { migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
@@ -17,7 +17,7 @@ import { defaultMaxPerThread, makeStore, migrations } from './store.ts'
 export interface CheckpointsOptions {
   /**
    * Take a checkpoint at the start of every `agent.turn` run (its `runs.start`), through an `around` contribution.
-   * Default true, which needs @maocode/runs loaded; false loads the plugin for manual checkpoints only.
+   * Default true, which needs @notrecode/runs loaded; false loads the plugin for manual checkpoints only.
    */
   readonly eachTurn?: boolean
   /** Operation id a conversation rewind calls to fork the thread. Default `threads.fork`. */

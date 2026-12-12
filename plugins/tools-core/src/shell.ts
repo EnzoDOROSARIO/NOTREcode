@@ -1,5 +1,5 @@
-import { contribute, CurrentInvocation, type Invocation, Kernel, type WireError } from '@maocode/kernel'
-import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
+import { contribute, CurrentInvocation, type Invocation, Kernel, type WireError } from '@notrecode/kernel'
+import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
 import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
@@ -139,7 +139,7 @@ export class ShellJobs extends Context.Service<ShellJobs, { readonly scope: Scop
 /**
  * The ownership ledger's two write operations, called by id: a background job outlives the call that started it, so it is
  * recorded under the thread or the person that asked for it and dropped again when it ends (`leftovers.own` and
- * `leftovers.disown`, `@maocode/leftovers`). Called by id and never imported, because an installation without that plugin
+ * `leftovers.disown`, `@notrecode/leftovers`). Called by id and never imported, because an installation without that plugin
  * starts and stops its jobs exactly as before, and a ledger that cannot be written is a line in the debug log, never a
  * refused command.
  */

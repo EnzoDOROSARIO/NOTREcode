@@ -2,7 +2,7 @@
  * The Runs panel as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
  * `PanelKind` variant of `UiContribution`): the palette, the layout and the TUI reach it without loading a view.
  *
- * Plain data here rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/runs` cannot depend on
+ * Plain data here rather than a value typed by `@notrecode/docklayout/contracts`, because `plugins/runs` cannot depend on
  * the layout package: the cycle would be docklayout → mcp → tools-core → inbox → runs. The kernel's `contributeEach`
  * selects `ui.contributions` by id instead (the same seam `plugins/secret-stores` uses for `installation.doctor`), so a
  * kernel without the layout plugin still loads this one. `plugins/runs/test/ui.effect.test.ts` pins the exact value, and
@@ -56,7 +56,7 @@ export const runsPanel = {
   multiple: true,
   // What runs on the other machines this installation knows, one press from the local list.
   actions: [{ id: 'elsewhere', title: 'Show runs elsewhere', icon: 'monitor', command: 'page.panel.open', input: { kind: 'elsewhere' }, primary: true }],
-  source: { _tag: 'Island', module: '@maocode/runs/ui/runs' },
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/runs' },
 } satisfies RunsPanelKind
 
 /**
@@ -72,5 +72,5 @@ export const elsewherePanel = {
   description: 'Work this installation runs on other machines.',
   icon: 'monitor',
   multiple: true,
-  source: { _tag: 'Island', module: '@maocode/runs/ui/elsewhere' },
+  source: { _tag: 'Island', module: '@notrecode/runs/ui/elsewhere' },
 } satisfies RunsPanelKind

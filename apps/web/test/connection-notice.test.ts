@@ -1,6 +1,6 @@
-import { makeDialogHost } from '@maocode/ui-control/dialog'
+import { makeDialogHost } from '@notrecode/ui-control/dialog'
 import { assert, describe, it } from '@effect/vitest'
-import { createRegistry } from '@maocode/docklayout/ui/body'
+import { createRegistry } from '@notrecode/docklayout/ui/body'
 import { Effect } from 'effect'
 import { type ShellBodyRequirements, ShellLayout } from '../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'

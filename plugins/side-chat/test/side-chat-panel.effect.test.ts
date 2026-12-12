@@ -13,7 +13,7 @@ describe('The side chat is the side-chat plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(sideChatPanel, { plugin: 'side-chat', id: 'side-chat', multiple: true })
     assert.deepStrictEqual(sideChatPanel.params, ['threadId'])
-    assert.deepStrictEqual(sideChatPanel.source, { _tag: 'Island', module: '@maocode/side-chat/ui/side-chat' })
+    assert.deepStrictEqual(sideChatPanel.source, { _tag: 'Island', module: '@notrecode/side-chat/ui/side-chat' })
     assert.strictEqual(Island.component, SideChat)
     assert.strictEqual(sideChatPanel.opensIn, 'right')
   })

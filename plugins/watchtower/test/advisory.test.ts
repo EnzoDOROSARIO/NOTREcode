@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, makeKernel } from '@maocode/kernel'
+import { contribute, definePlugin, makeKernel } from '@notrecode/kernel'
 import { Effect, Queue } from 'effect'
 import { decideAsk, DecideRefused } from '../../decide/src/contracts.ts'
 import { decidePlugin } from '../../decide/src/plugin.ts'

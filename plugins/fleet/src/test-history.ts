@@ -5,8 +5,8 @@
  * installation database (which the fleet plugin does not own).
  */
 
-import { contribute, defineOperation, invoke } from '@maocode/kernel'
-import { workspaceRoot } from '@maocode/tools-core/contracts'
+import { contribute, defineOperation, invoke } from '@notrecode/kernel'
+import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Option, Schema } from 'effect'
 import { type TestResult, testsPlan, testsRun } from './contracts.ts'
 import { PlacementPlanner } from './planner.ts'

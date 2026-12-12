@@ -1,4 +1,4 @@
-import type { PathOpener } from '@maocode/runtime-contracts/ui'
+import type { PathOpener } from '@notrecode/runtime-contracts/ui'
 import type { Schema } from 'effect'
 
 /**

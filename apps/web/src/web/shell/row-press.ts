@@ -1,4 +1,4 @@
-import type { RowKind } from '@maocode/runtime-contracts/ui'
+import type { RowKind } from '@notrecode/runtime-contracts/ui'
 import { Duration, Effect, Queue, Stream } from 'effect'
 import type { RowObject } from '../views/row-object.ts'
 

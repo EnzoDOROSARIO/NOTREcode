@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentContext, agentRun, agentSteer } from '@maocode/agent-loop'
+import { agentContext, agentRun, agentSteer } from '@notrecode/agent-loop'
 import {
   agentPresetsCreate,
   agentPresetsDisable,
@@ -16,13 +16,13 @@ import {
   builtinPresets,
   operations,
   PresetPolicy,
-} from '@maocode/agent-presets'
-import { toolsList } from '@maocode/mcp/contracts'
-import { Kernel, withInvocation } from '@maocode/kernel'
-import type { ModelRequest } from '@maocode/models'
-import { runsGet } from '@maocode/runs'
-import { messagesSend } from '@maocode/threads/contracts'
-import { agent, human } from '@maocode/kernel-test/invocation'
+} from '@notrecode/agent-presets'
+import { toolsList } from '@notrecode/mcp/contracts'
+import { Kernel, withInvocation } from '@notrecode/kernel'
+import type { ModelRequest } from '@notrecode/models'
+import { runsGet } from '@notrecode/runs'
+import { messagesSend } from '@notrecode/threads/contracts'
+import { agent, human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Exit, type Scope } from 'effect'
 import { gatePlugin, scratch, session, settled, startThread } from './harness.ts'
 

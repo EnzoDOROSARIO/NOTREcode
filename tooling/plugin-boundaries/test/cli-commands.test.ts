@@ -13,22 +13,22 @@ describe('cli commands', () => {
     const offenders = CliCommands.offenders({
       files: [
         // One plugin, nothing else: this command belongs in the plugin.
-        command('a.ts', ["import { draftsGet } from '@maocode/drafts/contracts'"]),
+        command('a.ts', ["import { draftsGet } from '@notrecode/drafts/contracts'"]),
         // One plugin plus the CLI's own wiring: a command that boots the kernel is the CLI's business.
-        command('b.ts', ["import { draftsGet } from '@maocode/drafts/contracts'", "import type { CliRequirements } from '../runtime.ts'"]),
+        command('b.ts', ["import { draftsGet } from '@notrecode/drafts/contracts'", "import type { CliRequirements } from '../runtime.ts'"]),
         // Two plugins: folding either one in would leave the other imported from the CLI.
-        command('c.ts', ["import { draftsGet } from '@maocode/drafts/contracts'", "import { runsGet } from '@maocode/runs/contracts'"]),
+        command('c.ts', ["import { draftsGet } from '@notrecode/drafts/contracts'", "import { runsGet } from '@notrecode/runs/contracts'"]),
         // A package library is not a plugin: no plugin's operations are imported at all.
-        command('d.ts', ["import { codec } from '@maocode/runtime-contracts'"]),
+        command('d.ts', ["import { codec } from '@notrecode/runtime-contracts'"]),
         // A CLI-core command may import one plugin: moving `lkg` into a plugin would move the installation's own.
-        command('lkg.ts', ["import { hostInstall } from '@maocode/host/contracts'"]),
+        command('lkg.ts', ["import { hostInstall } from '@notrecode/host/contracts'"]),
       ],
     })
     assert.deepStrictEqual(offenders.map(CliCommands.describe), [
-      'commands/a.ts imports @maocode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
-      'commands/b.ts imports @maocode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
-      'commands/c.ts imports @maocode/drafts/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
-      'commands/c.ts imports @maocode/runs/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'commands/a.ts imports @notrecode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
+      'commands/b.ts imports @notrecode/drafts/contracts: a command outside the CLI core belongs in the plugin (A1)',
+      'commands/c.ts imports @notrecode/drafts/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
+      'commands/c.ts imports @notrecode/runs/contracts beside another plugin’s: split it so each part moves into its plugin (A1)',
     ])
   })
 
@@ -41,10 +41,10 @@ describe('cli commands', () => {
   })
 
   it('fails only on an offender the ratchet file does not list, and reports a listed row that stopped offending', () => {
-    const found = [entry('a.ts', '@maocode/drafts'), entry('b.ts', '@maocode/runs')]
-    const ratchet = [entry('a.ts', '@maocode/drafts')]
-    assert.deepStrictEqual(CliCommands.unlisted({ found, ratchet }), [entry('b.ts', '@maocode/runs')])
-    assert.deepStrictEqual(CliCommands.stale({ found, ratchet: [...ratchet, entry('gone.ts', '@maocode/wake')] }), [entry('gone.ts', '@maocode/wake')])
+    const found = [entry('a.ts', '@notrecode/drafts'), entry('b.ts', '@notrecode/runs')]
+    const ratchet = [entry('a.ts', '@notrecode/drafts')]
+    assert.deepStrictEqual(CliCommands.unlisted({ found, ratchet }), [entry('b.ts', '@notrecode/runs')])
+    assert.deepStrictEqual(CliCommands.stale({ found, ratchet: [...ratchet, entry('gone.ts', '@notrecode/wake')] }), [entry('gone.ts', '@notrecode/wake')])
     assert.deepStrictEqual(CliCommands.unlisted({ found: ratchet, ratchet }), [], 'a listed offender stays green until it is fixed')
   })
 

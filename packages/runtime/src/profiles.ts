@@ -1,19 +1,19 @@
-import { type EventBusSettings, layerFromSettings } from '@maocode/events-bus'
-import { BootTrace, definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@maocode/kernel'
-import { sqlDecisionRing } from '@maocode/observability/decisions-sql'
-import { reportHealth } from '@maocode/observability/health'
-import { sqlUsageStore } from '@maocode/observability/usage-store-sql'
-import { makeRelayCarriers, RelayCarriers } from '@maocode/relay/carrier'
-import { makeRelayPortals, RelayPortals } from '@maocode/relay/config'
-import { RelayPeerApp } from '@maocode/relay/config'
+import { type EventBusSettings, layerFromSettings } from '@notrecode/events-bus'
+import { BootTrace, definePlugin, Kernel, type KernelShape, layer as kernelLayer, type ObserverFailureHandler, type Plugin } from '@notrecode/kernel'
+import { sqlDecisionRing } from '@notrecode/observability/decisions-sql'
+import { reportHealth } from '@notrecode/observability/health'
+import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'
+import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
+import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
+import { RelayPeerApp } from '@notrecode/relay/config'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
-import { type RecoveryReport, runsRecover } from '@maocode/runs/contracts'
-import { openStorage, type StorageDriver } from '@maocode/storage'
-import { sqliteDriver } from '@maocode/storage-sqlite'
-import type { PluginHost, PluginHostOptions, PluginSource } from '@maocode/plugin-host'
-import { makeConnectionRegistry, type RunningServer } from '@maocode/transport'
-import { ServerConnections } from '@maocode/server-clients/contracts'
-import { settingsFrom } from '@maocode/server-clients/settings'
+import { type RecoveryReport, runsRecover } from '@notrecode/runs/contracts'
+import { openStorage, type StorageDriver } from '@notrecode/storage'
+import { sqliteDriver } from '@notrecode/storage-sqlite'
+import type { PluginHost, PluginHostOptions, PluginSource } from '@notrecode/plugin-host'
+import { makeConnectionRegistry, type RunningServer } from '@notrecode/transport'
+import { ServerConnections } from '@notrecode/server-clients/contracts'
+import { settingsFrom } from '@notrecode/server-clients/settings'
 import {
   Cause,
   Clock,
@@ -65,8 +65,8 @@ import { pluginsDisable } from './plugin-switch-contracts.ts'
 import { type Profile, type RuntimeInfo, runtimePlugin } from './runtime-plugin.ts'
 import { layerEnvSecrets, Secrets, secretsUsed } from './secrets.ts'
 import { cacheTokensOf, type CacheTokens } from './cache-tokens.ts'
-import { backendSecretsLookup } from '@maocode/runtime-contracts/secret-backends'
-import type { ServeRestarted, ServeRestartFailed } from '@maocode/runtime-contracts/serve-restart'
+import { backendSecretsLookup } from '@notrecode/runtime-contracts/secret-backends'
+import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import type { MountedRoute, ServerControl, ServerHandoff } from './server.ts'
 import { makeProjectTrust, type TrustChange, type TrustInfo, type TrustReport, TrustStore } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
@@ -134,10 +134,10 @@ const candidateSources = (options: {
 
 const installedIdsOf = (sources: ReadonlyArray<PluginSource>) => sources.filter(isInstalledSource).map(source => source.name.slice('installed-'.length))
 
-type FederationModule = typeof import('@maocode/federation')
-type FederationNodeModule = typeof import('@maocode/federation/node')
-type RelayPeerModule = typeof import('@maocode/relay/peer')
-type FleetModule = typeof import('@maocode/fleet')
+type FederationModule = typeof import('@notrecode/federation')
+type FederationNodeModule = typeof import('@notrecode/federation/node')
+type RelayPeerModule = typeof import('@notrecode/relay/peer')
+type FleetModule = typeof import('@notrecode/fleet')
 
 /**
  * Federation as a runtime built-in: ensure the installation identity (created on first boot), load the plugin, and
@@ -186,7 +186,7 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
   const expose: Array<string> = []
 
   if (options.profile === 'server' && options.config.fleet.enabled) {
-    const fleet: FleetModule = yield* Effect.promise(() => loadPlugin('@maocode/fleet'))
+    const fleet: FleetModule = yield* Effect.promise(() => loadPlugin('@notrecode/fleet'))
     const settings = options.config.fleet
     plugins.push(
       fleet.hostedFleetPlugin({
@@ -212,9 +212,9 @@ const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: 
   }
 
   if (options.config.federation.enabled) {
-    const federation: FederationModule = yield* Effect.promise(() => loadPlugin('@maocode/federation'))
-    const node: FederationNodeModule = yield* Effect.promise(() => import('@maocode/federation/node'))
-    const relay: RelayPeerModule = yield* Effect.promise(() => import('@maocode/relay/peer'))
+    const federation: FederationModule = yield* Effect.promise(() => loadPlugin('@notrecode/federation'))
+    const node: FederationNodeModule = yield* Effect.promise(() => import('@notrecode/federation/node'))
+    const relay: RelayPeerModule = yield* Effect.promise(() => import('@notrecode/relay/peer'))
     plugins.push(hostedFederation(federation, node, federationUrl(options.config), options.config.federation, relay))
     ids.push('federation')
   }
@@ -254,7 +254,7 @@ export interface ProfileOptions {
     readonly servingAgain?: Stream.Stream<void> | undefined
   }
   /**
-   * Storage drivers this profile adds beside `sqlite` (`@maocode/storage-sqlite`), selected by `storage.driver`: an
+   * Storage drivers this profile adds beside `sqlite` (`@notrecode/storage-sqlite`), selected by `storage.driver`: an
    * in-memory driver in a test, a second engine in a distribution.
    */
   readonly storageDrivers?: ReadonlyArray<StorageDriver>
@@ -643,7 +643,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         // Captured once: a cache token is resolved per config apply without threading the service through the ref's type.
         const secretsForCache = yield* Secrets
         if (load !== 'off') {
-          const { makePluginHost } = yield* Effect.promise(() => import('@maocode/plugin-host'))
+          const { makePluginHost } = yield* Effect.promise(() => import('@notrecode/plugin-host'))
           const sourceTrust = (source: PluginSource) =>
             Effect.gen(function* () {
               const directories = yield* Ref.get(projectDirectories)
@@ -652,7 +652,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             })
           const secrets = yield* Secrets
           // Plugins written in other languages (stdio, WASM, Lua): their files hold data only, this loader runs them confined.
-          const { makeLanguageHost } = yield* Effect.promise(() => import('@maocode/language-host'))
+          const { makeLanguageHost } = yield* Effect.promise(() => import('@notrecode/language-host'))
           const languages = yield* makeLanguageHost({ allowUnenforced: config.plugins.isolationNetwork.allowUnenforced })
           const hostOptions: PluginHostOptions = {
             kernel: shape,
@@ -669,7 +669,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               network: config.plugins.isolationNetwork,
             },
             loaders: [languages.loader],
-            // A dropped-in plugin file imports @maocode/kernel, effect and the rest: the shims written per source make
+            // A dropped-in plugin file imports @notrecode/kernel, effect and the rest: the shims written per source make
             // those resolve to this process's copies instead of a package the installation does not have on disk.
             prepareSource: preparePluginApiSource,
           }

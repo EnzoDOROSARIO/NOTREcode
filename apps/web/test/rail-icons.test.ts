@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { isMask } from '@maocode/web-plugin/icons'
+import { isMask } from '@notrecode/web-plugin/icons'
 import { Effect, FileSystem, Path } from 'effect'
 
 /**

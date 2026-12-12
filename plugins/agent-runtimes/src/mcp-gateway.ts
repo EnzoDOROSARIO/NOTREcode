@@ -1,12 +1,12 @@
-import type { McpGatewayServer } from '@maocode/agent-runtime-contracts'
-import { Host, type HostShape } from '@maocode/host'
+import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts'
+import { Host, type HostShape } from '@notrecode/host'
 import { Context, Effect } from 'effect'
 
 /**
  * The MCP server each local CLI turn is handed (t3code's MCP gateway): absent by default, so a runtime nobody configured
  * passes its CLI nothing; the built-in registry provides it from the installation home.
  */
-export const McpGateway = Context.Reference<McpGatewayServer | undefined>('@maocode/agent-runtimes/McpGateway', { defaultValue: () => undefined })
+export const McpGateway = Context.Reference<McpGatewayServer | undefined>('@notrecode/agent-runtimes/McpGateway', { defaultValue: () => undefined })
 
 /**
  * Where a plain chat's CLI runs (a thread started with no folder, `threads.create { folder: "none" }`): one private,
@@ -14,7 +14,7 @@ export const McpGateway = Context.Reference<McpGatewayServer | undefined>('@maoc
  * resumed session finds the same directory. Unset (a test, a distribution that wires no home), such a turn is refused
  * as before, with the way to pick a folder. Like the gateway, the built-in registry provides it from the installation home.
  */
-export const PlainChatRoot = Context.Reference<string | undefined>('@maocode/agent-runtimes/PlainChatRoot', { defaultValue: () => undefined })
+export const PlainChatRoot = Context.Reference<string | undefined>('@notrecode/agent-runtimes/PlainChatRoot', { defaultValue: () => undefined })
 
 /** How the gateway a CLI turn is handed is built. */
 export class McpGatewayServers {

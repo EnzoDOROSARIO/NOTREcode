@@ -13,7 +13,7 @@ const vaultFiles = {
     entry: 'src/vault.ts',
     capabilities: { operations: ['vault.ping'], permissions: ['secrets', 'fs'], access: { secrets: ['TOKEN'], fs: { write: ['$data'] } } },
   }),
-  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
+  'src/vault.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 const ping = defineOperation({ id: 'vault.ping', kind: 'query', description: 'Answers pong.', input: Schema.Struct({}), output: Schema.String })
 export default definePlugin({ id: 'vault', version: '1.0.0', operations: [ping], setup: Effect.succeed([contribute(ping).impl({ name: 'pong', run: () => Effect.succeed('pong') })]) })
@@ -30,7 +30,7 @@ describe('notre plugins grants', () => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
-        // Inside the package, so the installed plugin resolves @maocode/kernel and effect from this package's node_modules.
+        // Inside the package, so the installed plugin resolves @notrecode/kernel and effect from this package's node_modules.
         const root = path.join(import.meta.dirname, '..', '.runtime', `grants-${Date.now()}-${Math.random().toString(36).slice(2)}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')

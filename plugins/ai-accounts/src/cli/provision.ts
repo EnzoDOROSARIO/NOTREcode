@@ -1,5 +1,5 @@
-import { Caller, CliSettings, defineCliCommand, failure, Output, padToWidth, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { Caller, CliSettings, defineCliCommand, failure, Output, padToWidth, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Effect, Schema } from 'effect'
 import {
   type ProvisionReceipt,

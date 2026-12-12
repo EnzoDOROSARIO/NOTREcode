@@ -1,4 +1,4 @@
-# @maocode/budgets
+# @notrecode/budgets
 
 Budgets that refuse before spending: limits on cost, tokens, model calls, a run tree's wall time or a subscription's
 quota, per installation, project, thread, agent, participant, trigger or run tree (delegated children included). An
@@ -119,7 +119,7 @@ who gets an alert for an installation or project budget; a scoped budget always 
    the call still spends the allowance. Starting a turn or a program only checks that one exists, and the model call it
    leads to spends it.
 4. **Fail closed.** If spend cannot be read the guard denies with a recovery hint.
-5. **Defining a budget is the opt-in.** A built-in may declare `enabledWhen(config)` (`@maocode/runtime`); budgets is
+5. **Defining a budget is the opt-in.** A built-in may declare `enabledWhen(config)` (`@notrecode/runtime`); budgets is
    on when its config defines a budget, and `notre budgets set` enables it before storing the first one. An explicit
    `enabled` still wins. Nothing loads, migrates or guards until a budget exists.
 6. **A run-scoped override is per run tree.** `scope: 'run'` records the root run; every guarded call attributed to

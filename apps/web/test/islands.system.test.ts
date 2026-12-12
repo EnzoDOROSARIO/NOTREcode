@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path, Schema } from 'effect'
-import { invokeOperation, jj } from '@maocode/kernel-test/child'
+import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import {
   fill,
   openSession,
@@ -19,7 +19,7 @@ import {
 
 /**
  * The registry islands on the real app, on real data: the dev profile composes the same capability built-ins as the CLI
- * (`@maocode/capability-builtins`), so a scratch JJ repository with one thread, one thread workspace and one checkpoint
+ * (`@notrecode/capability-builtins`), so a scratch JJ repository with one thread, one thread workspace and one checkpoint
  * draws rows in the Workspaces and Checkpoints panels, each panel's diff, and each write behind its confirmation. The
  * Processes panel starts a real `sleep` under the installation's supervisor and shows its output; the Health Settings
  * tab lists a real background failure (a trace export to an endpoint nothing listens on), dismisses it and runs the

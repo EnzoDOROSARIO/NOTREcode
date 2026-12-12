@@ -1,5 +1,5 @@
-import { contribute, contributeEach, definePlugin, type EachContribution } from '@maocode/kernel'
-import { resolveSetting } from '@maocode/runtime-contracts/config-resolve'
+import { contribute, contributeEach, definePlugin, type EachContribution } from '@notrecode/kernel'
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { Effect, Option, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { makeTailscaleCli } from './cli.ts'

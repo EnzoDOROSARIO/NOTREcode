@@ -1,6 +1,6 @@
-import { type ScreenAvailability, type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenAvailability, type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** What `fleet.workers` answers, one summary per worker the coordinator holds a lease for (`./contracts.ts`). */
 const Workers = Schema.Array(

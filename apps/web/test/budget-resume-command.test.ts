@@ -2,11 +2,11 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { BudgetStatus } from '@maocode/budgets/contracts'
-import { resumedNote, resumedRunNote } from '@maocode/budgets/resume-notes'
-import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@maocode/budgets/ui/budgets'
-import { budgetChipItem, budgetPageCommands } from '@maocode/budgets/ui-metadata'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { BudgetStatus } from '@notrecode/budgets/contracts'
+import { resumedNote, resumedRunNote } from '@notrecode/budgets/resume-notes'
+import { AskResume, BudgetsMessage, BudgetsNoDeps, LoadBudget, ResumeBudget } from '@notrecode/budgets/ui/budgets'
+import { budgetChipItem, budgetPageCommands } from '@notrecode/budgets/ui-metadata'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Effect, Schema } from 'effect'
 import { loadShellActions } from '../src/web/views/palette.ts'
 
@@ -79,7 +79,7 @@ describe('the budgets plugin owns its resume commands', () => {
 
   it("the header chip is the budgets plugin's item in the thread header, where the shell's own chip was", () => {
     assert.doesNotThrow(() => decodeContribution(budgetChipItem))
-    assert.deepInclude(budgetChipItem, { slot: 'thread.header', rank: 400, source: { _tag: 'Island', module: '@maocode/budgets/ui/chip' } })
+    assert.deepInclude(budgetChipItem, { slot: 'thread.header', rank: 400, source: { _tag: 'Island', module: '@notrecode/budgets/ui/chip' } })
   })
 })
 

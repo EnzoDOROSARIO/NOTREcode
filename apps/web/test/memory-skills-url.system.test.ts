@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
 import { Story } from '@effect/ui/testing'
-import type { SkillDetail, SkillSummary } from '@maocode/skills/contracts'
+import type { SkillDetail, SkillSummary } from '@notrecode/skills/contracts'
 import { Effect } from 'effect'
-import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@maocode/memory/ui/memory'
-import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '@maocode/skills/ui/skills'
+import { LoadNotes, LoadProposals, MemoryMessage, MemoryNoDeps, Search as SearchNotes } from '@notrecode/memory/ui/memory'
+import { LoadDetail, LoadSkills, SkillsMessage, SkillsNoDeps } from '@notrecode/skills/ui/skills'
 
 /**
  * The Memory and Skills sections keep nothing shareable to themselves: the search over the notes and the skill whose

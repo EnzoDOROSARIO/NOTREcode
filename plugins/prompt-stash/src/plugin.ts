@@ -1,5 +1,5 @@
-import { contribute, contributeEach, definePlugin } from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
+import { contribute, contributeEach, definePlugin } from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'
@@ -48,7 +48,7 @@ export const promptStashPlugin = (options: PromptStashOptions = {}) =>
         contribute(promptsList).impl({ name: 'sqlite', strength: 'default', run: input => library.list(input) }),
         contribute(promptsSave).impl({ name: 'sqlite', strength: 'default', run: input => library.save(input) }),
         contribute(promptsRemove).impl({ name: 'sqlite', strength: 'default', run: input => library.remove(input) }),
-        // Its panel: selected by id, not through `@maocode/docklayout/contracts`, so a kernel without the layout plugin
+        // Its panel: selected by id, not through `@notrecode/docklayout/contracts`, so a kernel without the layout plugin
         // keeps this entry and the plugin never depends on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

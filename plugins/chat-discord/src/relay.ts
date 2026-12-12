@@ -1,4 +1,4 @@
-import type { ChatHandlers, ChatRelayStatus } from '@maocode/chat-bridge/contracts'
+import type { ChatHandlers, ChatRelayStatus } from '@notrecode/chat-bridge/contracts'
 import { Clock, Duration, Effect, Queue, Redacted, Schedule, Schema } from 'effect'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import { Socket } from 'effect/socket'

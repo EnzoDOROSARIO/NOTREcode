@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import runsScreen from '@maocode/runs/tui/runs'
+import runsScreen from '@notrecode/runs/tui/runs'
 import { type Model, type Msg, TuiModel } from '../src/app/model.ts'
 import { step } from '../src/app/loop.ts'
 import { ScreenRegistry } from '../src/app/screens/index.ts'

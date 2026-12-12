@@ -1,27 +1,27 @@
 import { assert, describe, it } from '@effect/vitest'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { contextVariables as pluginContextVariables } from '@maocode/tools-core/context-env'
+import { contextVariables as pluginContextVariables } from '@notrecode/tools-core/context-env'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { contextVariables } from '../src/context-env.ts'
 
 /**
  * The core seams the CLI boots on: the shared server it hosts, the profile it composes and the runtime it builds. They
- * are assembled from `packages/`, never from a plugin — `@maocode/runtime` depends on every plugin, so a plugin specifier
+ * are assembled from `packages/`, never from a plugin — `@notrecode/runtime` depends on every plugin, so a plugin specifier
  * in one of these files closes a cycle, and a distribution that ships without that plugin cannot start the command at
  * all. What a plugin owns reaches these files three ways instead: an operation id (the daemon names `agent.interrupt` and
- * the runs reads by id), a service tag in `@maocode/runtime-contracts`, or the dynamic built-in entry a profile asks for
- * (`@maocode/capability-builtins`).
+ * the runs reads by id), a service tag in `@notrecode/runtime-contracts`, or the dynamic built-in entry a profile asks for
+ * (`@notrecode/capability-builtins`).
  *
  * `/builtin` subpaths stay allowed on purpose: those modules are the entry point a profile hands the runtime, they carry
  * no plugin implementation and the runtime resolves the plugin itself when the entry is turned on.
  */
 
-/** The package a specifier names: `@maocode/models/settings` → `@maocode/models`. */
+/** The package a specifier names: `@notrecode/models/settings` → `@notrecode/models`. */
 const packageOf = (specifier: string) => specifier.split('/').slice(0, 2).join('/')
 
-/** Every `@maocode/...` specifier a source names, with the line it sits on, so a failure points at the import. */
+/** Every `@notrecode/...` specifier a source names, with the line it sits on, so a failure points at the import. */
 const specifiersIn = (source: string): ReadonlyArray<{ readonly line: number; readonly specifier: string }> =>
-  [...source.matchAll(/(?:from|import)\s*\(?\s*'(@maocode\/[^']+)'/gu)].map(match => ({
+  [...source.matchAll(/(?:from|import)\s*\(?\s*'(@notrecode\/[^']+)'/gu)].map(match => ({
     line: source.slice(0, match.index).split('\n').length,
     specifier: match[1] ?? '',
   }))
@@ -31,8 +31,8 @@ const specifiersIn = (source: string): ReadonlyArray<{ readonly line: number; re
  * A plugin package, and every subpath of one, is what this list refuses.
  */
 const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean =>
-  specifier === '@maocode/capability-builtins' ||
-  specifier.startsWith('@maocode/capability-builtins/') ||
+  specifier === '@notrecode/capability-builtins' ||
+  specifier.startsWith('@notrecode/capability-builtins/') ||
   specifier.endsWith('/builtin') ||
   !plugins.has(packageOf(specifier))
 
@@ -87,7 +87,7 @@ describe('the CLI core names no plugin', () => {
       assert.deepStrictEqual(
         offenders.flat(),
         [],
-        'a core seam imports a plugin: call its operation by id, read its tag from @maocode/runtime-contracts, or let the profile load it as a built-in entry',
+        'a core seam imports a plugin: call its operation by id, read its tag from @notrecode/runtime-contracts, or let the profile load it as a built-in entry',
       )
     }).pipe(Effect.provide(NodeServices.layer)),
   )

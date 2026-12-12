@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/tunnel-test",
+  "name": "@notrecode/tunnel-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,8 +7,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/tunnel": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/tunnel": "workspace:*",
     "effect": "catalog:"
   }
 }

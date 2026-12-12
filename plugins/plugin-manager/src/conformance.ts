@@ -1,8 +1,8 @@
-import { type ConformanceReport, type IsolationTarget, runConformance } from '@maocode/conformance'
-import { type AnyOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
-import type { Exposure } from '@maocode/mcp'
-import { toolsExposed } from '@maocode/mcp/contracts'
-import { type BuiltinPlugin, local, type RuntimeServices } from '@maocode/runtime'
+import { type ConformanceReport, type IsolationTarget, runConformance } from '@notrecode/conformance'
+import { type AnyOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
+import type { Exposure } from '@notrecode/mcp'
+import { toolsExposed } from '@notrecode/mcp/contracts'
+import { type BuiltinPlugin, local, type RuntimeServices } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Schema } from 'effect'
 import { PluginOperationFailed } from './contracts.ts'
 

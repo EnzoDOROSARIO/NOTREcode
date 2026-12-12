@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { UiContribution } from '@maocode/runtime-contracts/ui'
+import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { fsMentions } from '../src/contracts.ts'
 import { filesPaletteScope } from '../src/ui-metadata.ts'

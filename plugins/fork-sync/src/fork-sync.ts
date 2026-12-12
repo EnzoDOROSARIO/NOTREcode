@@ -1,5 +1,5 @@
-import { checkoutOf } from '@maocode/kernel/checkout'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { checkoutOf } from '@notrecode/kernel/checkout'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 import { type Duration, Effect, FileSystem, Option, Path, type PlatformError, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { type ForkRemote, type ForkStatus, ForkSyncFailed, type SyncDone, type SyncMethod, type SyncPreview, type UpstreamRevision } from './contracts.ts'

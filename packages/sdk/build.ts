@@ -1,4 +1,4 @@
-// Builds `@maocode/sdk/bundled` (`dist/index.mjs`): the Promise API (`src/bundled.ts`) as one self-contained Node
+// Builds `@notrecode/sdk/bundled` (`dist/index.mjs`): the Promise API (`src/bundled.ts`) as one self-contained Node
 // bundle with code-split chunks, Effect included. Tree-shaking Effect is where the startup goes: a script's first
 // `connectLocal()` call retires ~1.9 G instructions from this bundle against ~8.8 G from the sources, and ~6.5 G when
 // only the workspace is bundled and `effect` stays an import (plans/20-build.md). `--out-dir <dir>` builds elsewhere.

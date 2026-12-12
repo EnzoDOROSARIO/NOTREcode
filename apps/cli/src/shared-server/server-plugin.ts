@@ -1,4 +1,4 @@
-import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, type KernelShape, type Plugin } from '@notrecode/kernel'
 import { Duration, Effect, Option, Ref, Schema, Stream, SubscriptionRef } from 'effect'
 import type { SessionRegistryShape } from './sessions.ts'
 

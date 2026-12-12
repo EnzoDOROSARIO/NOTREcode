@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/pr-steward",
+  "name": "@notrecode/pr-steward",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,11 +9,11 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/triggers": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
     "effect": "catalog:"
   }
 }

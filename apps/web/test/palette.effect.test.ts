@@ -1,11 +1,11 @@
 // @vitest-environment happy-dom
-import { RevealListRow } from '@maocode/web-plugin/keyboard-list'
+import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { OperationDenied } from '@maocode/kernel'
-import type { PaletteScope } from '@maocode/runtime-contracts/ui'
+import { OperationDenied } from '@notrecode/kernel'
+import type { PaletteScope } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import {
   FocusFirstField,

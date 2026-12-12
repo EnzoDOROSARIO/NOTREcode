@@ -264,12 +264,12 @@ first turn rather than as a separate write count.
    96.9% of the next turn's prompt at 4.5 min idle and 99.3% at 6.0 min (§3.3), so the CLI's cache outlives the API's
    5-minute lifetime and no miss shows where the 5-minute model would lose it. notrecode cannot ping it, so the only levers
    are a smaller prompt (compaction, pruning, handoff) or a new session.
-4. **t3code / pi**: portable handoffs as a budgeted selection (notrecode's `@maocode/handoff` is the same idea) and branch
+4. **t3code / pi**: portable handoffs as a budgeted selection (notrecode's `@notrecode/handoff` is the same idea) and branch
    summaries; no cache-aware idle policy. Nothing new here for idle caches.
 
 ## 5. What changed
 
-`promptCache.warm` in `@maocode/agent-loop` (adapted from opencode's warming plugin): **on by default on the two routes a
+`promptCache.warm` in `@notrecode/agent-loop` (adapted from opencode's warming plugin): **on by default on the two routes a
 measurement shows a ping pays for**, `anthropic/*` at 300 s and `opencode-go/*` at 1800 s (`enabled: false` turns it off, a
 custom `lifetimes` table replaces the defaults), off everywhere else. `duration` 1800 s and `minTokens` 50 000. After each
 answered step of a root thread (`ancestors === 0`) on a matching model, a per-thread fiber resends that step's exact

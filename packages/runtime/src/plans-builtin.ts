@@ -26,5 +26,5 @@ export const plansBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: PlansConfig,
     manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads', 'runs', 'decide'] }, capabilities: { operations: ['plans.*'] } },
-    load: async () => [(await loadPlugin('@maocode/plans')).plansPlugin()],
+    load: async () => [(await loadPlugin('@notrecode/plans')).plansPlugin()],
   })

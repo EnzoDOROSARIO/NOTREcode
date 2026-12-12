@@ -1,14 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents, agentsList, agentRun } from '@maocode/agent-loop/contracts'
-import { runsList } from '@maocode/runs/contracts'
-import { messagesSend, messagesWatch } from '@maocode/threads/contracts'
+import { agentEvents, agentsList, agentRun } from '@notrecode/agent-loop/contracts'
+import { runsList } from '@notrecode/runs/contracts'
+import { messagesSend, messagesWatch } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import { ReplayViewDivergence, threadReplay, type ReplayRun, type ThreadReplay } from '../src/web/replay/player.ts'
 
 /**
  * The web pilot: a `.notrereplay` drives the real thread view (`views/thread-view.ts`) — its dispatch, its Commands and its
- * Subscriptions — with `@maocode/replay`'s strict connection answering instead of a kernel. These cases hold the
+ * Subscriptions — with `@notrecode/replay`'s strict connection answering instead of a kernel. These cases hold the
  * behaviour the pilot claims: a whole recorded turn renders, two executions produce the same waypoints, seeking back is a
  * re-fold of the same inputs, the generated Messages are checked once and never injected twice, and a recording that no
  * longer matches what the page does stops the run with a nameable divergence.

@@ -44,7 +44,7 @@ const schemaConstructors = [
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
 /** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later; the Discover
- * panel draws the shared catalog views (`@maocode/discover-ui/view`), so that package's atoms are the page's too. */
+ * panel draws the shared catalog views (`@notrecode/discover-ui/view`), so that package's atoms are the page's too. */
 const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:discover-ui|docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
 
 /**
@@ -255,7 +255,7 @@ const pageDependencies = [
   '@effect/ui/html',
   '@effect/ui/html/Markdown',
   '@effect/ui/html/MarkdownParser',
-  '@maocode/webmcp > @mcp-b/global',
+  '@notrecode/webmcp > @mcp-b/global',
   'effect',
   'effect/crypto',
   'effect/crypto/Digest',
@@ -263,41 +263,41 @@ const pageDependencies = [
   'effect/http',
   'effect/socket',
   'effect/sql',
-  '@maocode/diagrams > pele/lazy',
+  '@notrecode/diagrams > pele/lazy',
   // The one syntax highlighter (`highlight.ts`): shiki's core, its engine and each grammar, all loaded on first use.
-  '@maocode/web-plugin > shiki/core',
-  '@maocode/web-plugin > shiki/engine/javascript',
-  '@maocode/web-plugin > @shikijs/langs/css',
-  '@maocode/web-plugin > @shikijs/langs/diff',
-  '@maocode/web-plugin > @shikijs/langs/docker',
-  '@maocode/web-plugin > @shikijs/langs/go',
-  '@maocode/web-plugin > @shikijs/langs/ini',
-  '@maocode/web-plugin > @shikijs/langs/json',
-  '@maocode/web-plugin > @shikijs/langs/jsonc',
-  '@maocode/web-plugin > @shikijs/langs/make',
-  '@maocode/web-plugin > @shikijs/langs/markdown',
-  '@maocode/web-plugin > @shikijs/langs/nix',
-  '@maocode/web-plugin > @shikijs/langs/python',
-  '@maocode/web-plugin > @shikijs/langs/rust',
-  '@maocode/web-plugin > @shikijs/langs/scss',
-  '@maocode/web-plugin > @shikijs/langs/shellscript',
-  '@maocode/web-plugin > @shikijs/langs/sql',
-  '@maocode/web-plugin > @shikijs/langs/toml',
-  '@maocode/web-plugin > @shikijs/langs/tsx',
-  '@maocode/web-plugin > @shikijs/langs/typescript',
-  '@maocode/web-plugin > @shikijs/langs/yaml',
-  '@maocode/web-plugin > uqr',
-  '@maocode/docklayout > xstate',
-  '@maocode/docklayout > xstate/fsm',
-  '@maocode/runs > xstate/persist',
-  '@maocode/compositions > yaml',
+  '@notrecode/web-plugin > shiki/core',
+  '@notrecode/web-plugin > shiki/engine/javascript',
+  '@notrecode/web-plugin > @shikijs/langs/css',
+  '@notrecode/web-plugin > @shikijs/langs/diff',
+  '@notrecode/web-plugin > @shikijs/langs/docker',
+  '@notrecode/web-plugin > @shikijs/langs/go',
+  '@notrecode/web-plugin > @shikijs/langs/ini',
+  '@notrecode/web-plugin > @shikijs/langs/json',
+  '@notrecode/web-plugin > @shikijs/langs/jsonc',
+  '@notrecode/web-plugin > @shikijs/langs/make',
+  '@notrecode/web-plugin > @shikijs/langs/markdown',
+  '@notrecode/web-plugin > @shikijs/langs/nix',
+  '@notrecode/web-plugin > @shikijs/langs/python',
+  '@notrecode/web-plugin > @shikijs/langs/rust',
+  '@notrecode/web-plugin > @shikijs/langs/scss',
+  '@notrecode/web-plugin > @shikijs/langs/shellscript',
+  '@notrecode/web-plugin > @shikijs/langs/sql',
+  '@notrecode/web-plugin > @shikijs/langs/toml',
+  '@notrecode/web-plugin > @shikijs/langs/tsx',
+  '@notrecode/web-plugin > @shikijs/langs/typescript',
+  '@notrecode/web-plugin > @shikijs/langs/yaml',
+  '@notrecode/web-plugin > uqr',
+  '@notrecode/docklayout > xstate',
+  '@notrecode/docklayout > xstate/fsm',
+  '@notrecode/runs > xstate/persist',
+  '@notrecode/compositions > yaml',
   // The whiteboard's editor chunk (`plugins/whiteboard/src/ui/canvas.ts`).
-  '@maocode/whiteboard > @excalidraw/excalidraw',
-  '@maocode/whiteboard > react',
-  '@maocode/whiteboard > react-dom/client',
+  '@notrecode/whiteboard > @excalidraw/excalidraw',
+  '@notrecode/whiteboard > react',
+  '@notrecode/whiteboard > react-dom/client',
   // The terminal panel's emulator (`plugins/terminal`).
-  '@maocode/terminal > @xterm/addon-fit',
-  '@maocode/terminal > @xterm/xterm',
+  '@notrecode/terminal > @xterm/addon-fit',
+  '@notrecode/terminal > @xterm/xterm',
   'yjs',
   'yumcss/css',
   'yumcss/preset',
@@ -348,7 +348,7 @@ const uiSourcesEnv = 'NOTRECODE_UI_SOURCES'
  * `env` is the dev server's environment: only `vite dev` can turn the islands' devtools on (`effectUiDevtools`), and
  * `buildWeb` passes none, so the production build never carries them.
  */
-/** What `@maocode/docklayout` reads to keep a swapped view's state, `true` only in the `--hot` watch build. */
+/** What `@notrecode/docklayout` reads to keep a swapped view's state, `true` only in the `--hot` watch build. */
 export const hotBuildDefine = 'import.meta.env.NOTRECODE_HOT'
 
 export const webViteConfig = (options: { readonly root: string; readonly env?: Readonly<Record<string, string | undefined>> }): InlineConfig => {

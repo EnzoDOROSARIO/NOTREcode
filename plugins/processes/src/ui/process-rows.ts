@@ -1,15 +1,15 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { messagesWatch } from '@maocode/threads/contracts'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { classes, inlineError, phoneTargets } from '@maocode/web-plugin/design'
-import { describeError } from '@maocode/web-plugin/errors'
-import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@maocode/web-plugin/stack-card'
+import { css } from '@notrecode/design/css'
+import { messagesWatch } from '@notrecode/threads/contracts'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Schema, Stream } from 'effect'
 import { processesFollow, processesList, processesShutdown, processesStop } from '../contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * DSH's process rows in the stack above the composer (owner round 6, r6-img4/5): one card per background process the

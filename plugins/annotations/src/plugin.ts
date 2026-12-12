@@ -1,8 +1,8 @@
-import { agentQueueAdd, agentQueueRemove, QueueFailure } from '@maocode/agent-loop/queue'
-import { contribute, definePlugin, whenLoaded } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
-import { migrate } from '@maocode/storage'
-import { MessageAttachmentFailed, messagesSend, Quotes } from '@maocode/threads/contracts'
+import { agentQueueAdd, agentQueueRemove, QueueFailure } from '@notrecode/agent-loop/queue'
+import { contribute, definePlugin, whenLoaded } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
+import { migrate } from '@notrecode/storage'
+import { MessageAttachmentFailed, messagesSend, Quotes } from '@notrecode/threads/contracts'
 import { Effect, PubSub } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {

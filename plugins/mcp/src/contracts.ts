@@ -1,8 +1,8 @@
-import { contribute, defineOperation } from '@maocode/kernel'
+import { contribute, defineOperation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
-import { CliNaming } from '@maocode/runtime-contracts/cli-naming'
-import { RenderSpec } from '@maocode/runtime-contracts/render'
-import { settingSourceKey } from '@maocode/runtime-contracts/settings'
+import { CliNaming } from '@notrecode/runtime-contracts/cli-naming'
+import { RenderSpec } from '@notrecode/runtime-contracts/render'
+import { settingSourceKey } from '@notrecode/runtime-contracts/settings'
 
 /**
  * Where a field's candidate values come from: the `id` (or `name`) of each row of an exposed list operation's output, or
@@ -29,7 +29,7 @@ export const ToolExposure = Schema.TaggedStruct('Tool', {
   /** Destroys or overwrites state: MCP clients show it with a warning. */
   destructive: Schema.optionalKey(Schema.Boolean),
   title: Schema.optionalKey(Schema.String),
-  /** How the CLI, the TUI and the web palette show the result as text (`@maocode/runtime-contracts/render`); omitted is pretty JSON. */
+  /** How the CLI, the TUI and the web palette show the result as text (`@notrecode/runtime-contracts/render`); omitted is pretty JSON. */
   render: Schema.optionalKey(RenderSpec),
   /** The command-line spelling of the generated `notre` command; without it the path is the id and flags are the fields. */
   cli: Schema.optionalKey(CliNaming),

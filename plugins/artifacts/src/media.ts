@@ -1,5 +1,5 @@
-import { InlineRefs } from '@maocode/web-plugin/inline-refs'
-import { type Message, type Thread } from '@maocode/threads/contracts'
+import { InlineRefs } from '@notrecode/web-plugin/inline-refs'
+import { type Message, type Thread } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
 import type { MediaItem, MediaKind, MediaSender } from './contracts.ts'
 

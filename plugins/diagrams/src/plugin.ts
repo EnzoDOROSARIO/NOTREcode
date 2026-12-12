@@ -1,5 +1,5 @@
-import { definePlugin } from '@maocode/kernel'
-import { contributeUi } from '@maocode/runtime-contracts/ui'
+import { definePlugin } from '@notrecode/kernel'
+import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect } from 'effect'
 import { mermaidBlock } from './ui-metadata.ts'
 

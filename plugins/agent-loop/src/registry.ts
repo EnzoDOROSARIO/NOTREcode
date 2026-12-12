@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 
 /** Whether a plugin loaded the operation: a missing plugin means the caller skips what it would have contributed. */

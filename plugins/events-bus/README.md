@@ -1,4 +1,4 @@
-# @maocode/events-bus
+# @notrecode/events-bus
 
 Bounded live-update fan-out with pluggable backends (plan 14 gaps P-2 and P-4). `threads.watch`, `messages.watch`,
 `inbox.watch` and `agent.events` publish and subscribe through it, so the same watches work in one process, across
@@ -70,7 +70,7 @@ kernel generations.
    `pollIntervalMs` late; both numbers are in the benchmark below. Nothing about delivery changes: `readAfter` still
    returns records in offset order in batches of `batchSize`, and a publish's own record still reaches local
    subscribers before it returns. A socket transport to a remote installation (over
-   `@maocode/transport`) implements the same contract; it is not built yet (see below).
+   `@notrecode/transport`) implements the same contract; it is not built yet (see below).
 8. **Subscribe before the snapshot.** `subscribe` captures the head when it runs, so a watch that subscribes, then reads
    its snapshot, misses nothing committed after the read. Duplicates across the boundary are dropped by the operation
    (seq, cursor or idempotent upsert).
@@ -153,6 +153,6 @@ without loss; each fails when the lag branch is removed).
 ## Not built
 
 1. **Socket transport for remote installations.** The contract is ready (`BusTransport`); the implementation over
-   `@maocode/transport` (server push for `wait`, `readAfter` as a stream call) and its authorization are open.
+   `@notrecode/transport` (server push for `wait`, `readAfter` as a stream call) and its authorization are open.
 2. **Durable resume across reconnects by bus offset.** A reconnecting client resumes through the operation's own
    resume contract (seq, inbox cursor); `agent.events` has no resume cursor, so deltas missed while disconnected are gone.

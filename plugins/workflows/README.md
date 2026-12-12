@@ -1,4 +1,4 @@
-# @maocode/workflows
+# @notrecode/workflows
 
 A workflow is a DAG of steps: each step is a prompt handed to its own subagent, a step starts once every step it
 dependsOn finished, and a prompt may embed a finished step's answer as `{{steps.<id>.answer}}`. `workflows.run` plans

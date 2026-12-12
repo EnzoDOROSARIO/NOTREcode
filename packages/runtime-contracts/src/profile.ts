@@ -2,7 +2,7 @@ import { Context, Schema } from 'effect'
 
 /**
  * An account a user profile declares, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a
- * credential. `@maocode/ai-accounts` reconciles the active profile's declarations into the account store on first use.
+ * credential. `@notrecode/ai-accounts` reconciles the active profile's declarations into the account store on first use.
  */
 export const DeclaredAccount = Schema.Struct({
   /** `claude`, `codex`, `opencode`, `copilot` (official CLIs) or `api`. */
@@ -25,7 +25,7 @@ export class RuntimeProfile extends Context.Service<RuntimeProfile, { readonly a
 
 /**
  * Where this boot keeps its files: the installation home and the project it serves. What a plugin needs to reach a file
- * beside the database (a config or profile it must migrate) without importing `@maocode/runtime`, which depends on every
+ * beside the database (a config or profile it must migrate) without importing `@notrecode/runtime`, which depends on every
  * plugin. Read it with `Effect.serviceOption`: a kernel built without a runtime still sets up.
  */
 export class RuntimeLocations extends Context.Service<RuntimeLocations, { readonly home: string; readonly project: string | null } | null>()(

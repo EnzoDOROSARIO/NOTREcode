@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Layout, LayoutDocument } from '@maocode/docklayout'
+import type { Layout, LayoutDocument } from '@notrecode/docklayout'
 import { applyThreadUrl } from '../src/web/layout-url.ts'
 import { PageUrl } from '../src/web/url-state.ts'
 

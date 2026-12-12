@@ -1,5 +1,5 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
-import { HeldCapability, IssuedShare } from '@maocode/federation/contracts'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { HeldCapability, IssuedShare } from '@notrecode/federation/contracts'
 import { Schema } from 'effect'
 
 /** The same minute-precision stamp the other screens print, in UTC so a frame is the same on every machine. */

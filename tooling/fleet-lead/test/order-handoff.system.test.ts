@@ -16,7 +16,7 @@ import { BacklogStartInput, HandoffPacket } from '../order-handoff.ts'
 
 const repository = new URL('../../../', import.meta.url)
 
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 interface Ran {
   readonly stdout: string

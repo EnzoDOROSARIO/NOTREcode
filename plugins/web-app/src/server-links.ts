@@ -1,5 +1,5 @@
-import type { WebServer } from '@maocode/runtime-contracts/servers'
-import { connect, type ConnectionStatus, type TransportClient } from '@maocode/transport/client'
+import type { WebServer } from '@notrecode/runtime-contracts/servers'
+import { connect, type ConnectionStatus, type TransportClient } from '@notrecode/transport/client'
 import { Clock, Duration, Effect, Exit, Layer, Scope, Stream, SynchronizedRef } from 'effect'
 import { Socket } from 'effect/socket'
 import { type LinkStatus, WebServerFailure } from './contracts.ts'

@@ -1,4 +1,4 @@
-import { Caller, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
+import { Caller, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { Effect, Schema } from 'effect'
 import { checkpointsRewind } from '../contracts.ts'
 import { rewindLines } from '../rewind-lines.ts'

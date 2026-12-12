@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { ToolAnswer } from '@maocode/webmcp/driver'
+import { ToolAnswer } from '@notrecode/webmcp/driver'
 import { Effect, Schema } from 'effect'
 import {
   centerGroup,

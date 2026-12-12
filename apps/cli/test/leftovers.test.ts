@@ -15,9 +15,9 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 
 const identity = {
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
 }
 
 /** `git <args>` in `cwd`; a non-zero exit dies with what git printed. */

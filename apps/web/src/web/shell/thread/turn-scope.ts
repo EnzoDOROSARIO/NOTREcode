@@ -1,4 +1,4 @@
-import { PanelUrl } from '@maocode/web-plugin/url-state'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
 import { Schema } from 'effect'
 
 export const TurnScope = Schema.Literals(['all', 'users', 'questions', 'errors', 'edits'])

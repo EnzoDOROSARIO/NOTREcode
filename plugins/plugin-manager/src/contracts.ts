@@ -1,9 +1,9 @@
-import { ConformanceReport } from '@maocode/conformance/report'
-import { defineOperation } from '@maocode/kernel'
-import { ServerConfig } from '@maocode/mcp/contracts'
-import { PromptContent } from '@maocode/prompt-stash/contracts'
-import { SkillFiles, SkillName } from '@maocode/skills/contracts'
-import { TriggerSpec } from '@maocode/triggers/contracts'
+import { ConformanceReport } from '@notrecode/conformance/report'
+import { defineOperation } from '@notrecode/kernel'
+import { ServerConfig } from '@notrecode/mcp/contracts'
+import { PromptContent } from '@notrecode/prompt-stash/contracts'
+import { SkillFiles, SkillName } from '@notrecode/skills/contracts'
+import { TriggerSpec } from '@notrecode/triggers/contracts'
 import {
   ChangeResult,
   ConfigScope,
@@ -17,9 +17,9 @@ import {
   pluginsList,
   PluginStatus,
   PluginSummary,
-} from '@maocode/runtime/plugin-switch-contracts'
-import { PluginPlacement, PluginScreenshot } from '@maocode/runtime/schemas'
-import { SettingsCategory } from '@maocode/runtime-contracts/settings-category'
+} from '@notrecode/runtime/plugin-switch-contracts'
+import { PluginPlacement, PluginScreenshot } from '@notrecode/runtime/schemas'
+import { SettingsCategory } from '@notrecode/runtime-contracts/settings-category'
 import { Schema, Struct } from 'effect'
 
 // The plugin manager replaces these three with its full version; the core runtime serves a minimal one (golden rule 1).
@@ -44,7 +44,7 @@ export {
   PluginSummary,
   Requirement,
   SwitchScope,
-} from '@maocode/runtime/plugin-switch-contracts'
+} from '@notrecode/runtime/plugin-switch-contracts'
 
 const Scope = { scope: Schema.optionalKey(ConfigScope) }
 

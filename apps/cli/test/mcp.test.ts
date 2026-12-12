@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, type Scope } from 'effect'
-import { PageToolsLayout } from '@maocode/webmcp/cli/page'
+import { PageToolsLayout } from '@notrecode/webmcp/cli/page'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>

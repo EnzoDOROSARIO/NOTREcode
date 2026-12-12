@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
-import type { TransportClient } from '@maocode/transport/client'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import type { TransportClient } from '@notrecode/transport/client'
 import { Effect, Stream } from 'effect'
 import { journalPlugin, journalTool } from '../../tui/test/fixtures/journal-formatter.ts'
 import { PaletteTools } from '../src/web/views/palette-tools-body.ts'

@@ -45,7 +45,7 @@ const ThreadCreated = Schema.Struct({ id: Schema.String })
 const WorkspaceCreated = Schema.Struct({ path: Schema.String })
 
 /** jj refuses to describe a change without an identity; the scratch repository has no user config of its own. */
-const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjIdentity = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** The throwaway repository a thread workspace branches from: a `main` bookmark over one base revision. */
 const initProject = (directory: string) =>

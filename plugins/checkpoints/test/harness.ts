@@ -1,11 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
-import { human } from '@maocode/kernel-test/invocation'
-import { runKind, runsStart } from '@maocode/runs'
-import { type Message, messagesList, messagesSend, threadsCreate } from '@maocode/threads/contracts'
-import { fsRead, fsWrite } from '@maocode/tools-core/contracts'
-import { ShellJobs, Workspace } from '@maocode/tools-core'
+import { definePlugin, type Invocation, Kernel, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
+import { human } from '@notrecode/kernel-test/invocation'
+import { runKind, runsStart } from '@notrecode/runs'
+import { type Message, messagesList, messagesSend, threadsCreate } from '@notrecode/threads/contracts'
+import { fsRead, fsWrite } from '@notrecode/tools-core/contracts'
+import { ShellJobs, Workspace } from '@notrecode/tools-core'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -44,7 +44,7 @@ const turnBody = (input: { readonly threadId: string; readonly path: string; rea
 
 /**
  * A real `agent.turn` run kind a test drives directly instead of paying for a model: the checkpoint seam
- * (`runs.start`) and the turn body are the same ones @maocode/agent-loop uses.
+ * (`runs.start`) and the turn body are the same ones @notrecode/agent-loop uses.
  */
 export const turnPlugin = definePlugin({
   id: 'fixture-turn',
@@ -63,15 +63,15 @@ export const turnPlugin = definePlugin({
 export const runTurn = (kernel: KernelShape, input: { readonly threadId: string; readonly path: string; readonly content: string }) =>
   kernel.invoke(runsStart, { kind: 'agent.turn', threadId: input.threadId, runId: crypto.randomUUID(), input }).pipe(withInvocation(asThread(input.threadId)))
 
-export const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+export const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 
 /** A git child needs a committer identity in its environment; nothing global is written. */
 const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
 }
 
 /** Runs `git` in a directory for test setup only (the plugin has its own adapter). */

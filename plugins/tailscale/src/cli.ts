@@ -1,4 +1,4 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Duration, Effect, type PlatformError, Stream } from 'effect'
 import { TailscaleUnavailable } from './contracts.ts'

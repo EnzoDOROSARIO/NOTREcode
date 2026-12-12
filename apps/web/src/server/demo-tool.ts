@@ -1,7 +1,7 @@
-import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@maocode/kernel'
-import { notificationsTerminal } from '@maocode/inbox/contracts'
-import { exposeTools } from '@maocode/mcp/contracts'
-import { reviewsChanges } from '@maocode/reviews/contracts'
+import { contribute, contributeEach, CurrentInvocation, defineOperation, definePlugin, invoke, Verdict } from '@notrecode/kernel'
+import { notificationsTerminal } from '@notrecode/inbox/contracts'
+import { exposeTools } from '@notrecode/mcp/contracts'
+import { reviewsChanges } from '@notrecode/reviews/contracts'
 import { Effect, Ref, Schema } from 'effect'
 
 /** A journal of what the demo tool wrote, kept outside `setup` so it survives a kernel generation. */

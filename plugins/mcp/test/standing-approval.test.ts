@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type AnyOperation, contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
+import { type AnyOperation, contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, type McpSchema, McpTest } from 'effect/ai'
 import { mcpApprovalsGrant, mcpApprovalsList, mcpApprovalsRevoke } from '../src/contracts.ts'

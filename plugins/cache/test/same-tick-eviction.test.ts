@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { TestClock } from 'effect/testing'
 import { cacheGet, cachePut, cacheStats } from '../src/contracts.ts'

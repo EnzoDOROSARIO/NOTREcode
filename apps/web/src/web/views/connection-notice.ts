@@ -1,7 +1,7 @@
 import type { Html } from '@effect/ui/html'
 import { classes, phoneTargets } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
 import { toastClasses } from '../ui/toast-classes.ts'
 

@@ -1,4 +1,4 @@
-import { PluginControl } from '@maocode/runtime'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import type {

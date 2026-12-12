@@ -7,7 +7,7 @@ files = json.load(open(RESULTS))["projects"]["unit"]["files"]
 
 MARKERS = {
     # in-process CLI/TUI/runtime boot: the whole builtin plugin set on a scratch home
-    "runtime": re.compile(r"\brunCliIn\b|\brunMainIn\b|\bstartCli\b|\brunTui\b|\bruntimeLayer\b|\bbuiltinPlugins\b|from '@maocode/runtime'|Runtime\.(local|server|worker)\(|\bstartServer\b"),
+    "runtime": re.compile(r"\brunCliIn\b|\brunMainIn\b|\bstartCli\b|\brunTui\b|\bruntimeLayer\b|\bbuiltinPlugins\b|from '@notrecode/runtime'|Runtime\.(local|server|worker)\(|\bstartServer\b"),
     "spawn": re.compile(r"\bChildProcess\b|ChildProcessSpawner|NodeChildProcessSpawner|\bspawn\(|\bexecFile\b|\bCommand\.make\b|\bfixtureClis\b|'jj'|\"jj\""),
     "network": re.compile(r"\bNodeHttpServer\b|\bmakeNodeHttpServer\b|\bHttpServer\.serve\b|\blisten\(|\bWebSocket\b"),
     "ui-scene": re.compile(r"\bHtmlScene\b|@effect/ui/testing|@effect/ui/html/testing"),

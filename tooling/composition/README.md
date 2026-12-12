@@ -11,7 +11,7 @@ inventory).
     node tooling/composition/inventory.ts --markdown    # the tables of plans/work/composition.md
     node tooling/composition/inventory.ts --no-graph    # skip the bundle
 
-It classifies every `@maocode` specifier `apps/cli/src` and `packages/runtime/src` write (static, re-exported and
+It classifies every `@notrecode` specifier `apps/cli/src` and `packages/runtime/src` write (static, re-exported and
 dynamic) into one of five kinds:
 
 1. `type-only`: the clause binds nothing at runtime, so it loads nothing.
@@ -42,7 +42,7 @@ one lazy chunk.
 `test/boundary.test.ts` fails when `apps/cli/src` imports a plugin's runtime code that `allow.json` does not review, and
 when `packages/runtime/src` grows a static plugin import outside `allow.json`'s `runtimeStatic` list — the edges a boot
 pays for before any plugin loads. An
-entry names the file, the specifier (`@maocode/runtime-contracts/render`), and the reason it stays; omitting the specifier reviews every
+entry names the file, the specifier (`@notrecode/runtime-contracts/render`), and the reason it stays; omitting the specifier reviews every
 specifier of that file, which is how the generated command loader table is covered. An entry matching nothing fails too,
 so a moved import does not leave a stale decision behind.
 
@@ -68,7 +68,7 @@ order, and a manifest whose ids disagree with the declared entries throws at loa
 
 `packages/runtime/src/plugin-loaders.gen.ts` is the other half, and it is generated too (`node
 tooling/composition/loaders.ts`, registered in `tooling/regen`): one row per plugin package the core loads, so a built-in
-entry names the package it needs — `loadPlugin('@maocode/threads')` — instead of writing the specifier itself. The
+entry names the package it needs — `loadPlugin('@notrecode/threads')` — instead of writing the specifier itself. The
 manifest decides what may appear, `regen --check` keeps the table current, and `test/boundary.test.ts` fails on a source
 that writes a package root by hand.
 

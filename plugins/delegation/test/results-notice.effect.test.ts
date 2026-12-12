@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { DelegationResults } from '../src/contracts.ts'
 import { resultsNoticeItem } from '../src/ui-metadata.ts'
@@ -34,7 +34,7 @@ describe('the notice of a subagent report', () => {
         slot: 'timeline.part:delegation.results',
         id: 'delegation.results',
         title: 'Subagent results',
-        source: { _tag: 'Island', module: '@maocode/delegation/ui/results-notice' },
+        source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
       })
       assert.strictEqual(resultsNoticeIsland.component, ResultsNotice)
       assert.strictEqual(resultsNoticeIsland.events, IslandEvents)

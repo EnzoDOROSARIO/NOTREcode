@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
-import { contribute, defineOperation, definePlugin, makeKernel, type WireError } from '@maocode/kernel'
-import { toolsExposed } from '@maocode/mcp/contracts'
+import { Host, layerNode } from '@notrecode/host'
+import { contribute, defineOperation, definePlugin, makeKernel, type WireError } from '@notrecode/kernel'
+import { toolsExposed } from '@notrecode/mcp/contracts'
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { type LanguageGrant, type LanguageHostOptions, type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
 

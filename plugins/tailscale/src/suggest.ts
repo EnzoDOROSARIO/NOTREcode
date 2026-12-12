@@ -1,5 +1,5 @@
-import { contribute, type EachContribution, whenLoaded } from '@maocode/kernel'
-import { serversSuggest } from '@maocode/web-app/contracts'
+import { contribute, type EachContribution, whenLoaded } from '@notrecode/kernel'
+import { serversSuggest } from '@notrecode/web-app/contracts'
 import { Effect } from 'effect'
 import type { Machine, TailscaleUnavailable } from './contracts.ts'
 

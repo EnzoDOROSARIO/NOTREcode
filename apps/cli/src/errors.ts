@@ -1,10 +1,10 @@
-import { GenerationRejected, InvalidInput, WireError } from '@maocode/kernel'
-import { errorHint } from '@maocode/runtime-contracts/error-hints'
+import { GenerationRejected, InvalidInput, WireError } from '@notrecode/kernel'
+import { errorHint } from '@notrecode/runtime-contracts/error-hints'
 import { Cause, Option, Schema } from 'effect'
 import { replacedOperations } from './replaced-operations.ts'
 
-import { CliFailure, type ErrorCode, errorCodes, failure } from '@maocode/cli-plugin'
-export { CliFailure, type ErrorCode, errorCodes } from '@maocode/cli-plugin'
+import { CliFailure, type ErrorCode, errorCodes, failure } from '@notrecode/cli-plugin'
+export { CliFailure, type ErrorCode, errorCodes } from '@notrecode/cli-plugin'
 
 const inputHint = (error: InvalidInput): string => {
   const replaced = replacedOperations.get(error.operationId)

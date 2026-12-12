@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { agent as agentCaller } from '@maocode/kernel-test/invocation'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { agent as agentCaller } from '@notrecode/kernel-test/invocation'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema } from 'effect'
 import { externalHooksPlugin, hooksList } from '../src/index.ts'
 

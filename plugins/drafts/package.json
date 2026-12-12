@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/drafts",
+  "name": "@notrecode/drafts",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,18 +14,18 @@
     "./tui/drafts": "./src/tui/drafts.ts"
   },
   "dependencies": {
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "yjs": "13.6.33"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/kernel-test": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*"
   },
   "notrecode": {
     "id": "drafts",

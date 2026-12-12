@@ -1,4 +1,4 @@
-import type { Invocation } from '@maocode/kernel'
+import type { Invocation } from '@notrecode/kernel'
 import { Duration, Effect, FiberMap } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * A diff's two tones, in one place: the Review panel's totals and the thread header's diff chip read the same change set,

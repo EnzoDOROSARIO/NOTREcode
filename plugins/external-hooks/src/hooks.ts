@@ -7,8 +7,8 @@ import {
   type Invocation,
   OperationDenied,
   Verdict,
-} from '@maocode/kernel'
-import { agentStopCheck, ToolFeedback } from '@maocode/agent-loop/seams'
+} from '@notrecode/kernel'
+import { agentStopCheck, ToolFeedback } from '@notrecode/agent-loop/seams'
 import { Clock, Effect, Option, Schema } from 'effect'
 import { ClaudeHooks, type HookEvent } from './format.ts'
 import type { HookRun } from './runner.ts'

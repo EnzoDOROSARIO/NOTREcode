@@ -1,6 +1,6 @@
-import { Caller } from '@maocode/cli-plugin'
-import { redactText } from '@maocode/memory/redaction'
-import { followProcessLog } from '@maocode/processes/cli/processes'
+import { Caller } from '@notrecode/cli-plugin'
+import { redactText } from '@notrecode/memory/redaction'
+import { followProcessLog } from '@notrecode/processes/cli/processes'
 import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
@@ -8,7 +8,7 @@ import { Output } from '../output.ts'
 import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
 import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * `notre logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file

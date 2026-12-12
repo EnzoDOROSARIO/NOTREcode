@@ -1,4 +1,4 @@
-import type { KernelShape } from '@maocode/kernel'
+import type { KernelShape } from '@notrecode/kernel'
 import { Duration, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 
@@ -9,7 +9,7 @@ import { Digest, SecureRandom, Signature } from 'effect/crypto'
  * checks that did. Without this file an identical second batch reruns every check it already proved.
  *
  * The seam is the operations' ids, never the cache package: `cache.get` is called through the kernel like any other
- * caller would, so a queue wired before, after or without `@maocode/cache` loaded still compiles and runs — a kernel
+ * caller would, so a queue wired before, after or without `@notrecode/cache` loaded still compiles and runs — a kernel
  * without it simply runs every check. The trust rules are `tooling/cache`'s, restated here because a gate may not
  * import a tool: an entry counts only when a key listed in the project's `tooling/cache/trusted-keys.json` signed
  * exactly its bytes, the key is the one this stack and check derive, and the entry says it passed.

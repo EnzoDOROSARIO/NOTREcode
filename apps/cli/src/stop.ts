@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, Stream } from 'effect'
 
 /** Resolves on SIGINT or SIGTERM, so a long-running command closes its scope and the process exits cleanly. */

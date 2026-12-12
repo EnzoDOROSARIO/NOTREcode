@@ -1,10 +1,10 @@
 import { Command, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Effect, Schema } from 'effect'
-import { copyText } from '@maocode/web-plugin/clipboard'
+import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, srOnly } from '../design/common.ts'
 import { css } from '../design/css.ts'
-import { iconMasks } from '@maocode/web-plugin/icons'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { buttonClasses } from '../ui/button-classes.ts'
 
 /**

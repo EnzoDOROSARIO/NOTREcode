@@ -1,4 +1,4 @@
-import { ContentHash } from '@maocode/kernel/hash'
+import { ContentHash } from '@notrecode/kernel/hash'
 import type { AskLine, WorkId } from './markdown.ts'
 
 /**

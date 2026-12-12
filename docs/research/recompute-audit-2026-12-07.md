@@ -58,7 +58,7 @@ Cost = time per call × calls. "Session" is the scripted session above; "live" i
 ## Follow-up after the go (same day)
 
 1. **Row 1** — done in two revisions: concurrent callers share one fingerprint, then each file's hash is reused while
-   its change stamp (device, inode, size, mtime and ctime in nanoseconds, from a new `@maocode/host` adapter) holds,
+   its change stamp (device, inode, size, mtime and ctime in nanoseconds, from a new `@notrecode/host` adapter) holds,
    with git's racy rule (a stamp within 2 s of its hash is hashed again). Numbers in
    [bench/recompute](../../bench/recompute/README.md).
 2. **Row 2** — done: the Changes card reads its files and branch again only when the repository's operation heads, its

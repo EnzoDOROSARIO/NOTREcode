@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { chromium, type Page } from '@playwright/test'
 import { Deferred, Effect, FileSystem, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'

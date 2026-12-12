@@ -1,5 +1,5 @@
-import { CallerGrant, type Kernel, type Participant, withInvocation } from '@maocode/kernel'
-import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, type Kernel, type Participant, withInvocation } from '@notrecode/kernel'
+import { type NotificationKind, NotificationKinds, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 
 /** The producer identity a message to a person is published under; the center accepts the kind from this owner only. */

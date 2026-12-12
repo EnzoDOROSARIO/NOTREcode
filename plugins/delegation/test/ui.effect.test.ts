@@ -2,7 +2,7 @@ import { Story } from '@effect/ui/testing'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { ChildStatus } from '../src/contracts.ts'
 import { subagentsPanel } from '../src/ui-metadata.ts'
@@ -44,7 +44,7 @@ describe('Subagents on Effect UI', () => {
         icon: 'users',
         multiple: true,
         params: ['threadId'],
-        source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
+        source: { _tag: 'Island', module: '@notrecode/delegation/ui/children' },
       }),
     ),
   )

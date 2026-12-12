@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/themes",
+  "name": "@notrecode/themes",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -14,16 +14,16 @@
     "./theme/koi-mosaic": "./src/theme/koi-mosaic.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runtime-contracts": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "three": "0.170.0"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/design": "workspace:*",
+    "@notrecode/design": "workspace:*",
     "@types/three": "0.170.0",
     "happy-dom": "catalog:"
   },

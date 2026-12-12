@@ -1,5 +1,5 @@
 import type { InstructionMatch, InstructionReason } from './contracts.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /** Where a document was found, in the words the reason's tag asks for. */
 const baseOf = (reason: InstructionReason): string => {

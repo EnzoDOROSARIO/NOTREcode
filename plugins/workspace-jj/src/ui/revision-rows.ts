@@ -1,5 +1,5 @@
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 import type { VcsGraphLink, VcsRevision } from '../vcs-contracts.ts'
 
 /**

@@ -1,11 +1,11 @@
-import type { ServerConfig } from '@maocode/mcp/contracts'
-import { maxSkillFileBytes, maxSkillFiles } from '@maocode/skills/contracts'
-import { Frontmatter } from '@maocode/skills/frontmatter'
-import type { TriggerSpec } from '@maocode/triggers/contracts'
+import type { ServerConfig } from '@notrecode/mcp/contracts'
+import { maxSkillFileBytes, maxSkillFiles } from '@notrecode/skills/contracts'
+import { Frontmatter } from '@notrecode/skills/frontmatter'
+import type { TriggerSpec } from '@notrecode/triggers/contracts'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { packFormat, packSchema, type PackAgent, type PackDocument, type PackMcpServer, type PackPlugin, type PackSkill, type Unmapped } from './contracts.ts'
 import { Store } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * Reads a Claude Code plugin folder (`.claude-plugin/plugin.json`, `commands/`, `agents/`, `skills/`,
@@ -109,7 +109,7 @@ const unmappedKeyReasons: ReadonlyMap<string, { readonly reason: string; readonl
 ])
 
 /** Hook events with no trigger source, and why. */
-/** Events the external-hooks plugin runs (`@maocode/external-hooks`), for hooks a trigger cannot replace. */
+/** Events the external-hooks plugin runs (`@notrecode/external-hooks`), for hooks a trigger cannot replace. */
 const externalHookEvents = new Set(['PreToolUse', 'PostToolUse', 'UserPromptSubmit', 'SessionStart'])
 
 const hookReasons: ReadonlyMap<string, string> = new Map([

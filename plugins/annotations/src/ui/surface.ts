@@ -1,5 +1,5 @@
 import { Mount } from '@effect/ui'
-import { QuoteMarks } from '@maocode/web-plugin/quote-marks'
+import { QuoteMarks } from '@notrecode/web-plugin/quote-marks'
 import { Duration, Effect, Queue, Schema, Stream } from 'effect'
 import { Annotation } from '../contracts.ts'
 

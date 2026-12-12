@@ -2,11 +2,11 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
-import { Kernel } from '@maocode/kernel'
-import type { ScriptedTurn } from '@maocode/models'
-import type { ModelRequest } from '@maocode/models/contracts'
-import { SelectField, SelectFieldEvents } from '@maocode/web-plugin/select-field'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import type { ScriptedTurn } from '@notrecode/models'
+import type { ModelRequest } from '@notrecode/models/contracts'
+import { SelectField, SelectFieldEvents } from '@notrecode/web-plugin/select-field'
 import { Effect, FileSystem } from 'effect'
 import type { Goal, GoalEvent } from '../src/contracts.ts'
 import { CreateGoal, GoalsMessage, GoalsNoDeps, LoadGoals, LoadThreads, OpenGoal } from '../src/ui/goals.ts'
@@ -34,7 +34,7 @@ describe('Goals panel', () => {
           const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'goals' ? [entry] : []))
           assert.deepStrictEqual(
             panels.map(panel => [panel.id, panel.title, panel.source._tag, panel.source._tag === 'Island' ? panel.source.module : panel.source._tag]),
-            [['goals', 'Goals', 'Island', '@maocode/goals/ui/goals']],
+            [['goals', 'Goals', 'Island', '@notrecode/goals/ui/goals']],
           )
         }),
       })

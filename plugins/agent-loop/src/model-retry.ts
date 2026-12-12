@@ -1,5 +1,5 @@
-import type { ModelError } from '@maocode/models/contracts'
-import type { WaitReason } from '@maocode/runs/contracts'
+import type { ModelError } from '@notrecode/models/contracts'
+import type { WaitReason } from '@notrecode/runs/contracts'
 import { Schema } from 'effect'
 
 /**

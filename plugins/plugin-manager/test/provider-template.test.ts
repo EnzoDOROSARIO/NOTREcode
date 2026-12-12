@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { protocolCases } from '../../../packages/agent-runtime-contracts/src/testing.ts'
 import { pluginsCreate } from '../src/contracts.ts'
@@ -73,9 +73,9 @@ describe('the provider template', () => {
         // it imports where it was written (neither is a dependency of this plugin, so both come from the workspace layout).
         assert.deepStrictEqual(created.links.map(link => link.name).sort(), [
           '@effect/vitest',
-          '@maocode/agent-runtime-contracts',
-          '@maocode/agent-runtimes',
-          '@maocode/kernel',
+          '@notrecode/agent-runtime-contracts',
+          '@notrecode/agent-runtimes',
+          '@notrecode/kernel',
           'effect',
           'vitest',
         ])

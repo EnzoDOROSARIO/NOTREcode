@@ -1,4 +1,4 @@
-import { defineOperation } from '@maocode/kernel'
+import { defineOperation } from '@notrecode/kernel'
 import { Effect, Schema, type Scope, Stream } from 'effect'
 
 /** A chat request this installation will not do as asked; `hint` is the one next step, in the user's words. */

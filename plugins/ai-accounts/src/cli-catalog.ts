@@ -1,4 +1,4 @@
-import type { Kernel } from '@maocode/kernel'
+import type { Kernel } from '@notrecode/kernel'
 import { Effect, Option, Schema } from 'effect'
 import type { CliRunner } from './cli-runner.ts'
 import type { AccountKind } from './contracts.ts'

@@ -1,7 +1,7 @@
 import { type DesignResolveOptions, type DesignStyle, resolveDesignStyle } from '../render/design-style.ts'
 import type { Style } from '../render/style.ts'
 
-/** Named styles the views draw with, resolved from the shared notrecode design tokens (`@maocode/design/tokens`). */
+/** Named styles the views draw with, resolved from the shared notrecode design tokens (`@notrecode/design/tokens`). */
 export interface Theme {
   readonly text: Style
   readonly muted: Style

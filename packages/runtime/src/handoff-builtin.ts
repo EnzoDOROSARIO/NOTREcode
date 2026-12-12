@@ -1,4 +1,4 @@
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
@@ -28,5 +28,5 @@ export const handoffBuiltin = (): BuiltinPlugin =>
     enabledByDefault: true,
     config: HandoffConfig,
     manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['threads.handoff', 'handoff.*'] } },
-    load: async config => [(await loadPlugin('@maocode/handoff')).handoffPlugin(config)],
+    load: async config => [(await loadPlugin('@notrecode/handoff')).handoffPlugin(config)],
   })

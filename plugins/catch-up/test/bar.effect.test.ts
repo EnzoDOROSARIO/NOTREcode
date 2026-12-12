@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { Recap } from '@maocode/catch-up/contracts'
-import { BarMessage, CatchUpBarNoDeps, ReadRecap, recapFacts, RememberDismissed, stillRunning } from '@maocode/catch-up/ui/bar'
+import type { Recap } from '@notrecode/catch-up/contracts'
+import { BarMessage, CatchUpBarNoDeps, ReadRecap, recapFacts, RememberDismissed, stillRunning } from '@notrecode/catch-up/ui/bar'
 import { Effect } from 'effect'
 
 /**

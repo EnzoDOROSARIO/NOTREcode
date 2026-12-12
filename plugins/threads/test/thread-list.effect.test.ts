@@ -6,10 +6,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
 import { Subscription } from '@effect/ui'
 import { Effect, Option } from 'effect'
-import { viewer } from '@maocode/web-plugin/viewer'
-import { IslandEvents } from '@maocode/web-plugin'
-import { pageMenuItems } from '@maocode/web-plugin/menu-items'
-import { shellChannel } from '@maocode/web-plugin/shell-channel'
+import { viewer } from '@notrecode/web-plugin/viewer'
+import { IslandEvents } from '@notrecode/web-plugin'
+import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
+import { shellChannel } from '@notrecode/web-plugin/shell-channel'
 import {
   ArchiveSelected,
   ExpireToast,

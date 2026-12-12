@@ -1,4 +1,4 @@
-import { ToolViews } from '@maocode/runtime-contracts/tool-view'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import type { Json } from 'effect/Schema'
 
 const scalar = (value: Json): string => {

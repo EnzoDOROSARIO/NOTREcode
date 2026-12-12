@@ -6,7 +6,7 @@ import type { DropEvent, DropEventKind } from './contracts.ts'
  * target it went to; the text, the filename, the note, the envelope and where it went never reach a row, because the
  * timeline is a read every channel shows while the payload is the one-time reveal.
  *
- * The kind is contributed to the internal `activity.scan` seam without depending on `@maocode/activity`: this module
+ * The kind is contributed to the internal `activity.scan` seam without depending on `@notrecode/activity`: this module
  * restates the input and the entry, and the plugin selects that seam by operation id.
  */
 

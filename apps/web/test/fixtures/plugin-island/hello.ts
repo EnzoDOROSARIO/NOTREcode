@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
 import { Schema } from 'effect'
 
 const Hello = Html.component({ name: 'Hello', model: Schema.Struct({}), message: UiSchema.TaggedEnum({}), events: IslandEvents }).make({

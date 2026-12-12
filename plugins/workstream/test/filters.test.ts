@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { WorkstreamBoard, WorkstreamFilters, WorkstreamMarkdown, type WorkFile } from '@maocode/workstream'
+import { WorkstreamBoard, WorkstreamFilters, WorkstreamMarkdown, type WorkFile } from '@notrecode/workstream'
 
 /**
  * The board's filters are its operation input, not a CLI trick (owner 2026-12-08): the same stage, needs-you, kind,

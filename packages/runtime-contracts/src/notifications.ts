@@ -1,4 +1,4 @@
-import { defineOperation, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
+import { defineOperation, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
 import { Cause, Effect, Option, Schema } from 'effect'
 
 /**

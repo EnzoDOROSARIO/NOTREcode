@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, definePlugin, type KernelShape, makeKernel, type Plugin } from '@maocode/kernel'
+import { contribute, definePlugin, type KernelShape, makeKernel, type Plugin } from '@notrecode/kernel'
 import { Effect, Exit, Layer, Redacted, type Scope } from 'effect'
 import { Dns } from 'effect/net'
 import { allowListOf, checkUrl } from '../src/address-guard.ts'

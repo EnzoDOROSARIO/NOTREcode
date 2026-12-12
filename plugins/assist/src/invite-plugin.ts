@@ -1,5 +1,5 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Verdict } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Queue, Ref } from 'effect'
 import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './contracts.ts'
 

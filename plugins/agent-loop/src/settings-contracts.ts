@@ -1,5 +1,5 @@
-import { AccountChoice, ModelId, ReasoningEffort } from '@maocode/models/contracts'
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 import { QuestionsOptions } from './question-contracts.ts'
 import { TurnSummaryOptions } from './turn-summary-contracts.ts'

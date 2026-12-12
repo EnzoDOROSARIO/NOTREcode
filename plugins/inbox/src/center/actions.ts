@@ -1,5 +1,5 @@
-import { CallerGrant, CurrentInvocation, CurrentPin, isUnaryOperation, Kernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
-import { type NotificationAction, type NotificationClick, type NotificationKind, NotificationActionRefused } from '@maocode/runtime-contracts/notifications'
+import { CallerGrant, CurrentInvocation, CurrentPin, isUnaryOperation, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { type NotificationAction, type NotificationClick, type NotificationKind, NotificationActionRefused } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Schema } from 'effect'
 import type { InboxItem, InboxItemNotFound, InboxStorageFailure } from '../contracts.ts'
 import { ActionNotAllowed, NotificationActionFailed, NotificationClosed } from './actions-contracts.ts'

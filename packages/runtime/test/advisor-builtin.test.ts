@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { type Exposure, toolsExposed } from '@maocode/mcp/contracts'
+import { Kernel } from '@notrecode/kernel'
+import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
 import { Effect, Layer } from 'effect'
 import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'

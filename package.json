@@ -55,15 +55,15 @@
     "docs:build": "node docs/src/main.ts build",
     "docs:check": "node --run regen -- --check",
     "docs:serve": "node docs/src/serve.ts",
-    "docs:dev": "pnpm --filter @maocode/docs run dev"
+    "docs:dev": "pnpm --filter @notrecode/docs run dev"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/sql-sqlite-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/transport": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",

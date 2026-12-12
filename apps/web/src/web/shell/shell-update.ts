@@ -1,14 +1,14 @@
 import { Command, Component } from '@effect/ui'
-import { ThreadModelRoute } from '@maocode/agent-loop/contracts'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { toasts } from '@maocode/web-plugin/toast'
-import { ReasoningEffort } from '@maocode/models/contracts'
+import { ThreadModelRoute } from '@notrecode/agent-loop/contracts'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { toasts } from '@notrecode/web-plugin/toast'
+import { ReasoningEffort } from '@notrecode/models/contracts'
 import { describeError } from '../errors.ts'
-import type { DialogHost } from '@maocode/ui-control/dialog'
-import type { Registry } from '@maocode/docklayout/ui/body'
-import { LayoutMessage } from '@maocode/docklayout/ui/model'
-import { layoutCommands, makeLayoutPart, type SourceDrop } from '@maocode/docklayout/ui/update'
-import { IslandEvents } from '@maocode/web-plugin'
+import type { DialogHost } from '@notrecode/ui-control/dialog'
+import type { Registry } from '@notrecode/docklayout/ui/body'
+import { LayoutMessage } from '@notrecode/docklayout/ui/model'
+import { layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Layer, Option, Schema } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
 import { EmptyActions } from '../empty-actions.ts'
@@ -22,8 +22,8 @@ import { Palette, paletteInitial } from '../views/palette.ts'
 import { Picker, pickerClosed, pickerInitial, pickerOpened } from '../views/picker.ts'
 import type { RowObject } from '../views/row-object.ts'
 import { ChromeParts, type IslandHostMessage, SettingsDialogMessage } from './chrome-parts.ts'
-import type { Layout, Panel } from '@maocode/docklayout/tree'
-import { Layouts } from '@maocode/docklayout/tree'
+import type { Layout, Panel } from '@notrecode/docklayout/tree'
+import { Layouts } from '@notrecode/docklayout/tree'
 import { foldedCard, readContextColumn, RememberContextColumn } from './context-column-state.ts'
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
@@ -55,7 +55,7 @@ const decodeIslandEvent = Schema.decodeUnknownOption(IslandEvents)
 const newThreadChoiceKey = 'new'
 
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): a kept picker route fetches it on the first save. */
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 const readRoute = Schema.decodeUnknownOption(ThreadModelRoute)
 

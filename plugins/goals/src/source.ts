@@ -1,6 +1,6 @@
-import { Kernel } from '@maocode/kernel'
-import { runsGet, runsList, runsWatch, RunStates } from '@maocode/runs'
-import { type SourceEvent, SourceFailed, triggerSource } from '@maocode/triggers'
+import { Kernel } from '@notrecode/kernel'
+import { runsGet, runsList, runsWatch, RunStates } from '@notrecode/runs'
+import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
 import { Effect, Option, Schema, Stream } from 'effect'
 import type { Store } from './store.ts'
 

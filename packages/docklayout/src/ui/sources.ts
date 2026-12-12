@@ -1,14 +1,14 @@
 import { Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design'
-import { defineOperation } from '@maocode/kernel'
-import { type IslandModule, IslandParams } from '@maocode/web-plugin'
-import type { PluginModuleEffectUi } from '@maocode/web-plugin/module'
-import { PluginUrl } from '@maocode/web-plugin/url'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
-import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@maocode/ui-control/dialog'
+import { css } from '@notrecode/design'
+import { defineOperation } from '@notrecode/kernel'
+import { type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import type { PluginModuleEffectUi } from '@notrecode/web-plugin/module'
+import { PluginUrl } from '@notrecode/web-plugin/url'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import type { DialogBusy, DialogDecision, DialogHost, DialogRequest } from '@notrecode/ui-control/dialog'
 import { Effect, Layer, Option, Queue, Schema, Stream, Struct } from 'effect'
-import { settingControls, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@maocode/runtime-contracts/ui'
+import { settingControls, type UiContribution, uiModule, UiModuleUnavailable, type UiSource } from '@notrecode/runtime-contracts/ui'
 import type { Invoke } from '../store.ts'
 import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectionSlot } from './body.ts'
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
@@ -226,7 +226,7 @@ const adoptIslandStyle = (name: string, sheet: string) => {
 }
 
 /**
- * Imports a prebuilt island from its source text (`Island.path`): built with `@maocode/web/island-build`, it reads the
+ * Imports a prebuilt island from its source text (`Island.path`): built with `@notrecode/web/island-build`, it reads the
  * page's lent modules at load time, and its default export is an `IslandModule`, like a bundled island's.
  */
 const importPrebuiltIsland = async <R>(options: {
@@ -533,7 +533,7 @@ const registerContributions = <R>(options: {
     readonly prebuilt?: IslandModule<unknown, R | IslandParams> | undefined
   }) => Promise<IslandModule<unknown, R | IslandParams>>
   /**
-   * Lends the page's own modules to a prebuilt island (`@maocode/web-plugin/shared-modules`): resolves once
+   * Lends the page's own modules to a prebuilt island (`@notrecode/web-plugin/shared-modules`): resolves once
    * `globalThis.__notrecodeWebApi` answers them. Absent, a prebuilt island is refused, naming the update.
    */
   readonly lend?: () => Promise<void>
@@ -647,7 +647,7 @@ const registerContributions = <R>(options: {
           ...carried,
           slot: 'statusbar.items',
           id: `${entry.plugin}.${id}`,
-          body: () => import('@maocode/web-plugin/status-item').then(module => islandBody({ id, island: module.statusItemIsland(entry), search })),
+          body: () => import('@notrecode/web-plugin/status-item').then(module => islandBody({ id, island: module.statusItemIsland(entry), search })),
         }),
       ]
     }

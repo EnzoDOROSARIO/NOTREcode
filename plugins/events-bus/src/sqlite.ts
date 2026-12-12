@@ -1,4 +1,4 @@
-import { type Migration, migrate } from '@maocode/storage'
+import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, Layer, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { type BusRecord, type BusTransport, BusTransportFailure, EventBus, EventBuses, type InProcessOptions } from './bus.ts'

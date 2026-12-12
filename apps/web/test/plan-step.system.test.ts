@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { invokeOperation } from '@maocode/kernel-test/child'
+import { invokeOperation } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, Schema } from 'effect'
 import { openSession, platform, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The plan's pinned step in the real thread header (`thread.header.actions`, an Effect UI island from
- * `@maocode/agent-plan/ui/plan`): the chip reads this thread's plan (`todos.get`) and shows "Step 2 of 3 · Fix the
+ * `@notrecode/agent-plan/ui/plan`): the chip reads this thread's plan (`todos.get`) and shows "Step 2 of 3 · Fix the
  * rounding bug · 0s"; opening it lists every step with its done, active or pending seat and how long it took. The plan
  * is written through the app's own door (`todos.write`), so the fixture is a real plan the plugin stored.
  *

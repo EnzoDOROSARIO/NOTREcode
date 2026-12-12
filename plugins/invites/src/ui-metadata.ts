@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Share, in the thread header (multiplayer M8, rebuilt in owner round 38): the one place to invite — Copy link, invite by
@@ -12,5 +12,5 @@ export const shareButton = {
   id: 'invites.share',
   title: 'Share',
   pinned: true,
-  source: { _tag: 'Island', module: '@maocode/invites/ui/share' },
+  source: { _tag: 'Island', module: '@notrecode/invites/ui/share' },
 } satisfies UiContribution

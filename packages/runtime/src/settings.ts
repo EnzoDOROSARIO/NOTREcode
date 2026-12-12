@@ -1,1 +1,1 @@
-export * from '@maocode/runtime-contracts/settings'
+export * from '@notrecode/runtime-contracts/settings'

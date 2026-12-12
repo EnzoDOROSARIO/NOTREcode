@@ -6,7 +6,7 @@ import type { Evaluates } from './driver.ts'
 
 /**
  * A diagnostic Chrome DevTools Protocol client for dev scripts and tests: no operation, CLI flag or setting reaches it.
- * Only `Runtime.evaluate` is used, with the functions `@maocode/webmcp/driver` already sends a Playwright page, so the
+ * Only `Runtime.evaluate` is used, with the functions `@notrecode/webmcp/driver` already sends a Playwright page, so the
  * driver runs unchanged over CDP.
  *
  * Chrome must be started with `--remote-debugging-port=<port>` and, for native WebMCP, `--enable-blink-features=WebMCP`.

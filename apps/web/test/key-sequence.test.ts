@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { UiSnapshot } from '@maocode/ui-control'
+import type { UiSnapshot } from '@notrecode/ui-control'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
 import { WebKeys } from '../src/web/ui-control/key-bindings.ts'
 import { type SequenceState, sequenceIdle, sequenceKeys, sequenceStep, sequenceWindowMs } from '../src/web/shell/key-sequence.ts'

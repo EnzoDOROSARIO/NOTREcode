@@ -1,4 +1,4 @@
-// `sdk-first-call.ts` against the shipped SDK bundle (`node packages/sdk/build.ts` first): `@maocode/sdk/bundled`.
+// `sdk-first-call.ts` against the shipped SDK bundle (`node packages/sdk/build.ts` first): `@notrecode/sdk/bundled`.
 import { connectLocal } from '../../../packages/sdk/dist/index.mjs'
 
 const notrecode = connectLocal({ project: null })

@@ -1,13 +1,13 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@maocode/agent-loop'
-import { withConfigBuiltin } from '@maocode/config/builtin'
-import { instructionsPlugin } from '@maocode/instructions'
-import { CurrentInvocation, Kernel, type Plugin, withInvocation } from '@maocode/kernel'
-import { memoryPlugin } from '@maocode/memory'
-import { pluginManagerBuiltin } from '@maocode/plugin-manager/builtin'
-import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@maocode/models'
-import { builtin, builtinPlugins, type BuiltinPlugin, localInvocation, Runtime, runtimeLayer, type RuntimeServices } from '@maocode/runtime'
-import { registerPluginApiModules } from '@maocode/runtime/plugin-api-registry'
+import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
+import { withConfigBuiltin } from '@notrecode/config/builtin'
+import { instructionsPlugin } from '@notrecode/instructions'
+import { CurrentInvocation, Kernel, type Plugin, withInvocation } from '@notrecode/kernel'
+import { memoryPlugin } from '@notrecode/memory'
+import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
+import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@notrecode/models'
+import { builtin, builtinPlugins, type BuiltinPlugin, localInvocation, Runtime, runtimeLayer, type RuntimeServices } from '@notrecode/runtime'
+import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
 import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Schema, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -15,11 +15,11 @@ import { makeClient, type NotrecodeClient } from './client.ts'
 import type { Connection } from './connection.ts'
 
 /**
- * A plugin file's imports (`@maocode/kernel`, `effect`, …) resolve to this process's copies through the `node_modules`
+ * A plugin file's imports (`@notrecode/kernel`, `effect`, …) resolve to this process's copies through the `node_modules`
  * shims written beside the plugin files. The module list loads on first use, and stays out of the runtime: a host that
  * never loads a plugin file (a thin terminal client) must not bundle the effect barrel behind it.
  */
-registerPluginApiModules(() => import('@maocode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
+registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
 /** The optional built-ins `connectLocal` adds on top of the runtime's, under the same ids (and config keys) as `notre`. */
 const localCapabilities = ['models', 'agent-loop', 'instructions', 'memory'] as const

@@ -72,7 +72,7 @@ describe('Settings › Members: a refused read is not an empty installation', ()
 describe('Settings › Members is the members plugin’s own Settings section', () => {
   it('is listed by the plugin and drawn by its island', () => {
     assert.deepInclude(membersSettingsSection, { plugin: 'members', id: 'members', group: 'harness' })
-    assert.deepStrictEqual(membersSettingsSection.source, { _tag: 'Island', module: '@maocode/members/ui/members' })
+    assert.deepStrictEqual(membersSettingsSection.source, { _tag: 'Island', module: '@notrecode/members/ui/members' })
     assert.strictEqual(Island.component, Members)
   })
 

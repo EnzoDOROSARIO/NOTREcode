@@ -1,10 +1,10 @@
-import { contribute, defineOperation, type KernelShape, type WireError, whenLoaded } from '@maocode/kernel'
+import { contribute, defineOperation, type KernelShape, type WireError, whenLoaded } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 
 /**
  * One second opinion, asked across a plugin boundary. `decide.ask` answers a yes-or-no question against written
  * criteria and the evidence passed with it; a domain that wants a judge (a weak detection, a stalled goal, a parked
- * call, an accepted flake) asks it by id and reads the answer without depending on the `@maocode/decide` plugin, so an
+ * call, an accepted flake) asks it by id and reads the answer without depending on the `@notrecode/decide` plugin, so an
  * installation with no judge still runs every one of them.
  *
  * The operation id, the two verdicts a judge may answer and the projections of its answer live here once, so the callers

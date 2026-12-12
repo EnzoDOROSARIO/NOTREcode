@@ -2,8 +2,8 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel } from '@maocode/kernel'
-import { uiContributions } from '@maocode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, FileSystem, Path } from 'effect'
 import type { PlanDefinition, PlanDetail, PlanStepView, PlanSummary } from '../src/contracts.ts'
 import { ActOnPlan, DraftPlan, LoadPlans, LoadThreads, OpenPlan, PlansMessage, PlansNoDeps, ReadClock, StartPlan } from '../src/ui/plans.ts'
@@ -27,7 +27,7 @@ describe('Plans panel kind', () => {
           const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'plans' ? [entry] : []))
           assert.deepStrictEqual(
             panels.map(panel => [panel.id, panel.title, panel.source._tag === 'Island' ? panel.source.module : panel.source._tag]),
-            [['plans', 'Plans', '@maocode/plans/ui/plans']],
+            [['plans', 'Plans', '@notrecode/plans/ui/plans']],
           )
         }),
       })

@@ -1,11 +1,11 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { ConfigStoreFailure, configSet } from '@maocode/config/contracts'
-import { layoutSet, LayoutStorageFailure } from '@maocode/docklayout/contracts'
-import { emptyLayout, Layouts } from '@maocode/docklayout/tree'
-import { contribute, definePlugin, Kernel, makeKernel, type OperationDef, type UnaryKind } from '@maocode/kernel'
-import { connect } from '@maocode/transport/client'
-import { type Authenticated, layerStaticTokens, serve } from '@maocode/transport'
+import { ConfigStoreFailure, configSet } from '@notrecode/config/contracts'
+import { layoutSet, LayoutStorageFailure } from '@notrecode/docklayout/contracts'
+import { emptyLayout, Layouts } from '@notrecode/docklayout/tree'
+import { contribute, definePlugin, Kernel, makeKernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
+import { connect } from '@notrecode/transport/client'
+import { type Authenticated, layerStaticTokens, serve } from '@notrecode/transport'
 import { Deferred, Effect, Exit, Fiber, Ref, Schedule, Scope, Stream } from 'effect'
 
 /**

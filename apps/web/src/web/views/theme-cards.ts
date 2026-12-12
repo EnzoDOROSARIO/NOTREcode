@@ -1,5 +1,5 @@
-import { semanticColors, themeNames } from '@maocode/design/tokens'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { semanticColors, themeNames } from '@notrecode/design/tokens'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Kernel, type KernelShape, type Participant, withInvocation } from '@maocode/kernel'
-import { messagesList, threadsCreate } from '@maocode/threads/contracts'
+import { Kernel, type KernelShape, type Participant, withInvocation } from '@notrecode/kernel'
+import { messagesList, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, Fiber } from 'effect'
 import { questionsAnswer, questionsAsk, questionsGet, questionsList } from '../src/question-contracts.ts'
 import { scratch, session } from './harness.ts'
@@ -10,7 +10,7 @@ import { scratch, session } from './harness.ts'
  * Who may answer a question: only a person — never a service, an agent, an agent wearing a person's kind, a paired device
  * or a federated peer — and only one who can read the thread the question waits in. The whole runtime is booted for this
  * so the members plugin's own `threads.access` decides, the same authority every other guarded call goes through
- * (`@maocode/members` is not a dependency of this package's test workspace; faking its decision would prove nothing).
+ * (`@notrecode/members` is not a dependency of this package's test workspace; faking its decision would prove nothing).
  */
 
 /** The installation's configured participant: the person at the keyboard, and the owner of the organization below. */

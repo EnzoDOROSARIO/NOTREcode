@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@maocode/mcp/contracts'
-import type { Message, Thread } from '@maocode/threads/contracts'
+import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { Message, Thread } from '@notrecode/threads/contracts'
 import * as Terminal from 'effect/Terminal'
 import { step } from '../src/app/loop.ts'
 import { type Command, type Model, type Msg, TuiModel } from '../src/app/model.ts'

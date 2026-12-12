@@ -44,7 +44,7 @@ describe('the dev server prebundle', () => {
         Effect.gen(function* () {
           const include = config.optimizeDeps?.include ?? []
           const discovered = yield* optimizerDependencies({ discover: true })
-          // `@maocode/runs > xstate/persist` names a dependency only a workspace package resolves; the scanner keys it `xstate/persist`.
+          // `@notrecode/runs > xstate/persist` names a dependency only a workspace package resolves; the scanner keys it `xstate/persist`.
           const named = include.map(entry => entry.split(' > ').at(-1))
           const missing = discovered.filter(dependency => !dependency.includes(' > ') && !named.includes(dependency))
           assert.deepStrictEqual(missing, [], `add these to optimizeDeps.include in apps/web/src/vite-config.ts: ${missing.join(', ')}`)

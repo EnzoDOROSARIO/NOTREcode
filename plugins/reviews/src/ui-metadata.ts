@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The pending-reviews panel (`plans/work/plugin-ui.md` §4, row G `reviews`). Its own kind, next to the per-thread
@@ -16,7 +16,7 @@ export const pendingReviewsPanel = {
   // The reviews waiting for a decision (99+ past a hundred). A review asked for or settled is an inbox notice, so the
   // inbox's stream is when the count changes.
   badge: { operation: 'reviews.list', input: { status: 'pending', limit: 100 }, watch: 'inbox.watch' },
-  source: { _tag: 'Island', module: '@maocode/reviews/ui/pending' },
+  source: { _tag: 'Island', module: '@notrecode/reviews/ui/pending' },
 } satisfies UiContribution
 
 /**
@@ -33,7 +33,7 @@ export const diffStatChip = {
   title: 'Changes',
   // Owner round 38: the bar's first claim, on a phone too; it draws nothing until the thread changed something.
   placement: 'bar',
-  source: { _tag: 'Island', module: '@maocode/reviews/ui/diff-stat' },
+  source: { _tag: 'Island', module: '@notrecode/reviews/ui/diff-stat' },
 } satisfies UiContribution
 
 /** Review: one change set per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
@@ -47,5 +47,5 @@ export const reviewPanel = {
   params: ['threadId'],
   threadLauncher: true,
   description: 'What this thread changed, file by file, with comments.',
-  source: { _tag: 'Island', module: '@maocode/reviews/ui/review' },
+  source: { _tag: 'Island', module: '@notrecode/reviews/ui/review' },
 } satisfies UiContribution

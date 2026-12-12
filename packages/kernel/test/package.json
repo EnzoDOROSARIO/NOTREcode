@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/kernel-test",
+  "name": "@notrecode/kernel-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -13,8 +13,8 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:",
     "oxc-parser": "catalog:"
   }

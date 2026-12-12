@@ -1,10 +1,10 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Notifications as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
  * `SettingsSection` variant of `UiContribution`).
  *
- * A local interface rather than a value typed by `@maocode/docklayout/contracts`, because `plugins/inbox` cannot depend
+ * A local interface rather than a value typed by `@notrecode/docklayout/contracts`, because `plugins/inbox` cannot depend
  * on the layout package: `node --run lint:cycles` reports the cycle docklayout → mcp → tools-core → inbox → docklayout.
  * The runtime contributes this entry, so this package needs no dependency on the layout plugin either.
  * `apps/web/test/ui-metadata-contract.test.ts` pins this entry to the contract, by decoding it and by holding its type
@@ -34,7 +34,7 @@ export const pushSettingsSection = {
   group: 'plugins',
   icon: 'bell',
   keywords: 'push browser alerts',
-  source: { _tag: 'Island', module: '@maocode/inbox/ui/push' },
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/push' },
 } satisfies PushSettingsSectionKind
 
 /**
@@ -51,7 +51,7 @@ export const notificationsPanel = {
   icon: 'bell',
   multiple: false,
   badge: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
-  source: { _tag: 'Island', module: '@maocode/inbox/ui/notifications' },
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/notifications' },
 } satisfies UiContribution
 
 /**
@@ -68,7 +68,7 @@ export const notificationsLauncher = {
   title: 'Notifications',
   icon: 'bell',
   rank: 300,
-  source: { _tag: 'Island', module: '@maocode/inbox/ui/bell' },
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/bell' },
 } satisfies UiContribution
 
 /**
@@ -81,5 +81,5 @@ export const rowBadge = {
   slot: 'thread.row.badges',
   id: 'inbox.row-badge',
   title: 'Unread notices',
-  source: { _tag: 'Island', module: '@maocode/inbox/ui/row-badge' },
+  source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
 } satisfies UiContribution

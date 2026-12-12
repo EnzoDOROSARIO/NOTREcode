@@ -1,4 +1,4 @@
-import { makeJj as makeJjRunner } from '@maocode/workspace-jj/jj'
+import { makeJj as makeJjRunner } from '@notrecode/workspace-jj/jj'
 import { Effect } from 'effect'
 import { CheckpointRepoFailed, type FileChange } from './contracts.ts'
 
@@ -48,7 +48,7 @@ const parseSummary = (output: string): ReadonlyArray<FileChange> =>
     })
 
 /**
- * Checkpoints read JJ through `@maocode/workspace-jj`'s runner: one argv builder for both plugins, so `--no-pager
+ * Checkpoints read JJ through `@notrecode/workspace-jj`'s runner: one argv builder for both plugins, so `--no-pager
  * --color=never` and `--ignore-working-copy` are decided in one place instead of two that can drift. What stays here is
  * this plugin's own error type and the two reads a checkpoint makes.
  */

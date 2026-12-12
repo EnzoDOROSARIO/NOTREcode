@@ -1,4 +1,4 @@
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Option, Schema } from 'effect'
 import { inAppChannel, NotificationSubjectRef, PreferencesView, QuietHours } from '../contracts.ts'
 import { SettingsText } from '../settings-text.ts'

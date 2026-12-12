@@ -8,7 +8,7 @@ description: Port a DSH/Cordis plugin (plugins/@dshfiles/*) to a notrecode plugi
 DSH plugins are Cordis plugins: services injected by name, events emitted and intercepted, dshx contributions (tools,
 settings, APIs) registered into official registries, a React client half placed in slots. notrecode has no Cordis: business
 behavior is an **operation** in the kernel, extended by **contributions** in fixed phases, contracted with **Effect
-Schema**, configured by a decoded **config Schema**, persisted through `@maocode/storage-sqlite`, and displayed by an
+Schema**, configured by a decoded **config Schema**, persisted through `@notrecode/storage-sqlite`, and displayed by an
 **Effect UI island** (`src/ui/<feature>.ts`, contributed as data from `src/ui-metadata.ts`). The migration is a re-target,
 not a copy: port the behavior and its tests, keep provenance, drop the plumbing Cordis/dshx owned. A port is not good
 because dshfiles shipped it: its UI goes through `replicate-best` against the best product for the need (the Files
@@ -39,7 +39,7 @@ skill (what was missing, and what to copy).
 | notrecode plugin examples      | `plugins/{threads,memory,instructions,observability,runs,agent-loop}/` (contracts + plugin + store + tests)                                                                                                                 |
 | Storage, config, composition   | `plugins/storage-sqlite/src/index.ts`, `packages/runtime/src/{builtins,config}.ts`                                                                                                                                          |
 | Agents get operations as tools | `plugins/agent-loop/src/tools.ts` (`toolNameOf`, JSON Schema of the input, no streaming operations)                                                                                                                         |
-| UI contributions               | `plugins/<name>/src/{ui-metadata.ts,ui/<feature>.ts}` (a `SlotItem` whose `source` is `{ _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`, then a `@effect/ui` component); shell: `apps/web/src/web/shell/root.ts` |
+| UI contributions               | `plugins/<name>/src/{ui-metadata.ts,ui/<feature>.ts}` (a `SlotItem` whose `source` is `{ _tag: 'Island', module: '@notrecode/<name>/ui/<feature>' }`, then a `@effect/ui` component); shell: `apps/web/src/web/shell/root.ts` |
 | Plans that decide the shape    | `plans/01-operations.md`, `plans/02-kernel-plugins.md`, `plans/03-harness.md`                                                                                                                                               |
 
 ## The mapping rule
@@ -49,7 +49,7 @@ Every DSH/dshx contribution is one of:
 1. **Domain behavior** → an operation (+ its contribution), never a service method or an event listener.
 2. **Observation/guard/decorator on someone else's behavior** → a contribution in `admit`/`prepare`/`around`/`finalize`/
    `observe`, with a `match`, never a `ctx.on` interceptor.
-3. **State** → a `@maocode/storage-sqlite` table + migration, behind operations.
+3. **State** → a `@notrecode/storage-sqlite` table + migration, behind operations.
 4. **Configuration** → a plugin config Schema decoded in `setup` (or a `builtin(...)` entry's `config`), not a live
    Schemastery settings namespace.
 5. **Infrastructure the entry point owns** (secrets, SQL, file system, usage store) → a `Context.Service` requirement of
@@ -79,7 +79,7 @@ Every DSH/dshx contribution is one of:
 | `cordis.patch.yml` (disable/insert rows)                                                                                          | Composition as data: enable/disable via `builtins` (runtime) or plugin files; order by bands, never by manifest order                                                                                                                                                                          |
 | `dshx.config.ts` host/client entries, `dist/`, `dshx.features.json`                                                               | One TS package (`exports: "."`, `"./contracts"`), no build step (Node 24 runs `.ts`), vitest for tests                                                                                                                                                                                         |
 | `native-fork.json` + vendored `src/native`                                                                                        | Port the delta onto notrecode contracts; never vendor native source (see `fork-policy.json` in dshfiles for why)                                                                                                                                                                               |
-| React client (Slots, locales, composer actions, XState side-chat machines)                                                        | An Effect UI island: `src/ui/<feature>.ts` exports a `@effect/ui` component and `IslandEvents`, `src/ui-metadata.ts` contributes it as a `SlotItem` (`source: { _tag: 'Island', module: '@maocode/<name>/ui/<feature>' }`); XState v6 for client machines; phone-first (390 px, 44 px targets) |
+| React client (Slots, locales, composer actions, XState side-chat machines)                                                        | An Effect UI island: `src/ui/<feature>.ts` exports a `@effect/ui` component and `IslandEvents`, `src/ui-metadata.ts` contributes it as a `SlotItem` (`source: { _tag: 'Island', module: '@notrecode/<name>/ui/<feature>' }`); XState v6 for client machines; phone-first (390 px, 44 px targets) |
 | Session projections / Conversation Definitions (e.g. turn-summary)                                                                | A query operation over stored messages/turn data (or a subscription); no projection registry                                                                                                                                                                                                   |
 | `sessions.fork` (btw)                                                                                                             | A `threads.fork`-style operation the plan does not have yet: add the operation rather than forking a plugin                                                                                                                                                                                    |
 
@@ -92,7 +92,7 @@ Every DSH/dshx contribution is one of:
    list into Host logic vs client UI; only the Host half is migrated first.
 3. **Write the target shape as a table** (operation id, kind, input, output, error, match, phase/band; tables; config;
    UI). Domain-named ids (`prompts.save`), not API-method names (`state`/`save`).
-4. **Create the package** in `plugins/<name>/`: `package.json` (name `@maocode/<name>`, `exports` `"."` + `"./contracts"`,
+4. **Create the package** in `plugins/<name>/`: `package.json` (name `@notrecode/<name>`, `exports` `"."` + `"./contracts"`,
    `workspace:*` for NOTREcode packages, `catalog:` for shared deps), `src/`, `test/`. Ask the lead for the manifest and
    `pnpm install` if the workspace is shared.
 5. **Contracts first** (`src/contracts.ts`): `defineOperation` with Effect Schema input/output/error, `Schema.TaggedError`
@@ -213,7 +213,7 @@ Found while porting `policies`, `references` and `agent-plan` ([plans/22-dsh-por
 11. **A client half that loads data** is an Effect UI island, not a page module: `src/ui/<feature>.ts` exports a
     `@effect/ui` component (`Html.component({ name, model, message, events: IslandEvents }).make`) and
     `src/ui-metadata.ts` contributes it as a `SlotItem` whose `source` is `{ _tag: 'Island', module:
-    '@maocode/<name>/ui/<feature>' }`; the component's `Command.define` calls `KernelClient.invoke`. Test it as a
+    '@notrecode/<name>/ui/<feature>' }`; the component's `Command.define` calls `KernelClient.invoke`. Test it as a
     component over real Html scenes (`@effect/ui/html/testing`, `Locator`) plus one assertion on the metadata the plugin
     contributes — no module loader, no mocks (`plugins/inbox/test/push-ui.effect.test.ts`).
 12. **Do not name an input field `input`** (or `json`, `yes`, `help`…): `--input` is the generated CLI's reserved flag for

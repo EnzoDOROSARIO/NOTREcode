@@ -1,5 +1,5 @@
 import { Array as Arr, Effect } from 'effect'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
 import { notesPlugin, textSlugify } from './contracts.ts'
 import { pyTextPlugin } from './python-plugins.ts'
 

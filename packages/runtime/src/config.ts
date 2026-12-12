@@ -1,22 +1,22 @@
-import { OnDemandPolicy } from '@maocode/compute/contracts'
-import { DockerComputeOptions } from '@maocode/compute-docker/options'
-import { MicrovmCloudOptions, MicrovmComputeOptions } from '@maocode/compute-microvm/options'
-import { HetznerComputeOptions } from '@maocode/compute-hetzner/options'
-import { SshComputeOptions } from '@maocode/compute-ssh/options'
-import { EventBusSettings } from '@maocode/events-bus/settings'
-import { StorageSettings } from '@maocode/storage/settings'
-import { RedactionSettings } from '@maocode/federation/redaction'
-import { localParticipant, type Participant } from '@maocode/kernel'
-import { ApprovalMode, approvalModes, ApprovalModes } from '@maocode/runtime-contracts/approvals'
-import { CliFileSettings } from '@maocode/runtime-contracts/cli-settings'
-import { SecretReference } from '@maocode/runtime-contracts/secret-reference'
+import { OnDemandPolicy } from '@notrecode/compute/contracts'
+import { DockerComputeOptions } from '@notrecode/compute-docker/options'
+import { MicrovmCloudOptions, MicrovmComputeOptions } from '@notrecode/compute-microvm/options'
+import { HetznerComputeOptions } from '@notrecode/compute-hetzner/options'
+import { SshComputeOptions } from '@notrecode/compute-ssh/options'
+import { EventBusSettings } from '@notrecode/events-bus/settings'
+import { StorageSettings } from '@notrecode/storage/settings'
+import { RedactionSettings } from '@notrecode/federation/redaction'
+import { localParticipant, type Participant } from '@notrecode/kernel'
+import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
+import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
+import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
 import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
-export { ApprovalMode, ApprovalModes } from '@maocode/runtime-contracts/approvals'
+export { ApprovalMode, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 
 export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 /** `plugins.imports`: what one plugin version is made of — its own file, or the file together with everything it imports. */
@@ -182,7 +182,7 @@ export const FleetSettings = Schema.Struct({
 })
 export type FleetSettings = typeof FleetSettings.Type
 
-/** The default of `federation.peerTimeoutMs`: the same 10 000 as `@maocode/federation` `peerTimeoutDefaultMs`. */
+/** The default of `federation.peerTimeoutMs`: the same 10 000 as `@notrecode/federation` `peerTimeoutDefaultMs`. */
 const defaultPeerTimeoutMs = 10_000
 
 /** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
@@ -230,7 +230,7 @@ export type ProjectConfigFile = typeof ProjectConfigFile.Type
 
 /**
  * An account a profile expects, by reference only: the provider's official CLI profile or a `secret:ALIAS`, never a
- * credential. `@maocode/ai-accounts` reconciles the active profile's declarations into the account store on first use.
+ * credential. `@notrecode/ai-accounts` reconciles the active profile's declarations into the account store on first use.
  */
 export const ProfileAccount = Schema.Struct({
   /** `claude`, `codex`, `opencode`, `copilot` (official CLIs) or `api`. */
@@ -429,7 +429,7 @@ export const InstallationConfigFile = Schema.Struct({
   ),
   /** `ALIAS → VARIABLE`. The key's `u` flag lets the pattern reach the JSON Schema, so a form keeps the value type. */
   secrets: Schema.optionalKey(Schema.Record(Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_]+$/u)), Schema.NonEmptyString)),
-  /** Live-update fan-out (`@maocode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
+  /** Live-update fan-out (`@notrecode/events-bus`): `backend: sqlite` lets every process on this home see every change. */
   events: Schema.optionalKey(EventBusSettings),
   /** The database connection: `storage.sqlite.synchronous` (`normal` by default, `full` syncs every commit). */
   storage: Schema.optionalKey(StorageSettings),
@@ -518,7 +518,7 @@ export type NotrecodeConfig = typeof NotrecodeConfig.Type
 export class RuntimeConfig extends Context.Service<RuntimeConfig, NotrecodeConfig>()('notrecode/runtime/RuntimeConfig') {}
 
 /** The profile service lives in the contracts so a plugin reads it without depending on this package. */
-export { RuntimeLocations, RuntimeProfile } from '@maocode/runtime-contracts/profile'
+export { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
 
 export class InvalidConfig extends Schema.TaggedError<InvalidConfig>()('InvalidConfig', {
   file: Schema.NullOr(Schema.String),

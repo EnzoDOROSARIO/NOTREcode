@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/workflows",
+  "name": "@notrecode/workflows",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,13 +9,13 @@
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
-    "@maocode/delegation": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/task-graph": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/triggers": "workspace:*",
+    "@notrecode/delegation": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/task-graph": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/triggers": "workspace:*",
     "effect": "catalog:"
   }
 }

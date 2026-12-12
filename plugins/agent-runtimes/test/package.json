@@ -1,21 +1,21 @@
 {
-  "name": "@maocode/agent-runtimes-test",
+  "name": "@notrecode/agent-runtimes-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-runtimes": "workspace:*",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/fleet": "workspace:*",
-    "@maocode/inbox": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/notification-routing": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/agent-runtimes": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/fleet": "workspace:*",
+    "@notrecode/inbox": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/notification-routing": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   }
 }

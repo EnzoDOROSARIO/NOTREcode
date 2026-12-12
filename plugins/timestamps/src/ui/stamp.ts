@@ -1,8 +1,8 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { css } from '@maocode/design/css'
-import { TextKit } from '@maocode/runtime-contracts/text'
-import { IslandEvents, type IslandModule, IslandParams } from '@maocode/web-plugin'
+import { css } from '@notrecode/design/css'
+import { TextKit } from '@notrecode/runtime-contracts/text'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { Clock, Effect, Schema, Stream } from 'effect'
 
 /**

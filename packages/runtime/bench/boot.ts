@@ -39,7 +39,7 @@ const bench = Effect.gen(function* () {
 
   const warm = samples.slice(1).toSorted((a, b) => a - b)
   const at = (q: number) => warm[Math.min(warm.length - 1, Math.floor(q * warm.length))]?.toFixed(1)
-  yield* Console.log(`import @maocode/runtime: ${importMillis.toFixed(1)} ms`)
+  yield* Console.log(`import @notrecode/runtime: ${importMillis.toFixed(1)} ms`)
   yield* Console.log(`warm boot (pluginLoad=${pluginLoad}, ${warm.length} runs): median ${at(0.5)} ms, p95 ${at(0.95)} ms, min ${warm[0]?.toFixed(1)} ms`)
 })
 

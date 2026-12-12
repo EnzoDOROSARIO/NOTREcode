@@ -229,7 +229,7 @@ D6. Out of scope now: DOM/accessibility tree attachment for browser captures, cr
 
 ## 4. What was built
 
-1. `@maocode/vision` (built-in, on by default, spends nothing on its own): `vision.look { image, question?, model? }` →
+1. `@notrecode/vision` (built-in, on by default, spends nothing on its own): `vision.look { image, question?, model? }` →
    `{ text, model, image, cached, costMicros }`, exposed (agent tool `vision_look`, MCP, `notre vision look`, palette).
    Helper: `model`, else `vision.model`, else `models.recommend { vision: true }`; reasoning effort low by default.
    Paths go through `artifacts.put`, so agents stay in the workspace and remote callers are refused. In-memory LRU cache.

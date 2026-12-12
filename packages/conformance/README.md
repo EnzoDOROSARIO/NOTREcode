@@ -1,4 +1,4 @@
-# @maocode/conformance
+# @notrecode/conformance
 
 The suite every plugin and adapter runs to prove it behaves like a notrecode plugin: the same checks for first- and
 third-party code, reusable from any test (gap rows I13 / B10 / X4 in [plans/14-gap-audit.md](../../plans/14-gap-audit.md)).
@@ -8,7 +8,7 @@ It reports and never fixes: each finding names the operation, what is wrong and 
 
 ```ts
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { assertConformance } from '@maocode/conformance'
+import { assertConformance } from '@notrecode/conformance'
 import { Effect } from 'effect'
 import notes from '../src/plugin.ts'
 
@@ -42,18 +42,18 @@ by the caller, plus `FileSystem`, `Path` and `ChildProcessSpawner` (`NodeService
 off with the reason in your test. `isolated-grants` and `no-node-imports` are skipped
 (with a note) when their option is missing: built-ins run in-process, so they have no grant to test.
 
-## Adapters: `@maocode/conformance/adapters`
+## Adapters: `@notrecode/conformance/adapters`
 
 Implementations of one contract must behave the same. Each suite runs every case on a fresh instance of every
 implementation; a case fails on a contract breach and otherwise returns an observation that all implementations must
 share. `adapterFailures(report)` lists each diverging case with what every implementation observed.
 
-| Suite                                                  | Contract                                                                            | Cases                                                                                                                                                                                          |
-| ------------------------------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `configStoreConformance({ project, implementations })` | `ConfigStore` (`@maocode/runtime`)                                                  | missing reads none; round trip; a write replaces, never merges; installation / project / thread targets separate; a write is announced on `changes`; distinct locations                        |
-| `artifactStoreConformance({ implementations })`        | `ArtifactStore` (`@maocode/artifacts`)                                              | missing reads none; all 256 byte values round-trip; idempotent writes; empty blob is not missing; remove (and remove missing); keys independent                                                |
-| `busTransportConformance({ implementations })`         | `BusTransport` (`@maocode/events-bus`), as `{ forBus }` handles over one shared log | fresh head 0; increasing offsets read back in order; cursor and limit; a second handle sees the same records; a bus on one handle delivers another bus's publishes; prune keeps recent records |
-| `sqlStorageConformance({ implementations })`           | the `SqlClient` behind `@maocode/storage-sqlite`                                    | migrations apply once; integer / real / unicode / blob / null round trip; a failed transaction rolls back; `INSERT … RETURNING`; foreign keys enforced                                         |
+| Suite                                                  | Contract                                                                              | Cases                                                                                                                                                                                          |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `configStoreConformance({ project, implementations })` | `ConfigStore` (`@notrecode/runtime`)                                                  | missing reads none; round trip; a write replaces, never merges; installation / project / thread targets separate; a write is announced on `changes`; distinct locations                        |
+| `artifactStoreConformance({ implementations })`        | `ArtifactStore` (`@notrecode/artifacts`)                                              | missing reads none; all 256 byte values round-trip; idempotent writes; empty blob is not missing; remove (and remove missing); keys independent                                                |
+| `busTransportConformance({ implementations })`         | `BusTransport` (`@notrecode/events-bus`), as `{ forBus }` handles over one shared log | fresh head 0; increasing offsets read back in order; cursor and limit; a second handle sees the same records; a bus on one handle delivers another bus's publishes; prune keeps recent records |
+| `sqlStorageConformance({ implementations })`           | the `SqlClient` behind `@notrecode/storage-sqlite`                                    | migrations apply once; integer / real / unicode / blob / null round trip; a failed transaction rolls back; `INSERT … RETURNING`; foreign keys enforced                                         |
 
 `runAdapterSuite({ suite, cases, implementations })` runs any other contract the same way.
 

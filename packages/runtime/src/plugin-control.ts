@@ -1,5 +1,5 @@
-import type { GenerationInfo } from '@maocode/kernel'
-import type { PluginApiShimFailed } from '@maocode/plugin-host'
+import type { GenerationInfo } from '@notrecode/kernel'
+import type { PluginApiShimFailed } from '@notrecode/plugin-host'
 import { Context, type Effect, Schema } from 'effect'
 import type { FileSystem, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'

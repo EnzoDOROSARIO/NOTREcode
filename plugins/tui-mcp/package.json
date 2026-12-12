@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/tui-mcp",
+  "name": "@notrecode/tui-mcp",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,8 +11,8 @@
     "./policy": "./src/policy.ts"
   },
   "dependencies": {
-    "@maocode/kernel": "workspace:*",
-    "@maocode/mcp": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
     "effect": "catalog:"
   }
 }

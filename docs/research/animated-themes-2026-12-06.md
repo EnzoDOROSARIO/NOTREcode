@@ -29,10 +29,10 @@ cap. Nothing failed silently.
 
 ## 3. What notrecode does now
 
-1. A theme scheme's decoration declares `animation: { fps }` (1–120), its frame budget (`@maocode/runtime-contracts/ui`).
+1. A theme scheme's decoration declares `animation: { fps }` (1–120), its frame budget (`@notrecode/runtime-contracts/ui`).
    The person's frame rate beside Motion lowers it, never raises it.
 2. An animated theme picked moves unless `web.theme.motion` is `false` or the system asks for reduced motion.
-3. `defineAnimatedTheme` (page) and `serveThemeScene` (worker), in `@maocode/web-plugin`, own the lazy scene, the canvas
+3. `defineAnimatedTheme` (page) and `serveThemeScene` (worker), in `@notrecode/web-plugin`, own the lazy scene, the canvas
    and its size, frames paced to the display and capped at the budget, a clock that stops while paused, `2d` or
    `webgl2` with software WebGL refused, and the still picture on any failure. `docs/guide/animated-themes.md`.
 4. Koi Pond declares 60; Glyph Reef (Canvas 2D, Night Reef drawn live) is the second example.

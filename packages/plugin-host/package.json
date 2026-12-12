@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/plugin-host",
+  "name": "@notrecode/plugin-host",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

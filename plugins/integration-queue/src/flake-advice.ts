@@ -1,7 +1,7 @@
-import type { KernelShape } from '@maocode/kernel'
-import { DecisionAdvice } from '@maocode/runtime-contracts/decision-advice'
+import type { KernelShape } from '@notrecode/kernel'
+import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { Effect, Option, Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The second opinion the queue may ask about a flake it accepted. A gate that fails is rerun alone on exactly the checks

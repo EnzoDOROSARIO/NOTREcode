@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeNodeHttpServer } from '@maocode/transport'
+import { makeNodeHttpServer } from '@notrecode/transport'
 import { Deferred, Effect, FileSystem, Path } from 'effect'
 import { HttpServer, HttpServerResponse } from 'effect/http'
 import { startInstallation } from '../src/node.ts'

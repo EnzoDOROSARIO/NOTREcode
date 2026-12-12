@@ -7,7 +7,7 @@ import { Schema } from 'effect'
  * `web.open` reach the same entries from the web UI. Name, address and a `secret:ALIAS` reference; never a token value.
  *
  * This lives in a contract package, not in the plugin that owns the setting: the CLI decodes a pairing before any
- * plugin boots, and reaching into `@maocode/web-app/settings` for it would make every remote call pay for the web app.
+ * plugin boots, and reaching into `@notrecode/web-app/settings` for it would make every remote call pay for the web app.
  */
 
 /** An http(s) URL, as a string (the contract crosses processes; the route and the CLI carry the text). */

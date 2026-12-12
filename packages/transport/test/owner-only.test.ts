@@ -1,6 +1,6 @@
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, Kernel, makeKernel, OperationDenied } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, Kernel, makeKernel, OperationDenied } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { connect } from '../src/client.ts'
 import { type Authenticated, layerStaticTokens, serve } from '../src/index.ts'

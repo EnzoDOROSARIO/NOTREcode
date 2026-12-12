@@ -27,7 +27,7 @@ const executable = (name: string) =>
   }).pipe(Effect.provide(NodeServices.layer))
 
 /** JJ has no identity on a fresh machine; the child gets one, and no user config can change what it records. */
-const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local', JJ_CONFIG: '/dev/null' }
+const environment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local', JJ_CONFIG: '/dev/null' }
 
 /** Repository setup through the installed binary: only the adapter's own calls go through the shim. */
 const run = (command: string, args: ReadonlyArray<string>, cwd: string) =>

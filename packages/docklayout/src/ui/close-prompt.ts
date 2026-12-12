@@ -1,7 +1,7 @@
 import { Component, Mount } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
-import { css } from '@maocode/design'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { css } from '@notrecode/design'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Effect } from 'effect'
 import type { LayoutMessage as Messages, LayoutModel } from './model.ts'
 

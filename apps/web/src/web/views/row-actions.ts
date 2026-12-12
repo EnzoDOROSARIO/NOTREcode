@@ -1,5 +1,5 @@
-import { fieldsOf } from '@maocode/runtime-contracts/schema-fields'
-import type { RowKind } from '@maocode/runtime-contracts/ui'
+import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
+import type { RowKind } from '@notrecode/runtime-contracts/ui'
 import type { PaletteTool } from './palette-tools.ts'
 
 /**

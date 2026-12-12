@@ -1,4 +1,4 @@
-import { presenceWhereabouts } from '@maocode/presence/contracts'
+import { presenceWhereabouts } from '@notrecode/presence/contracts'
 import { Effect, Option, Queue, Stream } from 'effect'
 import { KernelClient } from '../kernel-client.ts'
 

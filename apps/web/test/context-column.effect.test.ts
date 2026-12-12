@@ -5,7 +5,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents } from '@effect/ui-kit'
-import type { ContextCardView } from '@maocode/runtime-contracts/context-cards'
+import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { Effect } from 'effect'
 import {
   ContextColumnEvents,

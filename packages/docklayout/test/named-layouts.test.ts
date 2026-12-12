@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { KeyHints } from '../src/keys.ts'
 import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'
 import { createRegistry } from '../src/ui/body.ts'

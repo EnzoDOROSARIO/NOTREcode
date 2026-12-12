@@ -1,4 +1,4 @@
-import { type ApprovalIssuerShape, claimApprovalIssuer, KernelHandle, type KernelShape } from '@maocode/kernel'
+import { type ApprovalIssuerShape, claimApprovalIssuer, KernelHandle, type KernelShape } from '@notrecode/kernel'
 import { Effect, Option } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import { contribute, definePlugin } from '@maocode/kernel'
+import { contribute, definePlugin } from '@notrecode/kernel'
 import { Effect } from 'effect'
 import { decisionsActivity } from './activity.ts'
 import { decisionsRecent } from './contracts.ts'

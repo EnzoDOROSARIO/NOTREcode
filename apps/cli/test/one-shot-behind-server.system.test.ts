@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import * as NodeSocketServer from '@effect/platform-node/NodeSocketServer'
 import { assert, describe, it } from '@effect/vitest'
-import { runChild } from '@maocode/kernel-test/child'
-import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
+import { runChild } from '@notrecode/kernel-test/child'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Context, Deferred, Effect, FileSystem, Layer, Path, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 

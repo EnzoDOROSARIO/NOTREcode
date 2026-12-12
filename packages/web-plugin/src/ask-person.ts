@@ -1,4 +1,4 @@
-import type { DialogHost } from '@maocode/ui-control/dialog'
+import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { Effect } from 'effect'
 
 /**

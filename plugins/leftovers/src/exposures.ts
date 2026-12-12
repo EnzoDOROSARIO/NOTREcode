@@ -1,7 +1,7 @@
 /**
  * What `leftovers.list` offers each channel, as data: the exposure entries. They live in this package so the preview and
  * its view are described next to the operations they show, and the runtime built-in (which already depends on mcp)
- * turns them into a contribution. Nothing here imports those packages, because `@maocode/runs` depends on this one and
+ * turns them into a contribution. Nothing here imports those packages, because `@notrecode/runs` depends on this one and
  * mcp reaches runs through the inbox. The Settings section is its own data (`./ui-metadata.ts`), contributed by the
  * plugin itself.
  */

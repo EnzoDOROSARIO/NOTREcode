@@ -1,4 +1,4 @@
-import { settingKindKey } from '@maocode/runtime-contracts/settings'
+import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
 
 /** `secret:ALIAS` → the item name this vault's CLI reads. A value is never written back: v1 only reads. */

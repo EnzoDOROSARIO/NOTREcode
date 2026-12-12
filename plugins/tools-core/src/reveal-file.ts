@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { contribute, CurrentInvocation, localParticipant, type Participant } from '@maocode/kernel'
+import { Host } from '@notrecode/host'
+import { contribute, CurrentInvocation, localParticipant, type Participant } from '@notrecode/kernel'
 import { Effect, FileSystem, Path } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { FileNotFound, fsReveal, RevealRefused } from './contracts.ts'

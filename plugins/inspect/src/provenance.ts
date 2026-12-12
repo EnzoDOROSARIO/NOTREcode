@@ -1,6 +1,6 @@
-import { Kernel } from '@maocode/kernel'
-import { configResolve, type ResolvedSource } from '@maocode/runtime-contracts/config-resolve'
-import { type UiContribution, uiContributions } from '@maocode/runtime-contracts/ui'
+import { Kernel } from '@notrecode/kernel'
+import { configResolve, type ResolvedSource } from '@notrecode/runtime-contracts/config-resolve'
+import { type UiContribution, uiContributions } from '@notrecode/runtime-contracts/ui'
 import { Effect, Option, Schema } from 'effect'
 import { dockRegion, HideFailed, type ItemProvenance, type RegionProvenance } from './contracts.ts'
 

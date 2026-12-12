@@ -1,6 +1,6 @@
-import { Host } from '@maocode/host'
-import { contribute, contributeEach, definePlugin, invoke, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { Host } from '@notrecode/host'
+import { contribute, contributeEach, definePlugin, invoke, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import {
   type BlockedBackend,
   type SecretBackend,
@@ -16,8 +16,8 @@ import {
   secretsLookup,
   secretsRemove,
   secretsSet,
-} from '@maocode/runtime-contracts/secret-backends'
-import { SecretNotFound, secretVariable } from '@maocode/runtime-contracts/secrets'
+} from '@notrecode/runtime-contracts/secret-backends'
+import { SecretNotFound, secretVariable } from '@notrecode/runtime-contracts/secrets'
 import { Config, Effect, Option, Path, Redacted } from 'effect'
 import { defaultBackends } from './backends.ts'
 import { orderBackends, registerSecretStores } from './register.ts'

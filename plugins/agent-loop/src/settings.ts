@@ -1,8 +1,8 @@
-import type { AccountChoice } from '@maocode/models/contracts'
+import type { AccountChoice } from '@notrecode/models/contracts'
 import { Effect } from 'effect'
 import { type AgentApprovalMode, type AgentMode, AgentModelMissing, AgentNotFound, type AgentRoute } from './contracts.ts'
 import type { PresetToolPolicy } from './seams.ts'
-import type { ReasoningEffort } from '@maocode/models/contracts'
+import type { ReasoningEffort } from '@notrecode/models/contracts'
 import { type AgentLoopSettings, type CompactionSettings, defaultAgentCatalog, type DeferredMode, type EditFormat } from './settings-contracts.ts'
 import { modelRetryDefaults, type ModelRetrySettings } from './model-retry.ts'
 import { PreExpiryCache } from './pre-expiry-compaction.ts'
@@ -35,14 +35,14 @@ export const optionalDefaultTools = [
   'checkpoints.list',
   // Code mode's tool modes decide whether the model sees it; in the default `tools` mode it is removed from requests.
   'code.run',
-  // Coordinator and wake-ups (`@maocode/delegation`, `@maocode/triggers`): delegate, check children, schedule your own wake.
+  // Coordinator and wake-ups (`@notrecode/delegation`, `@notrecode/triggers`): delegate, check children, schedule your own wake.
   'agent.delegate',
   'agent.children',
   'wake.me',
-  // Messages between agents (`@maocode/agent-mail`): send one, answer one (`replyTo`), read your mailbox.
+  // Messages between agents (`@notrecode/agent-mail`): send one, answer one (`replyTo`), read your mailbox.
   'agents.send',
   'agents.read',
-  // Vision for blind models (`@maocode/vision`): its around removes the tool from requests to a model that reads images.
+  // Vision for blind models (`@notrecode/vision`): its around removes the tool from requests to a model that reads images.
   'vision.look',
 ] as const
 

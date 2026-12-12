@@ -1,5 +1,5 @@
-import { ExternalAgentFailure } from '@maocode/agent-runtime-contracts'
-import { Host } from '@maocode/host'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
+import { Host } from '@notrecode/host'
 import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import {

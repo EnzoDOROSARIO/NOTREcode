@@ -11,7 +11,7 @@ import {
   type OutputShape,
   Server,
   type ServerShape,
-} from '@maocode/cli-plugin'
+} from '@notrecode/cli-plugin'
 import { Effect, Schema, Stream } from 'effect'
 import { pair } from '../src/cli/relay.ts'
 

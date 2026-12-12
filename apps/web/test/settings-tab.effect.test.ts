@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { Layouts } from '@maocode/docklayout/tree'
+import { Layouts } from '@notrecode/docklayout/tree'
 import { Effect } from 'effect'
-import { LayoutMessage } from '@maocode/docklayout'
-import type { Panel } from '@maocode/docklayout/tree'
+import { LayoutMessage } from '@notrecode/docklayout'
+import type { Panel } from '@notrecode/docklayout/tree'
 import { ShellMessage, type ShellModel } from '../src/web/shell/shell-model.ts'
 import { appeared } from './fixtures/appeared.ts'
 import { bootShell, commandMessages, until } from './fixtures/shell-root.ts'

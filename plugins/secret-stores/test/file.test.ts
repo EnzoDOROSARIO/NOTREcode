@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type SecretBackend, SecretBackendFailure } from '@maocode/runtime-contracts/secret-backends'
+import { type SecretBackend, SecretBackendFailure } from '@notrecode/runtime-contracts/secret-backends'
 import { Effect, FileSystem, Option, Path, Redacted } from 'effect'
 import { fileBackend } from '../src/file.ts'
 

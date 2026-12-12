@@ -1,13 +1,13 @@
-import { EventBus, EventBuses } from '@maocode/events-bus'
-import { type ParticipantKind, type Plugin, makeKernel } from '@maocode/kernel'
-import { migrate } from '@maocode/storage'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
+import { EventBus, EventBuses } from '@notrecode/events-bus'
+import { type ParticipantKind, type Plugin, makeKernel } from '@notrecode/kernel'
+import { migrate } from '@notrecode/storage'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
 import * as NodeCrypto from '@effect/platform-node/NodeCrypto'
 import { Context, Effect, type FileSystem, Layer, type Path, PubSub, type Scope } from 'effect'
 import type { SecureRandom } from 'effect/crypto'
 import { HttpClient } from 'effect/http'
-import type { ProtocolRange } from '@maocode/transport'
+import type { ProtocolRange } from '@notrecode/transport'
 import type { ChildProcessSpawner } from 'effect/process'
 import { FetchHttpClient } from 'effect/http'
 import { SqlClient } from 'effect/sql'
@@ -33,11 +33,11 @@ export interface InstallationOptions {
   readonly plugins?: ReadonlyArray<Plugin<InstallationServices>> | undefined
   /**
    * The URL host records and invitations publish instead of the bound loopback one, from the installation key: a
-   * `relays://…` URL (`@maocode/relay` `PeerUrls`) when peers reach this installation through a relay.
+   * `relays://…` URL (`@notrecode/relay` `PeerUrls`) when peers reach this installation through a relay.
    */
   readonly publicUrl?: ((identity: KeyIdentity) => Effect.Effect<string>) | undefined
   /**
-   * Wraps the HTTP client peer calls use, with the installation key: `@maocode/relay/peer` `makeRelayHttpClient` dials
+   * Wraps the HTTP client peer calls use, with the installation key: `@notrecode/relay/peer` `makeRelayHttpClient` dials
    * `relays://` peers. Scoped: what it holds open (pooled relay channels) closes with the installation.
    */
   readonly peerHttpClient?:
@@ -60,7 +60,7 @@ export type InstallationServices =
 
 /**
  * One independent installation on Node: its own sqlite file, its own Ed25519 installation key, its own loopback port,
- * its own kernel with `@maocode/threads` and this plugin. Nothing is shared with another installation.
+ * its own kernel with `@notrecode/threads` and this plugin. Nothing is shared with another installation.
  *
  * Tests and single-process deployments use it directly; a real entry point composes the same pieces (bind the port,
  * load the installation identity, then create the kernel with `LocalInstallation` and `FederationEvents`).

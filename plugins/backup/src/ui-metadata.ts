@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * Settings › Backup: back up the whole installation and restore an archive after a preview
@@ -15,5 +15,5 @@ export const backupSection = {
   icon: 'install',
   keywords: 'backup restore archive installation database export import snapshot download',
   description: 'Back up and restore this installation.',
-  source: { _tag: 'Island', module: '@maocode/backup/ui/backup' },
+  source: { _tag: 'Island', module: '@notrecode/backup/ui/backup' },
 } satisfies UiContribution

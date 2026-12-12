@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { MessagePart } from '@maocode/threads/contracts'
+import { defineOperation } from '@notrecode/kernel'
+import { MessagePart } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 
 /**

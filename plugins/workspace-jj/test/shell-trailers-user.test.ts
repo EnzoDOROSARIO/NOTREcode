@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { shellRun } from '@maocode/tools-core/contracts'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -43,11 +43,11 @@ const trailerKernel = () =>
     // Git needs a committer and a local submodule needs the file protocol: both are set per child, never globally.
     const environment = {
       JJ_USER: 'Plugin Jj',
-      JJ_EMAIL: 'plugin@maocode.test',
+      JJ_EMAIL: 'plugin@notrecode.test',
       GIT_AUTHOR_NAME: 'Plugin Git',
-      GIT_AUTHOR_EMAIL: 'git@maocode.test',
+      GIT_AUTHOR_EMAIL: 'git@notrecode.test',
       GIT_COMMITTER_NAME: 'Plugin Git',
-      GIT_COMMITTER_EMAIL: 'git@maocode.test',
+      GIT_COMMITTER_EMAIL: 'git@notrecode.test',
       GIT_ALLOW_PROTOCOL: 'file',
     }
     return yield* makeKernel([standIns, workspaceJjPlugin({ command: 'jj', git: { command: 'git' }, environment }), toolsCorePlugin()])
@@ -108,7 +108,7 @@ describe("a user's own commit trailers", () => {
       Effect.gen(function* () {
         const repo = yield* initRepo
         const config = yield* userJjConfig(
-          '[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n\n[templates]\ncommit_trailers = \'"Signed-off-by: x"\'\n',
+          '[user]\nname = "Trailer User"\nemail = "trailer@notrecode.test"\n\n[templates]\ncommit_trailers = \'"Signed-off-by: x"\'\n',
         )
         const kernel = yield* trailerKernel()
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
@@ -128,7 +128,7 @@ describe("a user's own commit trailers", () => {
       Effect.gen(function* () {
         const repo = yield* initRepo
         const config = yield* userJjConfig(
-          '[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n\n[templates]\ncommit_trailers = "format_signed_off_by_trailer(self)"\n',
+          '[user]\nname = "Trailer User"\nemail = "trailer@notrecode.test"\n\n[templates]\ncommit_trailers = "format_signed_off_by_trailer(self)"\n',
         )
         const kernel = yield* trailerKernel()
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
@@ -136,7 +136,7 @@ describe("a user's own commit trailers", () => {
           shell({ kernel, command: 'echo work > note.txt && jj commit -m "feat: a shell commit"' }),
         )
         const description = yield* repo.jj.text(['log', '--no-graph', '-r', '@-', '-T', 'description'], { cwd: workspace.path })
-        assert.include(description, 'Signed-off-by: Trailer User <trailer@maocode.test>\n' + trailer, 'both trailers form one paragraph')
+        assert.include(description, 'Signed-off-by: Trailer User <trailer@notrecode.test>\n' + trailer, 'both trailers form one paragraph')
       }).pipe(Effect.provide(services)),
     60_000,
   )
@@ -146,7 +146,7 @@ describe("a user's own commit trailers", () => {
     () =>
       Effect.gen(function* () {
         const repo = yield* initRepo
-        const config = yield* userJjConfig('[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n')
+        const config = yield* userJjConfig('[user]\nname = "Trailer User"\nemail = "trailer@notrecode.test"\n')
         const kernel = yield* trailerKernel()
         const workspace = yield* kernel.invoke(workspacesCreate, { thread: 'tr1', project: repo.root }).pipe(withInvocation(asThread('tr1')))
         yield* withProcessEnv({ JJ_CONFIG: config, NOTRECODE_NO_TRAILERS: undefined })(

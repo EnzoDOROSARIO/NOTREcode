@@ -18,8 +18,8 @@ const manifest = {
     entry: 'src/greeter.ts',
     capabilities: { operations: ['greeter.greet'] },
   }),
-  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+  'src/greeter.ts': `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 const greet = defineOperation({

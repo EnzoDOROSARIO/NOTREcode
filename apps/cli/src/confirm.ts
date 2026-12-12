@@ -4,7 +4,7 @@ import { cliErrors } from './errors.ts'
 import { Output } from './output.ts'
 import { CliSettings } from './settings.ts'
 
-import type { ConfirmOptions } from '@maocode/cli-plugin'
+import type { ConfirmOptions } from '@notrecode/cli-plugin'
 
 /**
  * Asks once before a state change the user must agree to: `--yes` answers it, a terminal shows `y/n`, anything else

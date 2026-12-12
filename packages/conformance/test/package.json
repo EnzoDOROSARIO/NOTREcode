@@ -1,14 +1,14 @@
 {
-  "name": "@maocode/conformance-test",
+  "name": "@notrecode/conformance-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/cli": "workspace:*",
-    "@maocode/conformance": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/cli": "workspace:*",
+    "@notrecode/conformance": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*"
   }
 }

@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { SqliteClient } from '@effect/sql-sqlite-node'
 import { assert, describe, it } from '@effect/vitest'
-import { type Migration, migrate } from '@maocode/storage'
+import { type Migration, migrate } from '@notrecode/storage'
 import { Context, Effect, FileSystem, Option, Path } from 'effect'
 import { SqlClient, Statement } from 'effect/sql'
 

@@ -10,7 +10,7 @@ import {
   readInput,
   render,
   truncateToWidth,
-} from '@maocode/cli-plugin'
+} from '@notrecode/cli-plugin'
 import { Effect, Schema, Terminal } from 'effect'
 import {
   type FileChange,
@@ -31,7 +31,7 @@ import {
   type Requirement,
 } from '../contracts.ts'
 import { runSteps } from './setup-walk.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The plugin manager's own commands: the plugin group's verbs (`list`, `info`, `install`, …, `onboarding`). What they

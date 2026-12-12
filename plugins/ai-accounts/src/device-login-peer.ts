@@ -1,4 +1,4 @@
-import { contribute, defineOperation, Kernel, type KernelShape } from '@maocode/kernel'
+import { contribute, defineOperation, Kernel, type KernelShape } from '@notrecode/kernel'
 import { Clock, Deferred, Duration, Effect, Exit, Fiber, Option, Ref, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type Account, AccountId, AccountKind, accountsList, localHost } from './contracts.ts'

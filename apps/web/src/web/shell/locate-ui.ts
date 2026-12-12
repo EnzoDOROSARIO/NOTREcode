@@ -1,4 +1,4 @@
-import { toasts } from '@maocode/web-plugin/toast'
+import { toasts } from '@notrecode/web-plugin/toast'
 
 /**
  * Shows where a plugin's UI item lives (owner round 33 items 16/17; Chrome's Inspect views, Figma's layer highlight):

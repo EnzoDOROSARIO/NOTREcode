@@ -1,19 +1,19 @@
-import { AgentLoopSettings, discordReplyProfile, roleProfiles } from '@maocode/agent-loop/settings'
-import { ThreadSettings } from '@maocode/agent-loop/thread-settings'
-import { AiAccountsOptions } from '@maocode/ai-accounts/options'
-import { CodeIntelSettings } from '@maocode/code-intel/contracts'
-import { CodemodeSettings, ToolMode } from '@maocode/codemode/contracts'
-import type { EventBus } from '@maocode/events-bus'
-import { definePlugin, type Plugin } from '@maocode/kernel'
-import type { ScriptedStep } from '@maocode/models'
-import { ModelsSettings } from '@maocode/models/settings'
-import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin } from '@maocode/runtime'
-import { SessionsSettings } from '@maocode/sessions/contracts'
-import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from '@maocode/tools-core/contracts'
-import { SandboxOptions } from '@maocode/tools-core/sandbox-settings'
-import type { ShellJobs, ToolsCoreOptions, Workspace } from '@maocode/tools-core'
-import { WatchtowerOptions, WeeklyOptions } from '@maocode/watchtower/options'
-import { watchtowerOperations } from '@maocode/watchtower/contracts'
+import { AgentLoopSettings, discordReplyProfile, roleProfiles } from '@notrecode/agent-loop/settings'
+import { ThreadSettings } from '@notrecode/agent-loop/thread-settings'
+import { AiAccountsOptions } from '@notrecode/ai-accounts/options'
+import { CodeIntelSettings } from '@notrecode/code-intel/contracts'
+import { CodemodeSettings, ToolMode } from '@notrecode/codemode/contracts'
+import type { EventBus } from '@notrecode/events-bus'
+import { definePlugin, type Plugin } from '@notrecode/kernel'
+import type { ScriptedStep } from '@notrecode/models'
+import { ModelsSettings } from '@notrecode/models/settings'
+import { builtin, resolveSetting, RuntimeConfig, type BuiltinPlugin } from '@notrecode/runtime'
+import { SessionsSettings } from '@notrecode/sessions/contracts'
+import { anyPathOperations, ApprovalMode, approvalOperations, shellMutations, toolOperations } from '@notrecode/tools-core/contracts'
+import { SandboxOptions } from '@notrecode/tools-core/sandbox-settings'
+import type { ShellJobs, ToolsCoreOptions, Workspace } from '@notrecode/tools-core'
+import { WatchtowerOptions, WeeklyOptions } from '@notrecode/watchtower/options'
+import { watchtowerOperations } from '@notrecode/watchtower/contracts'
 import { Config, Effect, type FileSystem, Layer, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http/HttpClient'
 import type { ChildProcessSpawner } from 'effect/process'
@@ -99,7 +99,7 @@ const modelsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('models'),
     config: ModelsSettings,
     load: async config => {
-      const { ModelsConfig, modelsPlugins, offlineModels, scriptedModels } = await import('@maocode/models')
+      const { ModelsConfig, modelsPlugins, offlineModels, scriptedModels } = await import('@notrecode/models')
       return [
         // The runtime decoded this config with ModelsSettings before calling us, so it is already validated.
         ...modelsPlugins(config, fetchClient),
@@ -147,7 +147,7 @@ const toolsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       const project = options.project
       // The entry's own config, read before the setup below shadows `config` with the runtime's.
       const { riskAdvice } = config
-      const { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } = await import('@maocode/tools-core')
+      const { approvalsPlugin, ShellJobs, toolsCorePlugin, Workspace } = await import('@notrecode/tools-core')
       /**
        * The default approval policy, with its default mode read from the installation's `approvals.mode` (a project may
        * tighten it; the runtime rebuilds this plugin when it changes) and each thread's own `approvals.mode` read per
@@ -200,7 +200,7 @@ const instructionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: withProject(options, 'instructions'),
     config: NoConfig,
     load: async () => {
-      const { instructionsPlugin } = await import('@maocode/instructions')
+      const { instructionsPlugin } = await import('@notrecode/instructions')
       return [instructionsPlugin()]
     },
   })
@@ -212,7 +212,7 @@ const memoryEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('memory'),
     config: NoConfig,
     load: async () => {
-      const { memoryPlugin } = await import('@maocode/memory')
+      const { memoryPlugin } = await import('@notrecode/memory')
       return [memoryPlugin()]
     },
   })
@@ -248,8 +248,8 @@ const workspaceEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     threadSettings: ['autoWorkspace'],
     load: async config => {
       const project = options.project
-      const { workspaceJjPlugin } = await import('@maocode/workspace-jj')
-      const { workspaceOperations } = await import('@maocode/workspace-jj/contracts')
+      const { workspaceJjPlugin } = await import('@notrecode/workspace-jj')
+      const { workspaceOperations } = await import('@notrecode/workspace-jj/contracts')
       const workspacePlugin = (trailerDirectory: string) =>
         workspaceJjPlugin({
           pullRequests: config.pullRequests,
@@ -306,7 +306,7 @@ const checkpointsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: withProject(options, 'checkpoints'),
     config: CheckpointsConfig,
     load: async config => {
-      const { checkpointsPlugin } = await import('@maocode/checkpoints')
+      const { checkpointsPlugin } = await import('@notrecode/checkpoints')
       return [withSetupServices<SqlClient.SqlClient, PlatformServices>(checkpointsPlugin(config), options.platform)]
     },
   })
@@ -338,8 +338,8 @@ const processesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('processes'),
     config: ProcessesConfig,
     load: async config => {
-      const { processesPlugin } = await import('@maocode/processes')
-      const { processOperations } = await import('@maocode/processes/contracts')
+      const { processesPlugin } = await import('@notrecode/processes')
+      const { processOperations } = await import('@notrecode/processes/contracts')
       // The supervisor lives under the installation home the runtime resolved, not a second reading of the environment.
       const plugin = definePlugin({
         id: 'processes',
@@ -367,8 +367,8 @@ const processesSupervisorEntry = (options: CapabilityBuiltinsOptions): BuiltinPl
     enabledByDefault: options.enabled.has('processes'),
     config: ProcessesSupervisorConfig,
     load: async config => {
-      const { processesSupervisorPlugin } = await import('@maocode/processes')
-      const { supervisorOperations } = await import('@maocode/processes/contracts')
+      const { processesSupervisorPlugin } = await import('@notrecode/processes')
+      const { supervisorOperations } = await import('@notrecode/processes/contracts')
       const plugin = definePlugin({
         id: 'processes-supervisor',
         version: '0.1.0',
@@ -394,7 +394,7 @@ const terminalEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('processes'),
     config: Schema.Struct({}),
     load: async () => {
-      const { terminalPlugin } = await import('@maocode/terminal')
+      const { terminalPlugin } = await import('@notrecode/terminal')
       return [withSetupServices<never, PlatformServices>(terminalPlugin(), options.platform)]
     },
   })
@@ -407,7 +407,7 @@ const codeIntelEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: withProject(options, 'code-intel'),
     config: CodeIntelSettings,
     load: async config => {
-      const { codeIntelPlugin } = await import('@maocode/code-intel')
+      const { codeIntelPlugin } = await import('@notrecode/code-intel')
       return [withSetupServices<never, PlatformServices>(codeIntelPlugin(config), options.platform)]
     },
   })
@@ -421,7 +421,7 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     config: AgentLoopSettings,
     threadSettings: ThreadSettings.fields,
     load: async config => {
-      const { agentLoopPlugin, webUiPlugin } = await import('@maocode/agent-loop')
+      const { agentLoopPlugin, webUiPlugin } = await import('@notrecode/agent-loop')
       // A replayed script answers every call, so a turn that names no model must start on one, or it fails with
       // AgentModelMissing before any provider is reached: the file's `model`, else `scripted/default`.
       const scriptedDefault =
@@ -454,7 +454,7 @@ const codemodeEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     config: CodemodeSettings,
     threadSettings: ['toolMode'],
     load: async config => {
-      const { codemodePlugin, codemodeToolModePlugin } = await import('@maocode/codemode')
+      const { codemodePlugin, codemodeToolModePlugin } = await import('@notrecode/codemode')
       return [
         withSetupServices<SqlClient.SqlClient, PlatformServices>(codemodePlugin(config), options.platform),
         codemodeToolModePlugin(config, {
@@ -507,7 +507,7 @@ const sessionsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       ],
     },
     load: async config => {
-      const { dshLivePlugin, sessionsPlugin, settingsImportPlugin } = await import('@maocode/sessions')
+      const { dshLivePlugin, sessionsPlugin, settingsImportPlugin } = await import('@notrecode/sessions')
       return [
         withSetupServices<SqlClient.SqlClient, PlatformServices>(sessionsPlugin(config), options.platform),
         withSetupServices<never, PlatformServices>(settingsImportPlugin({}), options.platform),
@@ -570,7 +570,7 @@ const aiAccountsEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
       ],
     },
     load: async config => {
-      const { aiAccountsModelsPlugin, aiAccountsPlugin } = await import('@maocode/ai-accounts')
+      const { aiAccountsModelsPlugin, aiAccountsPlugin } = await import('@notrecode/ai-accounts')
       return [
         withSetupServices<SqlClient.SqlClient, PlatformServices | HttpClient>(aiAccountsPlugin(config), Layer.merge(options.platform, fetchClient)),
         aiAccountsModelsPlugin(),
@@ -661,7 +661,7 @@ const agentRuntimesEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =
         PlainChatRoot,
         protocolsLayer,
         vibeRuntime,
-      } = await import('@maocode/agent-runtimes')
+      } = await import('@notrecode/agent-runtimes')
       // The protocols these runtimes resolve, declared once here: a distribution that ships another CLI swaps this
       // layer for `withProtocols([itsProtocol])`, which keeps them and adds its own.
       const platform = Layer.merge(options.platform, protocolsLayer)
@@ -739,7 +739,7 @@ const watchtowerEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
     enabledByDefault: options.enabled.has('watchtower'),
     config: WatchtowerConfig,
     load: async config => {
-      const { watchtowerPlugin, watchtowerWeeklyPlugin } = await import('@maocode/watchtower')
+      const { watchtowerPlugin, watchtowerWeeklyPlugin } = await import('@notrecode/watchtower')
       const { weekly, ...settings } = config
       // The git cache lives under the installation home the runtime resolved, unless the config names another one.
       const plugin = definePlugin({

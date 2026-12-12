@@ -1,4 +1,4 @@
-import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@maocode/kernel'
+import { contribute, contributeEach, CurrentInvocation, definePlugin, Kernel } from '@notrecode/kernel'
 import { Config, Effect, Exit, FileSystem, Option, Path, Schema, Scope, Stream, SynchronizedRef } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { TunnelFailed, type TunnelProvider, type TunnelStatus, tunnelStart, tunnelStatus, tunnelStop } from './contracts.ts'

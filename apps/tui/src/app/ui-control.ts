@@ -11,8 +11,8 @@ import {
   type UiRunResult,
   type UiSnapshot,
   uiSnapshotFindings,
-} from '@maocode/ui-control'
-import { type DialogRefused, makeDialogHost } from '@maocode/ui-control/dialog'
+} from '@notrecode/ui-control'
+import { type DialogRefused, makeDialogHost } from '@notrecode/ui-control/dialog'
 import { Deferred, Effect, Option, Schema } from 'effect'
 import type { KeyPress } from '../input/keys.ts'
 import { composerEdit, type TuiAction, TuiActions } from './actions.ts'
@@ -52,7 +52,7 @@ let tell: ((messages: ReadonlyArray<Msg>) => Effect.Effect<void>) | undefined = 
 let shown: string | undefined = undefined
 
 /**
- * The one dialog host this terminal asks through (`@maocode/ui-control/dialog`). A plugin asks `ask`/`confirm`; the box
+ * The one dialog host this terminal asks through (`@notrecode/ui-control/dialog`). A plugin asks `ask`/`confirm`; the box
  * a person sees draws that request, and the answer travels back to the fiber that asked. One host, because the terminal is
  * one surface: a second question waits for the first to be answered (`DialogBusy`) rather than stacking under it.
  */

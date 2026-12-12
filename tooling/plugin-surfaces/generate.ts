@@ -197,10 +197,10 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
   )
   return [
     `${header}import type { PluginCliCommand } from '../../../packages/runtime/src/manifest.ts'\n\n// oxfmt-ignore\nexport const contributedIndex: ReadonlyArray<PluginCliCommand & { readonly plugin: string }> = ${JSON.stringify(rows)}\n`,
-    `${header}import type { CliSyntax } from '@maocode/cli-plugin'\n\n// oxfmt-ignore\nexport const contributedSyntax = new Map<string, CliSyntax>(${JSON.stringify(syntax)})\n`,
-    `${header}import type { CliCommand } from '@maocode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
+    `${header}import type { CliSyntax } from '@notrecode/cli-plugin'\n\n// oxfmt-ignore\nexport const contributedSyntax = new Map<string, CliSyntax>(${JSON.stringify(syntax)})\n`,
+    `${header}import type { CliCommand } from '@notrecode/cli-plugin'\n\nexport const contributedLoaders = new Map<string, () => Promise<CliCommand>>([\n${loaders.join('\n')}\n])\n`,
     `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`notrecode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
-    `${header}import type { ContributedScreen } from '@maocode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
+    `${header}import type { ContributedScreen } from '@notrecode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
     `${header}// The operation each generated command stands in for, and the command's path: what an invalid input's hint names.\n// oxfmt-ignore\nexport const contributedReplaces: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(replaces)}\n`,
   ] as const
 })

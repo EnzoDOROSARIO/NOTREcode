@@ -1,4 +1,4 @@
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
  * The Subagents panel as data, in the shape `ui.contributions` lists (the `PanelKind` variant of `UiContribution`): the
@@ -20,7 +20,7 @@ export const subagentsPanel = {
   multiple: true,
   // One coordinator thread's children: the palette opens it on the focused thread, the launcher leaves it to threads.
   params: ['threadId'],
-  source: { _tag: 'Island', module: '@maocode/delegation/ui/children' },
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/children' },
 } satisfies UiContribution
 
 /**
@@ -35,7 +35,7 @@ export const subagentRowsItem = {
   id: 'delegation.rows',
   rank: 120,
   title: 'Subagents',
-  source: { _tag: 'Island', module: '@maocode/delegation/ui/subagent-rows' },
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagent-rows' },
 } satisfies UiContribution
 
 /**
@@ -59,7 +59,7 @@ export const turnSubagentsItem = {
   slot: 'timeline.turn.footer',
   id: 'delegation.turn',
   title: 'Subagents of this turn',
-  source: { _tag: 'Island', module: '@maocode/delegation/ui/turn-subagents' },
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/turn-subagents' },
 } satisfies UiContribution
 
 /** The same list under a running turn's Working line: a Claude Code turn waits on its `Agent` calls while they run. */
@@ -80,7 +80,7 @@ export const rowSubagentsItem = {
   id: 'delegation.row',
   rank: 100,
   title: 'Running subagents',
-  source: { _tag: 'Island', module: '@maocode/delegation/ui/row-subagents' },
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/row-subagents' },
 } satisfies UiContribution
 
 /**
@@ -94,5 +94,5 @@ export const resultsNoticeItem = {
   slot: 'timeline.part:delegation.results',
   id: 'delegation.results',
   title: 'Subagent results',
-  source: { _tag: 'Island', module: '@maocode/delegation/ui/results-notice' },
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
 } satisfies UiContribution

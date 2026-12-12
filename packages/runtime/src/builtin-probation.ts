@@ -1,5 +1,5 @@
-import type { KernelShape, Plugin } from '@maocode/kernel'
-import { makeDefectMeter } from '@maocode/plugin-host/defect-meter'
+import type { KernelShape, Plugin } from '@notrecode/kernel'
+import { makeDefectMeter } from '@notrecode/plugin-host/defect-meter'
 import { Cause, Duration, Effect, FiberMap, Option, Ref, type Scope, Stream, SubscriptionRef } from 'effect'
 
 /**

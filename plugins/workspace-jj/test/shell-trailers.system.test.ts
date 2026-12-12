@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@maocode/kernel'
-import { configResolve, type ResolvedSetting } from '@maocode/runtime-contracts/config-resolve'
-import { toolsCorePlugin } from '@maocode/tools-core'
-import { shellRun } from '@maocode/tools-core/contracts'
+import { contribute, defineOperation, definePlugin, makeKernel, withInvocation } from '@notrecode/kernel'
+import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { toolsCorePlugin } from '@notrecode/tools-core'
+import { shellRun } from '@notrecode/tools-core/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { workspacesCreate } from '../src/contracts.ts'
 import { workspaceJjPlugin } from '../src/index.ts'
@@ -27,7 +27,7 @@ const installationInfo = defineOperation({
 const did = 'did:key:z6MkShellTrailerInstallationKeyForTests'
 
 /** The user's own jj config, in the `JJ_CONFIG` a user's terminal carries; the author proves it stays in force. */
-const userConfig = '[user]\nname = "Trailer User"\nemail = "trailer@maocode.test"\n'
+const userConfig = '[user]\nname = "Trailer User"\nemail = "trailer@notrecode.test"\n'
 
 /**
  * The kernel this feature runs in: the workspace plugin, the tools that run the shell, and the two operations the
@@ -57,11 +57,11 @@ const trailerKernel = (options: { readonly commitTrailers?: boolean } = {}) =>
     // Git needs a committer and a local submodule needs the file protocol: both are set per child, never globally.
     const environment = {
       JJ_USER: 'Plugin Jj',
-      JJ_EMAIL: 'plugin@maocode.test',
+      JJ_EMAIL: 'plugin@notrecode.test',
       GIT_AUTHOR_NAME: 'Plugin Git',
-      GIT_AUTHOR_EMAIL: 'git@maocode.test',
+      GIT_AUTHOR_EMAIL: 'git@notrecode.test',
       GIT_COMMITTER_NAME: 'Plugin Git',
-      GIT_COMMITTER_EMAIL: 'git@maocode.test',
+      GIT_COMMITTER_EMAIL: 'git@notrecode.test',
       GIT_ALLOW_PROTOCOL: 'file',
     }
     return yield* makeKernel([standIns, workspaceJjPlugin({ command: 'jj', git: { command: 'git' }, environment }), toolsCorePlugin()])

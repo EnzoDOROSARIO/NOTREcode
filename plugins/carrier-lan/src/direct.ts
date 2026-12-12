@@ -1,4 +1,4 @@
-import { CarrierDialFailed, type DirectCarrier, type DirectReach } from '@maocode/relay/carrier'
+import { CarrierDialFailed, type DirectCarrier, type DirectReach } from '@notrecode/relay/carrier'
 import { Effect } from 'effect'
 import type { LanCarriers } from './carrier.ts'
 

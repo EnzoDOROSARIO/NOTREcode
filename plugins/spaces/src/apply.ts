@@ -1,4 +1,4 @@
-import { DraftDocuments, type DraftStateMismatch } from '@maocode/drafts/document'
+import { DraftDocuments, type DraftStateMismatch } from '@notrecode/drafts/document'
 import { Effect, Option, Result } from 'effect'
 import { SpacesStorageFailure } from './contracts.ts'
 

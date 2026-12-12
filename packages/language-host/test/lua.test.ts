@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { demo, exampleSpec, noGrant, outcomeOf, platform, serve, tagOf } from './harness.ts'
 import { makeLanguageHost } from '../src/index.ts'
-import { makeKernel } from '@maocode/kernel'
+import { makeKernel } from '@notrecode/kernel'
 
 const tags = (grant = noGrant) => exampleSpec({ id: 'lua-tags', version: '1.0.0', kind: 'lua', directory: 'lua', entry: ['tags.lua'], grant })
 

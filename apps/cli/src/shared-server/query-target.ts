@@ -1,5 +1,5 @@
-import { Host } from '@maocode/host'
-import { installationHomeOf, lastQueryRouteFile, type QueryRouteReason, readFileSettings } from '@maocode/runtime-contracts/cli-settings'
+import { Host } from '@notrecode/host'
+import { installationHomeOf, lastQueryRouteFile, type QueryRouteReason, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { projectPath } from '../project.ts'
 import { buildKey } from './build-id.ts'

@@ -51,7 +51,7 @@ describe('the inbox row badge', () => {
       slot: 'thread.row.badges',
       id: 'inbox.row-badge',
       title: 'Unread notices',
-      source: { _tag: 'Island', module: '@maocode/inbox/ui/row-badge' },
+      source: { _tag: 'Island', module: '@notrecode/inbox/ui/row-badge' },
     })
   })
 

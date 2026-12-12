@@ -1,4 +1,4 @@
-import { Host } from '@maocode/host'
+import { Host } from '@notrecode/host'
 import { Effect, Path } from 'effect'
 import { type Check, CheckFailure, Checks } from '../check.ts'
 import { Commands } from '../command.ts'

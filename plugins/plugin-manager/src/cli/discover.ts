@@ -1,4 +1,4 @@
-import { Caller, cellWidth, defineCliCommand, Output, padToWidth, render, truncateToWidth } from '@maocode/cli-plugin'
+import { Caller, cellWidth, defineCliCommand, Output, padToWidth, render, truncateToWidth } from '@notrecode/cli-plugin'
 import { Effect, Schema, Terminal } from 'effect'
 import { type MarketEntry, type MarketIndexStatus, MarketSignature, pluginsCatalog } from '../contracts.ts'
 import { matchesMarketQuery } from '../market-match.ts'

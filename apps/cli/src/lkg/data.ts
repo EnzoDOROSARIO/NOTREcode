@@ -1,8 +1,8 @@
-import { SqlitePlatform } from '@maocode/storage/platform-sqlite'
+import { SqlitePlatform } from '@notrecode/storage/platform-sqlite'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { LkgManifest, MigrationRef } from './store.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 const withDatabase = <A, E>(options: { readonly filename: string; readonly use: (sql: SqlClient.SqlClient) => Effect.Effect<A, E> }) =>
   Effect.service(SqlClient.SqlClient).pipe(Effect.flatMap(options.use), Effect.provide(SqlitePlatform.open({ filename: options.filename, readonly: true })))
@@ -56,7 +56,7 @@ const liveDatabase = (home: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
     const fallback = path.join(home, 'data', 'notrecode.sqlite')
-    const runtime = yield* Effect.promise(() => import('@maocode/runtime'))
+    const runtime = yield* Effect.promise(() => import('@notrecode/runtime'))
     return yield* runtime.loadConfig({ project: null }).pipe(
       Effect.map(config => config.sqlite),
       Effect.orElseSucceed(() => fallback),

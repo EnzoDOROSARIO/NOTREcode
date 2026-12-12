@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, type KernelShape, makeKernel, Verdict } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { mcpPlugin, mcpRegistrations, exposeTools } from '../src/index.ts'

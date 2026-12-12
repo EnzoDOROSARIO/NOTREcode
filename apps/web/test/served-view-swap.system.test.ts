@@ -17,7 +17,7 @@ import { buildWeb, runNotre, setupLeft, startOwnedServe } from './served-app.ts'
  */
 
 const cliEntry = `${import.meta.dirname}/../../cli/src/main.ts`
-const threadList = '@maocode/threads/ui/thread-list'
+const threadList = '@notrecode/threads/ui/thread-list'
 
 const Manifest = Schema.fromJsonString(
   Schema.Struct({ build: Schema.String, shell: Schema.String, stylesheet: Schema.NullOr(Schema.String), views: Schema.Record(Schema.String, Schema.String) }),

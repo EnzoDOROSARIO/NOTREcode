@@ -1,13 +1,13 @@
 import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { panelClasses, PanelParts } from '@maocode/web-plugin/panel'
-import { describeError } from '@maocode/web-plugin/errors'
-import { QrCode, qrView } from '@maocode/web-plugin/qr'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { QrCode, qrView } from '@notrecode/web-plugin/qr'
 import { Clock, Effect, Schema } from 'effect'
 import { webLogin } from '../contracts.ts'
 
@@ -20,7 +20,7 @@ import { webLogin } from '../contracts.ts'
 
 export const Pairing = Schema.Struct({
   link: Schema.String,
-  /** The link as the page's QR code (`@maocode/web-plugin/qr`). */
+  /** The link as the page's QR code (`@notrecode/web-plugin/qr`). */
   qr: QrCode,
   expiresAt: Schema.Int,
   warnings: Schema.Array(Schema.String),
@@ -34,13 +34,13 @@ export const PairPhoneMessage = UiSchema.TaggedEnum({
 })
 
 /**
- * `web.login`, then the QR code (`@maocode/web-plugin/qr-encode`), loaded only when a code is made (its own chunk): the panel's and the rail
+ * `web.login`, then the QR code (`@notrecode/web-plugin/qr-encode`), loaded only when a code is made (its own chunk): the panel's and the rail
  * foot popover's (`./pair-phone-popover.ts`) one way to mint, each answering with its own messages.
  */
 export const mintPairing = (client: typeof KernelClient.Service) =>
   client.invoke(webLogin, {}).pipe(
     Effect.flatMap(login =>
-      Effect.all([Effect.promise(() => import('@maocode/web-plugin/qr-encode')), Clock.currentTimeMillis]).pipe(
+      Effect.all([Effect.promise(() => import('@notrecode/web-plugin/qr-encode')), Clock.currentTimeMillis]).pipe(
         Effect.map(([qr, now]) => ({
           pairing: {
             link: login.link,

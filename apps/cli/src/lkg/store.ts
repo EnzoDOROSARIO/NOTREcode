@@ -27,7 +27,7 @@ export const GateCheck = Schema.Struct({
 })
 export type GateCheck = typeof GateCheck.Type
 
-/** One row of `_migrations` (plugin-owned, forward-only; see `@maocode/storage-sqlite`). */
+/** One row of `_migrations` (plugin-owned, forward-only; see `@notrecode/storage-sqlite`). */
 export const MigrationRef = Schema.Struct({ plugin: Schema.String, id: Schema.String })
 export type MigrationRef = typeof MigrationRef.Type
 
@@ -91,7 +91,7 @@ export interface LkgPaths {
 
 /**
  * The installation home (`NOTRECODE_HOME`, else `$HOME/.notrecode`) and the store inside it (`NOTRECODE_LKG_ROOT` overrides).
- * Resolved without `@maocode/runtime`, so the boot-failure path loads as little of the possibly broken build as possible.
+ * Resolved without `@notrecode/runtime`, so the boot-failure path loads as little of the possibly broken build as possible.
  */
 const lkgPaths = Effect.fn('lkg paths')(function* () {
   const path = yield* Path.Path

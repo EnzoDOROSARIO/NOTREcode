@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/host-open-test",
+  "name": "@notrecode/host-open-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -9,10 +9,10 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
-    "@maocode/host-open": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/host-open": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:",
     "happy-dom": "catalog:"
   }

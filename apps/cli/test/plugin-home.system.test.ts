@@ -22,12 +22,12 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 
 /**
  * The plugin a user drops in: it imports only the public API the plugin-author guide declares as peers of a plugin
- * (`@maocode/kernel`, `@maocode/mcp`, `@maocode/runtime`, `effect`), which the installation provides from its own
+ * (`@notrecode/kernel`, `@notrecode/mcp`, `@notrecode/runtime`, `effect`), which the installation provides from its own
  * copies. `PluginControl` proves the runtime copy is the running installation's, not a second install beside the file.
  */
-const pluginSource = `import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp'
-import { PluginControl } from '@maocode/runtime'
+const pluginSource = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp'
+import { PluginControl } from '@notrecode/runtime'
 import { Effect, Option, Schema } from 'effect'
 
 const greet = defineOperation({

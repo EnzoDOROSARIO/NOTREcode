@@ -1,5 +1,5 @@
-import { PageCommands } from '@maocode/runtime-contracts/page-commands'
-import type { UiContribution } from '@maocode/runtime-contracts/ui'
+import { PageCommands } from '@notrecode/runtime-contracts/page-commands'
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 
 /**
@@ -18,7 +18,7 @@ export const selectionLayer = {
   id: 'annotations.layer',
   after: ['core:timeline'],
   title: 'Annotations',
-  source: { _tag: 'Island', module: '@maocode/annotations/ui/layer' },
+  source: { _tag: 'Island', module: '@notrecode/annotations/ui/layer' },
 } satisfies UiContribution
 
 /** "3 annotations" in the composer's attachment row, beside the images: opens the numbered list. */
@@ -30,7 +30,7 @@ export const composerChip = {
   // The drafts' words lead the row, the images follow (DSH's order).
   before: ['core:files'],
   title: 'Annotations',
-  source: { _tag: 'Island', module: '@maocode/annotations/ui/chip' },
+  source: { _tag: 'Island', module: '@notrecode/annotations/ui/chip' },
 } satisfies UiContribution
 
 /** The list on its own, beside the thread: the drafts numbered, each with its passage, its comment, edit and delete. */
@@ -46,7 +46,7 @@ export const annotationsPanel = {
   pageColumn: false,
   opensIn: 'beside',
   paletteLabel: 'Show annotations',
-  source: { _tag: 'Island', module: '@maocode/annotations/ui/panel' },
+  source: { _tag: 'Island', module: '@notrecode/annotations/ui/panel' },
 } satisfies UiContribution
 
 const thread = { threadId: '{threadId}' }

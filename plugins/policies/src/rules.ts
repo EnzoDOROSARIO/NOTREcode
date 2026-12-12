@@ -32,7 +32,7 @@ const toolMatcher = (glob: string): RegExp => {
   return matcher
 }
 
-/** The agent tool name of an operation, as `@maocode/agent-loop`'s `toolNameOf` derives it (`fs.applyPatch` → `fs_applyPatch`). */
+/** The agent tool name of an operation, as `@notrecode/agent-loop`'s `toolNameOf` derives it (`fs.applyPatch` → `fs_applyPatch`). */
 const toolNameOf = (operationId: string) => operationId.replaceAll(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64)
 
 /** A rule's tool glob in tool-name spelling: every character a tool name cannot hold becomes `_`, `*` stays a wildcard. */

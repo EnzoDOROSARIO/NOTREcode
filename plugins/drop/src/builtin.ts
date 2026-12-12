@@ -1,12 +1,12 @@
-import { definePlugin, whenLoaded } from '@maocode/kernel'
-import { exposeTools } from '@maocode/mcp/contracts'
+import { definePlugin, whenLoaded } from '@notrecode/kernel'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect } from 'effect'
 import { DropOptions } from './settings.ts'
 
 /**
  * The `drop` built-in entry, as data. It lives in the package it loads rather than in the runtime's list: the runtime
  * declares one row per package that carries a `./builtin` module (`builtin-entries.gen.ts`), so a build that leaves
- * `@maocode/drop` out starts without this entry instead of naming a module it does not contain.
+ * `@notrecode/drop` out starts without this entry instead of naming a module it does not contain.
  *
  * The entry is a declaration, not a `BuiltinPlugin`: the runtime builds the registry entry from it with its own
  * `builtin()` helper. That is what keeps this module free of a runtime import — the runtime imports it.

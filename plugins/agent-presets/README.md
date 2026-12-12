@@ -1,4 +1,4 @@
-# @maocode/agent-presets
+# @notrecode/agent-presets
 
 Agent presets as data (VISION §3.3): a named role (prompt, model, tool policy, stricter approvals, a step cap) that a
 thread chooses, or that the installation uses by default. The agent loop asks `agentPresets.resolve` when a turn starts
@@ -93,7 +93,7 @@ from, and exporting config carries the default.
 | ---------------------- | -------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `agentPresets.list`    | query    | `notre presets list [--tag t]`                      | Every preset with its source, shadows, whether it is `active` or `disabled`, files skipped and why, the default.         |
 | `agentPresets.show`    | query    | `notre presets show <id>`                           | One preset as it resolves.                                                                                               |
-| `agentPresets.resolve` | query    | `notre presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@maocode/agent-loop/seams`).                                        |
+| `agentPresets.resolve` | query    | `notre presets resolve [thread]`                    | What the next turn of a thread applies (contract in `@notrecode/agent-loop/seams`).                                      |
 | `agentPresets.create`  | mutation | `notre presets create --preset … [--where project]` | Writes a new file (home by default); fails when that place already has the id.                                           |
 | `agentPresets.update`  | mutation | `notre presets update <id> --instructions …`        | Rewrites a home/project file in place; a config or built-in preset is copied to the home with the change (shadowing it). |
 | `agentPresets.remove`  | mutation | `notre presets remove <id> [--confirm]`             | Deletes the home/project copy; the next layer shows again (Reset in the panel). Without `--confirm` it previews.         |
@@ -127,7 +127,7 @@ the thread's current one and calls `set`; `picker: false` removes it. Proven in 
 ## Use
 
 ```ts
-import { builtinPlugins } from '@maocode/runtime'
+import { builtinPlugins } from '@notrecode/runtime'
 
 const entry = builtinPlugins.find(candidate => candidate.id === 'agent-presets') // on by default
 ```

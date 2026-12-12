@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { themeCatalog } from '@maocode/themes'
+import { themeCatalog } from '@notrecode/themes'
 import { ThemeCards } from '../src/web/views/theme-cards.ts'
 
 /**
@@ -12,10 +12,10 @@ describe('theme cards', () => {
 
   it('a pictured theme names its scene per scheme, so the card draws the theme’s own still picture', () => {
     assert.deepStrictEqual(card('koi-mosaic')?.scenes, {
-      light: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic' },
-      dark: { module: '@maocode/themes/theme/koi-mosaic', name: 'koi-mosaic-night' },
+      light: { module: '@notrecode/themes/theme/koi-mosaic', name: 'koi-mosaic' },
+      dark: { module: '@notrecode/themes/theme/koi-mosaic', name: 'koi-mosaic-night' },
     })
-    assert.deepStrictEqual(card('koi-pond')?.scenes.dark, { module: '@maocode/themes/theme/koi-pond', name: 'koi-pond' })
+    assert.deepStrictEqual(card('koi-pond')?.scenes.dark, { module: '@notrecode/themes/theme/koi-pond', name: 'koi-pond' })
     assert.notDeepEqual(card('koi-mosaic')?.scenes, card('koi-pond')?.scenes, 'the two koi themes draw two different pictures')
   })
 

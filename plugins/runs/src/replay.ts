@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Cause, Effect, Option, Schema } from 'effect'
 import { ApprovalDecision } from './approval.ts'
 import {

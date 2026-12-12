@@ -1,6 +1,6 @@
 # Make your own animated theme
 
-A theme is data a plugin contributes (`Theme` in `@maocode/runtime-contracts/ui`): seventeen colour roles per scheme,
+A theme is data a plugin contributes (`Theme` in `@notrecode/runtime-contracts/ui`): seventeen colour roles per scheme,
 where it comes from, and optionally a **decoration** drawn behind the conversation. A decoration that moves is an
 **animated theme**: a still picture, and a scene a worker draws on a canvas, with Canvas 2D or WebGL2, at most as many
 frames a second as the theme declares. NOTREcode owns the rest: loading the scene only when it may move, the worker, the
@@ -39,7 +39,7 @@ moves. Export the module from the plugin's
 ## 2. The page half: a still picture and a scene
 
 ```ts
-import { defineAnimatedTheme } from '@maocode/web-plugin/theme-scene'
+import { defineAnimatedTheme } from '@notrecode/web-plugin/theme-scene'
 
 export default defineAnimatedTheme({
   // Drawn at once; the whole decoration whenever the theme may not move.
@@ -65,7 +65,7 @@ window at its device ratio, bounded to ~1.5 megapixels.
 
 ```ts
 /// <reference lib="webworker" />
-import { serveThemeScene } from '@maocode/web-plugin/theme-scene-worker'
+import { serveThemeScene } from '@notrecode/web-plugin/theme-scene-worker'
 
 serveThemeScene({
   renderer: '2d', // or 'webgl2': refused on a software renderer, so a laptop without a GPU keeps the still picture

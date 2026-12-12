@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { contribute, defineOperation, definePlugin, withInvocation } from '@maocode/kernel'
+import { contribute, defineOperation, definePlugin, withInvocation } from '@notrecode/kernel'
 import { Effect, Option, Queue, Schema } from 'effect'
 import { shellKill, shellRun } from '../src/contracts.ts'
 import { agentIn, workspace } from './harness.ts'
@@ -7,7 +7,7 @@ import { agentIn, workspace } from './harness.ts'
 /**
  * A background job outlives the call that started it, so it is exactly what the ownership ledger exists for: the job a
  * thread asked for keeps running after that thread is archived, and nothing else would ever name it. The shell records
- * the job through the ledger's own operations by id (`leftovers.own` / `leftovers.disown`, `@maocode/leftovers`), so this
+ * the job through the ledger's own operations by id (`leftovers.own` / `leftovers.disown`, `@notrecode/leftovers`), so this
  * package never imports that plugin: an installation without it starts and stops jobs exactly as before.
  *
  * The two operations below are that seam, captured rather than stored: the test proves the call a job makes and the

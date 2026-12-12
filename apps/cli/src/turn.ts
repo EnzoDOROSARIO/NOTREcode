@@ -1,5 +1,5 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@maocode/agent-loop/contracts'
-import { type KernelShape, type OperationDef, type StreamKind, type UnaryKind } from '@maocode/kernel'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
+import { type KernelShape, type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel'
 import {
   type PendingApproval,
   type RunEvent,
@@ -12,8 +12,8 @@ import {
   runsWatch,
   RunStates,
   RunWaits,
-} from '@maocode/runs/contracts'
-import { type AttachmentInput, type MessagePart, messagesSend } from '@maocode/threads/contracts'
+} from '@notrecode/runs/contracts'
+import { type AttachmentInput, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
 import { cliErrors, type CliFailure } from './errors.ts'
 

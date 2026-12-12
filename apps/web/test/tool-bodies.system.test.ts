@@ -11,7 +11,7 @@ import { fill, openSession, platform, press, seeText } from './dev-session.ts'
 
 const turns = [
   { toolCalls: [{ id: 'c1', name: 'fs_read', params: { path: 'package.json', limit: 3 } }] },
-  { toolCalls: [{ id: 'c2', name: 'fs_grep', params: { pattern: '"name": "@maocode/web"', path: 'package.json' } }] },
+  { toolCalls: [{ id: 'c2', name: 'fs_grep', params: { pattern: '"name": "@notrecode/web"', path: 'package.json' } }] },
   { text: ['Read and searched.'] },
 ]
 
@@ -35,7 +35,7 @@ describe('web: tool rows drawn by their plugin', () => {
           assert.match(labels[0] ?? '', /\bRead\b/u)
           assert.match(labels[1] ?? '', /\bGrep\b/u)
           // The two calls ran side by side, so `openFolds` opened them from their group's lines: both rows are open.
-          yield* seeText(page, '[data-tool-body="fs.read"]', '"name": "@maocode/web"')
+          yield* seeText(page, '[data-tool-body="fs.read"]', '"name": "@notrecode/web"')
           yield* seeText(page, '[data-tool-body="fs.grep"]', 'package.json')
           const gutters = yield* Effect.promise(() => page.locator('[data-tool-body="fs.read"] [data-tone] span:first-child').allInnerTexts())
           assert.deepStrictEqual(gutters, ['1', '2', '3'], 'the read’s lines carry their numbers')

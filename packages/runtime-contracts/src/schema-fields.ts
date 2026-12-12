@@ -1,5 +1,5 @@
 import { Option, Schema } from 'effect'
-import { kebab } from '@maocode/runtime-contracts/kebab'
+import { kebab } from '@notrecode/runtime-contracts/kebab'
 
 /**
  * How one input property becomes command-line syntax. Derived from the operation's input JSON Schema (the document

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { localConnection } from '@maocode/sdk'
+import { localConnection } from '@notrecode/sdk'
 import { Effect, Fiber, FileSystem, Path, type Scope, Schema } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
@@ -8,7 +8,7 @@ import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.
 import { frameMatching } from './screen-frames.ts'
 
 /**
- * The Profiles screen (`profiles.tui` from `@maocode/config`): the palette's way into the same read `notre profile list`
+ * The Profiles screen (`profiles.tui` from `@notrecode/config`): the palette's way into the same read `notre profile list`
  * prints, with `u` switching and `d` going back to the defaults. Nothing is mocked: a real local runtime boots with the
  * `config` built-in, the profile file is one a person would have written, and the switch applies through `LiveConfig`
  * while the TUI keeps the thread it has open.

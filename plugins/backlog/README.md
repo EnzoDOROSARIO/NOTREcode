@@ -1,4 +1,4 @@
-# @maocode/backlog
+# @notrecode/backlog
 
 A board of work items shared by people and agents: items on configurable columns, claims so two agents never take the
 same item, **item → thread + JJ workspace + agent run → review gate → done**, `b:<id>` references, receipts of what each
@@ -62,7 +62,7 @@ has the sources and the adopt/adapt/defer table.
    sidebar, `j`/`k` or its ↑ ↓ to the next item); `Space` peeks it over the board's right. Neither moves a column: the
    board stays laid out underneath, and `Esc` gives it back.
 7. **Writing**: the capture box, the feed's box and the comment box are the page's thread composer (lent through
-   `@maocode/web-plugin/composer`): `@` threads, files, skills, projects and items, `/` and `+` commands, references
+   `@notrecode/web-plugin/composer`): `@` threads, files, skills, projects and items, `/` and `+` commands, references
    drawn as chips.
 
 ## Lifecycle
@@ -137,7 +137,7 @@ palette action): a plugin that verified the work moves the item to a done column
 The activity entry keeps the real actor, that person as `onBehalfOf`, and the reason
 (`verified task b:<id>`), and reads `todo → done on behalf of alice: verified task b:k3f9` on a board. The "only a person
 marks done" rule holds through `onBehalfOf`: an agent (or any non-`human` kind) named there is refused
-`TransitionRefused`, and a pending review still has to be decided first. `@maocode/task-collab` is the one caller today
+`TransitionRefused`, and a pending review still has to be decided first. `@notrecode/task-collab` is the one caller today
 (`doneWhen: verified` after a passing verification); the plain `backlog.move` rule is unchanged.
 
 ## Tracker sync
@@ -172,7 +172,7 @@ run, its review gate. It is off unless configured, because it spends tokens on o
       "autoStart": {
         "project": "/path/to/repo",
         "label": "notrecode",
-        "mention": { "text": "@maocode", "authors": ["ana"] },
+        "mention": { "text": "@notrecode", "authors": ["ana"] },
         "agent": "default",
         "maxActive": 1,
         "budgetMicros": 2000000

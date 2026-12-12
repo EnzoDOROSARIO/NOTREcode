@@ -1,4 +1,4 @@
-import { contribute, type Contribution, type Kernel } from '@maocode/kernel'
+import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
 import { Duration, Effect, Schema } from 'effect'
 import { type JournaledStep, RunBodyFailed, RunKindInfo, runsBody, runsForkInput, runsKinds } from './contracts.ts'
 import { describe, isRunControl } from './run-control.ts'

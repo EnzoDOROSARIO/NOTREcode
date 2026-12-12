@@ -21,13 +21,13 @@ import {
   SearchHit,
 } from '../contracts.ts'
 import { Effect, Schema, Stream } from 'effect'
-import { classes, inlineError, phoneTargets, settingsNote } from '@maocode/web-plugin/design'
-import { css } from '@maocode/design/css'
-import { IslandEvents, type IslandModule } from '@maocode/web-plugin'
-import { describeError } from '@maocode/web-plugin/errors'
-import { KernelClient } from '@maocode/web-plugin/client'
-import { PanelUrl } from '@maocode/web-plugin/url-state'
-import { buttonClasses } from '@maocode/web-plugin/button-classes'
+import { classes, inlineError, phoneTargets, settingsNote } from '@notrecode/web-plugin/design'
+import { css } from '@notrecode/design/css'
+import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { PanelUrl } from '@notrecode/web-plugin/url-state'
+import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { type WordRun, wordDiff } from './word-diff.ts'
 
 /**

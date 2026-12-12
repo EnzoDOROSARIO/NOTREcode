@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { themeCatalog } from '@maocode/themes'
+import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
 import { ThemeCards } from '../src/web/views/theme-cards.ts'
 import { ThemePicker } from '../src/web/views/theme-picker.ts'

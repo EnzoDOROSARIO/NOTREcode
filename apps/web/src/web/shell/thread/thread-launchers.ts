@@ -1,4 +1,4 @@
-import type { Panel } from '@maocode/docklayout/tree'
+import type { Panel } from '@notrecode/docklayout/tree'
 
 /**
  * The thread header's panel icons (owner 2026-12-07, VS Code's editor title actions): every view a plugin declares with

@@ -1,5 +1,5 @@
-import type { Invocation, Kernel } from '@maocode/kernel'
-import { NotificationAudienceUnsupported, NotificationRecipient, NotificationResolution, RouteRequest } from '@maocode/runtime-contracts/notifications'
+import type { Invocation, Kernel } from '@notrecode/kernel'
+import { NotificationAudienceUnsupported, NotificationRecipient, NotificationResolution, RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Schema } from 'effect'
 import { Notice } from './model.ts'
 

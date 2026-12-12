@@ -13,7 +13,7 @@ describe('Portals is the portals plugin’s panel', () => {
   it('is a per-thread panel kind drawn by the plugin’s island', () => {
     assert.deepInclude(portalsPanel, { plugin: 'portals', id: 'portals', multiple: true })
     assert.deepStrictEqual(portalsPanel.params, ['threadId'])
-    assert.deepStrictEqual(portalsPanel.source, { _tag: 'Island', module: '@maocode/portals/ui/portals' })
+    assert.deepStrictEqual(portalsPanel.source, { _tag: 'Island', module: '@notrecode/portals/ui/portals' })
     assert.strictEqual(Island.component, Portals)
   })
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Host, layerNode } from '@maocode/host'
+import { Host, layerNode } from '@notrecode/host'
 import { Config, Console, Effect, Layer, Schema, Stdio } from 'effect'
 import { generateReleaseKey, signDist } from './sign.ts'
 

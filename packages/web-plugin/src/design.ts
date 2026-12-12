@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * Styles more than one view draws with, as compiled class strings: the extractor folds a `css.class` call only when

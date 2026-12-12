@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { RevealListRow } from '@maocode/web-plugin/keyboard-list'
+import { RevealListRow } from '@notrecode/web-plugin/keyboard-list'
 import { HtmlCommand } from '@effect/ui/html'
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import { themeCatalog } from '@maocode/themes'
+import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
 import { LoadTools, PaletteEvents, PaletteMessage, PaletteNoDeps, type PaletteProps, ReadRows, ReadScopes } from '../src/web/views/palette-component.ts'
 import { loadShellActions, type PaletteContext } from '../src/web/views/palette.ts'

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, it } from '@effect/vitest'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Effect, Layer } from 'effect'
 import { appeared } from './fixtures/appeared.ts'

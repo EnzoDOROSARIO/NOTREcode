@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { Thread } from '@maocode/threads/contracts'
+import type { Thread } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { FirstFrame } from '../src/app/first-frame.ts'

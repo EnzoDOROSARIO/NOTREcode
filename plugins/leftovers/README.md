@@ -1,4 +1,4 @@
-# @maocode/leftovers
+# @notrecode/leftovers
 
 The installation's leftovers as one preview and one removal: orphaned processes, thread workspaces whose thread is archived or
 gone, parked runs, expired artifacts, and anything a starter recorded as owned whose owner is gone. `leftovers.list` shows what
@@ -126,8 +126,8 @@ snapshot) and `disk.liveness` — decoded here, so an installation without that 
 2. **The preview owns the ids.** `leftovers.remove` never trusts an id: each owner re-scans with the same criteria and
    touches only what that fresh scan lists `removable: true`. Anything else answers `{ removed: false, message }`.
 3. **Every channel from one declaration.** The exposures and the Settings entry live in `src/exposures.ts` and are turned
-   into contributions by the runtime built-in, because this package may not depend on `@maocode/mcp` or
-   `@maocode/docklayout` (both reach `@maocode/runs`, which depends on this package).
+   into contributions by the runtime built-in, because this package may not depend on `@notrecode/mcp` or
+   `@notrecode/docklayout` (both reach `@notrecode/runs`, which depends on this package).
 4. **A kind never hides the others.** `leftovers.list` answers one report per kind: `ok` with its count, `unavailable` when
    no owner is loaded (naming the plugin to enable), or `failed` with the message.
 

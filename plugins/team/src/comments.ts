@@ -1,4 +1,4 @@
-import { ResourceIds } from '@maocode/federation/contracts'
+import { ResourceIds } from '@notrecode/federation/contracts'
 import { TeamFailure } from './contracts.ts'
 import type { TeamCommentRow } from './store.ts'
 

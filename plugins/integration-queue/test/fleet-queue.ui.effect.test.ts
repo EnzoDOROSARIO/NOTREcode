@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { panelIcons } from '@maocode/web-plugin/panel'
+import { panelIcons } from '@notrecode/web-plugin/panel'
 import { Effect } from 'effect'
 import type { LandingHistoryRow, LandingQueueEntry } from '../src/contracts.ts'
 import { fleetQueuePanel } from '../src/ui-metadata.ts'
@@ -98,7 +98,7 @@ describe('Fleet landing queue panel', () => {
       assert.strictEqual(fleetQueuePanel.plugin, 'integration-queue')
       assert.strictEqual(fleetQueuePanel.title, 'Fleet landing queue')
       assert.strictEqual(fleetQueuePanel.multiple, true)
-      assert.deepStrictEqual(fleetQueuePanel.source, { _tag: 'Island', module: '@maocode/integration-queue/ui/landing-fleet' })
+      assert.deepStrictEqual(fleetQueuePanel.source, { _tag: 'Island', module: '@notrecode/integration-queue/ui/landing-fleet' })
       assert.isDefined(Island.component)
       assert.isDefined(Island.events)
     }),

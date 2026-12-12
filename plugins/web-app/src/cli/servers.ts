@@ -1,7 +1,7 @@
-import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@maocode/cli-plugin'
-import { presentation } from '@maocode/cli-plugin/presentation'
-import { secretsRemove } from '@maocode/runtime-contracts/secret-backends'
-import { ServerList, sameAddress, serversConfigKey, type WebServer } from '@maocode/runtime-contracts/servers'
+import { type CallerShape, type CliFailure, Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
+import { presentation } from '@notrecode/cli-plugin/presentation'
+import { secretsRemove } from '@notrecode/runtime-contracts/secret-backends'
+import { ServerList, sameAddress, serversConfigKey, type WebServer } from '@notrecode/runtime-contracts/servers'
 import { Effect, Schema, type Types } from 'effect'
 import { serversAdd } from '../contracts.ts'
 

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { presentation } from '@maocode/cli-plugin/presentation'
+import { presentation } from '@notrecode/cli-plugin/presentation'
 import { ConfigProvider, Effect, Layer, Path, Schema, type Scope, Stdio, Stream } from 'effect'
 import { exposedManifest } from '../src/exposed/manifest.ts'
 import { bufferedOutput } from '../src/output.ts'

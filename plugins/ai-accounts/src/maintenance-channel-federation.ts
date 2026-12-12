@@ -1,4 +1,4 @@
-import { contribute, CurrentInvocation, defineOperation, Kernel } from '@maocode/kernel'
+import { contribute, CurrentInvocation, defineOperation, Kernel } from '@notrecode/kernel'
 import { Clock, Effect, Layer, Option, Schema } from 'effect'
 import { HarnessUpdatePlan, HarnessUpdatePlanStale, HarnessUpdateReport, HarnessUpdateUnavailable } from './harness-update-schema.ts'
 import { harnessUpdate, harnessUpdatePlan } from './version-update-contract.ts'
@@ -20,7 +20,7 @@ import { MaintenanceChannelFailure, MaintenancePeers, type MaintenancePeerOperat
 
 /**
  * The operations a machine lets its fleet coordinator call, for its `peers.operations` allowlist
- * (`allowPeerOperations` in `@maocode/federation`). Two of them are the peer-facing pair this file defines: a caller the
+ * (`allowPeerOperations` in `@notrecode/federation`). Two of them are the peer-facing pair this file defines: a caller the
  * transport cannot describe as this machine's owner is grant-checked where the grant lives.
  */
 export const maintenancePeerOperations: ReadonlyArray<{ readonly operation: string }> = [

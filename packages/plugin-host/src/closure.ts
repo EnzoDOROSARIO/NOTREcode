@@ -27,7 +27,7 @@ const specifier = /(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"\n]+)['"]/gu
 
 /**
  * The relative specifiers one module's source imports: `import x from './a.ts'`, `import './b.ts'`,
- * `export * from './c.ts'` and `import('./d.ts')`. A bare name (`effect`, `@maocode/kernel`) is left to Node.
+ * `export * from './c.ts'` and `import('./d.ts')`. A bare name (`effect`, `@notrecode/kernel`) is left to Node.
  */
 export const relativeSpecifiers = (source: string): ReadonlyArray<string> => {
   const found: Array<string> = []
@@ -61,7 +61,7 @@ export interface ImportClosureOptions {
   readonly list?: (directory: string) => Effect.Effect<ReadonlyArray<string>, unknown>
 }
 
-/** The files under `ui/` that `ui.module` serves (`@maocode/docklayout/serve-ui`). */
+/** The files under `ui/` that `ui.module` serves (`@notrecode/docklayout/serve-ui`). */
 const servedUi = /\.(?:js|mjs|css|html)$/u
 
 interface Reached {

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Thread } from '@maocode/threads/contracts'
-import { conformanceChecks, type UiControllerFixture, type UiControllerSignals } from '@maocode/ui-control'
+import type { Thread } from '@notrecode/threads/contracts'
+import { conformanceChecks, type UiControllerFixture, type UiControllerSignals } from '@notrecode/ui-control'
 import { Deferred, Effect, Fiber, Schema } from 'effect'
 import { type TuiAction, TuiActions } from '../src/app/actions.ts'
 import { step } from '../src/app/loop.ts'

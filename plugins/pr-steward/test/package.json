@@ -1,15 +1,15 @@
 {
-  "name": "@maocode/pr-steward-test",
+  "name": "@notrecode/pr-steward-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/pr-steward": "workspace:*",
-    "@maocode/runtime": "workspace:*"
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/pr-steward": "workspace:*",
+    "@notrecode/runtime": "workspace:*"
   }
 }

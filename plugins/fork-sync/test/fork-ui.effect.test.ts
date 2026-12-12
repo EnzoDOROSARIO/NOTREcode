@@ -1,7 +1,7 @@
 import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import { IslandEvents } from '@maocode/web-plugin'
+import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect } from 'effect'
 import type { ForkStatus, SyncPreview, UpstreamRevision } from '../src/contracts.ts'
 import { forkChip, forkSettingsSection } from '../src/ui-metadata.ts'
@@ -68,8 +68,8 @@ const action = (name: string) => Locator.attr('data-fork-action', name)
 
 describe('fork-sync: the Settings card', () => {
   it('is a General section and a status bar item', () => {
-    assert.deepInclude(forkSettingsSection, { group: 'harness', category: 'general', source: { _tag: 'Island', module: '@maocode/fork-sync/ui/fork-card' } })
-    assert.deepInclude(forkChip, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@maocode/fork-sync/ui/fork-chip' } })
+    assert.deepInclude(forkSettingsSection, { group: 'harness', category: 'general', source: { _tag: 'Island', module: '@notrecode/fork-sync/ui/fork-card' } })
+    assert.deepInclude(forkChip, { slot: 'statusbar.items', source: { _tag: 'Island', module: '@notrecode/fork-sync/ui/fork-chip' } })
   })
 
   it.effect('says what the checkout is, how far from upstream, why to sync, and the changelog by kind', () =>

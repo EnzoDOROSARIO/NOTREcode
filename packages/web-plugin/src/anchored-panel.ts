@@ -1,4 +1,4 @@
-import { css } from '@maocode/design/css'
+import { css } from '@notrecode/design/css'
 
 /**
  * The anchored panel a small add-flow hangs in from the control that opened it (owner round 37 #7, the composer's MCP

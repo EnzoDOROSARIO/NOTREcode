@@ -1,7 +1,7 @@
-import { presentation, type StatusRole } from '@maocode/cli-plugin/presentation'
-import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@maocode/cli-plugin/tui'
+import { presentation, type StatusRole } from '@notrecode/cli-plugin/presentation'
+import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
 import { Option, Schema } from 'effect'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The first-run checklist as a TUI screen: `onboarding.status` as a list of the steps this installation still owes, each

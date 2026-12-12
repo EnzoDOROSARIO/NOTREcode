@@ -1,8 +1,8 @@
-import { participantKinds } from '@maocode/threads/contracts'
+import { participantKinds } from '@notrecode/threads/contracts'
 import type { TriggerAction, TriggerSpec, WakeInput, Writable } from './contracts.ts'
 import { Durations } from './duration.ts'
 import { Template, type Json } from './template.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 export type Expanded = { readonly _tag: 'Spec'; readonly spec: TriggerSpec } | { readonly _tag: 'Invalid'; readonly message: string; readonly hint: string }
 

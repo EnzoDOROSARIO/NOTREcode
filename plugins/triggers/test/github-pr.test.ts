@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { type KernelShape, makeKernel } from '@maocode/kernel'
-import { temporaryDatabase } from '@maocode/kernel-test/database'
+import { type KernelShape, makeKernel } from '@notrecode/kernel'
+import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { type SourceEvent, triggersPlugin, triggersSource } from '../src/index.ts'
 

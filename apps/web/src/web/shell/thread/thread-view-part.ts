@@ -10,9 +10,9 @@ import {
   agentsOfThread,
   isAgentProgress,
   ThreadModelRoute,
-} from '@maocode/agent-loop/contracts'
-import { accountsList } from '@maocode/ai-accounts/contracts'
-import { runsList, runsWatch, RunStates } from '@maocode/runs/contracts'
+} from '@notrecode/agent-loop/contracts'
+import { accountsList } from '@notrecode/ai-accounts/contracts'
+import { runsList, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import {
   Message as ThreadMessageSchema,
   type Message as ThreadMessage,
@@ -23,9 +23,9 @@ import {
   threadsCreate,
   threadsReplay,
   ThreadTitles,
-} from '@maocode/threads/contracts'
-import { loadChunk } from '@maocode/web-plugin/chunk-load'
-import { iconMasks } from '@maocode/web-plugin/icons'
+} from '@notrecode/threads/contracts'
+import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
 import { css } from '../../design/css.ts'
@@ -34,13 +34,13 @@ import { describeError, explainError } from '../../errors.ts'
 import { Format } from '../../format.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
-import { Intent } from '@maocode/web-plugin/client'
-import { HostCall } from '@maocode/web-plugin/host-call'
+import { Intent } from '@notrecode/web-plugin/client'
+import { HostCall } from '@notrecode/web-plugin/host-call'
 import { FleetCatalog, FleetLink, FleetLinks } from './fleet-link.ts'
-import { ThreadRow } from '@maocode/threads/thread-row'
+import { ThreadRow } from '@notrecode/threads/thread-row'
 import { ThreadAccess, ThreadRights } from './thread-rights.ts'
 import { pageRegistry } from '../page-registry.ts'
-import { ToolViews } from '@maocode/runtime-contracts/tool-view'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { directStreams, makeKeptStreams } from '../../kept-streams.ts'
 import {
   CallGroups,
@@ -53,7 +53,7 @@ import {
   windowItems,
   type ToolRow,
 } from '../../timeline.ts'
-import type { MarkOwner } from '@maocode/web-plugin/find-marks'
+import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
 import { FindInThread, FindKind, FindMatch } from '../../find-in-thread.ts'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
@@ -65,7 +65,7 @@ import { ComposerRecall, PromptRecall, RecallStep } from '../../views/composer-r
 import { Drafts } from '../../views/draft-store.ts'
 import { readStart, writeStart } from '../../views/start-memory.ts'
 import { AddMachineDraft, CloneDraft, emptyCloneDraft, emptyMachineDraft } from '../../views/add-flow-drafts.ts'
-import { folderPicker } from '@maocode/web-plugin/folder-picker'
+import { folderPicker } from '@notrecode/web-plugin/folder-picker'
 import { Starters } from '../../views/starters-mount.ts'
 import { RecentThread, remember } from '../../views/recent-threads.ts'
 import type { TimelineEvents } from '../../views/timeline-component.ts'
@@ -73,7 +73,7 @@ import { type TimelineFacts, timelineChannels } from '../../views/timeline-facts
 import { followWebSettings } from '../../web-settings.ts'
 import { PageUrl } from '../../url-state.ts'
 import { replayPageSize, ThreadReplayEvent, ThreadReplays, ThreadReplayState } from '../../replay/thread-replay.ts'
-import { onServerMachine } from '@maocode/web-plugin/viewer'
+import { onServerMachine } from '@notrecode/web-plugin/viewer'
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Composer = Component.lazy('Composer', () => import('../../views/composer-component.ts').then(module => module.Composer))
@@ -95,7 +95,7 @@ const ImageMenu = Component.lazy('ImageMenu', () => import('../../views/image-me
 /** A thread started in its own workspace or on another machine (`thread-start.ts`): its own chunk, on first use. */
 const startChunk = loadChunk(() => import('./thread-start.ts'))
 /** Settings' contract is a chunk of its own (bundle-budget.test.ts): an open thread's route read fetches it. */
-const configContracts = loadChunk(() => import('@maocode/config/contracts'))
+const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
@@ -114,7 +114,7 @@ const onThisMachine = onServerMachine(globalThis.location?.hostname ?? '')
 const revealable = (uri: string) => onThisMachine && uri.startsWith('artifact:')
 
 /** What a message names (`inline-refs.ts`): read with the first gallery opened, so the page's entry carries none of it. */
-const inlineRefs = loadChunk(() => import('@maocode/web-plugin/inline-refs'))
+const inlineRefs = loadChunk(() => import('@notrecode/web-plugin/inline-refs'))
 
 const NamedImage = Schema.Struct({ uri: Schema.String, name: Schema.String })
 
@@ -1061,7 +1061,7 @@ const KeepStart = Command.make('KeepStart', { args: { project: Schema.String, ho
 const claimFirst = (client: typeof KernelClient.Service, claim: typeof DraftClaim.Type | undefined) =>
   claim === undefined
     ? Effect.succeed(Option.none<ThreadViewMessage>())
-    : Effect.promise(() => import('@maocode/drafts/contracts')).pipe(
+    : Effect.promise(() => import('@notrecode/drafts/contracts')).pipe(
         Effect.flatMap(({ draftsClaim }) => client.invoke(draftsClaim, claim)),
         Effect.map(answer => (answer.claimed ? Option.none() : Option.some(ThreadViewMessage.SentByOther({ participant: answer.by, at: answer.at })))),
         Effect.orElseSucceed(() => Option.none<ThreadViewMessage>()),
@@ -1180,7 +1180,7 @@ class QueueTurn extends Command.Service<QueueTurn>()('QueueTurn', {
           const lost = yield* claimFirst(client, claim)
           if (Option.isSome(lost)) return lost.value
           // The queue's contract loads with the first queued message, not with the page.
-          const { agentQueueAdd } = yield* Effect.promise(() => import('@maocode/agent-loop/queue'))
+          const { agentQueueAdd } = yield* Effect.promise(() => import('@notrecode/agent-loop/queue'))
           const clientId = correlationId === '' ? senderId() : correlationId
           const attachments =
             files.length === 0 ? [] : yield* attachmentIo.pipe(Effect.flatMap(io => io.uploadAttachments(client, { threadId, files, correlationId: clientId })))
@@ -2476,7 +2476,7 @@ const watchRun = (runId: string, replay: boolean) =>
 
 /** `prefix` keeps two panels' keys apart in one shell instance (a key may appear once per instance). */
 /** The reader's-place operations load with the first opened thread, not with the page. */
-const seenContracts = loadChunk(() => import('@maocode/threads/seen'))
+const seenContracts = loadChunk(() => import('@notrecode/threads/seen'))
 
 /** Where the reader had read the thread; a server without the operation draws no "Since you left". */
 const readSeen = (threadId: string): Stream.Stream<ThreadViewMessage, never, KernelClient> =>
@@ -3325,7 +3325,7 @@ const FindMarks = Mount.make(
   { args: { root: Schema.String, query: Schema.String, messageId: Schema.String, occurrence: Schema.Int } },
   (_node: Element, args) =>
     Effect.gen(function* () {
-      const { FindMarks: marks } = yield* Effect.promise(() => import('@maocode/web-plugin/find-marks'))
+      const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
       const root = document.getElementById(args.root)
       if (root === null) return Component.noop
       const owner = findOwnerOf(args.root)
@@ -3340,7 +3340,7 @@ const FindMarks = Mount.make(
 /** Closed: drops this tab's marks. */
 const FindCleared = Mount.make('ThreadFindCleared', { args: { root: Schema.String } }, (_node: Element, args) =>
   Effect.gen(function* () {
-    const { FindMarks: marks } = yield* Effect.promise(() => import('@maocode/web-plugin/find-marks'))
+    const { FindMarks: marks } = yield* Effect.promise(() => import('@notrecode/web-plugin/find-marks'))
     yield* Effect.sync(() => marks.clear(findOwnerOf(args.root)))
     return Component.noop
   }),

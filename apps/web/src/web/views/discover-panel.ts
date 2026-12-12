@@ -1,5 +1,5 @@
-import type { GuidedStep } from '@maocode/discover-ui/view'
-import type { OnboardingStepStatus } from '@maocode/plugin-manager/contracts'
+import type { GuidedStep } from '@notrecode/discover-ui/view'
+import type { OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
 
 /**
  * The plugin's own setup steps as the shared guided list draws them: a done step is done, the first step left to do is

@@ -5,7 +5,7 @@ import { Context, type Option } from 'effect'
  * runtime serves every terminal attached to it, so the environment a tool starts from belongs to the calling thread, and
  * the daemon is the only one that knows which terminal that is.
  *
- * The tag lives in a package, not in the CLI: the implementation is `@maocode/tools-core`'s (a plugin must not import the
+ * The tag lives in a package, not in the CLI: the implementation is `@notrecode/tools-core`'s (a plugin must not import the
  * CLI, and the CLI must not import a plugin), so both meet here. A kernel booted without a shared server (a one-shot
  * command, the dev web app, a plugin's own test) reads it as absent and keeps the process environment.
  */

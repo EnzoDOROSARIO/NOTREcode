@@ -70,7 +70,7 @@ export {
   type UserProfileFailure,
   ProfileVersionUnsupported,
 } from './user-profiles.ts'
-export { type DeclaredAccount, RuntimeProfile } from '@maocode/runtime-contracts/profile'
+export { type DeclaredAccount, RuntimeProfile } from '@notrecode/runtime-contracts/profile'
 export {
   adminExposure,
   adminOperations,
@@ -134,7 +134,7 @@ export const server = (options: ProfileOptions = {}) => runtimeLayer('server', o
 
 /**
  * The worker profile: the built-ins without hot plugins, boot recovery or a server. A worker daemon (`notre worker join`)
- * runs `@maocode/fleet`'s outbound loop with no kernel or storage at all; this profile is where a future worker-side
+ * runs `@notrecode/fleet`'s outbound loop with no kernel or storage at all; this profile is where a future worker-side
  * plugin that needs the kernel loads, with plans pinned by its coordinator.
  */
 export const worker = (options: ProfileOptions = {}) => runtimeLayer('worker', options)

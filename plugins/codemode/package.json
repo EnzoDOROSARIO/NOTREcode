@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/codemode",
+  "name": "@notrecode/codemode",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -11,21 +11,21 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/storage": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/tools-core": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/storage": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
     "effect": "catalog:",
     "psychoscript": "0.12.0",
     "quickjs-emscripten-core": "0.32.0"
   },
   "devDependencies": {
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/threads": "workspace:*"
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/threads": "workspace:*"
   }
 }

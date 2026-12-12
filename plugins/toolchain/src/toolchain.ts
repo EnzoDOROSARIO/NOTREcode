@@ -1,5 +1,5 @@
-import { boundedOutput } from '@maocode/kernel/bounded-output'
-import { checkoutAbove } from '@maocode/kernel/checkout'
+import { boundedOutput } from '@notrecode/kernel/bounded-output'
+import { checkoutAbove } from '@notrecode/kernel/checkout'
 import { Duration, Effect, FileSystem, Option, Path, Schema, type PlatformError, type Scope } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { ToolchainRequirements } from './contracts.ts'

@@ -1,9 +1,9 @@
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { Kernel, type InvokeError } from '@maocode/kernel'
-import { makeOscScanner, type TerminalNotification } from '@maocode/inbox/osc'
-import { shellEnvironment } from '@maocode/tools-core/contracts'
-import { Secrets } from '@maocode/runtime-contracts/secrets'
-import { Host } from '@maocode/host'
+import { Kernel, type InvokeError } from '@notrecode/kernel'
+import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
+import { shellEnvironment } from '@notrecode/tools-core/contracts'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { Host } from '@notrecode/host'
 import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
 import {
   ExternalAgentFailure,
@@ -12,7 +12,7 @@ import {
   type ExternalProtocol,
   type ExternalReasoningEffort,
   type McpGatewayServer,
-} from '@maocode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { ClaudeSessions } from './claude-session.ts'
 import { KeeperTurns } from './keeper/turns.ts'

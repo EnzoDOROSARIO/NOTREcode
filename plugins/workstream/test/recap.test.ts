@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type LandedRevision, type WorkFile, WorkstreamMarkdown, WorkstreamRecap, WorkstreamTrailers } from '@maocode/workstream'
+import { type LandedRevision, type WorkFile, WorkstreamMarkdown, WorkstreamRecap, WorkstreamTrailers } from '@notrecode/workstream'
 
 /**
  * Slice 1 of plans/work/work-hierarchy.md: the markdown parser, the trailer parser and the recap fold, on the cases the

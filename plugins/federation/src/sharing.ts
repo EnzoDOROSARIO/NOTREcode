@@ -11,8 +11,8 @@ import {
   contribute,
   resolveIdPrefix,
   withInvocation,
-} from '@maocode/kernel'
-import { activity, runKind, runsGet, runsStart, runsWatch } from '@maocode/runs'
+} from '@notrecode/kernel'
+import { activity, runKind, runsGet, runsStart, runsWatch } from '@notrecode/runs'
 import {
   type MessageAttachmentFailed,
   type ThreadArchived,
@@ -22,7 +22,7 @@ import {
   messagesList,
   messagesSend,
   threadsCreate,
-} from '@maocode/threads/contracts'
+} from '@notrecode/threads/contracts'
 import { Clock, Context, Effect, Exit, FileSystem, Option, Path, Schema, Stream } from 'effect'
 import {
   FederatedRequest,
@@ -68,7 +68,7 @@ import {
   workersShare,
 } from './sharing-contracts.ts'
 import type { FederationStore } from './store.ts'
-import { RunStates } from '@maocode/runs/contracts'
+import { RunStates } from '@notrecode/runs/contracts'
 
 const day = 24 * 60 * 60 * 1_000
 const threadGrantTtlMs = 60 * 60 * 1_000

@@ -1,11 +1,11 @@
-import { CurrentInvocation, type InvokeError, Kernel, type WireError, withInvocation } from '@maocode/kernel'
-import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@maocode/threads/contracts'
-import { type FsFailure, fsRead, workspaceRoot } from '@maocode/tools-core/contracts'
+import { CurrentInvocation, type InvokeError, Kernel, type WireError, withInvocation } from '@notrecode/kernel'
+import { type Message, messagesList, type ThreadNotFound, type ThreadsStorageFailure, threadsGet } from '@notrecode/threads/contracts'
+import { type FsFailure, fsRead, workspaceRoot } from '@notrecode/tools-core/contracts'
 import { Effect, Predicate } from 'effect'
 import { agentsList } from './contracts.ts'
-import { type Mention, Mentions } from '@maocode/runtime-contracts/mention-tokens'
+import { type Mention, Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import { registered } from './registry.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * How much of a mention reaches the prompt. A mention is a reference, not a way to load the workspace: past these limits

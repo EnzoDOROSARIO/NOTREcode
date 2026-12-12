@@ -1,9 +1,18 @@
-import { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError, type InvokeError, type WireError } from '@maocode/kernel'
-import { Disconnected, ProtocolError, Unauthenticated } from '@maocode/transport/client'
+import {
+  ApprovalRequired,
+  InvalidInput,
+  OperationDenied,
+  OperationFailed,
+  PlanDrift,
+  ResolutionError,
+  type InvokeError,
+  type WireError,
+} from '@notrecode/kernel'
+import { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
 
-export { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@maocode/kernel'
-export { Disconnected, ProtocolError, Unauthenticated } from '@maocode/transport/client'
-export { errorHint, type HintChannel } from '@maocode/runtime-contracts/error-hints'
+export { ApprovalRequired, InvalidInput, OperationDenied, OperationFailed, PlanDrift, ResolutionError } from '@notrecode/kernel'
+export { Disconnected, ProtocolError, Unauthenticated } from '@notrecode/transport/client'
+export { errorHint, type HintChannel } from '@notrecode/runtime-contracts/error-hints'
 
 /** What any SDK call can fail with besides the operation's own typed error. */
 export type SdkError = InvokeError | Disconnected | Unauthenticated | ProtocolError

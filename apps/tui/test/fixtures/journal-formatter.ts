@@ -1,5 +1,5 @@
-import { contribute, defineOperation, definePlugin } from '@maocode/kernel'
-import { exposeTools, type ToolDescriptor } from '@maocode/mcp/contracts'
+import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { exposeTools, type ToolDescriptor } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 
 /**

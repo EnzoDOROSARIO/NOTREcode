@@ -1,4 +1,4 @@
-# @maocode/host
+# @notrecode/host
 
 The host process, for what Effect has no service for. Command-line arguments and terminal checks come from `Stdio`, single environment variables from `Config`, spawning from `effect/process`, and `NodeRuntime.runMain` covers signals and exit codes for a plain entry point. `Host` covers the rest:
 

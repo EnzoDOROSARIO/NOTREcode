@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import { makeKernel, type KernelShape } from '@maocode/kernel'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
+import { makeKernel, type KernelShape } from '@notrecode/kernel'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, Layer, Option, PubSub, Ref, Result, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { fleetDrain, fleetExec, fleetRun, fleetWorkers } from '../src/contracts.ts'

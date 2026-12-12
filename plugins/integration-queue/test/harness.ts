@@ -1,23 +1,23 @@
-import { makeKernelWithBus } from '@maocode/events-bus/testing'
+import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { makeInboxPlugin } from '@maocode/inbox'
-import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@maocode/kernel'
-import { human } from '@maocode/kernel-test/invocation'
-import { eventsPublish, eventsRecent, eventsWatch } from '@maocode/mcp/contracts'
-import { projectChecksPlugin } from '@maocode/project-checks'
-import { type CheckDefinition, checksRun } from '@maocode/project-checks/contracts'
-import { runsPlugin } from '@maocode/runs'
-import { runsWatch, RunStates } from '@maocode/runs/contracts'
-import { SqlitePlatform } from '@maocode/storage-sqlite'
-import { threadsPlugin } from '@maocode/threads'
-import { messagesSend, ThreadsStorageFailure, threadsCreate } from '@maocode/threads/contracts'
-import { ShellJobs, toolsCorePlugin, Workspace } from '@maocode/tools-core'
-import { workspaceJjPlugin } from '@maocode/workspace-jj'
-import { workspacesCreate, workspacesSnapshot } from '@maocode/workspace-jj/contracts'
+import { makeInboxPlugin } from '@notrecode/inbox'
+import { contribute, definePlugin, type Invocation, type KernelShape, withInvocation } from '@notrecode/kernel'
+import { human } from '@notrecode/kernel-test/invocation'
+import { eventsPublish, eventsRecent, eventsWatch } from '@notrecode/mcp/contracts'
+import { projectChecksPlugin } from '@notrecode/project-checks'
+import { type CheckDefinition, checksRun } from '@notrecode/project-checks/contracts'
+import { runsPlugin } from '@notrecode/runs'
+import { runsWatch, RunStates } from '@notrecode/runs/contracts'
+import { SqlitePlatform } from '@notrecode/storage-sqlite'
+import { threadsPlugin } from '@notrecode/threads'
+import { messagesSend, ThreadsStorageFailure, threadsCreate } from '@notrecode/threads/contracts'
+import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
+import { workspaceJjPlugin } from '@notrecode/workspace-jj'
+import { workspacesCreate, workspacesSnapshot } from '@notrecode/workspace-jj/contracts'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Deferred, Effect, FileSystem, Layer, Path, Stream, Tracer } from 'effect'
 import { SqlClient } from 'effect/sql'
-// The mcp event hub, taken from its module rather than from `@maocode/mcp`, which needs the runtime's `Secrets` layer.
+// The mcp event hub, taken from its module rather than from `@notrecode/mcp`, which needs the runtime's `Secrets` layer.
 import { makeEventHub } from '../../mcp/src/events.ts'
 import { type IntegrationEntry, type IntegrationQueueOptions, integrationsWatch, isSettled } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
@@ -29,13 +29,13 @@ import { makeEntryStore } from '../src/store.ts'
  * runs, threads, jj workspaces, the file/shell tools, project checks and the queue itself.
  */
 const installationRoot = '/notrecode-installation'
-const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@maocode.local' }
+const jjEnvironment = { JJ_USER: 'Notrecode Test', JJ_EMAIL: 'test@notrecode.local' }
 const gitEnvironment = {
   ...jjEnvironment,
   GIT_AUTHOR_NAME: 'Notrecode Test',
-  GIT_AUTHOR_EMAIL: 'test@maocode.local',
+  GIT_AUTHOR_EMAIL: 'test@notrecode.local',
   GIT_COMMITTER_NAME: 'Notrecode Test',
-  GIT_COMMITTER_EMAIL: 'test@maocode.local',
+  GIT_COMMITTER_EMAIL: 'test@notrecode.local',
   GIT_ALLOW_PROTOCOL: 'file',
 }
 

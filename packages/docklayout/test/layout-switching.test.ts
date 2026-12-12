@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { assert, describe, expect, it } from '@effect/vitest'
-import type { IslandParams } from '@maocode/web-plugin'
+import type { IslandParams } from '@notrecode/web-plugin'
 import { BrowserHost, Html } from '@effect/ui/html'
 import { Effect, Layer, Ref } from 'effect'
 import { documentVersion, emptyLayout, type LayoutDocument, Layouts } from '../src/layout/index.ts'

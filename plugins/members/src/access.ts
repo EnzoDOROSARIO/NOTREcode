@@ -12,9 +12,9 @@ import {
   Verdict,
   whenLoaded,
   withInvocation,
-} from '@maocode/kernel'
-import { type EventBusShape, EventTopic } from '@maocode/events-bus'
-import { type RunTimeline, runsGet, runsList, runsTimeline } from '@maocode/runs/contracts'
+} from '@notrecode/kernel'
+import { type EventBusShape, EventTopic } from '@notrecode/events-bus'
+import { type RunTimeline, runsGet, runsList, runsTimeline } from '@notrecode/runs/contracts'
 import {
   PromptRead,
   redactedResult,
@@ -25,8 +25,8 @@ import {
   threadsList,
   threadsSearch,
   threadsWatch,
-} from '@maocode/threads/contracts'
-import { workspaceChangeIds } from '@maocode/tools-core/contracts'
+} from '@notrecode/threads/contracts'
+import { workspaceChangeIds } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, Option, Ref, Schema, Stream } from 'effect'
 
 /** The fields of a `participants.resolve` answer the approval reason reads: a person's display name. */

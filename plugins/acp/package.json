@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/acp",
+  "name": "@notrecode/acp",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,17 +10,17 @@
     "./cli/acp": "./src/cli/acp.ts"
   },
   "dependencies": {
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/cli-plugin": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/runs": "workspace:*",
-    "@maocode/threads": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*"
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*"
   },
   "notrecode": {
     "id": "acp",

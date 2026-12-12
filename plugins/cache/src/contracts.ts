@@ -1,5 +1,5 @@
-import { defineOperation } from '@maocode/kernel'
-import { cacheKeyPattern } from '@maocode/runtime-contracts/cache-key'
+import { defineOperation } from '@notrecode/kernel'
+import { cacheKeyPattern } from '@notrecode/runtime-contracts/cache-key'
 import { Schema } from 'effect'
 
 /**

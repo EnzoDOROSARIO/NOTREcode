@@ -1,4 +1,4 @@
-import { Kernel } from '@maocode/kernel'
+import { Kernel } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, type Path, Schema } from 'effect'
 import { WorkspaceIoFailure, WorkspaceRecipeInvalid } from './contracts.ts'
 

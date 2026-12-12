@@ -1,6 +1,6 @@
-import { localInvocation } from '@maocode/runtime'
-import { detectColorDepth, kernelConnection, openTuiReplay, processInput, runTui, startTuiRecording, tuiReplayProjectors } from '@maocode/tui'
-import type { ColorDepth } from '@maocode/tui'
+import { localInvocation } from '@notrecode/runtime'
+import { detectColorDepth, kernelConnection, openTuiReplay, processInput, runTui, startTuiRecording, tuiReplayProjectors } from '@notrecode/tui'
+import type { ColorDepth } from '@notrecode/tui'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import * as Terminal from 'effect/Terminal'
 import { cliErrors } from '../errors.ts'
@@ -8,11 +8,11 @@ import { Output } from '../output.ts'
 import { rawTerminal } from '../raw-terminal.ts'
 import { withCliRuntime } from '../runtime.ts'
 import { version } from '../version.ts'
-import { TextKit } from '@maocode/runtime-contracts/text'
+import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * `notre replay`: the two surfaces a person needs to keep and share what happened. `record` runs the real TUI with the
- * session written through `@maocode/tui`'s recorder — every call, answer, input and frame — so the file opens later
+ * session written through `@notrecode/tui`'s recorder — every call, answer, input and frame — so the file opens later
  * without this machine, this home or a kernel. `play` opens that file in the TUI player: the recorded frames drawn full
  * screen, with play/pause, step and jump, and no connection at all.
  *

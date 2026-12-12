@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/carrier-lan",
+  "name": "@notrecode/carrier-lan",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -10,19 +10,19 @@
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
-    "@maocode/federation": "workspace:*",
-    "@maocode/host": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/relay": "workspace:*",
+    "@notrecode/federation": "workspace:*",
+    "@notrecode/host": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/relay": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {
-    "@maocode/events-bus": "workspace:*",
-    "@maocode/members": "workspace:*",
-    "@maocode/pairing": "workspace:*",
-    "@maocode/portals": "workspace:*",
-    "@maocode/storage-sqlite": "workspace:*",
-    "@maocode/threads": "workspace:*",
-    "@maocode/transport": "workspace:*"
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/pairing": "workspace:*",
+    "@notrecode/portals": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/transport": "workspace:*"
   }
 }

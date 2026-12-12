@@ -1,5 +1,5 @@
 {
-  "name": "@maocode/reviews-test",
+  "name": "@notrecode/reviews-test",
   "version": "0.0.0",
   "private": true,
   "license": "MIT",
@@ -7,16 +7,16 @@
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
-    "@maocode/agent-loop": "workspace:*",
-    "@maocode/instructions": "workspace:*",
-    "@maocode/kernel": "workspace:*",
-    "@maocode/kernel-test": "workspace:*",
-    "@maocode/models": "workspace:*",
-    "@maocode/observability": "workspace:*",
-    "@maocode/reviews": "workspace:*",
-    "@maocode/runtime": "workspace:*",
-    "@maocode/transport": "workspace:*",
-    "@maocode/web-plugin": "workspace:*",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/instructions": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/observability": "workspace:*",
+    "@notrecode/reviews": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/transport": "workspace:*",
+    "@notrecode/web-plugin": "workspace:*",
     "happy-dom": "21.0.4"
   }
 }

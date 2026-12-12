@@ -1,5 +1,5 @@
-import { Mentions } from '@maocode/runtime-contracts/mention-tokens'
-import type { AttachmentInput, MessagePart } from '@maocode/threads/contracts'
+import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
+import type { AttachmentInput, MessagePart } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { Base64 } from 'effect/encoding'
 import type { MentionCandidate } from './line-editor.ts'
