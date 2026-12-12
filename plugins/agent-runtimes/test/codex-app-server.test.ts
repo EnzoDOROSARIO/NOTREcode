@@ -122,6 +122,50 @@ describe('codex app-server: one process per thread', () => {
     }),
   )
 
+  live('replays a real Astra spawn without posting the child command or answer as the parent’s', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-spawn'] })
+      const events = yield* eventsOfTurn(session, 'spawn')
+      assert.deepStrictEqual(
+        events.filter(event => event._tag === 'Session'),
+        [{ _tag: 'Session', sessionId: 'thr_1' }],
+      )
+      assert.deepStrictEqual(textsOf(events), ['child'])
+      assert.deepStrictEqual(
+        events.filter(event => event._tag === 'ToolCall').map(call => call.tool),
+        ['spawnAgent', 'wait'],
+      )
+      const steps = events.filter(event => event._tag === 'Subagent')
+      assert.isTrue(steps.every(step => step.parent === 'id1'))
+      assert.deepStrictEqual(
+        steps.map(step => step.activity),
+        [
+          { _tag: 'Started', background: false, name: 'child', task: null, model: 'gpt-6.3-astra' },
+          { _tag: 'ToolCall', callId: 'id4', tool: 'shell', input: { command: "/bin/bash -c 'echo child'" } },
+          { _tag: 'ToolResult', callId: 'id4', output: { output: 'child\n', exitCode: 0, status: 'completed' }, isError: false },
+          { _tag: 'Text', text: 'child' },
+          { _tag: 'Ended', state: 'finished', text: 'child' },
+        ],
+      )
+    }),
+  )
+
+  live('pairs a collab spawn with its wait verdict and nests activity on the receiver thread', () =>
+    Effect.gen(function* () {
+      const session = yield* serverOf({ mode: ['--fake-collab'] })
+      const events = yield* eventsOfTurn(session, 'spawn')
+      const steps = events.filter(event => event._tag === 'Subagent')
+      assert.deepStrictEqual(steps[0], {
+        _tag: 'Subagent',
+        parent: 'spawn',
+        activity: { _tag: 'Started', background: false, name: 'Check', task: 'Check\nfiles', model: 'astra' },
+      })
+      assert.deepInclude(steps, { _tag: 'Subagent', parent: 'inner', activity: { _tag: 'Ended', state: 'cancelled', text: null } })
+      assert.deepInclude(steps, { _tag: 'Subagent', parent: 'spawn', activity: { _tag: 'Ended', state: 'failed', text: 'boom' } })
+      assert.isTrue(steps.some(step => step.parent === 'spawn' && step.activity._tag === 'ToolCall' && step.activity.callId === 'inner'))
+    }),
+  )
+
   live('resumes the stored thread id instead of starting a thread', () =>
     Effect.gen(function* () {
       const session = yield* serverOf({ threadId: 'thr_stored' })

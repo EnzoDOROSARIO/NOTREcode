@@ -149,6 +149,96 @@ const decodeOnThread = Schema.decodeUnknownOption(Schema.Struct({ threadId: Sche
 const onOtherThread = (message: ServerMessage, threadId: string) =>
   message.method !== 'thread/tokenUsage/updated' &&
   Option.match(decodeOnThread(message.params), { onNone: () => false, onSome: params => params.threadId !== threadId })
+const nullableText = Schema.optionalKey(Schema.NullOr(Schema.String))
+const decodeCollaboration = Schema.decodeUnknownOption(
+  Schema.Struct({
+    item: Schema.Union([
+      Schema.Struct({
+        type: Schema.Literal('subAgentActivity'),
+        id: Schema.String,
+        kind: Schema.String,
+        agentThreadId: Schema.String,
+        agentPath: nullableText,
+        model: nullableText,
+      }),
+      Schema.Struct({
+        type: Schema.Literal('collabAgentToolCall'),
+        id: Schema.String,
+        tool: Schema.String,
+        status: Schema.String,
+        receiverThreadIds: Schema.Array(Schema.String),
+        prompt: nullableText,
+        model: nullableText,
+        agentsStates: Schema.Record(Schema.String, Schema.Struct({ status: Schema.String, message: nullableText })),
+      }),
+    ]),
+  }),
+)
+
+const terminalState = (status: string) => {
+  if (status === 'completed') return 'finished'
+  if (status === 'interrupted' || status === 'shutdown') return 'cancelled'
+  if (status === 'errored' || status === 'notFound') return 'failed'
+  return null
+}
+
+/** Astra announces a spawn only as activity and sends its answer on the child thread. Other models
+ * name the receiver on spawnAgent and return the answer in wait's state map. Both identify one child. */
+const childReader = (threadId: string) => {
+  const children = new Map<string, { callId: string; text: string | null; done: boolean }>()
+  const finish = (id: string, status: string, text?: string | null): ExternalEvent[] => {
+    const child = children.get(id)
+    if (!child || child.done) return []
+    const state = terminalState(status)
+    if (state === null) return []
+    child.done = true
+    return [{ _tag: 'Subagent', parent: child.callId, activity: { _tag: 'Ended', state, text: text ?? child.text } }]
+  }
+  return (message: ServerMessage, ordinary: (message: ServerMessage) => ReadonlyArray<ExternalEvent>): ReadonlyArray<ExternalEvent> => {
+    if (message.method !== 'item/started' && message.method !== 'item/completed') return ordinary(message)
+    const source = Option.getOrUndefined(decodeOnThread(message.params))?.threadId ?? threadId
+    const owner = children.get(source)
+    if (source !== threadId && !owner) return []
+    const underOwner = (event: ExternalEvent): ExternalEvent[] => {
+      if (!owner) return [event]
+      if (event._tag === 'Text') owner.text = event.text
+      if (event._tag === 'Text' || event._tag === 'ToolCall' || event._tag === 'ToolResult')
+        return [{ _tag: 'Subagent', parent: owner.callId, activity: event }]
+      return []
+    }
+    const item = Option.getOrUndefined(decodeCollaboration(message.params))?.item
+    if (!item) return ordinary(message).flatMap(underOwner)
+    if (message.method !== 'item/completed') return []
+    const events: ExternalEvent[] = []
+    const activity = item.type === 'subAgentActivity'
+    const receiver = activity ? item.agentThreadId : item.receiverThreadIds[0]
+    const spawn = activity ? item.kind === 'started' : item.tool === 'spawnAgent'
+    if (spawn && receiver && !children.has(receiver)) {
+      const task = activity ? null : (item.prompt ?? null)
+      const name = activity ? (item.agentPath?.split('/').at(-1) ?? null) : (task?.split('\n')[0] ?? null)
+      children.set(receiver, { callId: item.id, text: null, done: false })
+      events.push(...underOwner({ _tag: 'ToolCall', callId: item.id, tool: 'spawnAgent', input: { prompt: task, threadId: receiver } }), {
+        _tag: 'Subagent',
+        parent: item.id,
+        activity: { _tag: 'Started', background: false, name, task, model: item.model ?? null },
+      })
+    }
+    if (activity) return [...events, ...finish(item.agentThreadId, item.kind)]
+    if (!spawn || !receiver)
+      events.push(
+        ...underOwner({
+          _tag: 'ToolCall',
+          callId: item.id,
+          tool: item.tool,
+          input: { receiverThreadIds: [...item.receiverThreadIds], prompt: item.prompt ?? null },
+        }),
+        ...underOwner({ _tag: 'ToolResult', callId: item.id, output: { status: item.status }, isError: item.status === 'failed' }),
+      )
+    for (const [id, state] of Object.entries(item.agentsStates)) events.push(...finish(id, state.status, state.message))
+    return events
+  }
+}
+
 const decodeFields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
 /**
@@ -447,7 +537,10 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
                 if (Option.isSome(asked) && item === undefined && typeof asked.value.command === 'string') {
                   const announced = { id: asked.value.itemId, type: 'commandExecution' as const, command: asked.value.command }
                   startedItems.set(announced.id, announced)
-                  yield* Queue.offer(messages, { method: 'item/started', params: { item: announced } })
+                  yield* Queue.offer(messages, {
+                    method: 'item/started',
+                    params: { ...Option.getOrElse(decodeOnThread(message.params), () => ({})), item: announced },
+                  })
                 }
                 // A patch ask carries no patch: the one its `item/started` announced is what the person approves.
                 const params =
@@ -553,6 +646,7 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
       const running = yield* Ref.make<{ readonly turnId: string; readonly ended: Deferred.Deferred<void> } | null>(null)
       /** Calls whose row went out when they started: their completion adds the result, never the call again. */
       const announced = new Set<string>()
+      const readChild = childReader(threadId)
       const turnEvents = (message: ServerMessage): ReadonlyArray<ExternalEvent> => {
         if (message.method === 'item/started') {
           const started = decodeItemCompleted(message.params)
@@ -577,12 +671,12 @@ export const codexAppServerThread = (options: CodexAppServerOptions): Effect.Eff
             if (turnId !== null) yield* Ref.set(running, { turnId, ended })
             const end = yield* Ref.make<'completed' | 'reported' | null>(null)
             const answered = Stream.fromQueue(messages).pipe(
-              Stream.filter(message => !onOtherThread(message, threadId)),
+              Stream.filter(message => message.method === 'item/started' || message.method === 'item/completed' || !onOtherThread(message, threadId)),
               Stream.tap(message =>
                 message.method === 'turn/completed' ? Ref.set(end, 'completed') : message.method === 'error' ? Ref.set(end, 'reported') : Effect.void,
               ),
               Stream.takeUntil(endsTurn),
-              Stream.map(turnEvents),
+              Stream.map(message => readChild(message, turnEvents)),
               Stream.flattenIterable,
               Stream.ensuring(Effect.andThen(Ref.set(running, null), Deferred.succeed(ended, undefined))),
             )

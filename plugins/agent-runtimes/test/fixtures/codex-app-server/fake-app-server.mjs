@@ -142,6 +142,19 @@ const runTurn = (id, params) => {
     .join('\n')
   write({ id, result: { turn: { id: turnId, status: 'inProgress' } } })
   notify('item/started', { threadId, turnId, item: { id: `item_${seen.turns}_0`, type: 'agentMessage', text: '' } })
+  if (argv.includes('--fake-spawn')) {
+    process.stdout.write(fs.readFileSync(new URL('./real-spawn.ndjson', import.meta.url), 'utf8').replaceAll('"parent"', JSON.stringify(threadId)))
+    return
+  }
+  if (argv.includes('--fake-collab')) {
+    const collab = { type: 'collabAgentToolCall', receiverThreadIds: ['worker'], status: 'completed', agentsStates: {} }
+    completedItem(threadId, turnId, { ...collab, id: 'spawn', tool: 'spawnAgent', prompt: 'Check\nfiles', model: 'astra' })
+    completedItem('worker', turnId, { id: 'inner', type: 'subAgentActivity', kind: 'started', agentThreadId: 'nested', agentPath: '/root/worker/inner' })
+    completedItem('worker', turnId, { id: 'stop', type: 'subAgentActivity', kind: 'interrupted', agentThreadId: 'nested' })
+    completedItem(threadId, turnId, { ...collab, id: 'wait', tool: 'wait', agentsStates: { worker: { status: 'errored', message: 'boom' } } })
+    notify('turn/completed', { threadId, turn: { id: turnId, status: 'completed' } })
+    return
+  }
   if (otherRequest !== undefined) {
     // The reply as JSON, whatever its shape: the test reads the exact answer the client wrote.
     pending.set(approvalRequestId, (_decision, message) =>
