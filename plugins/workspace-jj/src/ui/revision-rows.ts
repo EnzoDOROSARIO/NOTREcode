@@ -178,7 +178,12 @@ const lanePath = (from: number, to: number, top: number, turn: number, bottom: n
  * HTML tags only, while the renderer creates these three in the SVG namespace (`@effect/ui`'s `svgTags`), so the
  * builders are made here from the same `Html.Element` `h` uses.
  */
-const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
+interface GraphOptions {
+  /** Draw the short tail into a parent the list does not hold; default true. Off, the lanes end at the row. */
+  readonly stubs?: boolean
+}
+
+const graphCell = <M>(h: Html.H<M>, revision: VcsRevision, options: GraphOptions = {}) => {
   const svg = new Html.Element<M, never, Html.EventsOf<'svg'>, SVGSVGElement, 'svg'>('svg')
   const path = new Html.Element<M, never, Html.EventsOf<'path'>, SVGPathElement, 'path'>('path')
   const circle = new Html.Element<M, never, Html.EventsOf<'circle'>, SVGCircleElement, 'circle'>('circle')
@@ -249,13 +254,17 @@ const graphCell = <M>(h: Html.H<M>, revision: VcsRevision) => {
         .children(
           ...graph.passing.map((pass, index) => link(`pass-${index}`, pass, lanePath(pass.from, pass.to, 0, lowTurn, rowHeight))),
           ...graph.incoming.map((incoming, index) => link(`in-${index}`, incoming, lanePath(incoming.from, graph.lane, 0, middle / 2, middle))),
-          ...graph.outgoing.map((out, index) =>
-            link(
-              `out-${index}`,
-              out,
-              out.terminal ? `M ${laneX(graph.lane)} ${middle} V ${middle + middle * 0.75}` : lanePath(graph.lane, out.to, middle, lowTurn, rowHeight),
-              revision.immutable,
-            ),
+          ...graph.outgoing.flatMap((out, index) =>
+            out.terminal && options.stubs === false
+              ? []
+              : [
+                  link(
+                    `out-${index}`,
+                    out,
+                    out.terminal ? `M ${laneX(graph.lane)} ${middle} V ${middle + middle * 0.75}` : lanePath(graph.lane, out.to, middle, lowTurn, rowHeight),
+                    revision.immutable,
+                  ),
+                ],
           ),
         ),
       svg

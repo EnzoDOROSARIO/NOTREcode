@@ -130,6 +130,14 @@ describe('VCS graph on git', () => {
             const text = (inner: string) => Effect.promise(() => panel.locator(inner).first().innerText())
             const count = (inner: string) => Effect.promise(() => panel.locator(inner).count())
 
+            // VisualJJ's work-in-progress view: every commit main already holds is hidden, so Show landed lists the whole
+            // history again (on a phone it is the ⋯ menu's item).
+            if (phone) {
+              yield* Effect.promise(() => panel.getByRole('button', { name: 'More repository actions' }).click())
+              yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
+            } else yield* Effect.promise(() => panel.locator('[data-vcs-action="landed"]').click())
+            yield* seeAttached(page, inPanel('[data-vcs-action="landed"][aria-pressed="true"]'))
+
             assert.strictEqual(yield* text('[data-vcs-kind]'), 'git')
             assert.strictEqual(yield* count('[data-vcs-action="undo"]'), 0, 'git has no Undo, and it is not drawn dimmed')
             // The uncommitted changes are the first row, the working copy, on top of the merge.

@@ -141,7 +141,7 @@ export const vcsLog = defineOperation({
   id: 'vcs.log',
   kind: 'query',
   description:
-    "The revision graph of a jj or git repository, newest first: each revision's change and commit ids, first description line, author, time, parents, bookmarks (remote ones named with their remote), tags, the workspaces whose working copy it is, empty and conflict flags, and its graph lane. Without `revset` it lists what is not on the trunk yet — `trunk()..` the working copies and the local bookmarks — plus the trunk's last revisions (git: HEAD, the local branches, the remotes' trunks and every worktree's HEAD, under a first revision `@` \"Uncommitted changes\" when the working tree is dirty). Read-only.",
+    "The revision graph of a jj or git repository, newest first: each revision's change and commit ids, first description line, author, time, parents, bookmarks (remote ones named with their remote), tags, the workspaces whose working copy it is, empty and conflict flags, and its graph lane. Without `revset` it lists what is not on the trunk yet — the working copies and the local bookmarks — plus the trunk's head, and leaves out the revisions the trunk already holds (`hideLanded`, on by default; `hideLanded: false` lists the trunk's last revisions with them). Git reads HEAD, the local branches, the remotes' trunks and every worktree's HEAD, under a first revision `@` \"Uncommitted changes\" when the working tree is dirty. Read-only.",
   input: Schema.Struct({
     root: Root,
     thread: Thread,
@@ -154,6 +154,10 @@ export const vcsLog = defineOperation({
     hideEmpty: Schema.optionalKey(Schema.Boolean).annotate({
       description: 'Leave out revisions that change nothing (a parked `wip`), except the current one and those a bookmark names; default false.',
     }),
+    hideLanded: Schema.optionalKey(Schema.Boolean).annotate({
+      description:
+        'Leave out the revisions the trunk already holds: its ancestors (the trunk’s own head stays, and so do the working copies). Default true; false lists them. Ignored when `revset` names the view.',
+    }),
   }),
   output: Schema.Struct({
     ...Located,
@@ -162,6 +166,10 @@ export const vcsLog = defineOperation({
     revisions: Schema.Array(VcsRevision),
     /** More revisions matched than `limit` listed. */
     truncated: Schema.Boolean,
+    landedHidden: Schema.optionalKey(Schema.Int).annotate({
+      description:
+        'How many landed revisions the view left out (what `hideLanded: false` would add), counted up to one past `limit`; 0 when none were or `revset` named the view.',
+    }),
     landmarks: Schema.Array(VcsLandmark),
     checkout: VcsCheckout,
   }),

@@ -46,28 +46,38 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 
 /**
  * The VCS graph (owner round 4, item 11; named for no one tool in round 12): DSH's Jujutsu page for a git or jj
- * repository. A header row with the repository picker, a quiet `git` / `jj` badge, Fetch, Push, Undo (jj) and Refresh (on a
- * phone: the picker, Refresh and ⋯);
+ * repository, read the way VisualJJ reads one (visualjj.com/docs/configuration: every change an ancestor of the trunk is
+ * done, so it is hidden from the work-in-progress tree): `vcs.log` leaves the landed revisions out until the toolbar's
+ * Show landed is on. A header row with the repository picker, a quiet `git` / `jj` badge, Fetch, Push, Undo (jj) and
+ * Refresh (on a phone: the picker, Refresh and ⋯);
  * one target picker over the landmarks (Current, the remote trunk, the trunk, Default) that selects their revision; then one row per revision — its lane graph, its workspaces (chips filled in their
  * lane colour) and bookmarks, an italic "(empty)" when it changes nothing, its description, its age and its change id
  * with the unique prefix bold. Selecting a row reads its whole description and its files.
  *
  * A thin view: the revisions, their lanes and the landmarks come from `vcs.log`, a row's details from `vcs.show`, and
  * every button is an operation (`vcs.fetch`, `vcs.push`, `vcs.undo`). The panel's own state is which repository, the
- * selection, the search text and the revset typed in Filter, per panel instance.
+ * selection, the search text, the revset typed in Filter, Show landed and the empty revisions, per panel instance.
  *
  * Which repository (owner 2026-12-04): the one picked in the picker, which sticks until "Follow focused thread" clears
  * it; else the panel's own thread (`threadId`); else the page's focused thread (`FocusedThread`), followed as it
  * changes; else the project the server was started with (`runtime.info`'s `project`, set only by an explicit
- * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick and the search are the panel's URL
- * state (`p.vcs-history.<panel>.root`, `.q`), so a reload, a phone redraw and Back keep them and two panels keep their own.
+ * `--project`), labelled "Server project"; with none, nothing, never a guess. The pick, the search and Show landed are the
+ * panel's URL state (`p.vcs-history.<panel>.root`, `.q`, `.landed`), so a reload, a phone redraw and Back keep them and
+ * two panels keep their own.
  */
 
 /** The panel's link parameters: the thread and the revision a link opens it on. */
 const urlParams = PluginUrl.declare({ threadId: Schema.String, revision: Schema.String })
 
-/** This panel's shareable state: its picked repository (`''`: none) and its search over the revisions. */
-export const vcsUrl = PanelUrl.make({ plugin: 'vcs-history', fields: { root: Schema.String, q: Schema.String }, defaults: { root: '', q: '' } })
+/**
+ * This panel's shareable state: its picked repository (`''`: none), its search over the revisions and whether the landed
+ * ones are shown (`'show'`: the trunk's ancestors listed; `''`: hidden, the default).
+ */
+export const vcsUrl = PanelUrl.make({
+  plugin: 'vcs-history',
+  fields: { root: Schema.String, q: Schema.String, landed: Schema.String },
+  defaults: { root: '', q: '', landed: '' },
+})
 
 /** The picker's value that clears a pick: roots are absolute paths, so it names none. */
 const followValue = 'follow'
@@ -81,10 +91,21 @@ const Log = Schema.Struct({
   revset: Schema.String,
   revisions: Schema.Array(VcsRevision),
   truncated: Schema.Boolean,
+  landedHidden: Schema.optionalKey(Schema.Int),
   landmarks: Schema.Array(VcsLandmark),
   checkout: VcsCheckout,
 })
 type Log = typeof Log.Type
+
+/**
+ * How many landed revisions the view leaves out, as the panel says it (`''`: none, or Show landed is on): `vcs.log`
+ * counts one past the page, which reads as the page and a `+`.
+ */
+const landedHiddenLabel = (model: VcsHistoryModel): string => {
+  const count = model.showLanded || model.revset.trim() !== '' ? 0 : (model.log?.landedHidden ?? 0)
+  if (count === 0) return ''
+  return count > model.limit ? `${model.limit}+` : String(count)
+}
 
 const Detail = Schema.Struct({ changeId: Schema.String, description: Schema.String, files: Schema.Array(VcsFileChange) })
 type Detail = typeof Detail.Type
@@ -113,8 +134,8 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   ClickedRefresh: {},
   /** A pick in the repository picker: a root, or `follow` to follow the thread again. */
   PickedRoot: { root: Schema.String },
-  /** Back or Forward changed the address bar: this panel's pick there (`''` for none) and its search. */
-  PickedByUrl: { root: Schema.String, q: Schema.String },
+  /** Back or Forward changed the address bar: this panel's pick there (`''` for none), its search and whether it shows the landed revisions. */
+  PickedByUrl: { root: Schema.String, q: Schema.String, landed: Schema.String },
   /** The page's focused thread now (`''` for none). */
   FollowedThread: { threadId: Schema.String },
   /** The target picker: its menu opened or closed, and the landmark picked from it. */
@@ -139,12 +160,17 @@ export const VcsHistoryMessage = UiSchema.TaggedEnum({
   AppliedRevset: {},
   /**
    * What the panel opened with: the revision a revision chip's click asked for (`''` for none), its own thread
-   * (`IslandParams['threadId']`), its pick and its search in the address bar and the page's focused thread, each `''`
-   * for none.
+   * (`IslandParams['threadId']`), its pick, its search and whether it shows the landed revisions in the address bar, and
+   * the page's focused thread, each `''` for none.
    */
-  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, query: Schema.String, focused: Schema.String },
+  Opened: { revision: Schema.String, thread: Schema.String, pick: Schema.String, query: Schema.String, landed: Schema.String, focused: Schema.String },
   /** Hide or show the revisions that change nothing (owner round 8: hidden by default, the current one kept). */
   ToggledEmpty: {},
+  /**
+   * Show or hide the revisions the trunk already holds (hidden by default, VisualJJ's work-in-progress view): the view
+   * reads again with the other `hideLanded`, and the choice is this panel's URL state.
+   */
+  ToggledLanded: {},
   /** The list's end came into view: read more revisions when the view was cut short. */
   ReachedEnd: {},
   /** DSH's lazy diff: a file row opens its patch (`path`), the Patch fold the revision's (`''`), read when opened. */
@@ -194,7 +220,7 @@ const mostRevisions = 1_000
  * reads the current view.
  */
 export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
-  args: { root: Schema.String, thread: Schema.String, revset: Schema.String, hideEmpty: Schema.Boolean, limit: Schema.Number },
+  args: { root: Schema.String, thread: Schema.String, revset: Schema.String, hideEmpty: Schema.Boolean, hideLanded: Schema.Boolean, limit: Schema.Number },
   success: VcsHistoryMessage,
   mode: 'switch',
 }) {
@@ -202,8 +228,20 @@ export class LoadLog extends Command.Service<LoadLog>()('vcs-history/LoadLog', {
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      return (args: { readonly root: string; readonly thread: string; readonly revset: string; readonly hideEmpty: boolean; readonly limit: number }) => {
-        const input = { ...(args.root === '' ? { thread: args.thread } : { root: args.root }), hideEmpty: args.hideEmpty, limit: args.limit }
+      return (args: {
+        readonly root: string
+        readonly thread: string
+        readonly revset: string
+        readonly hideEmpty: boolean
+        readonly hideLanded: boolean
+        readonly limit: number
+      }) => {
+        const input = {
+          ...(args.root === '' ? { thread: args.thread } : { root: args.root }),
+          hideEmpty: args.hideEmpty,
+          hideLanded: args.hideLanded,
+          limit: args.limit,
+        }
         return client.invoke(vcsLog, args.revset.trim() === '' ? input : { ...input, revset: args.revset.trim() }).pipe(
           Effect.flatMap(log => Effect.map(Clock.currentTimeMillis, now => VcsHistoryMessage.Loaded({ log, now }))),
           Effect.catch(error => Effect.succeed(VcsHistoryMessage.LoadFailed({ problem: problemOf(error) }))),
@@ -229,6 +267,7 @@ export class ReadOpening extends Command.Service<ReadOpening>()('vcs-history/Rea
             thread: params['threadId'] ?? '',
             pick: url.root,
             query: url.q,
+            landed: url.landed,
             focused: focused.current(),
           }),
         )
@@ -446,9 +485,15 @@ const styles = {
     phone: { gap: 0 },
   }),
   writeAction: css.class({ phone: { display: 'none' } }),
-  /** DSH's phone header: the picker, Refresh and ⋯; the tool badge and the empty toggle wait for a wider pane. */
+  /** DSH's phone header: the picker, Refresh and ⋯; the tool badge and Show landed wait for a wider pane. */
   wideOnly: css.class({ phone: { display: 'none' } }),
-  actionOverflow: css.class({ display: 'none', phone: { display: 'inline-flex' } }),
+  /** ⋯ on every width: the empty revisions' toggle lives there; on a phone the writes and Show landed join it. */
+  actionOverflow: css.class({ display: 'inline-flex' }),
+  /** A ⋯ entry the toolbar already shows on a wider pane (the writes, Show landed). */
+  phoneEntry: css.class({ display: 'none', phone: { display: 'flex' } }),
+  /** The check of a ⋯ entry that is a setting: a fixed column, so the labels line up checked or not. */
+  check: css.class({ display: 'inline-flex', justifyContent: 'center', width: '14px', flex: 'none', color: 'fg-muted' }),
+  checkLabel: css.class({ flex: '1 1 auto', minWidth: 0 }),
   square: css.class({
     display: 'inline-flex',
     alignItems: 'center',
@@ -469,6 +514,30 @@ const styles = {
     touch: { width: '44px', height: '44px' },
   }),
   lead: css.class({ display: 'inline-flex', alignItems: 'center', paddingInline: 0.5, color: 'fg-muted' }),
+  /**
+   * Show landed: the words on the toolbar, so the control says what it does (an eye alone would not), and its pressed face
+   * is the eye buttons' filled one, so a glance says which view the graph draws.
+   */
+  landed: css.class({
+    display: 'inline-flex',
+    alignItems: 'center',
+    flex: 'none',
+    height: '28px',
+    paddingInline: 0.75,
+    border: 0,
+    borderRadius: 'sm',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _hover: { backgroundColor: 'bg-hover', color: 'fg' },
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    _disabled: { opacity: 0.5, cursor: 'not-allowed' },
+    '&[aria-pressed="true"]': { backgroundColor: 'bg-active', color: 'fg' },
+  }),
   /** Which tool reads the repository: a quiet mono tag beside the picker, like a revision row's badges. */
   kind: css.class({
     display: 'inline-flex',
@@ -486,6 +555,40 @@ const styles = {
     color: 'fg-muted',
   }),
   sentinel: css.class({ height: '1px' }),
+  /**
+   * The hidden state said where the landed revisions would be: under the last row, "N landed hidden · Show", so the
+   * graph never reads as the whole history while part of it is left out.
+   */
+  landedRow: css.class({
+    display: 'flex',
+    alignItems: 'center',
+    gap: 0.5,
+    minHeight: '28px',
+    paddingInline: 1.5,
+    color: 'fg-muted',
+    fontSize: 'xs',
+  }),
+  /** The phone's header says the same as a count beside ⋯, since the toolbar's toggle waits for a wider pane there. */
+  landedChip: css.class({
+    display: 'none',
+    alignItems: 'center',
+    flex: 'none',
+    height: '24px',
+    paddingInline: 0.75,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: 'border-strong',
+    borderRadius: 'full',
+    backgroundColor: 'transparent',
+    color: 'fg-muted',
+    fontFamily: 'sans',
+    fontSize: '2xs',
+    fontWeight: 'medium',
+    whiteSpace: 'nowrap',
+    cursor: 'pointer',
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '2px' },
+    phone: { display: 'inline-flex' },
+  }),
   picker: css.class({ flex: '1 1 auto', minWidth: 0 }),
   chips: css.class({
     display: 'flex',
@@ -760,6 +863,8 @@ const VcsHistoryModel = Schema.Struct({
   /** The revision the panel was opened on, until a log that holds it selects it; `''` once done or for none. */
   focus: Schema.String,
   hideEmpty: Schema.Boolean,
+  /** The trunk's landed revisions are shown, not the default: VisualJJ's work-in-progress view hides everything the trunk holds. */
+  showLanded: Schema.Boolean,
   /** How many revisions the view reads: grows a page at a time as the list's end comes into view. */
   limit: Schema.Number,
   /** The patches open under the selected revision, each read once when opened. */
@@ -1039,7 +1144,8 @@ const rowView = VcsHistoryDef.fragment((h, model: VcsHistoryModel, revision: Vcs
         .draggable({ [dragTypes.revision]: revision.changeId }, { effectAllowed: movable ? 'move' : 'none' })
         .attr('draggable', movable ? 'true' : 'false')
         .children(
-          RevisionRow.graph(h, revision),
+          // With the landed revisions left out, a lane into one would trail off into nothing: the lanes end at the last row.
+          RevisionRow.graph(h, revision, { stubs: model.showLanded || model.revset.trim() !== '' }),
           h.span.class(styles.body).children(
             // Local bookmarks (git: branches) and tags drag onto another row on either tool.
             RevisionRow.badges(h, revision, { draggable: model.log !== null, noun: refNoun(model.log?.vcs ?? 'jj') }),
@@ -1197,20 +1303,42 @@ const writeLabel = { fetch: 'Fetch', push: 'Push', undo: 'Undo' } satisfies Reco
 const writesFor = (vcs: VcsKind | undefined): ReadonlyArray<Write> => (vcs === 'git' ? ['fetch', 'push'] : ['fetch', 'push', 'undo'])
 const isWrite = Schema.is(Write)
 
-/** The phone's ⋯ menu: the writes, then the empty revisions' toggle, which the toolbar shows as an eye on a wider pane. */
+/**
+ * ⋯: on every width the empty revisions' setting, a checked entry (owner round 8: hidden by default, the current one
+ * kept); on a phone also the writes and Show landed, which the toolbar shows on a wider pane.
+ */
 const emptyToggleValue = 'empty'
+const landedToggleValue = 'landed'
+
+interface ActionItem {
+  readonly value: string
+  readonly label: string
+  readonly disabled: boolean
+  /** Only on a phone: the toolbar shows it on a wider pane. */
+  readonly phone: boolean
+  /** A setting's state, drawn as a check; `null` for an action. */
+  readonly checked: boolean | null
+}
 
 const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
   const writes = writesFor(model.log?.vcs)
   const disabled = model.writing !== null || model.log === null
-  const emptyLabel = model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions'
-  const items = [...writes.map(value => ({ value, label: writeLabel[value], disabled })), { value: emptyToggleValue, label: emptyLabel, disabled: false }]
+  const hidden = landedHiddenLabel(model)
+  const landedLabel = model.showLanded ? 'Hide landed revisions' : `Show landed revisions${hidden === '' ? '' : ` (${hidden} hidden)`}`
+  const items: ReadonlyArray<ActionItem> = [
+    ...writes.map(value => ({ value, label: writeLabel[value], disabled, phone: true, checked: null })),
+    { value: landedToggleValue, label: landedLabel, disabled: model.revset.trim() !== '', phone: true, checked: null },
+    { value: emptyToggleValue, label: 'Hide empty revisions', disabled: false, phone: false, checked: model.hideEmpty },
+  ]
   return Menu(h, {
     key: 'vcs-actions',
     props: { open: model.actionsOpen, items, side: 'bottom', align: 'end' },
     onEmit: {
-      Picked: ({ value }) =>
-        isWrite(value) ? VcsHistoryMessage.ClickedWrite({ write: value }) : value === emptyToggleValue ? VcsHistoryMessage.ToggledEmpty() : undefined,
+      Picked: ({ value }) => {
+        if (isWrite(value)) return VcsHistoryMessage.ClickedWrite({ write: value })
+        if (value === emptyToggleValue) return VcsHistoryMessage.ToggledEmpty()
+        return value === landedToggleValue ? VcsHistoryMessage.ToggledLanded() : undefined
+      },
       Highlighted: () => undefined,
       RequestedQuery: () => undefined,
       Settled: () => undefined,
@@ -1224,6 +1352,8 @@ const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
           .attr('type', 'button')
           .attr('data-vcs-action', 'more')
           .attr('aria-label', 'More repository actions')
+          .attr('data-tip', 'More')
+          .attr('data-tip-side', 'bottom')
           .class(styles.square)
           .children(h.span.attr('aria-hidden', 'true').children('⋯')),
         menu.positioner(h.div.class(headerChip.positioner)).children(
@@ -1231,17 +1361,61 @@ const actionsMenu = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
             .popup(h.div.class(headerChip.popup))
             .attr('aria-label', 'Repository actions')
             .children(
-              ...items.map(item =>
-                menu
-                  .item({ element: h.div, value: item.value })
+              ...items.map(item => {
+                const entry = `${headerChip.entry} ${styles.menuEntry} ${item.phone ? styles.phoneEntry : ''}`
+                if (item.checked === null)
+                  return menu.item({ element: h.div, value: item.value }).attr('data-vcs-menu-action', item.value).class(entry).children(item.label)
+                const indicator = menu.checkboxItemIndicator({ element: h.span.class(styles.check), value: item.value })
+                return menu
+                  .checkboxItem({ element: h.div, value: item.value, checked: item.checked })
                   .attr('data-vcs-menu-action', item.value)
-                  .class(headerChip.entry, styles.menuEntry)
-                  .children(item.label),
-              ),
+                  .class(entry)
+                  .children(
+                    h.span.class(styles.checkLabel).children(item.label),
+                    indicator === undefined ? h.span.class(styles.check) : indicator.children('✓'),
+                  )
+              }),
             ),
         ),
       ),
   })
+})
+
+/** The landed toggle's tooltip: what pressing it does now, or why a Filter revset leaves it off. */
+const landedTip = (model: VcsHistoryModel): string => {
+  if (model.revset.trim() !== '') return 'A Filter revset names the view: clear it to hide the landed revisions again'
+  return model.showLanded ? 'Hide the revisions main already holds' : 'Show the revisions main already holds'
+}
+
+/** The phone header's count of the landed revisions left out; pressing it shows them. Nothing when none are. */
+const landedChip = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const hidden = landedHiddenLabel(model)
+  if (hidden === '') return null
+  return Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledLanded() })
+    .attr('data-vcs-action', 'landed-count')
+    .attr('aria-label', `${hidden} landed revisions hidden: show them`)
+    .attr('data-tip', 'Show the revisions main already holds')
+    .attr('data-tip-side', 'bottom')
+    .class(styles.landedChip)
+    .children(`${hidden} hidden`)
+})
+
+/** Under the last row while the landed revisions are left out: how many, and the way back to them. */
+const landedRow = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
+  const hidden = landedHiddenLabel(model)
+  if (hidden === '') return null
+  return h.li
+    .key('landed-hidden')
+    .attr('data-vcs-landed-hidden', hidden)
+    .class(styles.landedRow)
+    .children(
+      h.span.children(`${hidden} landed hidden ·`),
+      Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledLanded() })
+        .attr('data-vcs-action', 'show-landed')
+        .attr('aria-label', 'Show landed revisions')
+        .class(buttonClasses.ghostSm)
+        .children('Show'),
+    )
 })
 
 /** What the tool badge says on hover: the system, and which checkout of the repository the graph reads. */
@@ -1322,14 +1496,15 @@ const toolbar = VcsHistoryDef.fragment((h, model: VcsHistoryModel) => {
         .attr('aria-busy', String(model.loading))
         .class(styles.square)
         .children(h.span.class(glyphs.refresh).attr('aria-hidden', 'true')),
-      Button(h, { props: { type: 'button' }, onPress: VcsHistoryMessage.ToggledEmpty() })
-        .attr('data-vcs-action', 'empty')
-        .attr('aria-pressed', String(model.hideEmpty))
-        .attr('aria-label', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions')
-        .attr('data-tip', model.hideEmpty ? 'Show empty revisions' : 'Hide empty revisions (the current one stays)')
+      Button(h, { props: { type: 'button', disabled: model.revset.trim() !== '' }, onPress: VcsHistoryMessage.ToggledLanded() })
+        .attr('data-vcs-action', 'landed')
+        .attr('aria-pressed', String(model.showLanded))
+        .attr('aria-label', model.showLanded ? 'Hide landed revisions' : 'Show landed revisions')
+        .attr('data-tip', landedTip(model))
         .attr('data-tip-side', 'bottom')
-        .class(styles.square, styles.wideOnly)
-        .children(h.span.class(model.hideEmpty ? glyphs.eyeOff : glyphs.eye).attr('aria-hidden', 'true')),
+        .class(styles.landed, styles.wideOnly)
+        .children(model.showLanded ? 'Hide landed' : 'Show landed'),
+      landedChip(h, model),
       actionsMenu(h, model),
     ),
   )
@@ -1481,9 +1656,16 @@ const reading = (step: Step): Step => {
   const model = step.model
   const target = targetOf(model)
   if (target === null) return step.evolve({ loading: false, log: null, problem: null, selected: null, detail: null })
-  return step
-    .evolve({ loading: true })
-    .run(LoadLog.make({ root: target.root, thread: target.thread, revset: model.revset, hideEmpty: model.hideEmpty, limit: model.limit }))
+  return step.evolve({ loading: true }).run(
+    LoadLog.make({
+      root: target.root,
+      thread: target.thread,
+      revset: model.revset,
+      hideEmpty: model.hideEmpty,
+      hideLanded: !model.showLanded,
+      limit: model.limit,
+    }),
+  )
 }
 
 /** Another repository: the selection, the notice and the page size were the previous one's. */
@@ -1607,6 +1789,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       notice: '',
       focus: '',
       hideEmpty: true,
+      showLanded: false,
       limit: pageSize,
       patches: [],
       tree: false,
@@ -1629,9 +1812,18 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       const next = $.model.log === null ? evolved.emit(IslandEvents.TitleChanged({ title: '' })) : evolved
       return $.model.focus === '' ? next : focusOn(next, $.model.focus)
     },
-    Opened: ($, { revision, thread, pick, query, focused }) =>
+    Opened: ($, { revision, thread, pick, query, landed, focused }) =>
       reading(
-        $.evolve({ opened: true, focus: revision, ownThread: thread, root: pick === '' ? null : pick, followed: focused, query, searching: query !== '' }),
+        $.evolve({
+          opened: true,
+          focus: revision,
+          ownThread: thread,
+          root: pick === '' ? null : pick,
+          followed: focused,
+          query,
+          searching: query !== '',
+          showLanded: landed === 'show',
+        }),
       ),
     FollowedThread: ($, { threadId }) => {
       if (threadId === $.model.followed) return $.evolve({})
@@ -1653,11 +1845,14 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
       // A history entry, so Back returns to the last pick.
       return reading($.evolve({ ...moved, root: picked }).run(vcsUrl.save({ root: picked ?? '' }, 'push')))
     },
-    PickedByUrl: ($, { root, q }) => {
+    PickedByUrl: ($, { root, q, landed }) => {
       const picked = root === '' ? null : root
-      const searched = $.evolve({ query: q, searching: q !== '' || $.model.searching })
-      if (!$.model.opened || picked === $.model.root) return searched
-      return reading(searched.evolve({ ...moved, root: picked }))
+      const showLanded = landed === 'show'
+      const landedChanged = showLanded !== $.model.showLanded
+      const searched = $.evolve({ query: q, searching: q !== '' || $.model.searching, showLanded })
+      if (!$.model.opened) return searched
+      if (picked !== $.model.root) return reading(searched.evolve({ ...moved, root: picked }))
+      return landedChanged ? reading(searched) : searched
     },
     ClickedRow: ($, { changeId }) => {
       const root = $.model.log?.root
@@ -1785,6 +1980,11 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
     ToggledEmpty: $ => {
       return reading($.evolve({ hideEmpty: !$.model.hideEmpty }))
     },
+    ToggledLanded: $ => {
+      const showLanded = !$.model.showLanded
+      // The choice is this panel's URL state: written before the read it asks for, which waits out the one it replaces.
+      return reading($.evolve({ showLanded }).run(vcsUrl.save({ landed: showLanded ? 'show' : '' })))
+    },
     ReachedEnd: $ => {
       const log = $.model.log
       if (log === null || !log.truncated || $.model.loading || $.model.limit >= mostRevisions) return $.evolve({})
@@ -1890,6 +2090,7 @@ export const VcsHistoryNoDeps = VcsHistoryDef.make({
                   : log.truncated
                     ? h.li.class(`${styles.status} ${truncate}`).children('Older revisions are not listed: narrow the view with Filter')
                     : [],
+                landedRow(h, model),
               ),
       )
   },

@@ -45,11 +45,28 @@ const defaultLimit = 200
 const trunkNames = new Set(['main', 'master', 'trunk'])
 
 /**
- * The current view: what is not on the trunk yet, up to every workspace's working copy and every local bookmark, plus
- * the trunk's last revisions so the side branches have a line to join. jj's virtual root commit is not a revision
- * anyone made, so it is left out.
+ * The revisions a repository counts as its trunk: jj's own `trunk()` (the remote `main`, which a repository with no origin
+ * leaves as the root commit), plus the local `main`, `master` and `trunk` bookmarks, so a repository whose main only lives
+ * locally still knows what it already holds. VisualJJ reads the same notion of "shipped": every change an ancestor of the
+ * trunk is done and hidden from its work-in-progress tree.
  */
-const jjDefaultRevset = '(trunk()..(@ | working_copies() | bookmarks()) | ancestors(trunk(), 10)) ~ root()'
+const jjTrunk = '(trunk() | bookmarks("main") | bookmarks("master") | bookmarks("trunk"))'
+
+/**
+ * The current view: what is not on the trunk yet, up to every workspace's working copy and every local bookmark. With the
+ * landed revisions hidden (the default) only the trunk's head joins them, so a side branch keeps a line to join; shown,
+ * the trunk's last revisions come too, as they always did. jj's virtual root commit is not a revision anyone made, so it is
+ * left out.
+ */
+const jjWorkRevset = `(${jjTrunk}..(@ | working_copies() | bookmarks()) | ${jjTrunk}) ~ root()`
+const jjFullRevset = `(trunk()..(@ | working_copies() | bookmarks()) | ancestors(trunk(), 10)) ~ root()`
+const jjDefaultRevset = (hideLanded: boolean) => (hideLanded ? jjWorkRevset : jjFullRevset)
+
+/** What Show landed adds to the current view: the revisions the full view lists and the work-in-progress one leaves out. */
+const jjLandedRevset = `(${jjFullRevset}) ~ (${jjWorkRevset})`
+
+/** The remote trunks a git repository's current view starts from: every remote's `main`, `master` and `trunk`. */
+const remoteTrunkGlobs = [...trunkNames].map(name => `refs/remotes/*/${name}`)
 
 /** One revision per line as JSON, every string escaped by jj itself (`json(…)`), so no description can break a field. */
 const jjRevisionTemplate = [
@@ -154,13 +171,21 @@ const withCounts = (files: ReadonlyArray<Omit<VcsFileChange, 'additions' | 'dele
   })
 }
 
-/** Lays the revisions out and attaches each one's row; the layout's order is the display order. */
-const placed = (revisions: ReadonlyArray<Unplaced>): Array<VcsRevision> => {
+/**
+ * Lays the revisions out and attaches each one's row; the layout's order is the display order. With `joinTo` (the
+ * trunk's head while the landed revisions are hidden), a revision whose parents the view all left out is laid out as a
+ * child of it, so its lane runs into the trunk it forked from instead of floating; its `parents` stay the real ones.
+ */
+const placed = (revisions: ReadonlyArray<Unplaced>, joinTo: string | null = null): Array<VcsRevision> => {
   const byCommit = new Map(revisions.map(revision => [revision.commitId, revision]))
+  const joined = (revision: Unplaced): ReadonlyArray<string> =>
+    joinTo !== null && revision.commitId !== joinTo && revision.parents.length > 0 && revision.parents.every(parent => !byCommit.has(parent))
+      ? [joinTo]
+      : revision.parents
   const rows = layoutGraph(
     revisions.map(revision => ({
       commitId: revision.commitId,
-      parents: revision.parents,
+      parents: joined(revision),
       bookmarks: revision.bookmarks.flatMap(ref => (ref.remote === null ? [ref.name] : [])),
     })),
   )
@@ -361,7 +386,20 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
         },
       ]
     })
-    return { revisions, defaultWorkspace: 'default', extra: 0 }
+    return { revisions, defaultWorkspace: 'default', extra: 0, revset, landedHidden: 0 }
+  })
+
+  /**
+   * How many revisions the current view left out as landed, counted up to `limit + 1` (one past says "more"): the same
+   * request's log took the snapshot, so this read skips it.
+   */
+  const jjLandedHidden = Effect.fn('vcs landed hidden jj')(function* (root: string, limit: number) {
+    const output = yield* jj.text(['log', '--no-graph', '-r', jjLandedRevset, '--limit', String(limit + 1), '-T', '"x\\n"'], {
+      cwd: root,
+      ignoreWorkingCopy: true,
+    })
+
+    return lines(output).length
   })
 
   /** Every worktree of a git repository: its folder name and the commit its HEAD is at. */
@@ -378,19 +416,35 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
   const gitHead = (root: string) =>
     Effect.map(git.raw(['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], { cwd: root }), result => (result.exitCode === 0 ? result.stdout.trim() : null))
 
-  const gitLog = Effect.fn('vcs log git')(function* (root: string, revset: string | undefined, limit: number) {
+  /**
+   * The refs a git repository's trunk lives at: the remotes' `main`, `master` and `trunk` branches, else the local ones, so a
+   * repository that was never pushed still knows which of its commits main holds.
+   */
+  const gitTrunkRefs = Effect.fn('vcs trunk refs git')(function* (root: string) {
+    const remote = lines(yield* git.text(['for-each-ref', '--format=%(refname)', ...remoteTrunkGlobs], { cwd: root }))
+    if (remote.length > 0) return remote
+
+    return lines(yield* git.text(['for-each-ref', '--format=%(refname)', ...[...trunkNames].map(name => `refs/heads/${name}`)], { cwd: root }))
+  })
+
+  const gitLog = Effect.fn('vcs log git')(function* (root: string, revset: string | undefined, limit: number, hideLanded: boolean) {
     const worktrees = yield* gitWorktrees(root)
     const head = yield* gitHead(root)
     const format = ['%H', '%h', '%P', '%T', '%an', '%at', '%D', '%s'].join('%x1f')
     // The current view: HEAD, every local branch, every worktree's HEAD and the remotes' trunks, so a side branch has a
-    // line to join. Revisions a caller names come after `--end-of-options`, so none of them can be read as a flag.
+    // line to join. With the landed commits hidden, the trunks' parents are excluded, which leaves out everything the
+    // trunk already holds and keeps its own head. Revisions a caller names come after `--end-of-options`, so none of them
+    // can be read as a flag.
     const currentView = [
       ...(head === null ? [] : ['HEAD']),
       '--branches',
-      ...[...trunkNames].map(name => `--glob=refs/remotes/*/${name}`),
+      ...remoteTrunkGlobs.map(glob => `--glob=${glob}`),
       ...worktrees.flatMap(worktree => (/^0+$/.test(worktree.head) ? [] : [worktree.head])),
     ]
-    const revisions = revset === undefined ? currentView : ['--end-of-options', ...revset.split(/\s+/)]
+    // `ref^@` is a ref's parents: excluding them excludes every commit the trunk holds, its head aside.
+    const exclusions = hideLanded && revset === undefined ? (yield* gitTrunkRefs(root)).map(ref => `${ref}^@`) : []
+    const view = [...currentView, ...(exclusions.length === 0 ? [] : ['--not', ...exclusions])]
+    const revisions = revset === undefined ? view : ['--end-of-options', ...revset.split(/\s+/)]
     const output = yield* git.text(['log', '--no-color', '--topo-order', '--decorate=full', `--format=%x1e${format}`, '-n', String(limit + 1), ...revisions], {
       cwd: root,
       maxOutputBytes: logOutputBytes,
@@ -439,7 +493,17 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
     const uncommitted = revset === undefined ? yield* gitUncommitted(root, head) : null
 
     const listed = uncommitted === null ? unplaced : [uncommitted, ...unplaced.map(revision => ({ ...revision, workingCopy: false }))]
-    return { revisions: listed, defaultWorkspace: worktrees[0]?.name ?? current, extra: uncommitted === null ? 0 : 1 }
+    // The landed commits the view left out: every ancestor of the trunks' parents, counted up to one past `limit`.
+    const landedHidden =
+      exclusions.length === 0 ? 0 : Number((yield* git.text(['rev-list', '--count', `--max-count=${limit + 1}`, ...exclusions], { cwd: root })).trim()) || 0
+
+    return {
+      revisions: listed,
+      defaultWorkspace: worktrees[0]?.name ?? current,
+      extra: uncommitted === null ? 0 : 1,
+      landedHidden,
+      revset: revset ?? ['HEAD --branches', ...(exclusions.length === 0 ? [] : ['--not', ...exclusions])].join(' '),
+    }
   })
 
   /** Uncommitted paths: staged, unstaged and untracked, each once (`git status --porcelain`). */
@@ -625,9 +689,15 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
         Effect.gen(function* () {
           const located = yield* locate(input)
           const limit = input.limit ?? defaultLimit
+          // The Schema's decoding default answers a transport's omitted field; `kernel.invoke` hands its typed input straight
+          // to the implementation, so the same default is applied here.
+          const hideLanded = input.hideLanded ?? true
           const read =
-            located.vcs === 'jj' ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset, limit) : yield* gitLog(located.root, input.revset, limit)
+            located.vcs === 'jj'
+              ? yield* jjLog(located.root, input.revset ?? jjDefaultRevset(hideLanded), limit)
+              : yield* gitLog(located.root, input.revset, limit, hideLanded)
           const checkout = located.vcs === 'jj' ? yield* jjCheckout(located.root) : yield* gitCheckout(located.root)
+          const landedHidden = located.vcs === 'jj' && hideLanded && input.revset === undefined ? yield* jjLandedHidden(located.root, limit) : read.landedHidden
           // Git's uncommitted row comes on top of the `limit` commits, never in place of one.
           const listed = read.revisions.slice(0, limit + read.extra)
           const landmarks = landmarksOf(listed, read.defaultWorkspace)
@@ -636,7 +706,11 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           const current = landmarks.find(landmark => landmark.id === 'current')?.changeId ?? null
           const kept = (revision: Unplaced) => !revision.empty || revision.changeId === current || revision.bookmarks.length > 0
           const shown = input.hideEmpty === true ? listed.filter(kept) : listed
-          const revisions = placed(shown)
+          // While the landed revisions are hidden, a branch that forked from one joins the trunk's head in the graph.
+          const trunkChange =
+            landmarks.find(landmark => landmark.id === 'trunk')?.changeId ?? landmarks.find(landmark => landmark.id === 'trunk-remote')?.changeId
+          const trunkHead = hideLanded && input.revset === undefined ? shown.find(revision => revision.changeId === trunkChange)?.commitId : undefined
+          const revisions = placed(shown, trunkHead ?? null)
           // One read of the threads that own these workspaces, so the graph names them instead of their `thread-<id>` folders.
           const kernel = yield* Kernel
           const labels = yield* workspaceLabels({ kernel, names: revisions.flatMap(revision => revision.workspaces.map(workspace => workspace.name)) })
@@ -644,12 +718,13 @@ export const vcsHistoryContributions = ({ jj, git, fs, path, jjBackend }: VcsHis
           return {
             root: located.root,
             vcs: located.vcs,
-            revset: input.revset ?? (located.vcs === 'jj' ? jjDefaultRevset : 'HEAD --branches'),
+            revset: read.revset,
             revisions: revisions.map(revision => ({
               ...revision,
               workspaces: revision.workspaces.map(workspace => labels.get(workspace.name) ?? workspace),
             })),
             truncated: read.revisions.length > limit + read.extra,
+            landedHidden,
             landmarks,
             checkout,
           }

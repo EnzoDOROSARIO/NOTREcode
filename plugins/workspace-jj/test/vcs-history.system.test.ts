@@ -383,12 +383,13 @@ describe('vcs history', () => {
         assert.isUndefined(clean.revisions.find(revision => revision.changeId === '@'))
         assert.strictEqual(byDescription(clean.revisions, 'add a').workingCopy, true)
 
-        // Staged, unstaged and untracked changes: one `@` row on top of HEAD, the working copy.
+        // Staged, unstaged and untracked changes: one `@` row on top of HEAD, the working copy. `hideLanded: false` keeps the
+        // trunk's ancestors in the list, which this case reads below (the next test reads the default view without them).
         yield* fs.writeFileString(path.join(root, 'a.txt'), 'one\nTWO\nthree\n')
         yield* fs.writeFileString(path.join(root, 'staged.txt'), 'staged\n')
         yield* git.text(['add', 'staged.txt'], { cwd: root })
         yield* fs.writeFileString(path.join(root, 'new.txt'), 'new\n')
-        const dirty = yield* kernel.invoke(vcsLog, { root, limit: 2 })
+        const dirty = yield* kernel.invoke(vcsLog, { root, hideLanded: false, limit: 2 })
         const head = byDescription(dirty.revisions, 'add a')
         const uncommitted = dirty.revisions[0]
         assert.strictEqual(uncommitted?.changeId, '@')
@@ -424,7 +425,7 @@ describe('vcs history', () => {
         assert.include(byDescription(marked.revisions, 'add a').tags, 'v1')
         yield* kernel.invoke(vcsBookmarkSet, { root, name: 'feature', revision: base.commitId })
         yield* kernel.invoke(vcsTagSet, { root, name: 'v1', revision: base.commitId })
-        const moved = yield* kernel.invoke(vcsLog, { root })
+        const moved = yield* kernel.invoke(vcsLog, { root, hideLanded: false })
         assert.deepInclude(byDescription(moved.revisions, 'base').bookmarks, { name: 'feature', remote: null })
         assert.include(byDescription(moved.revisions, 'base').tags, 'v1')
         const onUncommitted = yield* kernel.invoke(vcsBookmarkSet, { root, name: 'nope', revision: '@' }).pipe(Effect.exit)
@@ -448,6 +449,83 @@ describe('vcs history', () => {
           assert.isTrue(Exit.isFailure(exit))
           assert.include(JSON.stringify(exit), 'VcsUnsupported')
         }
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'jj: the revisions the trunk already holds are hidden by default, and `hideLanded: false` lists them again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const { root, jj } = yield* initRepo
+        const kernel = yield* workspaceKernel()
+        // base (main) ← mid, main moves onto it, and the working copy sits on top: base is land last shipped.
+        yield* jj.text(['new', 'main', '-m', 'mid'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'mid.txt'), 'mid\n')
+        yield* jj.text(['bookmark', 'set', 'main', '-r', '@'], { cwd: root })
+        yield* jj.text(['new', '-m', 'top'], { cwd: root })
+        yield* fs.writeFileString(path.join(root, 'top.txt'), 'top\n')
+
+        const hidden = yield* kernel.invoke(vcsLog, { root })
+        assert.deepStrictEqual(
+          hidden.revisions.map(revision => revision.description),
+          ['top', 'mid'],
+        )
+        // The trunk's own head stays, so the side branches have a line to join; the base it already holds is gone.
+        assert.strictEqual(hidden.revisions.at(-1)?.description, 'mid')
+        assert.strictEqual(hidden.landmarks.find(landmark => landmark.id === 'trunk')?.changeId, hidden.revisions.at(-1)?.changeId)
+        assert.strictEqual(hidden.landmarks.find(landmark => landmark.id === 'current')?.changeId, hidden.revisions[0]?.changeId)
+        assert.include(hidden.revset, 'bookmarks("main")')
+        // The panel says what it left out: base, the one revision Show landed adds.
+        assert.strictEqual(hidden.landedHidden, 1)
+
+        const shown = yield* kernel.invoke(vcsLog, { root, hideLanded: false })
+        assert.deepStrictEqual(
+          shown.revisions.map(revision => revision.description),
+          ['top', 'mid', 'base'],
+        )
+        assert.strictEqual(shown.landedHidden, 0)
+        // A revset a caller names is the view, whatever `hideLanded` says.
+        const named = yield* kernel.invoke(vcsLog, { root, revset: '::main ~ root()' })
+        assert.deepStrictEqual(
+          named.revisions.map(revision => revision.description),
+          ['mid', 'base'],
+        )
+      }).pipe(Effect.provide(services)),
+    60_000,
+  )
+
+  it.live(
+    'git: the commits the remote trunk already holds are hidden by default, and `hideLanded: false` lists them again',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const parent = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-git-landed-' })
+        const { root, git } = yield* initGitRepo(path.join(parent, 'app'))
+        const kernel = yield* workspaceKernel()
+        const commit = (message: string) => git.text(['-c', 'commit.gpgsign=false', 'commit', '--no-verify', '--allow-empty', '-m', message], { cwd: root })
+        // base ← mid, the remote trunk sits on mid, and top lands locally on top of it: base is shipped.
+        yield* commit('mid')
+        yield* git.text(['update-ref', 'refs/remotes/origin/main', 'HEAD'], { cwd: root })
+        yield* commit('top')
+
+        const hidden = yield* kernel.invoke(vcsLog, { root })
+        assert.deepStrictEqual(
+          hidden.revisions.map(revision => revision.description),
+          ['top', 'mid'],
+        )
+        assert.include(hidden.revset, '--not refs/remotes/origin/main^@')
+        assert.strictEqual(hidden.landedHidden, 1)
+        assert.strictEqual(hidden.landmarks.find(landmark => landmark.id === 'trunk-remote')?.changeId, hidden.revisions.at(-1)?.changeId)
+
+        const shown = yield* kernel.invoke(vcsLog, { root, hideLanded: false })
+        assert.deepStrictEqual(
+          shown.revisions.map(revision => revision.description),
+          ['top', 'mid', 'base'],
+        )
       }).pipe(Effect.provide(services)),
     60_000,
   )

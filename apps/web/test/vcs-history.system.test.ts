@@ -110,6 +110,8 @@ const goToTrunk = (page: Page, panel: Locator) =>
   Effect.gen(function* () {
     yield* Effect.promise(() => panel.locator('[data-vcs-target]').click())
     yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').click())
+    // The menu closes before anything else is pressed: a right-click while it fades lands on it.
+    yield* Effect.promise(() => page.locator('[data-vcs-landmark="trunk"]').waitFor({ state: 'hidden', timeout: 5_000 }))
   })
 
 const graphPanel = '#vcs-history-panel[data-vcs="jj"]'
@@ -158,13 +160,29 @@ describe('VCS graph on jj', () => {
               )
             // Owner round 8: empty revisions are hidden by default, the current one kept: the other workspaces' fresh heads
             // are not rows until the toggle shows them.
-            yield* seeAttached(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="true"]`)
+            // ⋯ holds the setting on every width: a checked "Hide empty revisions".
+            const more = panel.getByRole('button', { name: 'More repository actions' })
+            const emptySetting = page.getByRole('menuitemcheckbox', { name: 'Hide empty revisions' })
+            yield* Effect.promise(() => more.click())
+            assert.strictEqual(yield* Effect.promise(() => emptySetting.getAttribute('aria-checked')), 'true')
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+            // Off ⋯, so its focus ring does not mark the captures.
+            yield* Effect.promise(() => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)))
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="default"]').count()), 1, 'the current one stays')
             assert.strictEqual(yield* Effect.promise(() => panel.locator('[data-workspace="web-ux"]').count()), 0, 'an empty head is hidden')
             yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-empty.png`)
+            // Landed revisions are hidden by default (VisualJJ's work-in-progress view: every change an ancestor of the
+            // trunk is done): the trunk's ancestors below its head are not rows until Show landed lists them.
+            yield* seeAttached(page, `${graphPanel} [data-vcs-action="landed"][aria-pressed="false"]`)
+            assert.strictEqual(
+              yield* Effect.promise(() => panel.locator('[data-vcs-revision]', { hasText: 'feat(app): the first screen' }).count()),
+              0,
+              'a revision the trunk already holds is hidden',
+            )
+            yield* paths.shoot(page, `vcs-history/${viewport.name}-00-hidden-landed.png`)
             if (phone) {
               // DSH's phone header: the picker, Refresh (the action people press most) and ⋯, on one row.
-              const more = panel.getByRole('button', { name: 'More repository actions' })
               const toolbar = yield* Effect.promise(() =>
                 panel
                   .locator('[data-vcs-action="more"], [data-vcs-action="refresh"], [data-select-field="vcs-history-root"]')
@@ -173,10 +191,10 @@ describe('VCS graph on jj', () => {
               assert.lengthOf(toolbar, 3)
               const hidden = yield* Effect.promise(() =>
                 panel
-                  .locator('[data-vcs-action="empty"], [data-vcs-kind], [data-vcs-action="fetch"]')
+                  .locator('[data-vcs-kind], [data-vcs-action="fetch"], [data-vcs-action="landed"]')
                   .evaluateAll(nodes => nodes.map(node => getComputedStyle(node).display)),
               )
-              assert.deepStrictEqual(hidden, ['none', 'none', 'none'], 'the tool badge, the empty toggle and the writes wait in ⋯')
+              assert.deepStrictEqual(hidden, ['none', 'none', 'none'], 'the tool badge, Show landed and the writes wait in ⋯')
               assert.isAtMost(
                 Math.max(...toolbar.map(button => button.top)) - Math.min(...toolbar.map(button => button.top)),
                 1,
@@ -188,14 +206,28 @@ describe('VCS graph on jj', () => {
               yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Push' }).click())
               yield* seeVisible(page, `${graphPanel} [data-vcs-action="cancel-push"]`)
               yield* Effect.promise(() => panel.locator('[data-vcs-action="cancel-push"]').click())
+            }
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => emptySetting.click())
+            yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
+            // A setting's entry keeps the menu open, so the check is read where it was pressed.
+            if (!(yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').isVisible())))
               yield* Effect.promise(() => more.click())
-              yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show empty revisions' }).click())
+            assert.strictEqual(yield* Effect.promise(() => emptySetting.getAttribute('aria-checked')), 'false')
+            yield* Effect.promise(() => more.click())
+            yield* Effect.promise(() => page.locator('[role="menu"][aria-label="Repository actions"]').waitFor({ state: 'hidden', timeout: 5_000 }))
+            if (!phone) yield* Effect.promise(() => page.mouse.move(400, 800))
+            // Show landed: the trunk's ancestors come back, so the graph tells the whole story again.
+            if (phone) {
+              yield* Effect.promise(() => panel.getByRole('button', { name: 'More repository actions' }).click())
+              yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
             } else {
-              yield* Effect.promise(() => panel.locator('[data-vcs-action="empty"]').click())
+              yield* Effect.promise(() => panel.locator('[data-vcs-action="landed"]').click())
               // Off the toggle, so its tooltip does not cover the capture.
               yield* Effect.promise(() => page.mouse.move(400, 800))
             }
-            yield* seeAttached(page, `${graphPanel} [data-vcs-action="empty"][aria-pressed="false"]`)
+            yield* seeAttached(page, `${graphPanel} [data-vcs-action="landed"][aria-pressed="true"]`)
+            yield* seeVisible(page, `${graphPanel} [data-vcs-revision]:has-text("feat(app): the first screen")`)
             yield* seeVisible(page, `${graphPanel} [data-workspace="web-ux"]`)
             // Every revision of the view is a row: the trunk, the merge and its side, the open branch, three working copies.
             const rows = yield* Effect.promise(() => panel.locator('[data-vcs-revision]').count())
