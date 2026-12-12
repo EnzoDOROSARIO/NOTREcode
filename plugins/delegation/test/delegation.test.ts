@@ -565,12 +565,18 @@ describe('the subagents of each running turn', () => {
               Stream.filter(message => message.parts.some(part => part._tag === 'ToolCall' && part.tool === 'fixture.hold')),
               Stream.runHead,
             )
-            // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn.
+            // What an external runtime posts for Claude Code's own subagent: an `Agent` call stamped with the turn, and the
+            // subagent it starts.
             yield* kernel.invoke(messagesSend, {
               thread: thread.id,
               parts: [
                 { _tag: 'Extension', kind: 'agent.step', data: { runId: turn.runId, step: 99 } },
                 { _tag: 'ToolCall', callId: 'cli-1', tool: 'Agent', input: { description: 'Map the plugin', model: 'haiku' } },
+                {
+                  _tag: 'Extension',
+                  kind: 'agent.subagent',
+                  data: { parent: 'cli-1', activity: { _tag: 'Started', background: false, name: 'Map the plugin', task: null, model: 'haiku' } },
+                },
               ],
             })
             const running = yield* kernel.invoke(delegationRunning, { threads: [thread.id, quiet.id] })

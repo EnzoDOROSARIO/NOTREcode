@@ -6,13 +6,10 @@ import { Option, Schema } from 'effect'
 import type { SubagentStep, TurnChild } from './contracts.ts'
 
 /**
- * The external CLI's own subagents in one turn: each call its runtime posted a `Started` for (and, until every runtime
- * posts one, Claude Code's `Agent` and older `Task` calls), paired with its end: an `Ended` when the runtime posts one,
- * else the call's result (or the `task_notification` a background subagent ends with, which the runtime maps to that
+ * The external CLI's own subagents in one turn: each call its runtime posted a `Started` for, whatever the tool is called
+ * (golden rule 16), paired with its end: an `Ended` when the runtime posts one, else the call's result (or the `task_notification` a background subagent ends with, which the runtime maps to that
  * same call's result). A subagent's own subagents follow it, one level deeper.
  */
-
-const subagentTools: ReadonlySet<string> = new Set(['Agent', 'Task'])
 
 /** Every agent step (the loop's and an external runtime's) carries its run and step under this extension kind. */
 const StepStamp = Schema.Struct({
@@ -230,8 +227,7 @@ export const cliTurnChildren = (input: {
   const results = new Map<string, Recorded>()
   /** Results a subagent got for its own calls: a nested subagent's answer comes back on its parent's transcript. */
   const answers = new Map<string, Recorded>()
-  const turnCalls: Array<{ readonly callId: string; readonly tool: string; readonly input: Schema.Json; readonly at: number; readonly model: string | null }> =
-    []
+  const turnCalls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number; readonly model: string | null }> = []
   const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
   const keep = (into: Map<string, Recorded>, callId: string, recorded: Recorded) => {
     // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
@@ -244,7 +240,7 @@ export const cliTurnChildren = (input: {
     for (const part of message.parts) {
       if (own && part._tag === 'ToolCall') {
         const model = stamp.value.model === undefined ? null : `${stamp.value.model.provider}/${stamp.value.model.model}`
-        turnCalls.push({ callId: part.callId, tool: part.tool, input: part.input, at: message.at, model })
+        turnCalls.push({ callId: part.callId, input: part.input, at: message.at, model })
       }
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
       if (part._tag === 'ToolResult') keep(results, part.callId, { output: part.output, isError: part.isError, at: message.at, seq: message.seq })
@@ -256,9 +252,7 @@ export const cliTurnChildren = (input: {
       activity.set(decoded.value.parent, [...(activity.get(decoded.value.parent) ?? []), { part: decoded.value, at: message.at, seq: message.seq }])
     }
   }
-  const startedFor = (callId: string) => (activity.get(callId) ?? []).some(each => each.part.activity._tag === 'Started')
-  // Until every runtime posts `Started`, Claude Code's own tool names still mark a subagent (S2 deletes this).
-  const startsSubagent = (call: { readonly callId: string; readonly tool: string }) => subagentTools.has(call.tool) || startedFor(call.callId)
+  const startsSubagent = (call: { readonly callId: string }) => (activity.get(call.callId) ?? []).some(each => each.part.activity._tag === 'Started')
   // Commands a subagent left running in the background: each answers its call only with its own `task_notification`.
   const inBackground = new Set(
     [...activity.entries()]

@@ -77,6 +77,14 @@ describe('web: a working thread lists its subagents under its row', () => {
                 parts: [
                   { _tag: 'Extension', kind: 'agent.step', data: { runId, step: 99 } },
                   { _tag: 'ToolCall', callId: `cli-${viewport.name}`, tool: 'Agent', input: { description: 'Map the plugin', model: 'haiku' } },
+                  {
+                    _tag: 'Extension',
+                    kind: 'agent.subagent',
+                    data: {
+                      parent: `cli-${viewport.name}`,
+                      activity: { _tag: 'Started', background: false, name: 'Map the plugin', task: null, model: 'haiku' },
+                    },
+                  },
                 ],
               }),
             ])

@@ -19,6 +19,13 @@ const step = (runId: string, stepNo: number, at: number, parts: Message['parts']
   at,
 })
 
+/** What the runtime posts with each call that starts a subagent: the reader takes a subagent from it, never from a tool name. */
+const startOf = (callId: string): Message['parts'][number] => ({
+  _tag: 'Extension',
+  kind: 'agent.subagent',
+  data: { parent: callId, activity: { _tag: 'Started', background: false, name: null, task: null, model: null } },
+})
+
 const messages: ReadonlyArray<Message> = [
   step('run-1', 1, 100, [
     { _tag: 'ToolCall', callId: 'a', tool: 'Agent', input: { description: 'Map the delegation plugin', prompt: 'Read plugins/delegation…' } },
@@ -26,12 +33,16 @@ const messages: ReadonlyArray<Message> = [
     { _tag: 'ToolCall', callId: 'c', tool: 'Task', input: { description: 'Run the tests' } },
     { _tag: 'ToolCall', callId: 'd', tool: 'Agent', input: { description: 'Still going' } },
     { _tag: 'ToolCall', callId: 'r', tool: 'Read', input: { file_path: 'x' } },
+    startOf('a'),
+    startOf('b'),
+    startOf('c'),
+    startOf('d'),
   ]),
   step('run-1', 2, 200, [{ _tag: 'ToolResult', callId: 'a', output: { content: [{ text: 'Found 3 slots.\nMore detail' }] }, isError: false }]),
   // A background subagent ends with its `task_notification`, which the runtime maps to the call's result.
   step('run-1', 3, 300, [{ _tag: 'ToolResult', callId: 'b', output: { status: 'completed', summary: 'The fold lives in run-fold-model.ts' }, isError: false }]),
   step('run-1', 4, 400, [{ _tag: 'ToolResult', callId: 'c', output: { status: 'failed', summary: 'tests crashed' }, isError: true }]),
-  step('run-2', 1, 500, [{ _tag: 'ToolCall', callId: 'z', tool: 'Agent', input: { description: 'Another turn' } }]),
+  step('run-2', 1, 500, [{ _tag: 'ToolCall', callId: 'z', tool: 'Agent', input: { description: 'Another turn' } }, startOf('z')]),
 ]
 
 describe('the CLI subagents of a turn', () => {
@@ -62,6 +73,8 @@ describe('the CLI subagents of a turn', () => {
         ...step('run-9', 1, 100, [
           { _tag: 'ToolCall', callId: 'x', tool: 'Agent', input: { description: 'Inherits' } },
           { _tag: 'ToolCall', callId: 'y', tool: 'Agent', input: { description: 'Picks haiku', model: 'haiku' } },
+          startOf('x'),
+          startOf('y'),
         ]),
       }
       const withModel: Message = {
@@ -142,7 +155,7 @@ describe('the CLI subagents of a turn', () => {
     Effect.sync(() => {
       // A warm session: the turn settled after launching the subagent, its `task_notification` arrived in a wake run.
       const woken = [
-        step('run-1', 1, 100, [{ _tag: 'ToolCall', callId: 'bg', tool: 'Agent', input: { description: 'count', run_in_background: true } }]),
+        step('run-1', 1, 100, [{ _tag: 'ToolCall', callId: 'bg', tool: 'Agent', input: { description: 'count', run_in_background: true } }, startOf('bg')]),
         step('wake-1', 1, 900, [{ _tag: 'ToolResult', callId: 'bg', output: { status: 'completed', summary: 'counted' }, isError: false }]),
       ]
       const [row] = cliTurnChildren({ messages: woken, runId: 'run-1', turnSettled: true })
@@ -225,6 +238,23 @@ describe('the CLI subagents of a turn', () => {
       }),
     )
 
+    it.effect('a call named Agent that its runtime posted no Started for is a plain step, not a row', () =>
+      Effect.sync(() => {
+        const rows = rowsOf([
+          step('run-7', 1, 100, [
+            { _tag: 'ToolCall', callId: 'plain', tool: 'Agent', input: { description: 'a tool of another runtime' } },
+            { _tag: 'ToolCall', callId: 'real', tool: 'Agent', input: { description: 'real' } },
+            startOf('real'),
+          ]),
+          sub('real', 2, 110, { _tag: 'ToolCall', callId: 'inner-plain', tool: 'Task', input: { description: 'no Started' } }),
+        ])
+        assert.deepStrictEqual(
+          rows.map(row => row.id),
+          ['real'],
+        )
+      }),
+    )
+
     it.effect('Ended decides the outcome, though the start call answered at once', () =>
       Effect.sync(() => {
         const launched = [
@@ -247,6 +277,8 @@ describe('the CLI subagents of a turn', () => {
           step('run-7', 1, 100, [
             { _tag: 'ToolCall', callId: 'outer', tool: 'Agent', input: { description: 'outer' } },
             { _tag: 'ToolCall', callId: 'second', tool: 'Agent', input: { description: 'second' } },
+            startOf('outer'),
+            startOf('second'),
           ]),
           sub('outer', 2, 110, { _tag: 'ToolCall', callId: 'inner', tool: 'Agent', input: { description: 'inner', prompt: 'run echo inner' } }),
           sub('inner', 3, 120, started(null)),
@@ -274,7 +306,10 @@ describe('the CLI subagents of a turn', () => {
           sub(at === 0 ? 'top' : `d${at}`, 2 + at * 2, 110 + at, { _tag: 'ToolCall', callId: id, tool: 'Agent', input: { description: id } }),
           sub(id, 3 + at * 2, 110 + at, started(id)),
         ])
-        const rows = rowsOf([step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 'top', tool: 'Agent', input: { description: 'top' } }]), ...chain])
+        const rows = rowsOf([
+          step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 'top', tool: 'Agent', input: { description: 'top' } }, startOf('top')]),
+          ...chain,
+        ])
         assert.deepStrictEqual(
           rows.map(row => [row.id, row.parent, row.depth]),
           [

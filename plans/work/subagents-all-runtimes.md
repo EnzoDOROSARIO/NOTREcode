@@ -4,7 +4,7 @@ VISION 33 (◐). Claude Code subagents already show live steps under their turn 
 `8617392a`, `e50d2e52`). Still missing: Codex and OpenCode subagents, nested subagents (a subagent's own subagents) and
 a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
-**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. Next S2–S5 in parallel.
+**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. S2 built: Claude posts `Started` at every `Agent`/`Task` call (nested too) and passes `--forward-subagent-text`; the reader keeps only calls with a `Started` (no tool-name fallback). Next S3–S5 in parallel (R2–R4 first).
 
 ## 1. What each CLI exposes (measured)
 
@@ -101,7 +101,7 @@ Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`.
    S2 deletes the name set.
 3. Done: `pnpm exec vitest run plugins/delegation/test/turn-children.test.ts` green; the old cases unchanged.
 
-**S2 — Claude nested** (after S1, R1, R2). Files: `plugins/agent-runtimes/src/protocols.ts`,
+**S2 — Claude nested** ✓ (after S1, R1, R2; built on R1 alone, R2 still to record). Files: `plugins/agent-runtimes/src/protocols.ts`,
 `plugins/agent-runtimes/test/protocols.test.ts`, `plugins/agent-runtimes/test/claude-live-captures.test.ts`.
 
 1. Red: R1's capture through `claudeCodeProtocol.parseLine` yields a `Started` for the outer and for the inner
