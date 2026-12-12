@@ -78,6 +78,13 @@ describe('scrubbed recordings', () => {
     assert.strictEqual(text, 'stored under <tmp>/home/lkg and <tmp>/data.db in <home>/.notrecode')
   })
 
+  it('scrubs the macOS canonical form of a temp root, so /var/folders/… and /private/var/folders/… record the same', () => {
+    const keptIn = (root: string, directory: string) => `kept in ${root}/folders/x1/y2/T/${directory}/config.json`
+    assert.strictEqual(scrub({ text: keptIn('/var', 'notrecode-cli-abc') }), 'kept in <tmp>/config.json')
+    assert.strictEqual(scrub({ text: keptIn('/private/var', 'notre-config-AbC123') }), 'kept in <tmp>/config.json')
+    assert.strictEqual(scrub({ text: '/private/tmp/notrecode-cli-abc/home/config.json' }), '<tmp>/home/config.json')
+  })
+
   it('an ISO timestamp and an epoch-millisecond count become <time> and <ms>', () => {
     assert.strictEqual(scrub({ text: 'at 2026-01-01T12:00:00.000Z seen 1767268800000' }), 'at <time> seen <ms>')
   })

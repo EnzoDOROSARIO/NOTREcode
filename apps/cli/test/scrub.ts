@@ -31,8 +31,14 @@ const epochMillis = /\b1\d{12}\b/gu
 const localClock = /(?<!\d)\d{2}:\d{2}:\d{2}(?!\d)/gu
 /** And it says how long the run took, as `TextKit.duration` writes it: `in 412ms`, `in 5.7s`, `in 2m 05s`, `in 1h 02m`. */
 const tookMillis = /\bin (?:\d+h \d{2}m|\d+m \d{2}s|\d+(?:\.\d+)? ?(?:ms|s))\b/gu
-/** The scratch roots a test or a by-hand recording boots in; the files under them keep their own words. */
-const tempRoot = /(?:(?:\/private)?\/var\/folders\/(?:[^\s/]+\/)+T|\/tmp)\/notrecode-[A-Za-z0-9._-]+/gu
+/**
+ * The scratch roots a test or a by-hand recording boots in; the files under them keep their own words. macOS names a
+ * temp directory under `/var`, which is a link to `/private/var`, so a command that prints a canonical path prints
+ * `/private/var/folders/…` where its input said `/var/folders/…`; both forms are the same root here. Any child counts,
+ * whatever a caller prefixed it with (`notrecode-…`, `notre-config-…`), because the leak check below rejects every absolute
+ * temp path that survives, and its own `/tmp` stands for `/private/tmp` too.
+ */
+const tempRoot = /(?<![\w.-])(?:\/(?:private\/)?(?:var\/folders\/(?:[^\s/]+\/)+T|tmp))(?:\/[A-Za-z0-9._-]+)?/gu
 
 const residue = [
   { category: 'ISO date', pattern: /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/u },
