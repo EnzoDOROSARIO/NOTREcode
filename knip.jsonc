@@ -18,6 +18,9 @@
         "bench/*/*.ts",
         // `node bench/forge/f1-f5/measure-boot.ts`: one experiment may hold more than one script.
         "bench/*/*/*.ts",
+        // `node bench/unit-speed/queue/imbalance.mjs <gates.jsonl> <results.json>` replays every recorded unit run's
+        // static shard plan (bench/unit-speed/README.md): a measurement someone runs by path, so no module imports it.
+        "bench/unit-speed/queue/imbalance.mjs",
         "bench/*/entries/*.{ts,mjs}",
         "tooling/test-leaks/global.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
