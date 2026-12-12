@@ -2034,15 +2034,14 @@ export const Timeline = TimelineDef.make({
                         .attr('data-tip', item.authorName?.handle ?? undefined)
                         .children(item.author),
                     ]),
-                h.div
-                  .class(classes(prose, item.live && styles.liveCaret))
-                  .children(
-                    ...markdownNodes(
-                      h,
-                      item.text,
-                      refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }),
-                    ),
+                h.div.class(classes(prose, item.live && styles.liveCaret)).children(
+                  ...markdownNodes(
+                    h,
+                    item.text,
+                    // An agent's single newlines are line breaks (QA 2026-12-12 #3: a 3-line answer drew on one line).
+                    { ...refsOf(item.key, triggerOf, { media: item.media, unshown: item.unshown, live: item.live, sizes: item.sizes }), breaks: true },
                   ),
+                ),
                 ...(item.live ? [] : [actionsView(item, 'agent')]),
               ),
           ]

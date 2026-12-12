@@ -95,6 +95,11 @@ export interface MarkdownRefs<Msg> {
    * item is a child component of the view, and two children never share a key. Without it, the block's code does.
    */
   readonly key?: string
+  /**
+   * A single newline inside a paragraph is a line break, as Claude.ai and GitHub comments draw an answer (`remark-breaks`):
+   * an agent's three-line reply stays three lines. Without it, CommonMark joins the lines.
+   */
+  readonly breaks?: boolean
 }
 
 /** A fenced block as its actions and its slot items read it: the fence's language and the code between the fences. */
@@ -326,7 +331,11 @@ const list = <Msg>(h: Html.H<Msg>, item: Extract<Block, { _tag: 'List' }>, refs:
 const block = <Msg>(h: Html.H<Msg>, item: Block, refs: MarkdownRefs<Msg> | undefined, at: number) => {
   switch (item._tag) {
     case 'Paragraph':
-      return h.p.children(...inline(h, item.text, refs))
+      return h.p.children(
+        ...(refs?.breaks === true
+          ? item.text.split('\n').flatMap((line, index) => (index === 0 ? inline(h, line, refs) : [h.br, ...inline(h, line, refs)]))
+          : inline(h, item.text, refs)),
+      )
     case 'Heading':
       return h.p
         .class(item.level <= 2 ? topHeadingStyle : headingStyle)

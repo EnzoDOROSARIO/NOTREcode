@@ -24,6 +24,18 @@ const Prose = Html.component({
 
 const drawn = (source: string) => HtmlScene.make(Prose, { source })
 
+/** An agent's answer, drawn with the timeline's `breaks`. */
+const AgentProse = Html.component({
+  name: 'AgentProse',
+  props: Schema.Struct({ source: Schema.String }),
+  model: Schema.String,
+  message: UiSchema.TaggedEnum({}),
+}).make({
+  init: $ => $.set($.props.source),
+  update: {},
+  view: (h, source) => h.div.children(...markdownNodes(h, source, { token: () => null, image: (_, label) => label, breaks: true })),
+})
+
 describe('markdown on Effect UI', () => {
   it('parses a GFM table into its header, alignment and rows', () => {
     assert.deepStrictEqual(parseBlocks('| Name | Count |\n| :--- | ---: |\n| `a` | 1 |\n| b | 2 |'), [
@@ -117,6 +129,21 @@ describe('markdown on Effect UI', () => {
       s.expect(Locator.tag('li')).toHaveCount(11)
       s.expect(Locator.inside(Locator.tag('strong'), Locator.tag('code'))).toHaveText('qs-1211b')
       s.expect(Locator.text('`qs-1211b`', { exact: false })).toBeAbsent()
+    }),
+  )
+
+  // QA 2026-12-12 #3: `QSF-WEB-1⏎alpha⏎beta` drew as `QSF-WEB-1 alpha beta` on one line.
+  it.effect("draws an agent's single newlines as line breaks, and leaves code, lists and a person's Markdown as they were", () =>
+    Effect.gen(function* () {
+      const answer = 'QSF-WEB-1\nalpha\n**beta**\n\n- one\n- two\n\n```\na\nb\n```'
+      const agent = yield* HtmlScene.make(AgentProse, { source: answer })
+      agent.expect(Locator.inside(Locator.tag('p'), Locator.tag('br'))).toHaveCount(2)
+      agent.expect(Locator.inside(Locator.tag('p'), Locator.tag('strong'))).toHaveText('beta')
+      agent.expect(Locator.tag('li')).toHaveCount(2)
+      agent.expect(Locator.tag('pre')).toHaveCount(1)
+      agent.expect(Locator.inside(Locator.tag('pre'), Locator.tag('br'))).toHaveCount(0)
+      const plain = yield* drawn(answer)
+      plain.expect(Locator.tag('br')).toHaveCount(0)
     }),
   )
 
