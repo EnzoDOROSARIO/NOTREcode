@@ -17,7 +17,7 @@ import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev
 import { readRules } from './evidence-rules.ts'
 import { judgePrompt, judgeSystem, readVerdict } from './rules.ts'
 
-/** The decision plugin's settings (`plugins.builtin.decide.config`); every field is optional. */
+/** The decision plugin's settings (`decide.model`, `decide.rules`, `decide.jev`, `decide.gates`); every field is optional. */
 export interface DecideOptions {
   /** The model the default judge uses; defaults to the cheapest model this installation can call. */
   readonly model?: string
@@ -41,7 +41,7 @@ const defaultMaxOutputTokens = 1_000
 const noSecretStore: ResolveSecret = ref =>
   Effect.fail({
     message: `${ref} cannot be resolved: this installation wired no secret store for the decide plugin`,
-    hint: 'Export NOTRECODE_SECRET_JEV_API_KEY in the server environment, or turn `decide.jev.enabled` off.',
+    hint: 'Export NOTRECODE_SECRET_JEV_API_KEY in the server environment, or turn Jev off with `notre config unset decide.jev`.',
   })
 
 /**
@@ -99,7 +99,7 @@ const undecidedRule = () =>
   Effect.fail(
     new DecideUndecided({
       message: 'no deterministic rule matched the evidence and the model fallback is off',
-      hint: 'Put each declared check and its exit code in `evidence` (for example `node --run typecheck: exit code 0`), or set `plugins.builtin.decide.config.rules.modelFallback` to true to let the judge turn decide.',
+      hint: 'Put each declared check and its exit code in `evidence` (for example `node --run typecheck: exit code 0`), or set `decide.rules` to `{"modelFallback":true}` (one object, written with `notre config set decide.rules`) to let the judge turn decide.',
     }),
   )
 
@@ -160,7 +160,7 @@ const decideEntriesOf = (options: DecideOptions) => {
       if (!recommendation.usable || recommendation.recommended === null)
         return yield* new DecideNotConfigured({
           message: 'no model can answer a judge question on this installation',
-          hint: `Set one up with \`notre models list\` and \`plugins.builtin.decide.config.model\`, or set a model on the call. ${recommendation.reason}`,
+          hint: `Set one up with \`notre models list\` and \`notre config set decide.model <id>\`, or set a model on the call. ${recommendation.reason}`,
         })
 
       return recommendation.recommended
@@ -184,7 +184,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           answer: '',
           reason: 'empty',
           message: `the judge model ${model} answered nothing: its stream ended without a Finish part`,
-          hint: 'Retry once; if it happens again, pick another model with plugins.builtin.decide.config.model.',
+          hint: 'Retry once; if it happens again, pick another model with `notre config set decide.model <id>`.',
         })
       const answer = parts.flatMap(part => (part._tag === 'TextDelta' ? [part.delta] : [])).join('')
       const read = readVerdict(answer)
@@ -200,7 +200,7 @@ const decideEntriesOf = (options: DecideOptions) => {
           answer: read.answer,
           reason: 'unreadable',
           message: `the judge ${model} answered without a JSON verdict: ${read.answer.slice(0, 200)}`,
-          hint: 'Retry, or set plugins.builtin.decide.config.model to a model that follows the JSON answer; a plugin can also replace the judge with an adapter that always answers.',
+          hint: 'Retry, or set `decide.model` to a model that follows the JSON answer (`notre config set decide.model <id>`); a plugin can also replace the judge with an adapter that always answers.',
         })
       if (read._tag === 'Unknown')
         return yield* new DecideRefused({
