@@ -4,7 +4,7 @@ import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import type { Annotation } from '@notrecode/annotations/contracts'
 import { AnnotationsChipNoDeps } from '../src/ui/chip.ts'
-import { CallDrafts, Dismiss, DraftsMessage, FocusField } from '../src/ui/drafts-view.ts'
+import { CallDrafts, Dismiss, DraftsMessage, FocusField, RestoreDrafts } from '../src/ui/drafts-view.ts'
 import { AnnotationsLayerNoDeps, LayerMessage, WriteDraft } from '../src/ui/layer.ts'
 import { AnnotationsPanelNoDeps } from '../src/ui/panel.ts'
 import { Surface } from '../src/ui/surface.ts'
@@ -59,6 +59,27 @@ describe('the composer chip', () => {
       s.emitted(IslandEvents.SendableChanged({ count: 2 }))
       s.expect(chip).toHaveText('2 annotations')
       s.expect(popover).toBeAbsent()
+    }),
+  )
+
+  // Owner 2026-12-12: a message copied with its annotations, pasted back into the composer, gave the passages back as
+  // blockquoted text instead of drafts. The paste of our own format restores them, and the chip is where the drafts live.
+  it.effect('a copied message pasted into the composer brings back the passages it quoted', () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(AnnotationsChipNoDeps, {})
+      s.subscription('drafts', drafts([]))
+      s.emitted(IslandEvents.SendableChanged({ count: 0 }))
+      const quotes = [
+        { text: 'The watcher misses a read.', comment: 'Why twice?', messageId: 'm1' },
+        { text: 'const retries = 2', comment: '', messageId: 'm2', path: 'src/retries.ts', startLine: 4, endLine: 4 },
+      ]
+      // The paste reaches the island as its own subscription (`pastedCopies`): the passages become drafts again.
+      s.subscription('paste', DraftsMessage.PastedCopied({ quotes }))
+      s.expectHas(RestoreDrafts.make({ threadId: 't1', quotes }))
+      s.resolve(RestoreDrafts, DraftsMessage.Answered())
+      // Nothing quoted: the words alone stay in the draft, and no write runs.
+      s.subscription('paste', DraftsMessage.PastedCopied({ quotes: [] }))
+      assert.lengthOf(s.pending, 0)
     }),
   )
 

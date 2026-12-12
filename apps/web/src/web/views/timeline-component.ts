@@ -63,10 +63,12 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   Ticked: { now: Schema.Number },
   /** The page's plugin UI changed (a tool view or a card arrived): the rows read the registry again. */
   RegistryChanged: { version: Schema.Number },
-  /** Copy on a message: its text onto the clipboard, the row says "Copied" until another copy. */
-  /** Copy on a message: its Markdown onto the clipboard, the row says "Copied" until another copy. `image`: the message's
-   * first image as a data URL, which the clipboard may also carry as a picture (empty when it has none). */
-  Copied: { key: Schema.String, text: Schema.String, image: Schema.String },
+  /**
+   * Copy on a message: its Markdown onto the clipboard, the row says "Copied" until another copy. `image`: the message's
+   * first image as a data URL, which the clipboard may also carry as a picture (empty when it has none). `message`: the
+   * machine-readable copy our own paste reads back (empty for a message of words alone).
+   */
+  Copied: { key: Schema.String, text: Schema.String, image: Schema.String, message: Schema.String },
   CopyAnswered: { key: Schema.String, copied: Schema.Boolean },
   /** A message's ⋯ pressed (shown while a plugin adds an entry to its menu): its menu opens, or closes. */
   ToggledMessageMenu: { key: Schema.String },
@@ -100,8 +102,13 @@ const canCopyImages = (): boolean => {
 }
 
 /** The clipboard write behind a message's Copy: typed, so a replay or a test reads which message it copied. */
-export const CopyMessage = Command.make('CopyMessage', { args: { key: Schema.String, text: Schema.String, image: Schema.String } }, ({ key, text, image }) =>
-  Effect.map(image === '' ? copyText(text) : copyRich({ text, image }), copied => TimelineMessage.CopyAnswered({ key, copied })),
+export const CopyMessage = Command.make(
+  'CopyMessage',
+  { args: { key: Schema.String, text: Schema.String, image: Schema.String, message: Schema.String } },
+  ({ key, text, image, message }) =>
+    Effect.map(message === '' ? (image === '' ? copyText(text) : copyRich({ text, image })) : copyRich({ text, image, message }), copied =>
+      TimelineMessage.CopyAnswered({ key, copied }),
+    ),
 )
 
 /**
@@ -1260,7 +1267,7 @@ export const Timeline = TimelineDef.make({
     Received: ($, { facts }) => $.evolve({ facts }),
     Ticked: ($, { now }) => $.evolve({ now }),
     RegistryChanged: ($, { version }) => $.evolve({ registry: version }),
-    Copied: ($, { key, text, image }) => $.run(CopyMessage.make({ key, text, image })),
+    Copied: ($, { key, text, image, message }) => $.run(CopyMessage.make({ key, text, image, message })),
     CopyAnswered: ($, { key, copied }) => $.evolve({ copied: copied ? key : '' }),
     ToggledMessageMenu: ($, { key }) => $.evolve({ menu: $.model.menu === key ? '' : key }),
     ClosedMessageMenu: $ => $.evolve({ menu: '' }),
@@ -1797,7 +1804,7 @@ export const Timeline = TimelineDef.make({
         item._tag === 'User'
           ? messageCopyPayload({ text: item.text, files: item.files, quotes: item.quotes })
           : messageCopyPayload({ text: item.text, files: [], quotes: [] })
-      return { text: payload.text, image: payload.imageUri === '' ? '' : sourceOf(facts, payload.imageUri) }
+      return { text: payload.text, image: payload.imageUri === '' ? '' : sourceOf(facts, payload.imageUri), message: payload.message }
     }
 
     /**
@@ -1829,7 +1836,7 @@ export const Timeline = TimelineDef.make({
         .attr('data-copy', item.key)
         .attr('aria-label', copied ? 'Copied' : 'Copy message')
         .attr('data-tip', copied ? 'Copied' : messageCopyTip({ imagesCopy: canCopyImages() }))
-        .on('click', TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image }))
+        .on('click', TimelineMessage.Copied({ key: item.key, text: copy.text, image: copy.image, message: copy.message }))
         .children(h.span.class(copied ? iconMasks.check : iconMasks.copy).attr('aria-hidden', 'true'), copied ? 'Copied' : '')
       const more = messageMenu(item, side)
       return h.div

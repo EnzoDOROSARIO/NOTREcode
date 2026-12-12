@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import type { Item } from '../src/web/timeline.ts'
 import { ReachEdge } from '@notrecode/web-plugin/reach-edge'
 import { pageSlots, slotSource } from '@notrecode/web-plugin/page-sources'
+import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
 import { CodeHighlight } from '@notrecode/web-plugin/markdown'
 import {
   CopyMessage,
@@ -275,7 +276,7 @@ describe('the message chrome DSH draws around the rows', () => {
       // The newest answer keeps its actions in view; Copy puts that answer's text on the clipboard.
       s.expect(Locator.attr('data-last', 'true')).toExist()
       s.click(Locator.attr('data-copy', 'm2:0'))
-      s.expectHas(CopyMessage.make({ key: 'm2:0', text: 'Shipped.', image: '' })).resolve(
+      s.expectHas(CopyMessage.make({ key: 'm2:0', text: 'Shipped.', image: '', message: '' })).resolve(
         CopyMessage,
         TimelineMessage.CopyAnswered({ key: 'm2:0', copied: true }),
       )
@@ -789,13 +790,23 @@ describe("a message's Copy carries its annotations and files", () => {
     at: 1,
   }
   const markdown = 'Ship it.\n\n> The watcher misses a read.\n>\n> Comment: Why twice?\n\n![shot.png](artifact:shot)'
+  /** The message itself, for our own paste: its words, its file and its quoted passage, not the Markdown that draws them. */
+  const message = CopiedMessages.encode({
+    version: 1,
+    text: 'Ship it.',
+    files: [{ uri: 'artifact:shot', name: 'shot.png', mediaType: 'image/png', size: 2048 }],
+    quotes: [{ text: 'The watcher misses a read.', comment: 'Why twice?', messageId: 'm0' }],
+  })
 
-  it.effect("the copy button copies the Markdown, and the message's image alongside it", () =>
+  it.effect("the copy button copies the Markdown, the message's image beside it, and the message for our own paste", () =>
     Effect.gen(function* () {
       const s = yield* opened('t-copy-payload', { items: [annotated], thumbs: { 'artifact:shot': shot } })
       s.expect(Locator.attr('data-copy', 'm1')).toHaveAttribute('data-tip', 'Copy text, annotations and images')
       s.click(Locator.attr('data-copy', 'm1'))
-      s.expectHas(CopyMessage.make({ key: 'm1', text: markdown, image: shot })).resolve(CopyMessage, TimelineMessage.CopyAnswered({ key: 'm1', copied: true }))
+      s.expectHas(CopyMessage.make({ key: 'm1', text: markdown, image: shot, message })).resolve(
+        CopyMessage,
+        TimelineMessage.CopyAnswered({ key: 'm1', copied: true }),
+      )
       s.expect(Locator.attr('data-copy', 'm1')).toHaveAttribute('aria-label', 'Copied')
     }),
   )

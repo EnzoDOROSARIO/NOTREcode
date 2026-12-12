@@ -1,4 +1,5 @@
 import { maxAttachmentsPerMessage } from '@notrecode/threads/contracts'
+import { type CopiedMessage, CopiedMessages } from '@notrecode/web-plugin/clipboard'
 import { Effect, Queue, Schema, Stream } from 'effect'
 
 /** A file picked, dropped or pasted into the composer, read as a data URL until the message is sent. */
@@ -45,9 +46,15 @@ const pastedFile = (input: { readonly text: string; readonly at: Date }): global
 const imageTypes: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 const isImage = (mediaType: string) => imageTypes.has(mediaType)
 
-/** A paste the listener caught: its files, and the composer panel it happened in when it happened in one. */
+/**
+ * What a paste into a composer brought: its files (a screenshot, a drop from a file manager), or a message copied from this
+ * app (`CopiedMessage`), which puts its attachments back instead of inserting their Markdown.
+ */
+type PastedContent = { readonly _tag: 'Files'; readonly files: ReadonlyArray<globalThis.File> } | { readonly _tag: 'Copied'; readonly message: CopiedMessage }
+
+/** A paste the listener caught: what it brought, and the composer panel it happened in when it happened in one. */
 interface Pasted {
-  readonly files: ReadonlyArray<globalThis.File>
+  readonly content: PastedContent
   /** The thread panel of the composer under the event, absent when the event landed outside every composer. */
   readonly panel: string | undefined
 }
@@ -68,7 +75,7 @@ const holderOf = (threadId: string) => {
  * event's own composer, since that is the one a person pasted into; an event dispatched on the document, which has no
  * composer above it, falls back to the composer holding the focus.
  */
-const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.File>> =>
+const pastedFiles = (threadId: string): Stream.Stream<PastedContent> =>
   typeof document === 'undefined'
     ? Stream.empty
     : Stream.callback<Pasted>(queue =>
@@ -77,11 +84,18 @@ const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.F
             const listener = (event: ClipboardEvent) => {
               const composer = event.target instanceof Element ? event.target.closest('[data-part="composer"]') : null
               const pasted = [...(event.clipboardData?.files ?? [])]
+              const panel = (): string | undefined => composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') ?? undefined
+              // A message copied from this app: its files come back as attachments, its words and quotes on their own.
+              const copied = pasted.length === 0 && composer !== null ? CopiedMessages.of(event.clipboardData) : null
+              if (copied !== null) {
+                Queue.offerUnsafe(queue, { content: { _tag: 'Copied', message: copied }, panel: panel() })
+                return
+              }
               const text = pasted.length === 0 && composer !== null ? (event.clipboardData?.getData('text/plain') ?? '') : ''
               const files = isLargePaste(text) ? [pastedFile({ text, at: new Date() })] : pasted
               if (files.length === 0) return
               if (files !== pasted) event.preventDefault()
-              Queue.offerUnsafe(queue, { files, panel: composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') ?? undefined })
+              Queue.offerUnsafe(queue, { content: { _tag: 'Files', files }, panel: panel() })
             }
             document.addEventListener('paste', listener)
             return listener
@@ -90,7 +104,7 @@ const pastedFiles = (threadId: string): Stream.Stream<ReadonlyArray<globalThis.F
         ),
       ).pipe(
         Stream.filter(pasted => (pasted.panel === undefined ? holderOf(threadId) : pasted.panel === threadId)),
-        Stream.map(pasted => pasted.files),
+        Stream.map(pasted => pasted.content),
       )
 
 const sizeLabel = (size: number) => (size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${Math.round(size / 1024)} KB` : `${(size / 1024 / 1024).toFixed(1)} MB`)

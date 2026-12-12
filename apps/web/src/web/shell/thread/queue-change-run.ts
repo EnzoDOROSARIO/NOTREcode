@@ -1,5 +1,4 @@
 import { agentQueueMove, agentQueueRemove, agentQueueSend } from '@notrecode/agent-loop/queue'
-import { artifactsGet } from '@notrecode/artifacts/contracts'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
 import { Effect } from 'effect'
@@ -7,6 +6,7 @@ import type { Pending } from '../../views/attachments.ts'
 import { describeError } from '../../errors.ts'
 import type { KernelClient } from '../../kernel-client.ts'
 import type { QueueChange } from '../../views/queue-change.ts'
+import { restoredFiles } from './paste-restore.ts'
 
 /** What an edit took out of the queue, for the composer: its words and its files. */
 interface Edited {
@@ -22,28 +22,25 @@ interface Changed {
 
 /**
  * A queued message's stored files, read back as the composer holds a pasted one (owner 2026-12-12: an edit lost its
- * picture). Its annotations come back on their own: the annotations plugin restores the drafts a removed message held.
- * A file that can no longer be read is left out rather than failing the edit.
+ * picture; the same read puts back the files of a copied message, `paste-restore.ts`). Its annotations come back on their
+ * own: the annotations plugin restores the drafts a removed message held. A file that can no longer be read is left out
+ * rather than failing the edit.
  */
-const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<MessagePart>) =>
-  Effect.forEach(
-    parts.flatMap(part => (part._tag === 'AttachmentRef' && part.uri.startsWith('artifact:') ? [part] : [])),
-    part =>
-      client.invoke(artifactsGet, { id: part.uri.slice('artifact:'.length), include: 'base64' }).pipe(
-        Effect.map((found): ReadonlyArray<Pending> => {
-          if (found.base64 === null) return []
-          const file = {
-            name: part.name ?? found.artifact.name ?? 'attachment',
-            mediaType: part.mediaType,
-            size: part.size ?? found.artifact.size,
-            dataUrl: `data:${part.mediaType};base64,${found.base64}`,
-          }
-          return [part.imageRef === undefined ? file : { ...file, imageRef: part.imageRef }]
-        }),
-        Effect.orElseSucceed((): ReadonlyArray<Pending> => []),
+const filesOf = (client: KernelClient['Service'], parts: ReadonlyArray<MessagePart>): Effect.Effect<ReadonlyArray<Pending>> =>
+  Effect.map(
+    restoredFiles(client, {
+      files: parts.flatMap(part =>
+        part._tag === 'AttachmentRef'
+          ? [
+              part.imageRef === undefined
+                ? { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0 }
+                : { uri: part.uri, name: part.name ?? '', mediaType: part.mediaType, size: part.size ?? 0, imageRef: part.imageRef },
+            ]
+          : [],
       ),
-    { concurrency: 4 },
-  ).pipe(Effect.map(found => found.flat()))
+    }),
+    read => read.items,
+  )
 
 /**
  * One queued message's change through `agent.queue.*`, loaded with the first change (the panel's `ChangeQueue` imports

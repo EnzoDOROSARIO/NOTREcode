@@ -21,6 +21,9 @@ const add = (input: {
   let number = 1
   const items = input.items.slice(0, maxPending - input.pending.length).map(file => {
     if (!Attachments.isImage(file.mediaType)) return file
+    // A picture that came back with the words that name it (a pasted message's `@Image1`) keeps that name: nothing
+    // renumbers it, and no second token is written beside the one already in the draft.
+    if (file.imageRef !== undefined && used.has(file.imageRef)) return file
     while (used.has(`@Image${number}`)) number++
     const imageRef = `@Image${number++}`
     refs.push(imageRef)

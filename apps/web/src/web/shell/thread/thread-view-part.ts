@@ -25,6 +25,7 @@ import {
   ThreadTitles,
 } from '@notrecode/threads/contracts'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '../../design/common.ts'
@@ -99,6 +100,9 @@ const configContracts = loadChunk(() => import('@notrecode/config/contracts'))
 
 /** File reading and thumbnails load with their own chunk on first use. */
 const attachmentIo = loadChunk(() => import('./attachment-io.ts'))
+
+/** Putting back the files a copied message carried loads with its own chunk, fetched by the first paste of one. */
+const pasteRestore = loadChunk(() => import('./paste-restore.ts'))
 
 /** An image menu's Copy, Download and Show in Finder: their own chunk, fetched with the first pick. */
 const imageActions = loadChunk(() => import('./image-actions.ts'))
@@ -568,11 +572,18 @@ export const ThreadViewMessage = UiSchema.TaggedEnum({
   Failed: { message: Schema.String, tag: Schema.optionalKey(Schema.String) },
   PickFiles: {},
   GotFiles: { files: Schema.Array(PickedFile) },
+  /**
+   * A message copied from this app was pasted into the composer: the words are already in the draft (the field inserts
+   * them), and its files are read back into the tray as the copied message names them.
+   */
+  PastedCopy: { message: CopiedMessage },
   AddedFiles: {
     items: Schema.Array(Pending),
     tooLarge: Schema.Array(Schema.String),
     unreadable: Schema.Array(Schema.String),
     selection: Schema.optionalKey(DraftSelection),
+    /** The files came back from a copied message rather than from a pick or a paste: a missing one has another fix. */
+    restored: Schema.optionalKey(Schema.Boolean),
   },
   /** The read of picked, dropped or pasted files failed outright: the composer says why and stops waiting for it. */
   FilesFailed: { message: Schema.String },
@@ -760,21 +771,62 @@ const RevealMessage = Command.make('RevealMessage', { args: { root: Schema.Strin
   ),
 )
 
-/** What a read left out, in the composer's notice: files over the limit, and folders or files the browser could not read. */
-const addedFilesNotice = (read: { readonly tooLarge: ReadonlyArray<string>; readonly unreadable: ReadonlyArray<string> }): string | undefined => {
+/**
+ * What a read left out, in the composer's notice: files over the limit, and folders or files the browser could not read.
+ * A restored file the store no longer holds is not a folder: its fix is to copy the message again, from the thread.
+ */
+const addedFilesNotice = (read: {
+  readonly tooLarge: ReadonlyArray<string>
+  readonly unreadable: ReadonlyArray<string>
+  readonly restored?: boolean | undefined
+}): string | undefined => {
   const parts = [
     ...(read.tooLarge.length === 0 ? [] : [`Too large to attach (over 20 MB): ${read.tooLarge.join(', ')}. Attach a smaller file.`]),
-    ...(read.unreadable.length === 0 ? [] : [`Not attached: ${read.unreadable.join(', ')}. A folder cannot be attached: drop the files inside it.`]),
+    ...(read.unreadable.length === 0
+      ? []
+      : [
+          read.restored === true
+            ? `Not attached: ${read.unreadable.join(', ')}. Their copy is no longer stored, so copy them from the message again.`
+            : `Not attached: ${read.unreadable.join(', ')}. A folder cannot be attached: drop the files inside it.`,
+        ]),
   ]
   return parts.length === 0 ? undefined : parts.join(' ')
 }
 
+/** Where the caret sits in this thread's composer: a picture added from a restore lands there too, as a pasted one does. */
+const composerSelection = (threadId: string) => {
+  const composer = globalThis.document?.getElementById('composer')
+  const field = composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') === threadId && composer !== null ? composerFieldIn(composer) : null
+  return field === null ? undefined : { value: field.value, start: field.selectionStart, end: field.selectionEnd }
+}
+
+/**
+ * A copied message's files put back in the composer: each one is read from the artifact store, so the next message carries
+ * the same picture or file rather than the Markdown that describes it. The attachments land through `AddedFiles`, exactly
+ * as picked ones do (chips, `@ImageN` tokens, the tray), and a file the store no longer holds is named in the notice.
+ */
+class RestoreCopied extends Command.Service<RestoreCopied>()('RestoreCopied', {
+  args: { files: Schema.Array(CopiedFile), threadId: Schema.String },
+  success: ThreadViewMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ files, threadId }) =>
+        Effect.gen(function* () {
+          const selection = composerSelection(threadId)
+          const restore = yield* pasteRestore
+          const restored = yield* restore.restoredFiles(client, { files })
+          const read = { items: restored.items, tooLarge: [], unreadable: restored.unreadable, restored: true }
+          return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
+        }).pipe(Effect.catch(error => Effect.succeed(ThreadViewMessage.FilesFailed({ message: `could not bring the files back: ${describeError(error)}` }))))
+    }),
+  )
+}
+
 const ReadFiles = Command.make('ReadFiles', { args: { files: Schema.Array(PickedFile), threadId: Schema.String } }, ({ files, threadId }) =>
   Effect.gen(function* () {
-    const composer = globalThis.document?.getElementById('composer')
-    const field =
-      composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') === threadId && composer !== null ? composerFieldIn(composer) : null
-    const selection = field === null ? undefined : { value: field.value, start: field.selectionStart, end: field.selectionEnd }
+    const selection = composerSelection(threadId)
     const io = yield* attachmentIo
     const read = yield* io.readFiles(files)
     return selection === undefined ? ThreadViewMessage.AddedFiles(read) : ThreadViewMessage.AddedFiles({ ...read, selection })
@@ -1234,6 +1286,7 @@ const layer = Layer.mergeAll(
   LoadReplay.layer,
   LoadReplayPage.layer,
   LoadThumb.layer,
+  RestoreCopied.layer,
   RefreshImage.layer,
   LoadFull.layer,
   CreateThread.layer,
@@ -1255,6 +1308,7 @@ type ThreadViewServices =
   | ResolveNames
   | LoadEarlier
   | LoadThumb
+  | RestoreCopied
   | RefreshImage
   | LoadFull
   | CreateThread
@@ -2005,6 +2059,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
             model: { ...model, preparing: model.preparing + 1 },
             commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })],
           }
+    // A copied message's files come back as attachments, as a paste of the files themselves would bring them (its words
+    // are already in the draft, and its quotes are the annotations' to restore). It waits like a read, so Send holds.
+    case 'PastedCopy': {
+      const files = message.message.files.slice(0, maxPending - model.pending.length)
+      return files.length === 0
+        ? only(model)
+        : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
+    }
     case 'AddedFiles': {
       const read = {
         ...model,
@@ -2634,7 +2696,11 @@ const subscriptions = <M>(
       ? [Subscription.make(`${prefix}run`, [model.runId, model.replay], ([runId, replay]) => watchRun(runId, replay, prefix).pipe(Stream.map(wrap)))]
       : []),
     Subscription.make(`${prefix}paste`, model.threadId, threadId =>
-      Attachments.pasted(threadId).pipe(Stream.map(files => wrap(ThreadViewMessage.GotFiles({ files })))),
+      Attachments.pasted(threadId).pipe(
+        Stream.map(pasted =>
+          pasted._tag === 'Files' ? wrap(ThreadViewMessage.GotFiles({ files: pasted.files })) : wrap(ThreadViewMessage.PastedCopy({ message: pasted.message })),
+        ),
+      ),
     ),
   ]
 }

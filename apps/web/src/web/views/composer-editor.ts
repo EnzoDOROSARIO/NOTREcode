@@ -22,6 +22,7 @@
  * steps past it. Typing or Backspace while it is picked replaces or deletes it, as with any selection.
  */
 import { Mentions, type MentionSpan } from '@notrecode/runtime-contracts/mention-tokens'
+import { CopiedMessages } from '@notrecode/web-plugin/clipboard'
 import { Attachments } from './attachments.ts'
 import { composerDrafted, composerEditorTag, composerRecalled, mentionClose, mentionOpen } from './composer-field.ts'
 import { type DraftCaret, ImageDraft } from './image-draft.ts'
@@ -664,10 +665,14 @@ export class ComposerEditor extends HTMLElement {
   }
 
   readonly #onPaste = (event: ClipboardEvent) => {
-    const text = event.clipboardData?.getData('text/plain') ?? ''
+    // A message copied from this app carries its words apart from its quotes and file references: the attachments and the
+    // annotations come back on their own (`Attachments.pasted`, the annotations' chip), so the draft takes the words only.
+    const copied = CopiedMessages.of(event.clipboardData)
+    const text = copied === null ? (event.clipboardData?.getData('text/plain') ?? '') : copied.text
     event.preventDefault()
     // The composer's paste listener attaches a large paste as a text file instead (`Attachments.pasted`).
-    const attached = (event.clipboardData?.files.length ?? 0) === 0 && Attachments.isLargePaste(text) && this.closest('[data-part="composer"]') !== null
+    const attached =
+      copied === null && (event.clipboardData?.files.length ?? 0) === 0 && Attachments.isLargePaste(text) && this.closest('[data-part="composer"]') !== null
     if (text !== '' && !attached) this.#insert(text.replaceAll('\r\n', '\n'))
   }
 

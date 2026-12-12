@@ -4,10 +4,11 @@ import { css } from '@notrecode/design/css'
 import { IslandEvents, IslandParams } from '@notrecode/web-plugin'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { KernelClient } from '@notrecode/web-plugin/client'
+import { CopiedQuote, CopiedMessages } from '@notrecode/web-plugin/clipboard'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, PanelParts } from '@notrecode/web-plugin/panel'
-import { Effect, Queue, Schema, Stream } from 'effect'
-import { Annotation, AnnotationEvent, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch } from '../contracts.ts'
+import { Effect, Queue, Schema, Stream, type Types } from 'effect'
+import { Annotation, AnnotationEvent, annotationsAdd, annotationsRemove, annotationsReveal, annotationsUpdate, annotationsWatch } from '../contracts.ts'
 import { annotationIcons } from './icons.ts'
 
 /**
@@ -32,6 +33,11 @@ export const DraftsMessage = UiSchema.TaggedEnum({
   ClearedAll: {},
   Answered: {},
   Failed: { message: Schema.String },
+  /**
+   * A message copied from this app was pasted into this thread's composer: its quoted passages become drafts again, so the
+   * next message carries them as annotations instead of blockquoted text.
+   */
+  PastedCopied: { quotes: Schema.Array(CopiedQuote) },
 })
 export type DraftsMessage = typeof DraftsMessage.Type
 
@@ -73,6 +79,76 @@ export class CallDrafts extends Command.Service<CallDrafts>()('annotations/CallD
     }),
   )
 }
+
+/** A copied quote as an `annotations.add` input: its file lines and side only when the passage had them. */
+const restoredDraft = (threadId: string, quote: CopiedQuote): typeof annotationsAdd.input.Type => {
+  const draft: Types.Mutable<typeof annotationsAdd.input.Type> = {
+    threadId,
+    text: quote.text,
+    comment: quote.comment,
+    messageId: quote.messageId,
+  }
+  if (quote.path !== undefined) {
+    draft.path = quote.path
+    draft.startLine = quote.startLine ?? 1
+    draft.endLine = quote.endLine ?? quote.startLine ?? 1
+  }
+  if (quote.side !== undefined) draft.side = quote.side
+  return draft
+}
+
+/**
+ * The passages a pasted message quoted, written back as drafts of this thread: one `annotations.add` each, in the order
+ * the message held them, so the composer's chip counts them and the next message carries them as quotes again. A message
+ * copied on another installation restores too: a draft is words and a passage, whatever file lines it names.
+ */
+export class RestoreDrafts extends Command.Service<RestoreDrafts>()('annotations/RestoreDrafts', {
+  args: { threadId: Schema.String, quotes: Schema.Array(CopiedQuote) },
+  success: DraftsMessage,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const client = yield* KernelClient
+      return ({ threadId, quotes }) =>
+        Effect.forEach(quotes, quote => client.invoke(annotationsAdd, restoredDraft(threadId, quote)), { concurrency: 1, discard: true }).pipe(
+          Effect.match({
+            onSuccess: () => DraftsMessage.Answered(),
+            onFailure: error =>
+              DraftsMessage.Failed({ message: `The annotations could not be restored (${describeError(error)}). The words are still in the draft.` }),
+          }),
+        )
+    }),
+  )
+}
+
+/**
+ * A paste into this thread's composer of a message copied from this app (`application/x-notrecode-message`): the passages it
+ * quoted, for the drafts it should restore. It listens on the document, since the paste itself reaches no element the
+ * island draws, and ignores a paste in another panel's composer, or one carrying anything else. Nothing on a thread that
+ * does not exist yet: a draft needs a thread to wait on.
+ */
+const pastedCopies = Stream.unwrap(
+  Effect.gen(function* () {
+    const threadId = (yield* IslandParams)['threadId'] ?? ''
+    if (threadId === '' || typeof document === 'undefined') return Stream.empty
+    return Stream.callback<typeof DraftsMessage.Type>(queue =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          const listener = (event: ClipboardEvent) => {
+            const composer = event.target instanceof Element ? event.target.closest('[data-part="composer"]') : null
+            if (composer?.closest('[data-thread-panel]')?.getAttribute('data-thread-panel') !== threadId) return
+            const message = CopiedMessages.of(event.clipboardData)
+            if (message === null || message.quotes.length === 0) return
+            Queue.offerUnsafe(queue, DraftsMessage.PastedCopied({ quotes: message.quotes }))
+          }
+          document.addEventListener('paste', listener)
+          return listener
+        }),
+        listener => Effect.sync(() => document.removeEventListener('paste', listener)),
+      ),
+    )
+  }),
+)
 
 /** The drafts of the island's thread, then every change: nothing to watch on a thread not created yet. */
 const watched = Stream.unwrap(
@@ -341,7 +417,7 @@ const chipView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
   // No drafts, no chip: the attachment row keeps no empty box.
   if (annotations.length === 0) return h.span.attr('data-annotations', 'none').attr('hidden', '')
   const wrap = h.div.class(styles.wrap).attr('data-annotations', 'chip')
-  // Only an open list listens to the page: a closed chip costs no listener.
+  // Only an open list listens to the page for a press outside it: a closed chip costs no such listener.
   return (model.open ? wrap.onMount(Dismiss({})) : wrap).children(
     h.span.class(styles.chip).children(
       h.button
@@ -415,7 +491,8 @@ const panelView = (h: Html.H<DraftsMessage>, model: DraftsModel) => {
 export const makeDraftsView = (options: { readonly name: string; readonly frame: 'chip' | 'panel' }) =>
   Html.component({ name: options.name, model: DraftsModel, message: DraftsMessage, events: IslandEvents }).make({
     init: $ => $.set({ threadId: '', annotations: null, open: false, editing: null, error: '' }),
-    subscriptions: () => [Subscription.make('drafts', watched)],
+    subscriptions: () =>
+      options.frame === 'chip' ? [Subscription.make('drafts', watched), Subscription.make('paste', pastedCopies)] : [Subscription.make('drafts', watched)],
     update: {
       Watched: ($, { threadId, event }) => {
         if (event._tag === 'Reveal') return $.evolve({ threadId })
@@ -445,6 +522,9 @@ export const makeDraftsView = (options: { readonly name: string; readonly frame:
       ClearedAll: $ => $.evolve({ open: false, editing: null }).run(CallDrafts.make({ threadId: $.model.threadId, action: 'clear', id: '', comment: '' })),
       Answered: $ => $.evolve({ error: '' }),
       Failed: ($, { message }) => $.evolve({ error: message }),
+      // A thread that does not exist yet has nowhere to keep a draft: a copy pasted there stays the words in the draft.
+      PastedCopied: ($, { quotes }) =>
+        quotes.length === 0 || $.model.threadId === '' ? $.evolve({}) : $.run(RestoreDrafts.make({ threadId: $.model.threadId, quotes })),
     },
     view: (h, model) => (options.frame === 'chip' ? chipView(h, model) : panelView(h, model)),
   })
