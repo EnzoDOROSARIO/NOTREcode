@@ -30,7 +30,7 @@ catalog:
   'xstate': 6.0.0-beta.5
   '@effect/platform-browser': 4.1.7
   'vite': 8.4.1
-  yumcss: 0.1.0
+  yumcss: 0.1.4
   oxc-parser: 0.148.0
   '@playwright/test': 1.65.2
   happy-dom: 21.0.4
@@ -92,4 +92,4 @@ minimumReleaseAgeExclude:
   - wrangler@4.167.0
   - xstate@6.0.0-beta.5
   - psychoscript@0.12.0
-  - yumcss@0.1.0
+  - yumcss@0.1.4
