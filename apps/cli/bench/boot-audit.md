@@ -42,7 +42,7 @@ between the two columns.
    `triggers`, `models`, `secret-stores`, …: 67, and 13 more whose plan reaches one), writes that may start a run
    (`agent-loop`, `plans`, `watchtower`: 18), commands that name no operation (`ops run`, `tool`, `replay record`: 6),
    commands of plugins a default installation leaves off (`budgets`, `compute`, `fleet`, `drop`, `accounts provision`,
-   …: 41), whose operations the shipped snapshot does not hold, and 16 with a set that still booted whole in the sweep
+   …: 41; 16 of them boot nothing since, below), whose operations the shipped snapshot does not hold, and 16 with a set that still booted whole in the sweep
    (the manifest rewrite after a config write, below, or a widen the sweep's own home had learned).
 
 ## The fix
@@ -68,8 +68,8 @@ plan, `runs` and `plugin-manager`, and what those entries require. Nobody lists 
 
 Ten alternating pairs per row, one scratch home per side (median of 10, ms; load 14–30):
 
-| Command                                | Before, no server | After, no server | Before, server | After, server |
-| -------------------------------------- | ----------------: | ---------------: | -------------: | ------------: |
+| Command                                  | Before, no server | After, no server | Before, server | After, server |
+| ---------------------------------------- | ----------------: | ---------------: | -------------: | ------------: |
 | `notre --version`                        |                99 |               93 |             73 |            81 |
 | `notre threads new` (hand-written write) |             1 926 |            1 455 |          1 705 |         1 212 |
 | `notre drafts create` (generated write)  |             1 942 |            1 318 |              — |             — |
@@ -82,14 +82,58 @@ Ten alternating pairs per row, one scratch home per side (median of 10, ms; load
 (`self-improve`'s timing wrapper and `mcp`'s caller guard), and the derived set boots them; that costs it about 0.15 s
 without a server and nothing measurable with one.
 
+## Follow-ups fixed (same day)
+
+1. **A config write left the command manifest stale.** Two effects. A write that keeps the installation a default one
+   (`config set server.port`, `cli.aliases`) still sent the next generated command through a whole boot to rewrite a
+   manifest the shipped snapshot already is: the snapshot is now the table whenever this build shipped it, the config
+   names no plugin of its own and no plugin file is loaded, whatever older manifest sits on disk. A write that turns a
+   plugin on or sets one of its settings did the opposite: hand-written commands kept narrowing on the snapshot's sets,
+   which a default installation derived, so the plugin was left out of plans it now belongs to (with `tracing` on,
+   `config.get`'s plan holds `tracing`, and `notre config get` booted without it; `threads.create` no longer narrows at all,
+   and `notre threads new` still booted 8 entries). A hand-written command now narrows on the snapshot only where it is the
+   table, else on this project's manifest while its key holds, else on every built-in. The config switches that change
+   what boots also count `federation.enabled` and a selected user profile beside `plugins.*`.
+2. **A command of a plugin that is off booted every built-in before it said so.** A contributed command run here
+   (not `--remote`, not server-bound) whose plugin the config files and this build's declarations say is off runs its
+   own module with nothing booted: every call it makes reaches a caller that serves none of the plugin's operations,
+   the answer a full boot gave it, so a module with its own words keeps them (the relay names `notre web login`, then
+   `notre plugins enable relay` and the `relay.url` it needs). A module that only reaches such a call, dies on it or
+   needs its `prepare` gets the plugin, that it is off and `notre plugins enable <id>` (rule 11): the same refusal the
+   pre-boot guard gives a generated command. A plugin one of whose own commands switches it on (`notre budgets set`
+   enables budgets) keeps answering in its own words, so `budgets` still boots.
+
+Scratch homes on cachyos-x8664-alex (Node v24.21.0, load 2–9), `--no-binaries --no-web` bundles: base = `351ac219`,
+fix = this change. Cells are `plugins booted · generations built · wall ms` from `NOTRECODE_BOOT_TRACE=1`.
+
+| Row                                                                     |          Base |          Fix |
+| ----------------------------------------------------------------------- | ------------: | -----------: |
+| `notre drop` (and its 8 verbs), off by default                          |  66 · 1 · 755 |  0 · 0 · 215 |
+| `notre pair`, `devices list/trust/revoke/self`, `relay status`          |  66 · 1 · 740 |  0 · 0 · 215 |
+| `notre portals attach <link>`                                           |  78 · 2 · 992 |  0 · 0 · 213 |
+| `notre budgets`, `budgets list` (answers for itself)                    |  66 · 1 · 745 | 66 · 1 · 750 |
+| `notre config history` after `config set server.port`, manifest on disk | 78 · 2 · 1266 |  3 · 1 · 612 |
+| `notre config get` with `tracing` on, manifest current                  |   3 · 1 · 591 |  4 · 1 · 643 |
+| `notre threads new` with `tracing` on, manifest current                 |   8 · 1 · 566 | 67 · 1 · 862 |
+
+Ten alternating pairs (median ms): `notre drop list` 746 → 214, `notre devices list` 740 → 215, `notre config history` right
+after a config write on a home with a manifest 1 234 → 591. The last two rows are the price of a correct set: the base
+booted without a plugin in the command's plan.
+
+The relay rows were measured on the first version, which refused before the module loaded. Running the module instead
+was re-timed on one later bundle on the same host while the lander loaded it, 10 runs each (median ms): `devices list`
+424, `relay status` 409, `drop list` 419, `portals attach` 442. That is the same as `drop`, which loads no module, and
+the scratch home still has no `data` directory.
+
 ## Not fixed here
 
-1. Any config write (a plugin setting is a `plugins.builtin.<id>` entry) makes the per-project command manifest stale,
-   and the next generated command boots every built-in to rewrite it. It shows in the sweep as rows that boot whole
-   right after a config write, and it made alternating two builds on one home useless for timing.
-2. A command of a plugin that is off boots every built-in before it says so (`notre drop`, `notre budgets`, 41 rows).
-3. An implementation that degrades on a missing operation without failing (`toolkit.describe` answered "the agent-loop
+1. An implementation that degrades on a missing operation without failing (`toolkit.describe` answered "the agent-loop
    plugin is off") is only caught by comparing answers, as this sweep did: rerun it after a change to the derivation.
+2. After a write that names a plugin, hand-written commands boot whole until the next generated command (or a
+   `plugins` command) rewrites the manifest: a hand-written boot may leave capabilities out, so it never writes one.
+3. Rows still booting whole while a feature is off, none of them a built-in entry the config switches off: `budgets` (7,
+   answers for itself), the server-bound `compute` and `fleet` rows (10, the work is the server's), `federation` (4,
+   hosted by `federation.enabled`), `accounts provision` (5), `assist` (2), `join`, `plugins forget`.
 
 ## Method
 
@@ -110,8 +154,8 @@ differed for a reason other than the scratch home's state became `knownWidened`.
 Cells are `plugins booted · generations built · wall ms`. † boots every built-in after the fix (`knownWidened`): its
 "after" cell is from the final bundle, without a server.
 
-| Command                             | Kind                     | Before, no server | Before, server | After, no server |  After, server |
-| ----------------------------------- | ------------------------ | ----------------: | -------------: | ---------------: | -------------: |
+| Command                               | Kind                     | Before, no server | Before, server | After, no server |  After, server |
+| ------------------------------------- | ------------------------ | ----------------: | -------------: | ---------------: | -------------: |
 | `notre --version`                     | hand local               |       0 · 0 · 107 |     0 · 0 · 91 |      0 · 0 · 104 |     0 · 0 · 69 |
 | `notre help`                          | hand local               |       0 · 0 · 687 |    0 · 0 · 696 |      0 · 0 · 756 |    0 · 0 · 630 |
 | `notre --help`                        | hand local               |       0 · 0 · 486 |    0 · 0 · 481 |      0 · 0 · 408 |    0 · 0 · 476 |
