@@ -114,6 +114,8 @@ describe('web: a thread run by an external CLI settles to Send', () => {
               PATH: `${shims}:${process.env.PATH ?? ''}`,
               // The external runtime is off by default: turning it on is what a distribution does once a CLI is signed in.
               MAOCODE_WEB_ENABLE: 'agent-runtimes',
+              // An external CLI turn is owner-only (`runs/granted-kind`): the page speaks as the installation owner.
+              MAOCODE_WEB_OWNER: '1',
             },
           })
           const first = yield* open(desktop)
