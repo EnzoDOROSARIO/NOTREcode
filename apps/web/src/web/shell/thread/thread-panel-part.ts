@@ -1388,7 +1388,7 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                   return h.div.key(`queue:${inputs.panel}:${view.threadId}`).children(
                                     Queue(h, {
                                       key: `queue:${inputs.panel}:${view.threadId}`,
-                                      props: { threadId: view.threadId, version, busy: view.busy },
+                                      props: { threadId: view.threadId, version, busy: view.busy, stopped: model.runControl.state === 'cancelled' },
                                       onEmit: event => inputs.wrap(ThreadPanelMessage.ChangedQueue({ id: event.id, change: event.change })),
                                     }),
                                   )

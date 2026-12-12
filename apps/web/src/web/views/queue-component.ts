@@ -9,6 +9,7 @@ import { unlessNotExposed } from '../errors.ts'
 import { iconMasks } from '@maocode/web-plugin/icons'
 import { gripGlyph } from '@maocode/web-plugin/grip'
 import { KernelClient } from '../kernel-client.ts'
+import { buttonClasses } from '../ui/button-classes.ts'
 import { QueueChange } from './queue-change.ts'
 import { stackCard, stackIcons, stackReadable, stackText } from '@maocode/web-plugin/stack-card'
 
@@ -21,8 +22,11 @@ import { stackCard, stackIcons, stackReadable, stackText } from '@maocode/web-pl
  * at once and confirmed by that read. An empty queue draws nothing.
  */
 
-/** `version` changes whenever the queue may have: the panel queued or changed a message, or a turn started or ended. */
-const QueueProps = Schema.Struct({ threadId: Schema.String, version: Schema.String, busy: Schema.Boolean })
+/**
+ * `version` changes whenever the queue may have: the panel queued or changed a message, or a turn started or ended.
+ * `stopped`: the thread's last turn was stopped, which sends nothing from the queue until a person does.
+ */
+const QueueProps = Schema.Struct({ threadId: Schema.String, version: Schema.String, busy: Schema.Boolean, stopped: Schema.Boolean })
 
 /** A drag in progress, from the handle's pointer: the row it carries and where it would land. */
 const Drag = Schema.Union([
@@ -170,6 +174,8 @@ const styles = {
   count: css.class({ color: 'fg', fontWeight: 'medium' }),
   hint: css.class({ color: 'fg-subtle', fontSize: 'xs' }),
   fold: css.class({ marginLeft: 'auto' }),
+  /** After Stop: one line that says why nothing went out, and the one step that sends it. */
+  paused: css.class({ display: 'flex', alignItems: 'center', gap: 1, paddingInline: 1.5, paddingBottom: 0.5, color: 'fg-muted', fontSize: 'sm' }),
   list: css.class({ display: 'flex', flexDirection: 'column', margin: 0, padding: 0, paddingBottom: 0.5, listStyle: 'none' }),
   row: css.class({
     display: 'flex',
@@ -311,6 +317,23 @@ export const Queue = QueueDef.make({
     if (model.messages.length === 0 && model.error === '') return h.div.attr('data-part', 'queue')
     const count = model.messages.length
     const last = count - 1
+    const top = model.messages[0]
+    // Claude Code puts the queued text back in the input after Esc; here it stays queued, so the card says so (QA 2026-12-12).
+    const paused =
+      h.props.stopped && !h.props.busy && top !== undefined
+        ? h.p
+            .class(styles.paused)
+            .attr('data-part', 'queue-paused')
+            .children(
+              h.span.children('Queue paused after Stop'),
+              h.button
+                .attr('type', 'button')
+                .attr('data-queue-action', 'send-paused')
+                .class(classes(buttonClasses.ghostSm, phoneTargets))
+                .on('click', QueueMessage.Pressed({ id: top.id, change: { _tag: 'RunNext' } }))
+                .children('Send now'),
+            )
+        : null
     const rows = model.messages.map((queued, index) => {
       const carries = carried(queued.attachments)
       return h.li
@@ -441,6 +464,7 @@ export const Queue = QueueDef.make({
             h.span.class(classes(styles.fold, model.folded ? iconMasks.chevronDown : stackIcons.chevronUp)).attr('aria-hidden', 'true'),
             h.span.class(srOnly).children(model.folded ? 'Show the queue' : 'Fold the queue'),
           ),
+        paused,
         model.folded
           ? null
           : h.ul
