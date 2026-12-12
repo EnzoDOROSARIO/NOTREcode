@@ -764,22 +764,37 @@ const styles = {
     // A slot item that must stay readable without hover (a count of open comments) marks itself `data-meta-pinned`.
     '&:focus-within, &[data-last="true"], &:has([aria-expanded="true"]), &:has([data-meta-pinned])': { opacity: 1 },
     '[data-turn="user"] > &': { justifyContent: 'flex-end' },
-    // Where it shows only on hover, an earlier message's row takes no height (dshfiles' hover-revealed tail): it hangs at
-    // the line's end over the gap below, so an unhovered turn keeps the 12 px rhythm instead of a blank 28 px row each.
-    // Its buttons hang from the row's top, 6 px under the bubble as dshfiles' do: centred on the empty row they rose half
-    // over the bubble (owner 2026-12-12).
+    // Where it shows only on hover, an earlier message's row takes no height (dshfiles' hover-revealed tail): it hangs over
+    // the gap below, 6 px under the message, so an unhovered turn keeps the 12 px rhythm instead of a blank 28 px row each.
+    // As in dshfiles it hangs only where the next block leaves that edge free: a person's message (trailing edge) before
+    // the agent's reply, an agent's (leading edge) before a person's. Anywhere else (two people's messages in a row, an
+    // answer before its subagents or tools) it keeps its own line, or it floated over the next block (owner 2026-12-12).
     hoverable: {
       wide: {
-        '&:not([data-last="true"]):not(:has([data-meta-pinned])):not(:has([aria-expanded="true"]))': {
-          position: 'relative',
-          top: '6px',
-          zIndex: 1,
-          width: 'fit-content',
-          height: 0,
-          minHeight: 0,
-          marginTop: 0,
-          marginLeft: 'auto',
-          alignItems: 'flex-start',
+        '[data-turn="user"]:not(:has(+ [data-turn="user"])) > &': {
+          '&:not([data-last="true"]):not(:has([data-meta-pinned])):not(:has([aria-expanded="true"]))': {
+            position: 'relative',
+            top: '6px',
+            zIndex: 1,
+            width: 'fit-content',
+            height: 0,
+            minHeight: 0,
+            marginTop: 0,
+            marginLeft: 'auto',
+            alignItems: 'flex-start',
+          },
+        },
+        '[data-turn="agent"]:has(+ [data-turn="user"]) > &': {
+          '&:not([data-last="true"]):not(:has([data-meta-pinned])):not(:has([aria-expanded="true"]))': {
+            position: 'relative',
+            top: '6px',
+            zIndex: 1,
+            width: 'fit-content',
+            height: 0,
+            minHeight: 0,
+            marginTop: 0,
+            alignItems: 'flex-start',
+          },
         },
       },
     },
