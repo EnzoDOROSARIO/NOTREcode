@@ -203,7 +203,12 @@ run after its server died re-attaches to the session's keeper and reads from tha
 a keeper that died too is read from its spool, and only a spool without that result leaves the turn "delivery
 uncertain". Every message a line posts is keyed by its line, so nothing is posted twice. A pending wake is written down
 (`<keeper>.<line>.wake.json`) and followed again after `runs.recover` at boot; the wake run's id is fixed by the session
-line, so it never starts twice.
+line, so it never starts twice. A turn counts the session's background tasks wherever they started (its spool before
+the turn, `background_tasks_changed` listing them all), so each turn the CLI starts on its own while any task still runs
+is followed by its own wake run. A session whose own answers no run read (incident 2026-12-12-warm-unposted) lists them
+with `notre ops run agent.external.sessions.unposted '{}'` (read-only, from the keepers' spools); `agent.external.sessions.wake`
+with the thread, the keeper and `confirm: true` starts a wake run from the last line a server read, which posts them in
+order (`confirm: false` previews it).
 
 Not under a keeper: a turn on a fleet worker, a CLI that writes a report file (Vibe: the file lives in a directory the
 attempt owns) and Codex's app-server mode. Why not the processes supervisor: it is one daemon per

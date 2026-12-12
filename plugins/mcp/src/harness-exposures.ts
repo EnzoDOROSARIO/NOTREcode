@@ -2512,6 +2512,8 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     reason: 'agent runtimes report rate limits of a wrapped official CLI; accounts.quota is the exposed read',
   },
   { _tag: 'Internal', operation: 'agent.external.accountFailed', reason: 'agent runtimes report a refused account; accounts.status is the exposed read' },
+  { _tag: 'Tool', operation: 'agent.external.sessions.unposted' },
+  { _tag: 'Tool', operation: 'agent.external.sessions.wake' },
   { _tag: 'Internal', operation: 'accounts.markRefused', reason: 'model routing seam: a provider adapter marks an account refused' },
   { _tag: 'Internal', operation: 'accounts.observeRateLimits', reason: 'model routing seam: provider adapters feed observed rate limits' },
   { _tag: 'Internal', operation: 'accounts.rank', reason: 'model routing seam: ranks accounts for one call' },

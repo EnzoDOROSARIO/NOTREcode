@@ -98,7 +98,12 @@ const decodeSessionLine = Schema.decodeUnknownOption(
     Schema.Union([
       Schema.Struct({ type: Schema.Literal('result'), user_message_uuids: Schema.optionalKey(Schema.Array(Schema.String)) }),
       Schema.Struct({ type: Schema.Literal('command_lifecycle'), command_uuid: Schema.String, state: Schema.String }),
-      Schema.Struct({ type: Schema.Literal('system'), subtype: Schema.String, task_id: Schema.optionalKey(Schema.String) }),
+      Schema.Struct({
+        type: Schema.Literal('system'),
+        subtype: Schema.String,
+        task_id: Schema.optionalKey(Schema.String),
+        tasks: Schema.optionalKey(Schema.Array(Schema.Struct({ task_id: Schema.String }))),
+      }),
     ]),
   ),
 )
@@ -109,9 +114,29 @@ const decodeSessionLine = Schema.decodeUnknownOption(
  */
 const makeTracker = Effect.fn('claude session tracker')(function* (uuids: ReadonlyArray<string>, wake: boolean) {
   const tracked = new Map<string, { readonly delivered: Deferred.Deferred<void>; readonly applied: Deferred.Deferred<void> }>()
-  /** Background tasks this turn saw start and not yet end, and the ones it saw end. */
+  /**
+   * The session's background tasks still running, wherever they started, and the ones this turn saw end. A turn that
+   * counted only the tasks it saw start armed no wake for an earlier turn's tasks, and the CLI's own turns for them went
+   * unposted (incident 2026-12-12-warm-unposted).
+   */
   const running = new Set<string>()
   const ended: Array<string> = []
+  /** Applies a line's effect on the running tasks; `background_tasks_changed` lists them all (claude 2.1.332, recorded). */
+  const countTasks = (line: { readonly subtype: string; readonly task_id?: string; readonly tasks?: ReadonlyArray<{ readonly task_id: string }> }) => {
+    if (line.subtype === 'background_tasks_changed' && line.tasks !== undefined) {
+      running.clear()
+      for (const task of line.tasks) running.add(task.task_id)
+    }
+    if (line.task_id !== undefined && line.subtype === 'task_started') running.add(line.task_id)
+    if (line.task_id !== undefined && line.subtype === 'task_notification') running.delete(line.task_id)
+  }
+  /** The session's lines before this turn read any: they say which tasks already run. */
+  const seed = (texts: ReadonlyArray<string>) => {
+    for (const text of texts) {
+      const line = decodeSessionLine(text)
+      if (Option.isSome(line) && line.value.type === 'system') countTasks(line.value)
+    }
+  }
   const expect = (uuid: string) =>
     Effect.gen(function* () {
       const known = tracked.get(uuid)
@@ -127,12 +152,9 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       const line = decodeSessionLine(text)
       if (Option.isNone(line)) return false
       if (line.value.type === 'system') {
+        countTasks(line.value)
         const task = line.value.task_id
-        if (task !== undefined && line.value.subtype === 'task_started') running.add(task)
-        if (task !== undefined && line.value.subtype === 'task_notification') {
-          running.delete(task)
-          ended.push(task)
-        }
+        if (task !== undefined && line.value.subtype === 'task_notification') ended.push(task)
         return false
       }
       if (line.value.type === 'command_lifecycle') {
@@ -151,7 +173,7 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
       const pending = yield* Effect.forEach([...tracked.values()], entry => Deferred.isDone(entry.applied))
       return pending.every(Boolean)
     })
-  return { expect, observe, running: () => [...running], ended: () => [...ended] }
+  return { expect, observe, seed, running: () => [...running], ended: () => [...ended] }
 })
 
 /** The messages a warm-session line names: the one a `command_lifecycle` moves, or the ones a result answered. */
@@ -572,7 +594,7 @@ export const runExternalProcess = <E>(
           // them settle the turn (posting only what no server acknowledged).
           const tracked = session === undefined ? [] : (session.resume?.uuids ?? session.messages.map(message => message.uuid))
           const earlier =
-            session === undefined || tracker === undefined || wake !== undefined || Option.isNone(warm)
+            session === undefined || tracker === undefined || Option.isNone(warm)
               ? Option.none<Spooled>()
               : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
           const prior = Option.match(earlier, {
@@ -580,6 +602,9 @@ export const runExternalProcess = <E>(
             onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
           })
           const firstTaken = prior.findIndex(line => uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
+          // The lines this turn does not read itself: up to its wake line, or up to the first one that took its messages.
+          const before = wake !== undefined ? prior.filter(line => line.seq <= wake.after) : firstTaken < 0 ? prior : prior.slice(0, firstTaken)
+          tracker?.seed(before.map(line => line.text))
           const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => uuidsNamed(line.text)))
           /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
           let readThrough: number | null = null

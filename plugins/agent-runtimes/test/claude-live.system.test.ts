@@ -10,6 +10,7 @@ import { KeeperClient } from '../src/keeper/client.ts'
 import { KeeperTurns } from '../src/keeper/turns.ts'
 import { Host } from '@notrecode/host'
 import { ClaudeSessions } from '../src/claude-session.ts'
+import { agentExternalSessionsUnposted, agentExternalSessionsWake } from '../src/warm-unposted.ts'
 import { messagesOf, scratch, session, textOf, type Scratch } from './harness.ts'
 
 /**
@@ -340,6 +341,51 @@ describe('background tasks of a warm Claude Code session', () => {
       assert.lengthOf(yield* spawnsOf(spawns), 1, 'the same claude answered both')
     }),
   )
+
+  // Incident 2026-12-12-warm-unposted: a wake run armed the next wake only for tasks it saw start itself, so the CLI's
+  // later turns of its own, for tasks an earlier turn started, ran with no run and were never posted.
+  live('each turn the CLI starts on its own, for any task still running, is a wake run that posts it', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'two background tasks' })
+          assert.strictEqual((yield* turn(thread.id, 'start BACKGROUND2 tasks')).state, 'completed')
+          const postedUntil = (text: string) =>
+            messagesOf(thread.id).pipe(
+              Effect.map(messages => textOf(messages)),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: posted => posted.includes(text) }),
+              Effect.timeout('20 seconds'),
+            )
+          yield* fs.writeFileString(files.tasks, '')
+          yield* postedUntil('noted the background result')
+          yield* fs.writeFileString(`${files.tasks}-2`, '')
+          assert.include(yield* postedUntil('noted the second background result'), 'noted the second background result')
+          const runs = yield* kernel
+            .invoke(runsList, { threadId: thread.id })
+            .pipe(
+              Effect.repeat({
+                schedule: Schedule.spaced('100 millis'),
+                until: each => each.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
+              }),
+              Effect.timeout('10 seconds'),
+            )
+          // Two turns of the CLI's own, two wake runs; nothing left running once every task reported.
+          assert.lengthOf(
+            runs.filter(run => run.runId.startsWith('wake-')),
+            2,
+          )
+        }),
+      )
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1)
+    }),
+  )
 })
 
 describe('Now on a warm Claude Code turn', () => {
@@ -561,6 +607,64 @@ describe('a warm Claude Code turn across a server crash', () => {
       )
       assert.include(posted, 'background done')
       assert.lengthOf(yield* wakesOf, 0, 'the followed wake is no longer pending')
+    }),
+  )
+
+  // Recovery for incident 2026-12-12-warm-unposted: answers a session printed that no run read are listed from its spool
+  // and posted by a wake run from its last acknowledged line.
+  live('answers no run read are listed from the spool, and a confirmed wake posts them', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_TASK_GATE: files.tasks })
+      const options = { ...dirs, mode: 'claude' as const, keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } }
+      const keepers = path.join(dirs.home, 'agent-runtimes', 'keepers')
+      const wakesOf = fs.readDirectory(keepers).pipe(
+        Effect.map(names => names.filter(name => name.endsWith('.wake.json'))),
+        Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      )
+      const threadId = yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'unposted' })
+          assert.strictEqual((yield* turn(thread.id, 'start a BACKGROUND task')).state, 'completed')
+          yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('50 millis'), until: names => names.length > 0 }), Effect.timeout('10 seconds'))
+          return thread.id
+        }),
+      )
+      // The wake is lost (as no wake was armed in the incident) and the CLI answers on its own while no server runs.
+      yield* Effect.forEach(yield* wakesOf, name => fs.remove(path.join(keepers, name)), { discard: true })
+      yield* fs.writeFileString(files.tasks, '')
+      yield* session(
+        options,
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const listed = yield* kernel
+            .invoke(agentExternalSessionsUnposted, {})
+            .pipe(
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: sessions => sessions.some(each => each.unposted.length > 0) }),
+              Effect.timeout('10 seconds'),
+            )
+          const keeperId = listed[0]?.keeperId ?? ''
+          assert.lengthOf(listed[0]?.unposted ?? [], 1)
+          const preview = yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: false })
+          assert.deepInclude(preview, { started: false, unposted: 1, reason: null })
+          assert.notInclude(textOf(yield* messagesOf(threadId)), 'noted the background result', 'a preview posts nothing')
+          const other = yield* kernel.invoke(threadsCreate, { title: 'another thread' })
+          const refused = yield* kernel.invoke(agentExternalSessionsWake, { threadId: other.id, keeperId, confirm: true })
+          assert.isFalse(refused.started, "another thread's session is never posted there")
+          assert.isTrue((yield* kernel.invoke(agentExternalSessionsWake, { threadId, keeperId, confirm: true })).started)
+          yield* messagesOf(threadId).pipe(
+            Effect.map(textOf),
+            Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: text => text.includes('noted the background result') }),
+            Effect.timeout('20 seconds'),
+          )
+        }),
+      )
     }),
   )
 })

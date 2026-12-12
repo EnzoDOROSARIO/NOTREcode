@@ -9,7 +9,9 @@
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
-//                         result answering no message (background-agent-late.ndjson, claude 2.1.332)
+//                         result answering no message (background-agent-late.ndjson, claude 2.1.332); a message
+//                         containing BACKGROUND2 starts two, and the second reports once `<file>-2` exists, in a second
+//                         turn of the CLI's own (incident 2026-12-12-warm-unposted)
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
@@ -65,8 +67,12 @@ const next = async () => {
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
   write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: `echo: ${text}` }] } })
-  const background = text.includes('BACKGROUND')
-  if (background) write({ type: 'system', subtype: 'task_started', task_id: 'task-1', tool_use_id: 'toolu-bg', description: 'background task' })
+  const tasks = text.includes('BACKGROUND2') ? ['task-1', 'task-2'] : text.includes('BACKGROUND') ? ['task-1'] : []
+  for (const task of tasks) {
+    write({ type: 'system', subtype: 'task_started', task_id: task, tool_use_id: `toolu-${task}`, description: 'background task' })
+    backgroundTasks.add(task)
+  }
+  if (tasks.length > 0) write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   await opened()
   if (turn.aborted) return
   write({
@@ -81,16 +87,21 @@ const next = async () => {
   })
   lifecycle(line.uuid, 'completed')
   running = null
-  if (background) void reportLater()
+  for (const task of tasks) void reportLater(task)
   void next()
 }
 
-const reportLater = async () => {
-  await gated(process.env.FAKE_WARM_TASK_GATE)
-  write({ type: 'assistant', session_id: session, parent_tool_use_id: 'toolu-bg', message: { content: [{ type: 'text', text: 'background done' }] } })
-  write({ type: 'system', subtype: 'task_notification', task_id: 'task-1', tool_use_id: 'toolu-bg', status: 'completed', summary: 'background done' })
+const backgroundTasks = new Set()
+const reportLater = async task => {
+  const gate = process.env.FAKE_WARM_TASK_GATE
+  await gated(task === 'task-1' || gate === undefined ? gate : `${gate}-2`)
+  write({ type: 'assistant', session_id: session, parent_tool_use_id: `toolu-${task}`, message: { content: [{ type: 'text', text: 'background done' }] } })
+  write({ type: 'system', subtype: 'task_notification', task_id: task, tool_use_id: `toolu-${task}`, status: 'completed', summary: 'background done' })
+  backgroundTasks.delete(task)
+  write({ type: 'system', subtype: 'background_tasks_changed', tasks: [...backgroundTasks].map(task_id => ({ task_id })) })
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
-  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: 'noted the background result' }] } })
+  const noted = task === 'task-1' ? 'noted the background result' : 'noted the second background result'
+  write({ type: 'assistant', session_id: session, message: { content: [{ type: 'text', text: noted }] } })
   write({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed', result: 'done', session_id: session })
 }
 
