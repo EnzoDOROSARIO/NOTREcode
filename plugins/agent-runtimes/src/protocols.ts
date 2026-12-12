@@ -194,7 +194,10 @@ const claudeEvents = (line: string): Option.Option<ReadonlyArray<ExternalEvent>>
       {
         _tag: 'Subagent',
         parent: value.tool_use_id,
-        activity: { _tag: 'Started', background: 'owned_by_subagent' in value || (value.is_backgrounded ?? false) },
+        activity:
+          value.task_type === 'local_bash'
+            ? { _tag: 'Backgrounded' }
+            : { _tag: 'Started', background: value.is_backgrounded ?? false, name: null, task: null, model: null },
       },
     ])
   if (value.type === 'system' && 'tool_use_id' in value)

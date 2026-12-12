@@ -6,9 +6,10 @@ import { Option, Schema } from 'effect'
 import type { SubagentStep, TurnChild } from './contracts.ts'
 
 /**
- * The external CLI's own subagents in one turn: Claude Code's `Agent` (and the older `Task`) calls the runtime posted in
- * the turn's stamped messages, each paired with its answer (the call's result, or the `task_notification` a background
- * subagent ends with, which the runtime maps to that same call's result).
+ * The external CLI's own subagents in one turn: each call its runtime posted a `Started` for (and, until every runtime
+ * posts one, Claude Code's `Agent` and older `Task` calls), paired with its end: an `Ended` when the runtime posts one,
+ * else the call's result (or the `task_notification` a background subagent ends with, which the runtime maps to that
+ * same call's result). A subagent's own subagents follow it, one level deeper.
  */
 
 const subagentTools: ReadonlySet<string> = new Set(['Agent', 'Task'])
@@ -98,12 +99,19 @@ export class ChildOutcome {
 
 /**
  * What a CLI subagent did, as the runtime posts it (`agent.subagent`, decoded here so delegation holds no contract of the
- * optional agent-runtimes plugin): `parent` is the `Agent` call that started it.
+ * optional agent-runtimes plugin): `parent` is the call that started it.
  */
 const SubagentPart = Schema.Struct({
   parent: Schema.String,
   activity: Schema.Union([
-    Schema.TaggedStruct('Started', { background: Schema.Boolean }),
+    Schema.TaggedStruct('Started', {
+      background: Schema.Boolean,
+      name: Schema.NullOr(Schema.String),
+      task: Schema.NullOr(Schema.String),
+      model: Schema.NullOr(Schema.String),
+    }),
+    Schema.TaggedStruct('Ended', { state: Schema.Literals(['finished', 'failed', 'cancelled']), text: Schema.NullOr(Schema.String) }),
+    Schema.TaggedStruct('Backgrounded', {}),
     Schema.TaggedStruct('Text', { text: Schema.String }),
     Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
     Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),
@@ -111,6 +119,9 @@ const SubagentPart = Schema.Struct({
 })
 const decodeSubagentPart = Schema.decodeUnknownOption(SubagentPart)
 const subagentPartKind = 'agent.subagent'
+
+/** How deep a row draws: Claude Code's own default spawn ceiling; a deeper subagent draws at it. */
+const maxDepth = 3
 
 /** A subagent's transcript keeps its newest steps: a row opens to what it does, not its whole history. */
 const transcriptSteps = 40
@@ -189,9 +200,22 @@ const stateOf = (input: {
   return input.stillAtWork ? 'running' : 'finished'
 }
 
+type Recorded = { readonly output: Schema.Json; readonly isError: boolean; readonly at: number; readonly seq: number }
+
+/** A call that started a subagent: the turn's own (`parent` null), or one a subagent made (its row's id). */
+type SubagentCall = {
+  readonly callId: string
+  readonly input: Schema.Json
+  readonly at: number
+  readonly model: string | null
+  readonly parent: string | null
+  readonly depth: number
+}
+
 /**
- * The CLI subagents of `runId` among `messages` (any order, the turn's and every later run's). A call with no answer is
- * running while the turn runs, and failed once the turn settled without one: the CLI never reported it back.
+ * The CLI subagents of `runId` among `messages` (any order, the turn's and every later run's), parents first, each
+ * subagent's own right after it. A call with no answer is running while the turn (or the subagent that made it) runs,
+ * and failed once that settled without one: the CLI never reported it back.
  */
 export const cliTurnChildren = (input: {
   readonly messages: ReadonlyArray<Message>
@@ -203,81 +227,124 @@ export const cliTurnChildren = (input: {
   readonly now?: number
 }): ReadonlyArray<TurnChild> => {
   const views = input.views ?? new Map<string, ToolView>()
-  const results = new Map<string, { readonly output: Schema.Json; readonly isError: boolean; readonly at: number; readonly seq: number }>()
-  const calls: Array<{ readonly callId: string; readonly input: Schema.Json; readonly at: number; readonly turnModel: string | null }> = []
+  const results = new Map<string, Recorded>()
+  /** Results a subagent got for its own calls: a nested subagent's answer comes back on its parent's transcript. */
+  const answers = new Map<string, Recorded>()
+  const turnCalls: Array<{ readonly callId: string; readonly tool: string; readonly input: Schema.Json; readonly at: number; readonly model: string | null }> =
+    []
   const activity = new Map<string, Array<{ readonly part: typeof SubagentPart.Type; readonly at: number; readonly seq: number }>>()
+  const keep = (into: Map<string, Recorded>, callId: string, recorded: Recorded) => {
+    // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
+    if (recorded.seq >= (into.get(callId)?.seq ?? -1)) into.set(callId, recorded)
+  }
   for (const message of input.messages) {
     const stamp = stampOf(message)
     if (Option.isNone(stamp)) continue
     const own = stamp.value.runId === input.runId
     for (const part of message.parts) {
-      if (own && part._tag === 'ToolCall' && subagentTools.has(part.tool)) {
-        const turnModel = stamp.value.model === undefined ? null : `${stamp.value.model.provider}/${stamp.value.model.model}`
-        calls.push({ callId: part.callId, input: part.input, at: message.at, turnModel })
+      if (own && part._tag === 'ToolCall') {
+        const model = stamp.value.model === undefined ? null : `${stamp.value.model.provider}/${stamp.value.model.model}`
+        turnCalls.push({ callId: part.callId, tool: part.tool, input: part.input, at: message.at, model })
       }
       // Any run's: a warm session's background subagent reports in the wake run that its `task_notification` started.
-      // Messages come in any order: a call answered twice (a subagent that reported for now, then again) keeps its newest.
-      if (part._tag === 'ToolResult' && message.seq >= (results.get(part.callId)?.seq ?? -1))
-        results.set(part.callId, { output: part.output, isError: part.isError, at: message.at, seq: message.seq })
+      if (part._tag === 'ToolResult') keep(results, part.callId, { output: part.output, isError: part.isError, at: message.at, seq: message.seq })
       if (part._tag !== 'Extension' || part.kind !== subagentPartKind) continue
       const decoded = decodeSubagentPart(part.data)
       if (Option.isNone(decoded)) continue
+      const step = decoded.value.activity
+      if (step._tag === 'ToolResult') keep(answers, step.callId, { output: step.output, isError: step.isError, at: message.at, seq: message.seq })
       activity.set(decoded.value.parent, [...(activity.get(decoded.value.parent) ?? []), { part: decoded.value, at: message.at, seq: message.seq }])
     }
   }
+  const startedFor = (callId: string) => (activity.get(callId) ?? []).some(each => each.part.activity._tag === 'Started')
+  // Until every runtime posts `Started`, Claude Code's own tool names still mark a subagent (S2 deletes this).
+  const startsSubagent = (call: { readonly callId: string; readonly tool: string }) => subagentTools.has(call.tool) || startedFor(call.callId)
   // Commands a subagent left running in the background: each answers its call only with its own `task_notification`.
   const inBackground = new Set(
     [...activity.entries()]
-      .filter(([callId, steps]) => !results.has(callId) && steps.some(step => step.part.activity._tag === 'Started' && step.part.activity.background))
+      .filter(([callId, steps]) => !results.has(callId) && steps.some(step => step.part.activity._tag === 'Backgrounded'))
       .map(([callId]) => callId),
   )
-  return calls
+  const rowOf = (call: SubagentCall, parentRunning: boolean): TurnChild => {
+    const result = results.get(call.callId) ?? answers.get(call.callId)
+    const asked = askedOf(call.input)
+    const own = (activity.get(call.callId) ?? []).toSorted((a, b) => a.seq - b.seq)
+    const start = own.findLast(each => each.part.activity._tag === 'Started')?.part.activity
+    const started = start?._tag === 'Started' ? start : undefined
+    const endedEntry = own.findLast(each => each.part.activity._tag === 'Ended')
+    // A runtime that starts it again after it ended (a Codex agent sent more input) has it at work again.
+    const ended =
+      endedEntry?.part.activity._tag === 'Ended' && !own.some(each => each.part.activity._tag === 'Started' && each.seq > endedEntry.seq)
+        ? { ...endedEntry.part.activity, at: endedEntry.at }
+        : undefined
+    const answer = ended === undefined ? (result === undefined ? null : answerText(result.output)) : ended.text
+    const background = started?.background === true
+    const lastAt = own.at(-1)?.at ?? call.at
+    // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
+    const outlives = background && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
+    // Claude Code reports a background subagent `completed` each time it stops for now: one still waiting on its own
+    // background command, or started again after it reported, is still at work (owner 2026-12-11: four live forks read
+    // "succeeded" while they waited on their checks).
+    const restarted = result !== undefined && own.some(each => each.part.activity._tag === 'Started' && each.seq > result.seq)
+    const waiting = own.some(each => each.part.activity._tag === 'ToolCall' && inBackground.has(each.part.activity.callId))
+    const state =
+      ended === undefined
+        ? stateOf({ answered: result, running: !input.turnSettled || outlives || parentRunning, stillAtWork: (restarted || waiting) && outlives })
+        : ended.state === 'finished'
+          ? 'finished'
+          : 'failed'
+    const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground })
+    // Its closing words are its answer, which the opened row reads once, under its steps.
+    const closing = written.at(-1)
+    const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
+    // A CLI's failed subagent reports in words (`lychee is not installed…`), not an error tag: its row says them.
+    const verdict = ChildOutcome.verdict({ cancelled: ended?.state === 'cancelled', error: answer })
+    const failure = verdict === 'Failed' && answer !== null ? `Failed · ${oneLine(answer)}` : verdict
+    const name = started?.name == null ? asked.name : oneLine(started.name, 60) || asked.name
+    return {
+      source: 'cli',
+      id: call.callId,
+      name,
+      task: started?.task == null ? asked.task : oneLine(started.task) || asked.task,
+      state,
+      result: state === 'failed' ? failure : answer === null ? null : oneLine(answer) || null,
+      detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
+      startedAt: call.at,
+      finishedAt: ended?.at ?? result?.at ?? null,
+      // What it does now: its newest call, or the words it reported with for now when those came after it.
+      current:
+        state !== 'running'
+          ? null
+          : result !== undefined && answer !== null && result.at >= (steps.findLast(step => step.kind === 'tool')?.at ?? 0)
+            ? oneLine(answer)
+            : (steps.findLast(step => step.kind === 'tool')?.text ?? null),
+      steps,
+      // A call that names no model runs its subagent on the model of whoever made it (owner 2026-12-11: rows showed no model at all).
+      model: started?.model ?? asked.model ?? call.model,
+      threadId: null,
+      callId: call.callId,
+      retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,
+      parent: call.parent,
+      depth: Math.min(call.depth, maxDepth),
+    }
+  }
+  /** Each call already drawn: a malformed part naming its own descendant as parent cannot loop the walk. */
+  const drawn = new Set<string>()
+  const rowsUnder = (call: SubagentCall, parentRunning: boolean): ReadonlyArray<TurnChild> => {
+    if (drawn.has(call.callId)) return []
+    drawn.add(call.callId)
+    const row = rowOf(call, parentRunning)
+    const children = (activity.get(call.callId) ?? [])
+      .toSorted((a, b) => a.seq - b.seq)
+      .flatMap(({ part, at }): ReadonlyArray<SubagentCall> =>
+        part.activity._tag === 'ToolCall' && startsSubagent(part.activity)
+          ? [{ callId: part.activity.callId, input: part.activity.input, at, model: row.model, parent: call.callId, depth: call.depth + 1 }]
+          : [],
+      )
+    return [row, ...children.flatMap(child => rowsUnder(child, row.state === 'running'))]
+  }
+  return turnCalls
+    .filter(startsSubagent)
     .toSorted((a, b) => a.at - b.at)
-    .map(call => {
-      const result = results.get(call.callId)
-      const asked = askedOf(call.input)
-      const answer = result === undefined ? null : answerText(result.output)
-      const own = (activity.get(call.callId) ?? []).toSorted((a, b) => a.seq - b.seq)
-      const background = own.some(each => each.part.activity._tag === 'Started' && each.part.activity.background)
-      const lastAt = own.at(-1)?.at ?? call.at
-      // A background subagent outlives its turn: it reports later, in a wake run, unless it went silent past the ceiling.
-      const outlives = background && (input.now ?? lastAt) - lastAt < backgroundCeilingMs
-      // Claude Code reports a background subagent `completed` each time it stops for now: one still waiting on its own
-      // background command, or started again after it reported, is still at work (owner 2026-12-11: four live forks read
-      // "succeeded" while they waited on their checks).
-      const restarted = result !== undefined && own.some(each => each.part.activity._tag === 'Started' && each.seq > result.seq)
-      const waiting = own.some(each => each.part.activity._tag === 'ToolCall' && inBackground.has(each.part.activity.callId))
-      const state = stateOf({ answered: result, running: !input.turnSettled || outlives, stillAtWork: (restarted || waiting) && outlives })
-      const written = stepsOf({ activity: own.map(each => ({ ...each.part.activity, at: each.at })), results, views, inBackground })
-      // Its closing words are its answer, which the opened row reads once, under its steps.
-      const closing = written.at(-1)
-      const steps = closing?.kind === 'text' && answer !== null && closing.text === answer.trim() ? written.slice(0, -1) : written
-      // A CLI's failed subagent reports in words (`lychee is not installed…`), not an error tag: its row says them.
-      const verdict = ChildOutcome.verdict({ cancelled: false, error: answer })
-      const failure = verdict === 'Failed' && answer !== null ? `Failed · ${oneLine(answer)}` : verdict
-      return {
-        source: 'cli',
-        id: call.callId,
-        name: asked.name,
-        task: asked.task,
-        state,
-        result: state === 'failed' ? failure : answer === null ? null : oneLine(answer) || null,
-        detail: answer === null ? null : TextKit.clip({ text: answer, max: 4_000 }),
-        startedAt: call.at,
-        finishedAt: result?.at ?? null,
-        // What it does now: its newest call, or the words it reported with for now when those came after it.
-        current:
-          state !== 'running'
-            ? null
-            : result !== undefined && answer !== null && result.at >= (steps.findLast(step => step.kind === 'tool')?.at ?? 0)
-              ? oneLine(answer)
-              : (steps.findLast(step => step.kind === 'tool')?.text ?? null),
-        steps,
-        // A call that names no model runs its subagent on the turn's own (owner 2026-12-11: rows showed no model at all).
-        model: asked.model ?? call.turnModel,
-        threadId: null,
-        callId: call.callId,
-        retryBlockedBy: state === 'failed' ? 'Claude Code ran this subagent inside its turn: ask the turn again to retry it.' : null,
-      }
-    })
+    .flatMap(call => rowsUnder({ callId: call.callId, input: call.input, at: call.at, model: call.model, parent: null, depth: 0 }, false))
 }

@@ -91,10 +91,10 @@ describe('the CLI subagents of a turn', () => {
       step('run-9', stepNo, at, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent: 'fork', activity } }])
     const launched = [
       step('run-9', 1, 100, [{ _tag: 'ToolCall', callId: 'fork', tool: 'Agent', input: { description: 'Land web-media stack' } }]),
-      sub(2, 110, { _tag: 'Started', background: true }),
+      sub(2, 110, { _tag: 'Started', background: true, name: null, task: null, model: null }),
       sub(3, 120, { _tag: 'ToolCall', callId: 'check', tool: 'Bash', input: { command: 'node --run check' } }),
       // The command's own background task, and its launch answer: it still runs.
-      step('run-9', 4, 121, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent: 'check', activity: { _tag: 'Started', background: true } } }]),
+      step('run-9', 4, 121, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent: 'check', activity: { _tag: 'Backgrounded' } } }]),
       sub(5, 122, { _tag: 'ToolResult', callId: 'check', output: { text: 'Command running in background with ID: b7mpba04t.' }, isError: false }),
       step('run-9', 6, 130, [
         { _tag: 'ToolResult', callId: 'fork', output: { status: 'completed', summary: 'Waiting on `b7mpba04t` (the stack check).' }, isError: false },
@@ -104,6 +104,7 @@ describe('the CLI subagents of a turn', () => {
 
     it.effect('stays running while its own background command runs, and says what it waits on', () =>
       Effect.sync(() => {
+        assert.lengthOf(cliTurnChildren({ messages: launched, runId: 'run-9', turnSettled: true, now: 200 }), 1, 'a background command is no subagent')
         const row = rowOf(launched)
         assert.strictEqual(row?.state, 'running')
         assert.strictEqual(row?.current, 'Waiting on `b7mpba04t` (the stack check).')
@@ -121,7 +122,10 @@ describe('the CLI subagents of a turn', () => {
     it.effect('is running again once Claude Code starts it again after it reported', () =>
       Effect.sync(() => {
         const ended = step('run-9', 7, 140, [{ _tag: 'ToolResult', callId: 'check', output: { status: 'completed', summary: 'check' }, isError: false }])
-        assert.strictEqual(rowOf([...launched, ended, sub(8, 150, { _tag: 'Started', background: true })])?.state, 'running')
+        assert.strictEqual(
+          rowOf([...launched, ended, sub(8, 150, { _tag: 'Started', background: true, name: null, task: null, model: null })])?.state,
+          'running',
+        )
       }),
     )
   })
@@ -154,7 +158,7 @@ describe('the CLI subagents of a turn', () => {
     })
     const launched = [
       step('run-1', 1, 100, [{ _tag: 'ToolCall', callId: 'bg', tool: 'Agent', input: { description: 'count' } }]),
-      step('run-1', 2, 110, [sub({ _tag: 'Started', background: true })]),
+      step('run-1', 2, 110, [sub({ _tag: 'Started', background: true, name: null, task: null, model: null })]),
       step('run-1', 3, 120, [sub({ _tag: 'ToolCall', callId: 'sh', tool: 'Bash', input: { command: 'sleep 20; echo counted' } })]),
     ]
     const answered = [
@@ -197,6 +201,90 @@ describe('the CLI subagents of a turn', () => {
         const [row] = cliTurnChildren({ messages: done, runId: 'run-1', turnSettled: true })
         // Its closing words are its answer: the opened row reads them once, not again as its last step.
         assert.deepStrictEqual([row?.state, row?.result, row?.current, row?.steps.map(each => each.kind)], ['finished', 'counted', null, ['tool']])
+      }),
+    )
+  })
+
+  // plans/work/subagents-all-runtimes.md S1: the runtime says which call started a subagent, and nesting is flat data.
+  describe('the generic subagent contract (Started, Ended, nesting)', () => {
+    const sub = (parent: string, stepNo: number, at: number, activity: Schema.Json) =>
+      step('run-7', stepNo, at, [{ _tag: 'Extension', kind: 'agent.subagent', data: { parent, activity } }])
+    const started = (name: string | null) => ({ _tag: 'Started', background: false, name, task: null, model: null })
+    const rowsOf = (messages: ReadonlyArray<Message>, turnSettled = false) => cliTurnChildren({ messages, runId: 'run-7', turnSettled })
+
+    it.effect('a call of a tool nobody hard-codes is a subagent row once its runtime posted Started, named by it', () =>
+      Effect.sync(() => {
+        const rows = rowsOf([
+          step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 's', tool: 'spawnAgent', input: { prompt: 'scan the repo' } }]),
+          sub('s', 2, 110, { _tag: 'Started', background: false, name: 'scan', task: 'Scan the repository', model: 'gpt-6.3-astra' }),
+        ])
+        assert.deepStrictEqual(
+          rows.map(row => [row.id, row.name, row.task, row.model, row.parent, row.depth]),
+          [['s', 'scan', 'Scan the repository', 'gpt-6.3-astra', null, 0]],
+        )
+      }),
+    )
+
+    it.effect('Ended decides the outcome, though the start call answered at once', () =>
+      Effect.sync(() => {
+        const launched = [
+          step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 's', tool: 'spawnAgent', input: {} }]),
+          sub('s', 2, 110, started('scan')),
+          step('run-7', 3, 120, [{ _tag: 'ToolResult', callId: 's', output: { text: 'spawned' }, isError: false }]),
+        ]
+        const [failed] = rowsOf([...launched, sub('s', 4, 300, { _tag: 'Ended', state: 'failed', text: 'boom' })])
+        assert.deepStrictEqual([failed?.state, failed?.result, failed?.detail, failed?.finishedAt], ['failed', 'Failed · boom', 'boom', 300])
+        const [cancelled] = rowsOf([...launched, sub('s', 4, 300, { _tag: 'Ended', state: 'cancelled', text: null })])
+        assert.deepStrictEqual([cancelled?.state, cancelled?.result], ['failed', 'Cancelled'])
+        const [finished] = rowsOf([...launched, sub('s', 4, 300, { _tag: 'Ended', state: 'finished', text: 'child' })], true)
+        assert.deepStrictEqual([finished?.state, finished?.result], ['finished', 'child'])
+      }),
+    )
+
+    it.effect("a subagent's own subagent is a row one level deeper, right after its parent", () =>
+      Effect.sync(() => {
+        const rows = rowsOf([
+          step('run-7', 1, 100, [
+            { _tag: 'ToolCall', callId: 'outer', tool: 'Agent', input: { description: 'outer' } },
+            { _tag: 'ToolCall', callId: 'second', tool: 'Agent', input: { description: 'second' } },
+          ]),
+          sub('outer', 2, 110, { _tag: 'ToolCall', callId: 'inner', tool: 'Agent', input: { description: 'inner', prompt: 'run echo inner' } }),
+          sub('inner', 3, 120, started(null)),
+          sub('inner', 4, 130, { _tag: 'ToolCall', callId: 'echo', tool: 'Bash', input: { command: 'echo inner' } }),
+          sub('outer', 5, 140, { _tag: 'ToolResult', callId: 'inner', output: { content: [{ text: 'inner' }] }, isError: false }),
+        ])
+        assert.deepStrictEqual(
+          rows.map(row => [row.id, row.name, row.parent, row.depth, row.state, row.result]),
+          [
+            ['outer', 'outer', null, 0, 'running', null],
+            ['inner', 'inner', 'outer', 1, 'finished', 'inner'],
+            ['second', 'second', null, 0, 'running', null],
+          ],
+        )
+        assert.deepStrictEqual(
+          rows[1]?.steps.map(each => each.text),
+          ['Bash echo inner'],
+        )
+      }),
+    )
+
+    it.effect('nesting past three levels draws at three', () =>
+      Effect.sync(() => {
+        const chain = ['d1', 'd2', 'd3', 'd4'].flatMap((id, at) => [
+          sub(at === 0 ? 'top' : `d${at}`, 2 + at * 2, 110 + at, { _tag: 'ToolCall', callId: id, tool: 'Agent', input: { description: id } }),
+          sub(id, 3 + at * 2, 110 + at, started(id)),
+        ])
+        const rows = rowsOf([step('run-7', 1, 100, [{ _tag: 'ToolCall', callId: 'top', tool: 'Agent', input: { description: 'top' } }]), ...chain])
+        assert.deepStrictEqual(
+          rows.map(row => [row.id, row.parent, row.depth]),
+          [
+            ['top', null, 0],
+            ['d1', 'top', 1],
+            ['d2', 'd1', 2],
+            ['d3', 'd2', 3],
+            ['d4', 'd3', 3],
+          ],
+        )
       }),
     )
   })

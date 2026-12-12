@@ -121,11 +121,24 @@ const UsageFields = {
 }
 
 /**
- * What a CLI's own subagent did (Claude Code's `Agent` call): it started (in the background or not), wrote, called a tool
- * or got a tool's answer. Its work is not the agent's answer, so it is kept apart under the call that started it.
+ * What a CLI's own subagent did (Claude Code's `Agent` call, Codex's `spawnAgent`, OpenCode's `subagent`): it started
+ * (in the background or not), wrote, called a tool, got a tool's answer, or ended. Its work is not the agent's answer, so
+ * it is kept apart under the call that started it. The runtime adapter says which call started a subagent (`Started`);
+ * `Ended` is for a runtime whose start call answers before its subagent does. `Backgrounded` marks one of a subagent's
+ * own commands that runs on in the background, which is not a subagent.
  */
 const SubagentActivity = Schema.Union([
-  Schema.TaggedStruct('Started', { background: Schema.Boolean }),
+  Schema.TaggedStruct('Started', {
+    background: Schema.Boolean,
+    /** Its short label (Claude's `description`); null leaves the reader to the start call's input. */
+    name: Schema.NullOr(Schema.String),
+    /** What it was asked; null leaves the reader to the start call's input. */
+    task: Schema.NullOr(Schema.String),
+    /** The model it runs on, when the runtime knows it. */
+    model: Schema.NullOr(Schema.String),
+  }),
+  Schema.TaggedStruct('Ended', { state: Schema.Literals(['finished', 'failed', 'cancelled']), text: Schema.NullOr(Schema.String) }),
+  Schema.TaggedStruct('Backgrounded', {}),
   Schema.TaggedStruct('Text', { text: Schema.String }),
   Schema.TaggedStruct('ToolCall', { callId: Schema.String, tool: Schema.String, input: Schema.Json }),
   Schema.TaggedStruct('ToolResult', { callId: Schema.String, output: Schema.Json, isError: Schema.Boolean }),

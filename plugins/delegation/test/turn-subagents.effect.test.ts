@@ -23,7 +23,18 @@ import turnSubagentsIsland, {
  * subagent in the order they started, with its task, slug, duration and outcome in fixed tracks, and a press that opens it.
  */
 
-const base = { startedAt: 1_000, finishedAt: null, result: null, detail: null, current: null, steps: [], model: null, retryBlockedBy: null } as const
+const base = {
+  startedAt: 1_000,
+  finishedAt: null,
+  result: null,
+  detail: null,
+  current: null,
+  steps: [],
+  model: null,
+  retryBlockedBy: null,
+  parent: null,
+  depth: 0,
+} as const
 const delegated: TurnChild = {
   ...base,
   source: 'maocode',

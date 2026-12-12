@@ -4,7 +4,7 @@ VISION 33 (◐). Claude Code subagents already show live steps under their turn 
 `8617392a`, `e50d2e52`). Still missing: Codex and OpenCode subagents, nested subagents (a subagent's own subagents) and
 a web proof driven by a recorded Claude Code turn. Planned 2026-12-12 on `main@origin` `ca414a3b`, read-only.
 
-**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). Next S1, then S2–S5 in parallel.
+**Resume here:** R1 recorded (`fixtures/claude-live/nested-agent.ndjson`, 2026-12-12; also shows `task_started.spawn_depth`/`parent_task_id` and a top-level `Agent` started backgrounded unasked). S1 built: `Started{name,task,model}`, `Ended`, `TurnChild.parent`/`depth`, and a new `Backgrounded` activity (lead 2026-12-12) for a subagent's own background command, which Claude also reported as `Started`. Next S2–S5 in parallel.
 
 ## 1. What each CLI exposes (measured)
 
@@ -88,7 +88,7 @@ Record R1 before S1, R2–R4 before S2–S4. A recording that disagrees with §1
 Executor brief: `.agents/skills/plan-and-delegate/references/executor-brief.md`. Single files only
 (`pnpm exec vitest run <path>`), `node --run typecheck`, each revision ends `Changelog: …`.
 
-**S1 — generic contract and reader** (first, alone). Files: `packages/agent-runtime-contracts/src/contracts.ts`
+**S1 — generic contract and reader** ✓ (first, alone). Files: `packages/agent-runtime-contracts/src/contracts.ts`
 (`SubagentActivity`: `Started` fields, `Ended`), `plugins/delegation/src/contracts.ts` (`TurnChild.parent`, `depth`),
 `plugins/delegation/src/turn-children.ts`, `plugins/delegation/test/turn-children.test.ts`, regenerated
 `packages/sdk/src/generated/operations.ts`.

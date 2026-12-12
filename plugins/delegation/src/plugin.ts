@@ -768,6 +768,8 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                   threadId: row.child_thread,
                   callId: null,
                   retryBlockedBy,
+                  parent: null,
+                  depth: 0,
                 }
                 return child
               }),

@@ -13,7 +13,7 @@ import { LoadRowSubagents, RowSubagentsMessage, RowSubagentsNoDeps } from '../sr
  * first, three shown, "N more…", "Show less · N finished"; a delegation opens its thread, a CLI subagent its parent.
  */
 
-const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task' } as const
+const base = { finishedAt: null, result: null, detail: null, current: null, steps: [], retryBlockedBy: null, task: 'task', parent: null, depth: 0 } as const
 const child = (id: string, over: Partial<TurnChild>): TurnChild => ({
   ...base,
   source: 'maocode',

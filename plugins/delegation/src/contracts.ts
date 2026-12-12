@@ -141,6 +141,10 @@ export const TurnChild = Schema.Struct({
   callId: Schema.NullOr(Schema.String),
   /** Why a failed child cannot be retried (`runs.retry`), in words with the next step; null when it can, or did not fail. */
   retryBlockedBy: Schema.NullOr(Schema.String),
+  /** The `id` of the row that started it; null when the turn itself did. Rows come parents first. */
+  parent: Schema.NullOr(Schema.String),
+  /** How deep it is: 0 for the turn's own, 1 for a subagent's subagent; drawn at most 3 deep. */
+  depth: Schema.Int,
 })
 export type TurnChild = typeof TurnChild.Type
 
