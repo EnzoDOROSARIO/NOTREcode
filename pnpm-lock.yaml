@@ -1130,6 +1130,9 @@ importers:
       '@notrecode/whiteboard':
         specifier: workspace:*
         version: link:../../plugins/whiteboard
+      '@notrecode/workflows':
+        specifier: workspace:*
+        version: link:../../plugins/workflows
       '@notrecode/workspace':
         specifier: workspace:*
         version: link:../../plugins/workspace
@@ -9692,9 +9695,18 @@ importers:
 
   plugins/workflows:
     dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
       '@notrecode/delegation':
         specifier: workspace:*
         version: link:../delegation
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -9713,6 +9725,9 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../triggers
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9722,6 +9737,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
@@ -9746,9 +9764,15 @@ importers:
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../../triggers
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/web-plugin
       '@notrecode/workflows':
         specifier: workspace:*
         version: link:..
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
 
   plugins/workspace:
     dependencies:

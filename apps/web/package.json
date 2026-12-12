@@ -114,6 +114,7 @@
     "@notrecode/web-plugin": "workspace:*",
     "@notrecode/webmcp": "workspace:*",
     "@notrecode/whiteboard": "workspace:*",
+    "@notrecode/workflows": "workspace:*",
     "@notrecode/workspace": "workspace:*",
     "effect": "catalog:",
     "yumcss": "catalog:"

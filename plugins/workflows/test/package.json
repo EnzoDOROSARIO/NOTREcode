@@ -6,6 +6,7 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@effect/ui": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/delegation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
@@ -14,6 +15,8 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",
-    "@notrecode/workflows": "workspace:*"
+    "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workflows": "workspace:*",
+    "happy-dom": "catalog:"
   }
 }

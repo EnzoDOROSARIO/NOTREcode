@@ -19,7 +19,7 @@ export const WorkflowStep = Schema.Struct({
 export type WorkflowStep = typeof WorkflowStep.Type
 
 /** `done`: the subagent completed; `failed`: its run ended any other way; `skipped`: a step it depends on did not finish. */
-const WorkflowStepState = Schema.Literals(['done', 'failed', 'skipped'])
+export const WorkflowStepState = Schema.Literals(['done', 'failed', 'skipped'])
 type WorkflowStepState = typeof WorkflowStepState.Type
 
 export const WorkflowStepResult = Schema.Struct({
@@ -46,7 +46,7 @@ export const WorkflowRunInput = Schema.Struct({
 })
 export type WorkflowRunInput = typeof WorkflowRunInput.Type
 
-const WorkflowRunOutput = Schema.Struct({ steps: Schema.Array(WorkflowStepResult) })
+export const WorkflowRunOutput = Schema.Struct({ steps: Schema.Array(WorkflowStepResult) })
 type WorkflowRunOutput = typeof WorkflowRunOutput.Type
 
 /** The steps do not describe a runnable workflow: a repeated id, a dependency that is not a step, a cycle, or a prompt
