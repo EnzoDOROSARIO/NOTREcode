@@ -1,13 +1,15 @@
 import { Kernel, Notices, type Plugin } from '@notrecode/kernel'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
-import { Cause, Config, Context, Effect, Exit, FileSystem, Option, Ref, Stdio, type Stream, type Terminal } from 'effect'
+import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
 import { diskConfig } from './disk-config.ts'
 import { type CliServices, SharedRuntime } from './shared-runtime.ts'
+import { commandEntry } from './command-table.ts'
 import { commandBuiltins, invokedCommand } from './exposed/command-boot.ts'
-import { watchedKernel } from './exposed/watched-kernel.ts'
+import { narrowWatch, watchedKernel } from './exposed/watched-kernel.ts'
+import { settleNarrowed, unlessWidened } from './exposed/widened.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
 import { serverCapabilities } from '@notrecode/capability-builtins'
@@ -130,44 +132,58 @@ const boot = <A, E>(
     )
   })
 
+/** The boot one hand-written command narrows to, with the words and operations a widen is recorded under. */
+interface CommandBoot {
+  readonly only: ReadonlyArray<string>
+  readonly command: string
+  readonly operations: ReadonlyArray<string>
+}
+
 /**
  * The built-in entries a hand-written command boots: the operations its command-table row names, each with the boot set
  * the shipped snapshot records for it. `None` boots every enabled entry, and it is the answer whenever the derivation is
- * unsure (`./exposed/command-boot.ts`). Read from this process's argv, so a REPL or a bare `notre` narrows nothing.
+ * unsure (`./exposed/command-boot.ts`) or one of its operations once needed more (`./exposed/widened.ts`). Read from this
+ * process's argv, so a REPL or a bare `notre` narrows nothing.
  */
-const commandOnlyBuiltins: Effect.Effect<Option.Option<ReadonlyArray<string>>, never, Stdio.Stdio> = Effect.gen(function* () {
+const commandOnlyBuiltins: Effect.Effect<Option.Option<CommandBoot>, never, Stdio.Stdio | FileSystem.FileSystem | Path.Path> = Effect.gen(function* () {
   const args = yield* (yield* Stdio.Stdio).args
-  return yield* commandBuiltins({ command: invokedCommand(args), bundled: globalThis.NOTRE_BUILD_ID !== undefined })
+  const command = invokedCommand(args)
+  const target = commandEntry(command.join(' '))?.target
+  const operations = target?.kind === 'operations' ? target.operations : []
+  const only = yield* unlessWidened({ operations, only: yield* commandBuiltins({ command, bundled: globalThis.NOTRE_BUILD_ID !== undefined }) })
+  return Option.map(only, only => ({ only, command: command.join(' '), operations }))
 })
 
 /**
- * Runs `use` on the narrowed layer. When the call reaches an entry that boot left out, or the narrowed generation does
- * not boot at all, the same command runs once more on the full layer: only a query narrows, so the rerun repeats no
- * effect. A failure the call met on its own (a missing thread, a refused guard) stays a failure.
+ * Runs `use` on the narrowed layer. When the call reaches an entry that boot left out before a write began, or the
+ * narrowed generation does not boot at all, the same command runs once more on the full layer; a write that began is
+ * never run twice (`./exposed/widened.ts`). A failure the call met on its own (a missing thread, a refused guard) stays a
+ * failure.
  */
 const bootNarrowed = <A, E>(options: {
-  readonly only: ReadonlyArray<string>
+  readonly boot: CommandBoot
   readonly narrowed: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly full: Effect.Effect<ProfileLayer, never, CliRequirements>
   readonly project: string
   readonly use: (services: CliServices) => Effect.Effect<A, E, CliEnvironment>
 }): Effect.Effect<A, import('./errors.ts').CliFailure | E, CliRequirements> =>
   Effect.gen(function* () {
-    const entered = yield* Ref.make(false)
-    const missed = yield* Ref.make(false)
-    const narrowed = yield* Effect.exit(
+    const watch = yield* narrowWatch
+    const exit = yield* Effect.exit(
       Effect.flatMap(options.narrowed, layer =>
         boot(layer, options.project, services =>
-          Effect.andThen(Ref.set(entered, true), options.use({ ...services, kernel: watchedKernel(services.kernel, missed) })),
+          Effect.andThen(Ref.set(watch.entered, true), options.use({ ...services, kernel: watchedKernel(services.kernel, watch) })),
         ),
       ),
     )
-    if (Exit.isSuccess(narrowed)) return narrowed.value
-    const rerun = !Cause.hasInterruptsOnly(narrowed.cause) && ((yield* Ref.get(missed)) || !(yield* Ref.get(entered)))
-    if (!rerun) return yield* Effect.failCause(narrowed.cause)
-    yield* Effect.logDebug('the narrowed boot did not serve this command; running it on every built-in', narrowed.cause)
-    return yield* Effect.flatMap(options.full, layer => boot(layer, options.project, options.use))
-  }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.only.length } }))
+    return yield* settleNarrowed({
+      exit,
+      watch,
+      command: options.boot.command,
+      operations: options.boot.operations,
+      full: Effect.flatMap(options.full, layer => boot(layer, options.project, options.use)),
+    })
+  }).pipe(Effect.withSpan('cli command narrowed', { attributes: { builtins: options.boot.only.length } }))
 
 /**
  * The core profile: the runtime's built-in plugins only (threads, runs, usage, decisions, runtime.info) plus what the
@@ -197,9 +213,12 @@ export const withCoreRuntime = <A, E>(
     const layerOf = (narrowed: ReadonlyArray<string> | undefined): Effect.Effect<ProfileLayer> =>
       Effect.succeed(narrowed === undefined ? local(coreOptions) : local({ ...coreOptions, onlyBuiltins: narrowed, recoverRuns: false }))
     // Only a one-shot boot that loads no plugin file may narrow: a plugin file can extend any operation.
-    const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => [...new Set([...narrowed, ...keep])])
+    const widened = Option.map(pluginLoad === 'off' ? yield* commandOnlyBuiltins : Option.none(), narrowed => ({
+      ...narrowed,
+      only: [...new Set([...narrowed.only, ...keep])],
+    }))
     if (Option.isNone(widened)) return yield* boot(yield* layerOf(undefined), project, use)
-    return yield* bootNarrowed({ only: widened.value, narrowed: layerOf(widened.value), full: layerOf(undefined), project, use })
+    return yield* bootNarrowed({ boot: widened.value, narrowed: layerOf(widened.value.only), full: layerOf(undefined), project, use })
   })
 
 export interface CliRuntimeOptions {
@@ -313,5 +332,5 @@ export const withCliRuntime = <A, E>(
     const derived = pluginLoad === 'off' ? yield* requested : Option.none()
     const lifetime = { submitOnly: options.submitOnly ?? false }
     if (Option.isNone(derived)) return yield* boot(yield* layerOf(undefined), project, use, lifetime)
-    return yield* bootNarrowed({ only: derived.value, narrowed: layerOf(derived.value), full: layerOf(undefined), project, use })
+    return yield* bootNarrowed({ boot: derived.value, narrowed: layerOf(derived.value.only), full: layerOf(undefined), project, use })
   })

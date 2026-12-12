@@ -6,13 +6,12 @@ import { commandEntry } from '../command-table.ts'
  * the shipped snapshot records for each of them (`tooling/cli-exposed-snapshot`). Pure data on purpose: a command that
  * boots a runtime reads no manifest and runs no plugin to decide what to boot, so `--help` and every failure path keep
  * costing what they cost. The snapshot is imported on demand: it is 400 KB of exposed operations, and a command that
- * derives nothing (`--help`, a mutation) never parses it.
+ * derives nothing (`--help`, a local command) never parses it.
  *
  * `None` is "boot every enabled entry", and it is the answer whenever the derivation is unsure: a row that names no
- * operation (`ops run`), an operation the snapshot does not know (a plugin file's, an operation with no plan), a
- * mutation (only a query may rerun), or an operation whose plan includes a plugin outside every entry (the runtime's
- * own `runtime.info`, which describes the booted set and would describe a narrowed one). A row that declares its own
- * `boot` (a mutation whose writer owns the list, `config set`) answers with it: there is nothing to derive.
+ * operation (`ops run`), an operation the snapshot does not know (a plugin file's, an operation with no plan), a write
+ * that may start a run (`./manifest.ts` records no set for it), or an operation whose plan includes a plugin outside every
+ * entry (the runtime's own `runtime.info`, which describes the booted set and would describe a narrowed one).
  */
 export const commandBuiltins = (options: {
   readonly command: ReadonlyArray<string>
@@ -23,13 +22,10 @@ export const commandBuiltins = (options: {
     // may trust it (the same reason `narrowedBuiltins` waits for `NOTRE_BUILD_ID`).
     if (!options.bundled) return Option.none()
     const entry = commandEntry(options.command.join(' '))
-    if (entry === undefined) return Option.none()
-    // Declared beside the command: a mutation derives no boot set, and the writer that knows what its call needs lists it.
-    if (entry.boot !== undefined) return Option.some(entry.boot)
-    if (entry.target.kind !== 'operations') return Option.none()
+    if (entry === undefined || entry.target.kind !== 'operations') return Option.none()
     const { builtinOperations } = yield* Effect.promise(() => import('./builtin-operations.gen.ts'))
     const rows = entry.target.operations.map(operation => builtinOperations.find(each => each.operation === operation))
-    if (rows.some(row => row === undefined || row.kind !== 'query' || row.builtins === undefined)) return Option.none()
+    if (rows.some(row => row?.builtins === undefined)) return Option.none()
     const entries = new Set(rows.flatMap(row => row?.builtins ?? []))
     return entries.size === 0 ? Option.none() : Option.some([...entries].sort())
   })

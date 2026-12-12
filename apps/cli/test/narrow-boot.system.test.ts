@@ -13,7 +13,7 @@ const Coverage = Schema.fromJsonString(Schema.Struct({ result: Schema.Array(Sche
 
 describe('narrowed query boot from the bundle', () => {
   it.live(
-    '`threads list` loads only the chunks of its plan’s built-ins, a write loads every built-in, and the manifest stays as written',
+    '`threads list` and `threads new` load only the chunks of their plans’ built-ins, `--version` and `help` boot none, and the manifest stays as written',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -74,8 +74,9 @@ describe('narrowed query boot from the bundle', () => {
           assert.isFalse(first.chunks.has(participants), 'the first read on a fresh installation booted the participants built-in')
           assert.isFalse(yield* fs.exists(manifests), 'a read wrote the command manifest')
 
+          // A write boots its plan like a read: participants plays no part in `threads.create`.
           const created = yield* loadedBy(['threads', 'new', 'Narrowed boot', '--json'])
-          assert.isTrue(created.chunks.has(participants), 'a write boots every built-in')
+          assert.isFalse(created.chunks.has(participants), 'threads new booted the participants built-in')
 
           yield* notre(['ops', 'exposed', '--refresh'])
           const manifestFile = path.join(manifests, (yield* fs.readDirectory(manifests))[0] ?? '')
@@ -98,7 +99,6 @@ describe('narrowed query boot from the bundle', () => {
           }
           assert.isFalse(listed.chunks.has(participants), 'threads list booted the participants built-in')
           assert.isFalse(listed.chunks.has(shareRoutes[0] ?? ''), 'threads list loaded server-only routes')
-          assert.isBelow(listed.chunks.size, created.chunks.size)
           assert.strictEqual(yield* fs.readFileString(manifestFile), manifestBefore, 'a narrowed boot never rewrites the manifest')
 
           const status = yield* loadedBy(['status'])
@@ -130,6 +130,19 @@ describe('narrowed query boot from the bundle', () => {
           assert.strictEqual(derived.stdout, full.stdout, 'a derived boot answers like the full one')
           const setups = (stderr: string) => stderr.split('\n').filter(line => line.includes('plugin setup')).length
           assert.isBelow(setups(derived.stderr), setups(full.stderr) / 5, 'config get booted only the entries it derived')
+
+          // A write: `config set` boots the entries its plan names (and what they require), one generation for the call.
+          const resolved = (stderr: string) => stderr.split('\n').filter(line => line.includes('plugin resolve ')).length
+          const set = yield* notre(['config', 'set', 'runs.pollIntervalMillis', '1500', '--json'], { NOTRECODE_BOOT_TRACE: '1' })
+          assert.isAbove(resolved(set.stderr), 0)
+          assert.isBelow(resolved(set.stderr), resolved(full.stderr) / 5, `config set booted ${resolved(set.stderr)} entries`)
+
+          // A bare argv answer boots nothing at all.
+          for (const args of [['--version'], ['help'], ['--help']]) {
+            const ran = yield* notre(args, { NOTRECODE_BOOT_TRACE: '1' })
+            assert.strictEqual(resolved(ran.stderr), 0, `notre ${args.join(' ')} resolved a plugin`)
+            assert.notInclude(ran.stderr, 'registry build', `notre ${args.join(' ')} built a generation`)
+          }
         }),
       ).pipe(Effect.provide(NodeServices.layer)),
     // Bundles every plugin with rolldown, then exercises real CLI processes.

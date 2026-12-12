@@ -4,6 +4,7 @@ import { type KernelShape } from '@notrecode/kernel'
 import { runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
+import { knownWidened } from '../src/exposed/widened.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
 import { type CliRequirements, withCliRuntime } from '../src/runtime.ts'
@@ -17,22 +18,38 @@ describe('the boot set a hand-written command derives', () => {
         assert.isTrue(Option.isSome(only), `notre ${command.join(' ')} derives a boot set`)
         assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
       }
-      // A mutation derives nothing, but its row may declare the set its writer needs: `config set` writes a setting and
-      // leaves the generation to the runtime that watches the store, so it boots the settings registry and nothing else.
-      assert.deepStrictEqual(
-        Option.getOrUndefined(yield* derived(['config', 'set'])),
-        ['config', 'plugin-manager', 'runs'],
-        'config set boots what its declared boot names',
-      )
+      // A write derives its set from its plan like a read: `config set` boots the settings registry, the guard and the
+      // timing wrapper its plan names, and nothing else. Nobody lists it by hand.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      const planned = builtinOperations.find(each => each.operation === 'config.set')?.builtins
+      assert.includeMembers([...(planned ?? [])], ['config', 'plugin-manager', 'runs'])
+      for (const command of [
+        ['config', 'set'],
+        ['config', 'unset'],
+        ['config', 'undo'],
+      ])
+        assert.deepStrictEqual(Option.getOrUndefined(yield* derived(command)), planned, `notre ${command.join(' ')} boots config.set's plan`)
       // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
       assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
-      // A mutation reruns no effect, a row that names no operation is any operation, and from sources the snapshot is the
-      // last build's: all three boot everything.
-      assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a mutation never derives a boot set')
+      // A write whose plan reaches an entry nobody can bound (a keyed secret store), a row that names no operation, and
+      // from sources the snapshot is the last build's: all three boot everything.
+      assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a write into a keyed store boots everything')
       assert.isTrue(Option.isNone(yield* derived(['threads', 'list'])), 'a generated command derives its own set')
       assert.isTrue(Option.isNone(yield* derived(['ops', 'run'])), 'a command that names no operation of its own never narrows')
       assert.isTrue(Option.isNone(yield* derived(['not-a-command'])), 'an unknown command narrows nothing')
       assert.isTrue(Option.isNone(yield* commandBuiltins({ command: ['config', 'get'], bundled: false })), 'a source checkout never narrows')
+    }),
+  )
+
+  it.effect('every operation listed as needing more than its plan is one this build exposes with a derived set', () =>
+    Effect.gen(function* () {
+      // A call that missed after its write began is recorded per installation; one seen in the field moves to `knownWidened`.
+      const { builtinOperations } = yield* Effect.promise(() => import('../src/exposed/builtin-operations.gen.ts'))
+      for (const operation of knownWidened)
+        assert.isDefined(
+          builtinOperations.find(each => each.operation === operation)?.builtins,
+          `${operation} derives no set any more: drop it from knownWidened`,
+        )
     }),
   )
 
@@ -110,7 +127,7 @@ describe('a narrowed hand-written boot answers like the full one', () => {
       60_000,
     )
 
-  live('config set writes on the boot its row declares, and boots fewer built-ins', () =>
+  live('config set writes on the boot its plan derives, and boots fewer built-ins', () =>
     Effect.gen(function* () {
       const only = Option.getOrThrow(yield* commandBuiltins({ command: ['config', 'set'], bundled: true }))
       const ids = ({ kernel }: { readonly kernel: KernelShape }) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)
@@ -137,8 +154,8 @@ describe('a narrowed hand-written boot answers like the full one', () => {
         [{ key: 'runs.pollIntervalMillis', value: 1500 }],
       )
       const narrowedIds = yield* withCliRuntime(ids, { capabilities: ['config'], onlyBuiltins: only })
-      assert.isBelow(narrowedIds.length, (yield* withCliRuntime(ids, { capabilities: ['config'] })).length, 'the declared boot boots fewer built-ins')
-      for (const id of only) assert.include(narrowedIds, id, `${id} was declared but not booted`)
+      assert.isBelow(narrowedIds.length, (yield* withCliRuntime(ids, { capabilities: ['config'] })).length, 'the derived boot boots fewer built-ins')
+      for (const id of only) assert.include(narrowedIds, id, `${id} was derived but not booted`)
     }),
   )
 

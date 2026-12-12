@@ -1,41 +1,46 @@
 import type { KernelShape } from '@notrecode/kernel'
-import { Cause, Effect, Exit, Option, Ref } from 'effect'
+import { Effect, Option, Ref } from 'effect'
 import type { CliFailure } from '../errors.ts'
 import type { CliEnvironment, CliRequirements, CliRuntimeOptions } from '../runtime.ts'
 import type { ExposedOperation } from './manifest.ts'
-import { watchedKernel } from './watched-kernel.ts'
+import { narrowWatch, watchedKernel } from './watched-kernel.ts'
+import { settleNarrowed } from './widened.ts'
 
 /**
- * The built-in entries a one-shot call boots, or `None` for every enabled one: what the current manifest recorded for a
- * query (`builtins`). Only a query narrows (a rerun is safe when it reached an entry left out), and only in a bundle:
- * from sources a plugin's own edit does not change the manifest key, so the recorded plan could be stale.
+ * The built-in entries a one-shot call boots, or `None` for every enabled one: what the current manifest recorded for the
+ * operation (`builtins`, a query's or a write's). Only in a bundle: from sources a plugin's own edit does not change the
+ * manifest key, so the recorded plan could be stale.
  */
 export const narrowedBuiltins = (options: { readonly exposed: ExposedOperation; readonly bundled: boolean }) =>
-  options.exposed.kind === 'query' && options.bundled ? Option.fromNullishOr(options.exposed.builtins) : Option.none()
+  options.bundled ? Option.fromNullishOr(options.exposed.builtins) : Option.none()
 
 /**
- * Runs `use` on a runtime that boots only `only` (and what it requires). When the call reaches an entry left out, or
- * the narrowed generation does not boot, the command runs once more on the full runtime: only queries narrow, so the
- * rerun repeats no effect. A failure the call met on its own (a missing thread, a refused guard) stays a failure.
+ * Runs `use` on a runtime that boots only `only` (and what it requires). When the call reaches an entry left out before
+ * any write began, or the narrowed generation does not boot, the command runs once more on the full runtime; a write that
+ * began is never run twice (`./widened.ts`). A failure the call met on its own (a missing thread, a refused guard) stays
+ * a failure.
  */
 export const withNarrowedRuntime = <A>(options: {
   readonly only: ReadonlyArray<string>
   readonly runtime: CliRuntimeOptions
+  readonly command: string
+  readonly operations: ReadonlyArray<string>
   readonly use: (kernel: KernelShape) => Effect.Effect<A, CliFailure, CliEnvironment>
 }): Effect.Effect<A, CliFailure, CliRequirements> =>
   Effect.gen(function* () {
     const { withCliRuntime } = yield* Effect.promise(() => import('../runtime.ts'))
-    const entered = yield* Ref.make(false)
-    const missed = yield* Ref.make(false)
-    const narrowed = yield* Effect.exit(
-      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(entered, true), options.use(watchedKernel(kernel, missed))), {
+    const watch = yield* narrowWatch
+    const exit = yield* Effect.exit(
+      withCliRuntime(({ kernel }) => Effect.andThen(Ref.set(watch.entered, true), options.use(watchedKernel(kernel, watch))), {
         ...options.runtime,
         onlyBuiltins: options.only,
       }),
     )
-    if (Exit.isSuccess(narrowed)) return narrowed.value
-    const rerun = !Cause.hasInterruptsOnly(narrowed.cause) && ((yield* Ref.get(missed)) || !(yield* Ref.get(entered)))
-    if (!rerun) return yield* Effect.failCause(narrowed.cause)
-    yield* Effect.logDebug('the narrowed boot did not serve this query; running it on every built-in', narrowed.cause)
-    return yield* withCliRuntime(({ kernel }) => options.use(kernel), options.runtime)
-  }).pipe(Effect.withSpan('cli query narrowed', { attributes: { builtins: options.only.length } }))
+    return yield* settleNarrowed({
+      exit,
+      watch,
+      command: options.command,
+      operations: options.operations,
+      full: withCliRuntime(({ kernel }) => options.use(kernel), options.runtime),
+    })
+  }).pipe(Effect.withSpan('cli call narrowed', { attributes: { builtins: options.only.length } }))

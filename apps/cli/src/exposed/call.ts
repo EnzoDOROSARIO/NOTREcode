@@ -16,6 +16,7 @@ import { CliSettings } from '../settings.ts'
 import { readInput } from '../stdin.ts'
 import { version } from '../version.ts'
 import { narrowedBuiltins, withNarrowedRuntime } from './narrow.ts'
+import { unlessWidened } from './widened.ts'
 import type { GeneratedCommand } from './plan.ts'
 import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
 
@@ -217,7 +218,7 @@ const onServer = <A>(
 /**
  * Runs `use` in this process's runtime. Imported on demand for the same reason as `onServer`: the profile and the runtime
  * layer are exactly what a thin client must not load, and a generated command reached from a shared server never runs here.
- * A query run from the bundle boots only the built-ins its plan names (`./narrow.ts`).
+ * A call run from the bundle boots only the built-ins its plan names (`./narrow.ts`).
  */
 const locally = <A>(options: {
   readonly command: GeneratedCommand
@@ -230,8 +231,13 @@ const locally = <A>(options: {
     // pumping to the installation's long-lived runtime (`ownerTarget` sends it there when one is live).
     const runtimeOptions: CliRuntimeOptions =
       selected === undefined ? { submitOnly: true } : { capabilities: selected, readOnly: options.command.exposed.kind === 'query', submitOnly: true }
-    const only = narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined })
-    if (Option.isSome(only)) return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, use: options.use })
+    const operations = [options.command.exposed.operation]
+    const only = yield* unlessWidened({
+      operations,
+      only: narrowedBuiltins({ exposed: options.command.exposed, bundled: globalThis.NOTRE_BUILD_ID !== undefined }),
+    })
+    if (Option.isSome(only))
+      return yield* withNarrowedRuntime({ only: only.value, runtime: runtimeOptions, command: options.command.path.join(' '), operations, use: options.use })
     const runtime = yield* Effect.promise(() => import('../runtime.ts'))
     return yield* runtime.withCliRuntime(({ kernel }) => options.use(kernel), runtimeOptions)
   })

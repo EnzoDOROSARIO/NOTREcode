@@ -6,6 +6,9 @@ else: its command row declares the boot set, so it no longer composes every buil
 generation after the write. Before, a changed value booted all 74 built-ins and then built a second generation in the
 same process, discarded when the CLI exited.
 
+Since [boot-audit.md](boot-audit.md) (2026-12-12) no row declares its set: every write derives it from its plan, and
+`config set` boots the 5 entries `config.set`'s plan names instead of the 3 its row listed.
+
 ## Method
 
 Build the bundle the way `notre-update` does, on the branch being measured:

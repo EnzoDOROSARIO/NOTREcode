@@ -28,7 +28,7 @@ export const ExposedOperation = Schema.Struct({
   /** The plugin that serves it (`plugins.list`); only built-in plugins may name commands outside their own group. */
   origin: Schema.optionalKey(Schema.Struct({ plugin: Schema.String, kind: Schema.Literals(['builtin', 'installed', 'hot']) })),
   /**
-   * The built-in entries a one-shot query boots (`./narrow.ts`): those of every plugin in its plan and its formatter's,
+   * The built-in entries a one-shot call boots (`./narrow.ts`): those of every plugin in its plan and its formatter's,
    * and the core. Absent: every enabled entry. Only a current manifest's list carries it (`load`).
    */
   builtins: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -157,9 +157,18 @@ const alwaysBooted = ['runs', 'plugin-manager']
 /**
  * Entries whose queries describe the generation itself: what is loaded (`plugins.*`, onboarding), the exposure catalog
  * (`tools.*`) and the operation options compositions read from the registry. Narrowed, they would describe the narrowed
- * set. The registry's own queries (`operations.*`, `runtime.info`) belong to no entry and never narrow either.
+ * set. The registry's own queries (`operations.*`, `runtime.info`) belong to no entry and never narrow either. A write
+ * they serve changes the generation (`plugins.enable`) and boots everything too; one they only guard or observe (`mcp`'s
+ * caller check sits on every write) boots them beside the rest of its plan.
  */
 const describesRuntime = ['plugin-manager', 'mcp', 'compositions']
+
+/**
+ * The operation whose contributors register the run kinds (`runs.kinds`, finalized by each kind's plugin). A run pins the
+ * generation that started it, so a write served by one of those entries would pin a narrowed generation that `notre serve`
+ * cannot resume (`PlanDrift`): such a write boots every built-in.
+ */
+const runKinds = 'runs.kinds'
 
 /**
  * Each operation's built-in entries: the entry of every plugin in its plan (impl winner, shadowed, wrappers, guards,
@@ -176,7 +185,9 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
     const active = yield* control.value.active
     const entryOf = new Map(Object.entries(active.members).flatMap(([entry, plugins]) => plugins.map(plugin => [plugin, entry] as const)))
     const plans = new Map<string, Set<string>>()
+    const servedBy = new Map<string, string | undefined>()
     for (const [id, plan] of explained) {
+      servedBy.set(id, entryOf.get(pluginOf(plan.impl.winner)))
       const contributions = [
         plan.impl.winner,
         ...plan.impl.shadowed.map(shadowed => shadowed.contribution),
@@ -190,12 +201,16 @@ const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned:
         .filter(([, operations]) => operations.some(id => unplanned.has(id)))
         .map(([id]) => id),
     )
+    const runDrivers = plans.get(runKinds) ?? new Set<string>()
     return {
-      bootOf: (operation: string, formatter: string | undefined) => {
-        const own = [operation, ...(formatter === undefined ? [] : [formatter])].map(id => plans.get(id))
+      bootOf: (options: { readonly operation: string; readonly kind: 'query' | 'mutation'; readonly formatter: string | undefined }) => {
+        const own = [options.operation, ...(options.formatter === undefined ? [] : [options.formatter])].map(id => plans.get(id))
         const entries = new Set(own.flatMap(each => [...(each ?? [])]))
         if (own.includes(undefined) || entries.size === 0) return undefined
-        if ([...entries].some(entry => open.has(entry) || describesRuntime.includes(entry))) return undefined
+        if ([...entries].some(entry => open.has(entry))) return undefined
+        const describing = options.kind === 'query' ? [...entries] : [servedBy.get(options.operation)]
+        if (describing.some(entry => entry !== undefined && describesRuntime.includes(entry))) return undefined
+        if (options.kind === 'mutation' && [...entries].some(entry => runDrivers.has(entry))) return undefined
         return [...new Set([...entries, ...alwaysBooted])].sort()
       },
     }
@@ -237,7 +252,11 @@ const write = (kernel: KernelShape) =>
     const origins = yield* originsOf({ kernel, operations: catalog.tools.map(tool => tool.operation), explained })
     const plans = yield* bootPlansOf(explained, unplanned)
     const builtinsOf = (tool: (typeof catalog.tools)[number]) => {
-      const builtins = tool.kind === 'query' ? plans?.bootOf(tool.operation, tool.render?._tag === 'Formatter' ? tool.render.operation : undefined) : undefined
+      const builtins = plans?.bootOf({
+        operation: tool.operation,
+        kind: tool.kind,
+        formatter: tool.render?._tag === 'Formatter' ? tool.render.operation : undefined,
+      })
       return builtins === undefined ? {} : { builtins }
     }
     const manifest: Manifest = {

@@ -39,11 +39,6 @@ export interface CommandEntry {
   readonly replaces?: ReadonlyArray<string> | undefined
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
-  /**
-   * The built-in entries this command's one-shot boot needs, declared on a plugin's manifest row when boot cannot derive
-   * them (a mutation derives no boot set). Read by `exposed/command-boot.ts`, which trusts it only in a bundle.
-   */
-  readonly boot?: ReadonlyArray<string> | undefined
   /** The plugin owning this static command contribution. */
   /**
    * An interactive surface no plugin owns (`repl`, `tui`): the pre-boot off-plugin lookup and the cached manifest are
