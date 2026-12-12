@@ -219,4 +219,102 @@ const boardRevisions = Effect.fn('workstream board revisions read')(function* (i
     })
 })
 
-export const WorkstreamRepo = { filesAt, workingFiles, history, pending, commitOf, ancestors, commitTimes, canonicalRoot, boardRevisions }
+/** The trunk commits since `since` that touched the work files, newest first and at most `limit`, with their authors. */
+const workCommits = Effect.fn('workstream work commits read')(function* (input: {
+  readonly root: string
+  readonly roots: ReadonlyArray<string>
+  readonly since: number
+  readonly limit: number
+}) {
+  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
+  const files = input.roots.map(each => `root:${JSON.stringify(each)}`).join(' | ')
+  const output = yield* jj({
+    root: input.root,
+    args: [
+      'log',
+      '--no-graph',
+      '-r',
+      `latest(::trunk() & files(${files}) & committer_date(after:"${after}"), ${String(input.limit)})`,
+      '-T',
+      `commit_id ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ author.name() ++ "\\x1f" ++ author.email() ++ "\\x1f" ++ description.first_line() ++ "\\x1e"`,
+    ],
+  })
+  return output
+    .split(recordSeparator)
+    .filter(record => record.trim().length > 0)
+    .map(record => {
+      const [commit = '', seconds = '', name = '', email = '', title = ''] = record.replace(/^\n/u, '').split(fieldSeparator)
+      return { commit, at: Number(seconds) * 1000, name, email, title }
+    })
+})
+
+/** One commit's removed and added lines of one work file, read from its git diff. */
+interface FileDiff {
+  readonly path: string
+  readonly removed: Array<string>
+  readonly added: Array<string>
+}
+
+const commitMark = '\u001d'
+
+/** Splits `jj log --git` output into each commit's changed lines per file, keyed by commit id. */
+const diffsOf = (output: string): ReadonlyMap<string, ReadonlyArray<FileDiff>> => {
+  const byCommit = new Map<string, ReadonlyArray<FileDiff>>()
+  for (const chunk of output.split(commitMark)) {
+    const [head = '', ...lines] = chunk.split('\n')
+    const commit = head.trim()
+    if (commit === '') continue
+    const files: Array<FileDiff> = []
+    let current: FileDiff | undefined
+    for (const line of lines) {
+      const file = /^diff --git a\/(.+) b\/(.+)$/u.exec(line)
+      if (file !== null) {
+        current = { path: file[2] ?? '', removed: [], added: [] }
+        files.push(current)
+        continue
+      }
+      if (current === undefined || line.startsWith('--- ') || line.startsWith('+++ ')) continue
+      if (line.startsWith('-')) current.removed.push(line.slice(1))
+      else if (line.startsWith('+')) current.added.push(line.slice(1))
+    }
+    byCommit.set(commit, files)
+  }
+  return byCommit
+}
+
+/** The changed lines of the work files in each of these commits, in one `jj log --git`: one process, not one per file. */
+const workDiffs = Effect.fn('workstream work diffs read')(function* (input: {
+  readonly root: string
+  readonly roots: ReadonlyArray<string>
+  readonly commits: ReadonlyArray<string>
+}) {
+  if (input.commits.length === 0) return new Map<string, ReadonlyArray<FileDiff>>()
+  const output = yield* jj({
+    root: input.root,
+    args: [
+      'log',
+      '--no-graph',
+      '-r',
+      input.commits.join(' | '),
+      '-T',
+      `"\\x1d" ++ commit_id ++ "\\n"`,
+      '--git',
+      ...input.roots.map(each => `root:${JSON.stringify(each)}`),
+    ],
+  })
+  return diffsOf(output)
+})
+
+export const WorkstreamRepo = {
+  filesAt,
+  workingFiles,
+  history,
+  pending,
+  commitOf,
+  ancestors,
+  commitTimes,
+  canonicalRoot,
+  boardRevisions,
+  workCommits,
+  workDiffs,
+}

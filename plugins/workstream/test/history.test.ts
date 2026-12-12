@@ -4,7 +4,7 @@ import { makeKernel, withInvocation, type Invocation } from '@maocode/kernel'
 import { SqlitePlatform } from '@maocode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { workstreamAsksClose, workstreamAsksDecide, workstreamAsksMerge, workstreamLink, workstreamUnlink } from '../src/contracts.ts'
+import { workstreamAsksClose, workstreamAsksDecide, workstreamAsksMerge, workstreamHistory, workstreamLink, workstreamUnlink } from '../src/contracts.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -81,6 +81,29 @@ describe('workstream history', () => {
           'human:local workstream.unlink bbbb0002.thread t1 → null',
           'human:local workstream.asks.merge bbbb0002.dupe null → aaaa0001',
         ])
+
+        const line = (entry: {
+          readonly actor: { readonly id: string }
+          readonly item: string
+          readonly field: string
+          readonly before: string | null
+          readonly after: string | null
+        }) => `${entry.actor.id} ${entry.item}.${entry.field} ${entry.before} → ${entry.after}`
+        const all = yield* kernel.invoke(workstreamHistory, { root: scratch.root })
+        assert.deepStrictEqual(all.entries.map(line).slice(0, 2), ['local bbbb0002.dupe null → aaaa0001', 'local bbbb0002.thread t1 → null'], 'newest first')
+        assert.isTrue(all.entries.every(entry => entry.source === 'operation' && entry.commit === null))
+        const ofItem = yield* kernel.invoke(workstreamHistory, { root: scratch.root, item: 'bbbb0002' })
+        assert.deepStrictEqual(ofItem.entries.map(line), [
+          'local bbbb0002.dupe null → aaaa0001',
+          'local bbbb0002.thread t1 → null',
+          'agent:coder bbbb0002.thread null → t1',
+        ])
+        const byAgent = yield* kernel.invoke(workstreamHistory, { root: scratch.root, actor: 'agent:coder' })
+        assert.deepStrictEqual(byAgent.entries.map(line), ['agent:coder bbbb0002.thread null → t1'])
+        assert.strictEqual(byAgent.entries[0]?.actor.kind, 'agent')
+        assert.strictEqual(byAgent.entries[0]?.thread, 't1')
+        const later = yield* kernel.invoke(workstreamHistory, { root: scratch.root, since: (all.entries[0]?.at ?? 0) + 1 })
+        assert.deepStrictEqual(later.entries, [], 'since drops what came before it')
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )

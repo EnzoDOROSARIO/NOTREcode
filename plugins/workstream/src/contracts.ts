@@ -543,8 +543,52 @@ export const workstreamAsksDecide = defineOperation({
   error: WorkstreamFailure,
 })
 
+/** One changed field of one work item or ask: who, when, old → new, and whether an operation recorded it or a commit shows it. */
+export const HistoryEntry = Schema.Struct({
+  /** `op:<n>` for a change an operation recorded, `<commit>:<n>` for one read from a trunk commit. */
+  id: Schema.String,
+  at: Schema.Int,
+  project: Schema.String,
+  item: Schema.String,
+  /** `created`, `removed`, `file`, or the field that changed (`state`, `status`, `text`, `done`, `thread`, `reason`, …). */
+  field: Schema.String,
+  before: Schema.NullOr(Schema.String),
+  after: Schema.NullOr(Schema.String),
+  /** The participant that called the operation (`human`, `agent`, …), or `commit` with the commit's author. */
+  actor: Schema.Struct({ kind: Schema.String, id: Schema.String, name: Schema.String, onBehalfOf: Schema.NullOr(Schema.String) }),
+  source: Schema.Literals(['operation', 'commit']),
+  operation: Schema.NullOr(Schema.String),
+  commit: Schema.NullOr(Schema.Struct({ id: Schema.String, title: Schema.String })),
+  channel: Schema.NullOr(Schema.String),
+  thread: Schema.NullOr(Schema.String),
+})
+export type HistoryEntry = typeof HistoryEntry.Type
+
+export const workstreamHistory = defineOperation({
+  id: 'workstream.history',
+  kind: 'query',
+  description:
+    'What changed on the board, newest first: each field a workstream operation changed (who called it, person or agent, from which surface and thread, old → new), merged with the lines the trunk commits touching the work files added, moved, reworded or dropped (marked `commit`, with the commit and its author). Narrow by item, by actor (participant id, kind or author) and by a start time. Read-only.',
+  input: Schema.Struct({
+    root: Root,
+    item: Schema.optionalKey(WorkId.annotate({ description: 'Only the changes of this work item or ask (`^id`).' })),
+    actor: Schema.optionalKey(
+      Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256)).annotate({
+        description: 'Only the changes made by this participant id, participant kind (`human`, `agent`) or commit author (name or email).',
+      }),
+    ),
+    since: Schema.optionalKey(Schema.Int.annotate({ description: 'Only changes at or after this time in ms; default 7 days ago.' })),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isGreaterThanOrEqualTo(1), Schema.isLessThanOrEqualTo(500)).annotate({ description: 'The most entries to return; default 100.' }),
+    ),
+  }),
+  output: Schema.Struct({ entries: Schema.Array(HistoryEntry) }),
+  error: WorkstreamFailure,
+})
+
 export const operations = [
   workstreamBoard,
+  workstreamHistory,
   workstreamRecap,
   workstreamChangelog,
   workstreamCheck,

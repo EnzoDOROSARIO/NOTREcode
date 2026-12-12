@@ -1,7 +1,9 @@
 import { CurrentInvocation } from '@maocode/kernel'
-import { Clock, Effect } from 'effect'
+import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { WorkstreamFailure } from './contracts.ts'
+import { type HistoryEntry, WorkstreamFailure } from './contracts.ts'
+import { WorkstreamHeadline } from './headline.ts'
+import { type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 
 /**
  * The board's change history as the workstream operations make it (docs/research/workstream-history-2026-12-11.md):
@@ -39,14 +41,72 @@ const askFields = (ask: {
   ),
 ]
 
-/** What changed between two snapshots of one ask, in field order. */
-const askChanges = (input: { readonly item: string; readonly before: ReturnType<typeof askFields>; readonly after: ReturnType<typeof askFields> }) => {
+/** The fields of a checklist item a history row follows: the author's status word, the words, the box. */
+const itemFields = (item: { readonly text: string; readonly checked: boolean }): ReadonlyArray<readonly [string, string | null]> => {
+  const headline = WorkstreamHeadline.of(item.text)
+  return [
+    ['status', headline.label],
+    ['text', headline.note],
+    ['done', item.checked ? 'yes' : 'no'],
+  ]
+}
+
+/** What changed between two snapshots of one item or ask, in field order. */
+const fieldChanges = (input: { readonly item: string; readonly before: ReturnType<typeof askFields>; readonly after: ReturnType<typeof askFields> }) => {
   const before = new Map(input.before)
   return input.after.flatMap(([field, value]): ReadonlyArray<FieldChange> => {
     const old = before.get(field) ?? null
     return old === value ? [] : [{ item: input.item, field, before: old, after: value }]
   })
 }
+
+type Fields = ReturnType<typeof itemFields>
+
+/** Every item and ask with an id in these files, with the words a created or removed row prints and its fields. */
+const nodesOf = (files: ReadonlyArray<WorkFile>) => {
+  const nodes = new Map<string, { readonly path: string; readonly title: string; readonly fields: Fields }>()
+  for (const file of files) {
+    for (const item of file.items)
+      if (item.id !== null) nodes.set(item.id, { path: file.path, title: WorkstreamHeadline.of(item.text).title, fields: itemFields(item) })
+    for (const ask of file.asks) nodes.set(ask.id, { path: file.path, title: ask.title, fields: askFields(ask) })
+  }
+  return nodes
+}
+
+/**
+ * What one commit did to the items of the files it changed, by item id: created, removed, moved to another file, and
+ * each field that changed. A line reflowed with no field change is no row (the research's noise rule).
+ */
+const fileChanges = (input: { readonly before: ReadonlyArray<WorkFile>; readonly after: ReadonlyArray<WorkFile> }): ReadonlyArray<FieldChange> => {
+  const before = nodesOf(input.before)
+  const after = nodesOf(input.after)
+  const ids = [...new Set([...before.keys(), ...after.keys()])].sort()
+  return ids.flatMap((item): ReadonlyArray<FieldChange> => {
+    const old = before.get(item)
+    const next = after.get(item)
+    if (old === undefined) return next === undefined ? [] : [{ item, field: 'created', before: null, after: next.title }]
+    if (next === undefined) return [{ item, field: 'removed', before: old.title, after: null }]
+    const moved: ReadonlyArray<FieldChange> = old.path === next.path ? [] : [{ item, field: 'file', before: old.path, after: next.path }]
+    return [...moved, ...fieldChanges({ item, before: old.fields, after: next.fields })]
+  })
+}
+
+/** A diff line read alone, as the one line of a work file: a line that is no item, or is malformed, reads as nothing. */
+const linesAsFiles = (path: string, lines: ReadonlyArray<string>): ReadonlyArray<WorkFile> =>
+  lines.flatMap(line => {
+    const file = WorkstreamMarkdown.parse({ path, text: ['---', 'work: workstream', 'id: 00000000', '---', line].join('\n') })
+    return file === undefined ? [] : [file]
+  })
+
+/**
+ * What one commit did to the items, from its diff alone: the removed lines are the items before, the added ones after,
+ * so a line moved between files reads as `file`. Sub-lines under an ask (its questions) are not read this way.
+ */
+const diffChanges = (files: ReadonlyArray<{ readonly path: string; readonly removed: ReadonlyArray<string>; readonly added: ReadonlyArray<string> }>) =>
+  fileChanges({
+    before: files.flatMap(file => linesAsFiles(file.path, file.removed)),
+    after: files.flatMap(file => linesAsFiles(file.path, file.added)),
+  })
 
 const migration = {
   id: '003-workstream-history',
@@ -104,7 +164,61 @@ const makeStore = (sql: SqlClient.SqlClient) => {
       Effect.catchTag('WorkstreamFailure', failure => Effect.logWarning(`workstream history not recorded for ${input.operation}: ${failure.message}`)),
       Effect.withSpan('workstream history record', { attributes: { operation: input.operation, changes: input.changes.length } }),
     )
-  return { record }
+  /** The recorded rows of one repository, newest first, narrowed in SQL so a long history reads only what is asked. */
+  const list = (input: {
+    readonly root: string
+    readonly item?: string | undefined
+    readonly actor?: string | undefined
+    readonly since: number
+    readonly limit: number
+  }) =>
+    sql`SELECT seq, at, root, item, field, before, after, operation, actor_kind AS "actorKind", actor_id AS "actorId",
+          on_behalf_of AS "onBehalfOf", channel, thread
+        FROM workstream_history
+        WHERE root = ${input.root} AND at >= ${input.since} ${input.item === undefined ? sql`` : sql`AND item = ${input.item}`}
+          ${input.actor === undefined ? sql`` : sql`AND (actor_id = ${input.actor} OR actor_kind = ${input.actor})`}
+        ORDER BY seq DESC LIMIT ${input.limit}`.pipe(
+      Effect.flatMap(decodeStoredRows),
+      Effect.map(rows =>
+        rows.map((row): HistoryEntry => ({
+          id: `op:${String(row.seq)}`,
+          at: row.at,
+          project: row.root,
+          item: row.item,
+          field: row.field,
+          before: row.before,
+          after: row.after,
+          actor: { kind: row.actorKind, id: row.actorId, name: row.actorId, onBehalfOf: row.onBehalfOf },
+          source: 'operation',
+          operation: row.operation,
+          commit: null,
+          channel: row.channel,
+          thread: row.thread,
+        })),
+      ),
+      Effect.mapError(storageFailure),
+    )
+  return { record, list }
 }
 
-export const WorkstreamHistory = { askFields, askChanges, migration, makeStore }
+const decodeStoredRows = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      seq: Schema.Int,
+      at: Schema.Int,
+      root: Schema.String,
+      item: Schema.String,
+      field: Schema.String,
+      before: Schema.NullOr(Schema.String),
+      after: Schema.NullOr(Schema.String),
+      operation: Schema.String,
+      actorKind: Schema.String,
+      actorId: Schema.String,
+      onBehalfOf: Schema.NullOr(Schema.String),
+      channel: Schema.NullOr(Schema.String),
+      thread: Schema.NullOr(Schema.String),
+    }),
+  ),
+)
+
+export const WorkstreamHistory = { askFields, fieldChanges, diffChanges, migration, makeStore }

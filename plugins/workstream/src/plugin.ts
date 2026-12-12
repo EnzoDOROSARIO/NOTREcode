@@ -20,6 +20,8 @@ import {
   workstreamChangelog,
   workstreamCheck,
   WorkstreamFailure,
+  type HistoryEntry,
+  workstreamHistory,
   workstreamLink,
   WorkstreamOptions,
   workstreamRecap,
@@ -95,6 +97,21 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: workstreamAsksList.id,
       render: { _tag: 'Text', lines: boardLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamHistory.id,
+      cli: { flags: { item: 'item', actor: 'actor' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: 'entries',
+            lines: ['{at|time}  {item}  {field}: {before|default:—} → {after|default:—}  {actor.name}[[ ({commit.title})]]'],
+            empty: 'no change in this window: widen it with --since <ms>, or drop --item / --actor.',
+          },
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -301,8 +318,47 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       /** An ask's fields before a call changes it; none when it cannot be read, and the call then fails on its own. */
       const askBefore = (named: string | undefined, id: string) =>
         Effect.option(
-          Effect.flatMap(rootOf(named), root => Effect.map(locateAsk(root, id), found => ({ root, fields: WorkstreamHistory.askFields(found.ask) }))),
+          Effect.flatMap(projectOf(named), project =>
+            Effect.map(locateAsk(project.root, id), found => ({ root: project.root, fields: WorkstreamHistory.askFields(found.ask) })),
+          ),
         )
+
+      /** The repository a call names, as the board keys it: a thread workspace reads as the workspace owning the store. */
+      const projectOf = (named: string | undefined) =>
+        Effect.flatMap(rootOf(named), root => Effect.provideContext(WorkstreamRepo.canonicalRoot(root), services))
+
+      /** What each trunk commit did to the work items, by commit id: a landed commit never changes, so it is read once. */
+      const commitChanges = new Map<string, ReadonlyArray<FieldChange>>()
+      const commitCacheCap = 5_000
+      /** The most trunk commits one history read walks (476 touched the work files in one week of 2026-12): cached after. */
+      const historyCommits = 200
+
+      /** The changes the trunk commits touching the work files show, newest first: what hand edits leave. */
+      const commitHistory = (input: { readonly root: string; readonly since: number; readonly limit: number }) =>
+        Effect.gen(function* () {
+          const commits = yield* WorkstreamRepo.workCommits({ root: input.root, roots, since: input.since, limit: input.limit })
+          const unread = commits.filter(commit => !commitChanges.has(commit.commit)).map(commit => commit.commit)
+          const diffs = yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: unread })
+          if (commitChanges.size + unread.length > commitCacheCap) commitChanges.clear()
+          for (const commit of unread) commitChanges.set(commit, WorkstreamHistory.diffChanges(diffs.get(commit) ?? []))
+          return commits.flatMap(commit =>
+            (commitChanges.get(commit.commit) ?? []).map((change, index): HistoryEntry => ({
+              id: `${commit.commit}:${String(index)}`,
+              at: commit.at,
+              project: input.root,
+              item: change.item,
+              field: change.field,
+              before: change.before,
+              after: change.after,
+              actor: { kind: 'commit', id: commit.email, name: commit.name, onBehalfOf: null },
+              source: 'commit',
+              operation: null,
+              commit: { id: commit.commit, title: commit.title },
+              channel: null,
+              thread: null,
+            })),
+          )
+        }).pipe(Effect.provideContext(services))
 
       /** A thread's links before a call changes them, node id → the repository it was linked in. */
       const linksBefore = (input: { readonly threadId?: string | undefined }) =>
@@ -841,6 +897,25 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               }
             }).pipe(Effect.provideContext(services), Effect.withSpan('workstream asks merge')),
         }),
+        contribute(workstreamHistory).impl({
+          name: 'sqlite',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              const project = yield* projectOf(input.root)
+              const since = input.since ?? (yield* Clock.currentTimeMillis) - 7 * day
+              const limit = input.limit ?? 100
+              const recorded = yield* history.list({ root: project.root, item: input.item, actor: input.actor, since, limit })
+              const read = project.jj ? yield* commitHistory({ root: project.root, since, limit: historyCommits }) : []
+              const actor = input.actor
+              const committed = read.filter(
+                entry =>
+                  (input.item === undefined || entry.item === input.item) &&
+                  (actor === undefined || actor === 'commit' || entry.actor.id === actor || entry.actor.name === actor),
+              )
+              return { entries: [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit) }
+            }).pipe(Effect.withSpan('workstream history')),
+        }),
         /**
          * History (docs/research/workstream-history-2026-12-11.md): each mutation reads what it is about to change, runs,
          * and appends one row per changed field once its write succeeded; a preview, a refusal or a no-op appends nothing.
@@ -855,7 +930,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 yield* history.record({
                   root: before.value.root,
                   operation: workstreamAsksClose.id,
-                  changes: WorkstreamHistory.askChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                  changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
               return output
             }),
@@ -870,7 +945,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                 yield* history.record({
                   root: before.value.root,
                   operation: workstreamAsksDecide.id,
-                  changes: WorkstreamHistory.askChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
+                  changes: WorkstreamHistory.fieldChanges({ item: input.id, before: before.value.fields, after: WorkstreamHistory.askFields(output.ask) }),
                 })
               return output
             }),
@@ -887,8 +962,12 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
                   root: merged.value.root,
                   operation: workstreamAsksMerge.id,
                   changes: [
-                    ...WorkstreamHistory.askChanges({ item: input.id, before: merged.value.fields, after: WorkstreamHistory.askFields(output.merged) }),
-                    ...WorkstreamHistory.askChanges({ item: input.into, before: canonical.value.fields, after: WorkstreamHistory.askFields(output.canonical) }),
+                    ...WorkstreamHistory.fieldChanges({ item: input.id, before: merged.value.fields, after: WorkstreamHistory.askFields(output.merged) }),
+                    ...WorkstreamHistory.fieldChanges({
+                      item: input.into,
+                      before: canonical.value.fields,
+                      after: WorkstreamHistory.askFields(output.canonical),
+                    }),
                   ],
                 })
               return output
@@ -902,7 +981,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (!output.applied || output.written.length === 0) return output
               const texts = new Map(output.proposed.map(proposal => [proposal.id, proposal.text] as const))
               yield* history.record({
-                root: yield* rootOf(input.root),
+                root: (yield* projectOf(input.root)).root,
                 operation: workstreamAsksCapture.id,
                 changes: output.written.map(written => ({ item: written.id, field: 'created', before: null, after: texts.get(written.id) ?? null })),
               })
@@ -918,7 +997,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               if (Option.isNone(before)) return output
               const threadId = before.value.threadId
               yield* history.record({
-                root: yield* rootOf(input.root),
+                root: (yield* projectOf(input.root)).root,
                 operation: workstreamLink.id,
                 changes: output.nodes
                   .filter(node => !before.value.roots.has(node.id))
@@ -940,7 +1019,13 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               const byRoot = Map.groupBy(removed, ([, root]) => root)
               for (const [root, nodes] of byRoot)
                 yield* history.record({
-                  root,
+                  root:
+                    root === ''
+                      ? root
+                      : yield* Effect.provideContext(WorkstreamRepo.canonicalRoot(root), services).pipe(
+                          Effect.map(project => project.root),
+                          Effect.orElseSucceed(() => root),
+                        ),
                   operation: workstreamUnlink.id,
                   changes: nodes.map(([node]): FieldChange => ({ item: node, field: 'thread', before: threadId, after: null })),
                 })
