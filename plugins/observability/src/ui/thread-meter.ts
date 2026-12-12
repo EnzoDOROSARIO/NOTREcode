@@ -330,7 +330,12 @@ export const ThreadMeterNoDeps = Def.make({
       ? false
       : Subscription.make('answers', model.thread, (thread: string) =>
           Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(messagesWatch, { thread, tail: 1 })))).pipe(
-            Stream.filter(event => event._tag === 'Delta' && event.message.author.kind !== 'human'),
+            // A fast first answer can land between the empty usage read and the watch. It is then in the snapshot, never a delta.
+            Stream.filter(event =>
+              event._tag === 'Delta'
+                ? event.message.author.kind !== 'human'
+                : model.usage?.steps === 0 && event.messages.some(message => message.author.kind !== 'human'),
+            ),
             Stream.map(() => ThreadMeterMessage.Refreshed()),
             Stream.catchCause(() => Stream.empty),
           ),
