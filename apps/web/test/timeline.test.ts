@@ -448,7 +448,32 @@ describe('timeline model changes', () => {
     assert.notInclude(tags(seq(4)), 'Since', 'read to the end, nothing is new')
   })
 
-  it('folds everything a finished turn did before its answer under one "Worked for" row, failed calls counted, and opens on request', () => {
+  it('keeps multiline answers around SendMessage calls and every reply after the final call', () => {
+    const send = (seq: number, callId: string) => {
+      const stamp = { _tag: 'Extension', kind: 'agent.step', data: { runId: 'r1', step: seq, promptThrough: 1 } } as const
+      return [
+        message(seq, agent, [{ _tag: 'ToolCall', callId, tool: 'SendMessage', input: {} }, stamp]),
+        message(seq + 1, agent, [{ _tag: 'ToolResult', callId, output: {}, isError: false }, stamp]),
+      ]
+    }
+    const findings = 'Two issues:\n1. Missing rows\n2. Loading flicker'
+    const report = 'Rows fixed.\n\nChecks passed.'
+    const messages = [
+      message(1, me, [{ _tag: 'Text', text: 'Status?' }]),
+      stamped(2, 'r1', 1, findings),
+      ...send(3, 'c1'),
+      stamped(6, 'r1', 6, report),
+      ...send(7, 'c2'),
+      stamped(9, 'r1', 9, 'Flicker assigned.'),
+    ]
+    const visible = () => rows(input({ messages })).map(item => (item._tag === 'Prose' ? item.text : item._tag === 'Fold' ? item.count : item._tag))
+    assert.deepStrictEqual(visible(), ['User', findings, 2, report, 'Flicker assigned.', 'TurnEnd'])
+    messages.splice(4, 0, stamped(5, 'r1', 5, 'Checking.'))
+    messages.push(stamped(10, 'r1', 10, 'One more thing.'))
+    assert.deepStrictEqual(visible(), ['User', findings, 2, report, 'Flicker assigned.', 'One more thing.', 'TurnEnd'])
+  })
+
+  it('folds a finished turn’s tools under one "Worked for" row, failed calls counted, and opens on request', () => {
     // A step's call and its result carry the same step stamp: that pair is one row.
     const call = (seq: number, callId: string, step: number) =>
       message(seq, agent, [

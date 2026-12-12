@@ -595,27 +595,33 @@ const foldWork = (input: {
   readonly pinned: (tool: string) => boolean
   readonly foldsOpen: boolean
 }): ReadonlyArray<Item> => {
-  // The answer is the run's last text: it stays in view below the fold.
-  const answers = new Set<string>()
-  const lastProse = new Map<string, string>()
-  for (const item of input.items) {
+  // Claude can send a message after reporting results, then append a short tail. Keep multiline reports,
+  // every block after the last tool and, even when the run ends on a tool, its last reply.
+  const lastProse = new Map<string, number>()
+  const lastTool = new Map<string, number>()
+  for (const [index, item] of input.items.entries()) {
     const run = input.runOfItem.get(item.key)
-    if (item._tag === 'Prose' && run !== undefined) lastProse.set(run, item.key)
+    if (run === undefined) continue
+    if (item._tag === 'Tool') lastTool.set(run, index)
+    if (item._tag === 'Prose') lastProse.set(run, index)
   }
-  for (const key of lastProse.values()) answers.add(key)
-  const runOf = (item: Item): string | undefined => {
-    if (answers.has(item.key)) return undefined
+  const runOf = (item: Item, index: number): string | undefined => {
     if (item._tag === 'Tool' && (item.status === 'approval' || item.status === 'running' || item.status === 'stopped' || input.pinned(item.tool)))
       return undefined
     if (item._tag !== 'Tool' && item._tag !== 'Prose' && item._tag !== 'Thought') return undefined
     const run = input.runOfItem.get(item.key)
-    return run === undefined || run === input.running ? undefined : run
+    if (run === undefined || run === input.running) return undefined
+    if (item._tag === 'Prose') {
+      const tool = lastTool.get(run)
+      if (index === lastProse.get(run) || (tool !== undefined && index > tool) || item.text.trim().includes('\n')) return undefined
+    }
+    return run
   }
   const counts = new Map<string, { calls: number; failed: number }>()
   // A row the reader opened keeps its fold open: a finished run never hides what someone was reading.
   const opened = new Set<string>()
-  for (const item of input.items) {
-    const run = runOf(item)
+  for (const [index, item] of input.items.entries()) {
+    const run = runOf(item, index)
     if (run === undefined) continue
     const count = counts.get(run) ?? { calls: 0, failed: 0 }
     if (item._tag === 'Tool') counts.set(run, { calls: count.calls + 1, failed: count.failed + (item.status === 'failed' ? 1 : 0) })
@@ -623,8 +629,8 @@ const foldWork = (input: {
     if ((item._tag === 'Tool' && input.expanded.has(item.callId)) || (item._tag === 'Thought' && item.open)) opened.add(run)
   }
   const placed = new Set<string>()
-  return input.items.flatMap((item): ReadonlyArray<Item> => {
-    const run = runOf(item)
+  return input.items.flatMap((item, index): ReadonlyArray<Item> => {
+    const run = runOf(item, index)
     if (run === undefined) return [item]
     const key = `fold:${run}`
     const open = input.expanded.has(key) !== input.foldsOpen || opened.has(run)
