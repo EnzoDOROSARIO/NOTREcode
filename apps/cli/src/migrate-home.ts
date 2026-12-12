@@ -133,8 +133,21 @@ const checkOwner = Effect.fn('installation check home owner')(function* (file: s
   const fs = yield* FileSystem.FileSystem
   const host = yield* Host
   const held = yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeUnknownEffect(lock)), Effect.option)
-  if (Option.isNone(held) || (yield* host.isAlive(typeof held.value === 'number' ? held.value : held.value.pid)))
-    return yield* Effect.fail(refused(`Stop the old server, supervisor and lander before retrying. Check ${file}.`))
+  if (Option.isNone(held))
+    return yield* Effect.fail(
+      new MigrationFailed({
+        message: `${file} names no pid, so the installation may still be in use.`,
+        hint: 'Stop every `mao serve`, supervisor and lander on this home, delete that file, then run notre again.',
+      }),
+    )
+  const pid = typeof held.value === 'number' ? held.value : held.value.pid
+  if (yield* host.isAlive(pid))
+    return yield* Effect.fail(
+      new MigrationFailed({
+        message: `The installation is in use: pid ${pid} holds ${file}.`,
+        hint: `Stop it with \`kill ${pid}\` (a shared server: \`mao server stop\`), then run notre again.`,
+      }),
+    )
 })
 
 /** Work only on a verified private copy. The original, including database sidecars, becomes the permanent backup. */
