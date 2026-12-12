@@ -307,14 +307,21 @@ const resumedLines = (
       ),
   )
 
+interface StatusFilter {
+  id?: string
+  thread?: string
+}
+
 const showStatus = (options: { readonly id: string | undefined; readonly thread: string | undefined }) =>
   Effect.gen(function* () {
     const caller = yield* Caller
     const out = yield* Output
     const width = yield* terminalWidth
     yield* requireBudgets(caller)
-    // SAFETY: The literal carries exactly `budgets.status`'s two optional keys, and `exactOptionalPropertyTypes` reads a flag that names neither as "every budget and subject".
-    const statuses = yield* caller.invoke(budgetsStatus, { id: options.id, thread: options.thread } as { readonly id?: string; readonly thread?: string })
+    const filter: StatusFilter = {}
+    if (options.id !== undefined) filter.id = options.id
+    if (options.thread !== undefined) filter.thread = options.thread
+    const statuses = yield* caller.invoke(budgetsStatus, filter)
     const now = yield* Clock.currentTimeMillis
     const lines = [
       ...heldLines(statuses, width),
