@@ -1073,9 +1073,10 @@ const styles = {
     },
     '&:not(:has(:is(button, a, p, li, [role])))': { display: 'none' },
   }),
+  // A desktop pane keeps the start controls whole: the model chip at the end truncates first (QA 2026-12-12 N3).
   barStart: css.class({
     display: 'flex',
-    flex: '1 1 auto',
+    flex: '0 0 auto',
     alignItems: 'center',
     gap: 0.5,
     minWidth: 0,
@@ -1088,15 +1089,16 @@ const styles = {
   // chip draws its short name (`paneTight`), so Send stays in the card.
   barEnd: css.class({
     display: 'flex',
-    flex: 'none',
+    flex: '0 1 auto',
+    minWidth: 0,
     alignItems: 'center',
     gap: 1,
     marginLeft: 'auto',
     // The row's controls are lazy islands: the row keeps their height while they load, so the card never grows under them.
     minHeight: '32px',
     // A phone's busy row holds Stop, Send now, Steer and the seat at 44 px each: the model chip gives way, never the seat.
-    phone: { flex: '0 1 auto', minWidth: 0, gap: 0.5, minHeight: '44px' },
-    paneTight: { flex: '0 1 auto', minWidth: 0, gap: 0.5 },
+    phone: { gap: 0.5, minHeight: '44px' },
+    paneTight: { gap: 0.5 },
   }),
   // The folder chip's seat (`core:folder`): a tight pane folds it into ⋯ (`composer-more-component.ts`). It stays laid
   // out at the card's start, unseen and out of the tab order, so the picker ⋯ opens still has its anchor there.

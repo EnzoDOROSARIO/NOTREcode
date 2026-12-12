@@ -247,7 +247,8 @@ export const shellStyles = {
   pickerIsland: css.class({ position: 'absolute', width: 0, height: 0 }),
   chipLabel: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'fg', paneTight: { display: 'none' } }),
   chipAccount: css.class({
-    flex: '0 1 auto',
+    // The account gives way before the model's name.
+    flex: '0 10 auto',
     minWidth: '2ch',
     maxWidth: '16ch',
     overflow: 'hidden',
