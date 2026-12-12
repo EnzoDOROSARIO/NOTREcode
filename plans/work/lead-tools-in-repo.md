@@ -1,6 +1,7 @@
 # Lead-tools: what should live in the repo
 
-Status: `OPEN` — plan only, nothing lands from this file by itself.
+Status: `OPEN` — S1 repo side built. Resume here: switch the private wrapper and process probes between batches
+([instructions](../../tooling/land-line/README.md)), then retire the four copies. S2 next.
 
 `/Users/astahmer/dev/maocode-threads/lead-tools` (plus `landq.sh` beside it) is the web-ux lead's private toolkit: ~30
 scripts, the helper rules and a pile of reports. Most of it already has a versioned home; what is left is drift. Three
@@ -20,7 +21,7 @@ names a machine or a personal path"), accounts from the installation's `ai-accou
 | `precheck-line.ts` | fast pre-queue fmt/regen/map/lint:changed on a shard host | `tooling/land-queue/precheck.sh`, `plugins/project-checks` `checks.select` | repo tooling: precheck is the only copy; delete the `.ts` |
 | `land-runner.sh` | one consumer; pops, batches, hands to the lander; bisects a red stack | `tooling/fleet-lead/land-runner.ts` (`landBatches`, `bisectLanding`), `tooling/land-queue/landq.sh run` | repo tooling already, then step 2: the plugin's pump owns the consumer; the lead's script retires with `landq.sh` |
 | `land-line.sh`, `land.sh`, `land-after.sh` | rebase line, resolve, push, hand to lander; `land.sh` pins paths/`LAND_LINE_AFTER_LAND`; `land-after.sh` waits for idle | `tooling/land-line/land-line.sh` (versioned, same job) | `land-line.sh` → repo tooling only. `land.sh` stays personal (paths, ssh, `notre-live`). `land-after.sh` → `landing.enqueue { whenIdle }` |
-| `classify.sh`, `resolve.sh`, `merge-tool.ts` | conflict policy per path; resolve one file; jj merge driver | identical copies in `tooling/land-line/` | delete the lead's copies; the repo's are the ones `land-git.sh` deploys (`tooling/land-queue/land-git.sh:541`) |
+| `classify.sh`, `resolve.sh`, `merge-tool.ts` | conflict policy per path; resolve one file; jj merge driver | `tooling/land-line/` has the renamed feature map and scripted jj flags; merge driver identical | delete the lead's copies; the repo's are the ones `land-git.sh` deploys (`tooling/land-queue/land-git.sh:541`) |
 | `stamps-resolve.py`, `stamps-split.py` | resolve the old flat capture-stamps file | stamps are per group now; `proofs:generate`, `tooling/capture-freshness` | delete: obsolete, nothing to port |
 | `deploy-lander.sh`, `deploy-lander.ts` | put main's `land-git.sh` on every lander, `--when-idle`, `--drift` | `tooling/land-queue/setup-lander.sh` (first install only), no deploy/drift check | repo tooling: `tooling/land-queue/deploy-lander.ts`, hosts from config; `fleet-machine-change` skill points at it |
 | `lock-reaper.sh` | drop a stale `.git/packed-refs.lock` | nothing (`plugins/doctor`-style repair absent) | repo tooling: a `notre doctor` repair op or `plugins/project-checks` guard; repo root from `jj workspace root`, never a literal path |
@@ -41,9 +42,11 @@ Duplicates worth deleting before anything else: `classify.sh`/`resolve.sh`/`merg
 
 ## Slices, smallest first
 
-S1 — **one pointer README, no code.** `lead-tools/README.md` (personal) mapping each script to its repo home, plus delete
-the four superseded copies listed above. Half a day, no risk: nothing reads the deleted files (grep the lead's scripts
-first for the exact names).
+S1 — **one landing script and its three siblings.** `DECIDED`: use `tooling/land-line/` as a unit. The private
+`land.sh` still calls its sibling and the runner and deployer probe that path. Switch those first; only then retire
+`land-line.sh`, `classify.sh`, `resolve.sh` and `merge-tool.ts` outside the repo. Keep a personal README pointing at
+this mapping. The repo script now retries transient tip reads and leaves regeneration to the lander; the split tree
+no longer dispatches a conflict to a private Python script. Remote test cutover belongs to S4.
 
 S2 — **rules that are general, into `AGENTS.md` and skills.** From `briefs/00-rules.md`: paths from config or an explicit
 env var (rule 9); the workspace's own `node_modules` for a batch (rule 26); cleanup only from a named allow-list (rule 25);

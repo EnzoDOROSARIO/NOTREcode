@@ -8,6 +8,10 @@ check() { if [ "$(bash "$C" "$1")" = "$2" ]; then echo "ok   $1 → $2"; pass=$(
 check apps/web/src/bundle-size.ts main
 check packages/docklayout/test/bundle-size.ts main
 check apps/web/artifacts/capture-stamps/panel-x/a.png main
+check apps/web/artifacts/capture-stamps/panel-x.json main
+# A pre-split line must not resurrect the flat file or call a private Python resolver.
+cd "$(dirname "$C")/../.." || exit 1
+check apps/web/artifacts/capture-stamps.json unhandled
 check apps/cli/artifacts/render-parity/foo.txt line
 check apps/tui/test/__screens__/flow-awake-80x24.txt line
 check docs/research/README.md main-regen

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # land-line.sh <tip-commit-id> <bookmark> [--forget-workspace <name>]
-# Rebase one landing line onto main@origin, take main's side of generated files and size budgets and regenerate, set
+# Rebase one landing line onto main@origin, take main's side of generated files and size budgets, set
 # every size budget from the build measured on the integrated tree, refuse stale captures, then push the line as
 # <bookmark> and hand it to the fleet lander. See README.md for the environment it reads.
 set -u
@@ -15,13 +15,18 @@ FORGET=""
 while [ $# -gt 0 ]; do case $1 in --forget-workspace) FORGET=${2:?}; shift 2 ;; *) usage ;; esac; done
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=${LAND_LINE_REPO:-$(jj workspace root 2>/dev/null)}
-FLEET=${NOTRECODE_FLEET_DIR:?set NOTRECODE_FLEET_DIR to the folder holding land-remote.sh and land-queue.log}
+FLEET=${NOTRECODE_FLEET_DIR:?set NOTRECODE_FLEET_DIR to the folder holding landq.sh and landq/}
 cd "$REPO" || exit 1
 jj git fetch >/dev/null 2>&1
 
 # Land from commit ids: a bookmark moves under you (editor extensions, other workspaces, a fixer's push).
 if [ -n "$(jjr bookmark list "$T0" 2>/dev/null)" ]; then echo "$B: '$T0' is a bookmark; name the tip by its commit id"; exit 1; fi
-[ -z "$(jjr log -r "$T0" --no-graph -T 'commit_id.short(12)' 2>/dev/null)" ] && { echo "$B: no revision $T0"; exit 1; }
+# A concurrent ref writer can briefly hide a queued commit. Never retry a successful read.
+for attempt in 1 2 3; do
+  [ -n "$(jjr log -r "$T0" --no-graph -T 'commit_id.short(12)' 2>/dev/null)" ] && break
+  [ "$attempt" = 3 ] && { echo "$B: no revision $T0"; exit 1; }
+  sleep 20
+done
 # The tip is followed by a private bookmark, which only this script's own rewrites move. Never by change id: a fixer's
 # git rebase keeps jj's change-id header, so its copy of the line shares the line's change ids, and on import jj took
 # that copy for the line's newest version (2026-12-06, l-r38-share landed from a fixer's old copy).
@@ -55,19 +60,15 @@ for _ in $(seq 1 12); do
   r=$(first_conflict); [ -z "$r" ] && break
   files=$(jjr resolve --list -r "$r" 2>/dev/null | awk '{print $1}'); [ -z "$files" ] && continue
   jj new "$r" >/dev/null 2>&1
-  regen=0
   for f in $files; do
     # One list for every resolver: classify.sh, shared with the lander (tooling/land-queue/land-git.sh).
     case $(bash "$HERE/classify.sh" "$f") in
-      main) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
+      main | main-regen) jj restore --from main@origin "$f" >/dev/null 2>&1 ;;
       line) jj resolve -r "$r" --tool :theirs "$f" >/dev/null 2>&1 ;;
-      main-regen) jj restore --from main@origin "$f" >/dev/null 2>&1; regen=1 ;;
       merge) bash "$HERE/resolve.sh" "$f" || { echo "$B: UNHANDLED $f in $r (a side changes lines, not only adds)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
-      stamps) python3 "$HERE/stamps-split.py" "$PWD" >/dev/null || { echo "$B: UNHANDLED $f in $r (stamps split)"; jj new main@origin >/dev/null 2>&1; exit 2; } ;;
       *) echo "$B: UNHANDLED $f in $r"; jj new main@origin >/dev/null 2>&1; exit 2 ;;
     esac
   done
-  [ $regen = 1 ] && { pnpm install --offline >/dev/null 2>&1; timeout 900 node --run regen >/dev/null 2>&1; }
   jj squash --into "$r" -m "$(jjr log -r "$r" --no-graph -T description)" >/dev/null 2>&1
 done
 C=$(jjr log -r "main@origin::$(tip) & conflicts()" --no-graph -T 'change_id.short()')
@@ -75,16 +76,11 @@ C=$(jjr log -r "main@origin::$(tip) & conflicts()" --no-graph -T 'change_id.shor
 T=$(tip)
 
 jj new "$T" >/dev/null 2>&1
-pnpm install --offline >/dev/null 2>&1
-# Every generated file is regenerated on the rebased tree, conflict or not: main gains notes, scenes and tables after a
-# line is built, and a stale generated file (docs/research/README.md, 2026-12-07) refused the line at `regen --check`.
-timeout 900 node --run regen >/dev/null 2>&1
-node tooling/ui-scenes/main.ts --print >/dev/null 2>&1
-if [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
-  jj describe -m "chore(regen): regenerate the generated files for $B on today's main
-
-Changelog: none" >/dev/null
-  T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
+# land-git.sh checks and repairs derived files on the staged batch. Only refresh dependencies for the local
+# budget build when the line changed them, not once per conflict and again on every line.
+deps=$(jjr diff --from main@origin --to "$T" --name-only pnpm-lock.yaml pnpm-workspace.yaml) || exit 1
+if [ -n "$deps" ] || [ ! -d node_modules ]; then
+  pnpm install --offline --frozen-lockfile || exit 1
 fi
 # Size budgets: helpers never edit them; the measured build on the integrated tree decides (set-budgets.sh, which the
 # lander also runs once per batch when stacked lines both moved a budget).

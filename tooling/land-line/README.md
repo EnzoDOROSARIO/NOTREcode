@@ -4,13 +4,18 @@ The lead's landing helper, versioned: it takes one finished line (a helper's sta
 puts it on today's `main@origin`, resolves the conflicts every line has, and hands it to the fleet lander.
 
 ```sh
-NOTRECODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-commit-id> <bookmark> [--forget-workspace <name>]
+bash "$MAIN_CHECKOUT/tooling/land-line/land-line.sh" "$tip" "$bookmark"
 ```
+
+Set `MAIN_CHECKOUT` to a stable checkout of main, `LAND_LINE_REPO` to the prepared landing workspace and
+`NOTRECODE_FLEET_DIR` to the queue folder. A personal wrapper sets these and any hooks, not a second copy of this
+script. Keep the script and its siblings together: `jj new` changes the landing workspace while they run. Update
+process probes to match `tooling/land-line/land-line.sh` before switching wrappers, between batches only.
 
 ## What it does, in order
 
 1. **Refuses a bookmark as the tip.** Bookmarks move under you (editor extensions, other workspaces, a fixer's push);
-   the commit you named is pinned by a private `land-line-<bookmark>` bookmark that only this script's rewrites move, never followed by change id (a fixer's git rebase keeps jj's change-id header, so its copy of the line looks like the line's newest version).
+   a missing commit gets two retries for concurrent ref writes. The commit you named is pinned by a private `land-line-<bookmark>` bookmark that only this script's rewrites move, never followed by change id (a fixer's git rebase keeps jj's change-id header, so its copy of the line looks like the line's newest version).
 2. **Forgets the helper's workspace only on request** (`--forget-workspace`), and only when its `@` is empty and no
    process has its folder as working directory (`lsof`). A helper that may still be resumed keeps its workspace
    (plan-and-delegate §10.3).
@@ -24,12 +29,13 @@ NOTRECODE_FLEET_DIR=~/dev/maocode-threads tooling/land-line/land-line.sh <tip-co
    | the four budget files (web, thin TUI graph, docklayout, SDK client)                                  | main's side; step 6 sets them from the measured build                                                                                                               |
    | `*.png`, `apps/web/artifacts/capture-stamps/*`                                                       | main's side; step 7 retakes a picture that is stale                                                                                                                 |
    | `apps/cli/artifacts/render-parity/*`, `apps/tui/test/__screens__/*`                                  | the line's side (`jj resolve --tool :theirs`): the gate's tests re-run them on the integrated tree and judge them                                                   |
-   | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy, then `node --run regen` once                                                                                                                           |
+   | `tooling/ui-scenes/index.json`, `docs/research/README.md`, `*.gen.ts`, `*.gen.json`, `*/generated/*` | main's copy; the lander regenerates it                                                                                                                              |
    | `plans/**/*.md`, `docs/**/*.md`                                                                      | a word-level three-way merge: edits on different lines both apply, two at one spot only when both add lines (main's first), then oxfmt ([`resolve.sh`](resolve.sh)) |
-   | `apps/web/artifacts/capture-stamps.json` (a line built before the split)                             | key by key: a stamp the line changed wins, every other keeps main's                                                                                                 |
+   | `apps/web/artifacts/capture-stamps.json`                                                             | merge keys only on a still-flat tree; after the split, stop and retake the affected groups                                                                          |
    | anything else, or Markdown where one side changes lines the other touches                            | stops with `UNHANDLED <file>`: a real conflict is yours                                                                                                             |
 
-5. **Regenerates the scene index** (`node tooling/ui-scenes/main.ts --print`) and commits it when it moved.
+5. **Refreshes dependencies** offline if missing or the line changed the lockfile or workspace manifest. The
+   [lander](../land-queue/land-git.sh) checks and repairs generated files on the staged batch, not per line.
 6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
    the docklayout eager chunk (`packages/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
    client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
