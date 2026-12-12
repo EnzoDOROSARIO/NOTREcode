@@ -70,7 +70,8 @@ const countingAgent = (counter: TurnCounter) =>
     setup: Effect.succeed([
       contribute(agentRun).impl({
         name: 'counting',
-        run: input => Ref.update(counter.calls, calls => calls + 1).pipe(Effect.as({ runId: input.runId ?? 'counting-turn', started: true, state: 'completed' })),
+        run: input =>
+          Ref.update(counter.calls, calls => calls + 1).pipe(Effect.as({ runId: input.runId ?? 'counting-turn', started: true, state: 'completed' })),
       }),
     ]),
   })
@@ -88,7 +89,9 @@ export const session = <A, E>(input: {
     pluginLoad: 'off',
     builtins: [
       ...builtinPlugins.filter(
-        entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id) && !(agent !== undefined && entry.id === 'agent-loop'),
+        entry =>
+          !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks'].includes(entry.id) &&
+          !(agent !== undefined && entry.id === 'agent-loop'),
       ),
       builtin({ id: 'plans', description: 'Plans under test.', enabledByDefault: true, config: NoConfig, plugins: () => [plansPlugin()] }),
       ...(agent === undefined

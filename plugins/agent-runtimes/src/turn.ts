@@ -80,10 +80,7 @@ const AskedCommand = Schema.Struct({
 const AskedPatch = Schema.Struct({ path: Schema.optionalKey(Schema.String), diff: Schema.optionalKey(Schema.String) })
 
 const changedLines = (diff: string, sign: '+' | '-') =>
-  diff
-    .split('\n')
-    .filter(line => line.startsWith(sign) && !line.startsWith(`${sign}${sign}${sign}`))
-    .length
+  diff.split('\n').filter(line => line.startsWith(sign) && !line.startsWith(`${sign}${sign}${sign}`)).length
 
 const patchSentence = (input: Schema.Json): string | undefined => {
   const asked = Option.getOrUndefined(Schema.decodeUnknownOption(AskedPatch)(input))

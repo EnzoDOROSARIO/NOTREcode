@@ -110,14 +110,14 @@ cheap, the model only for something new). What we already had was a durable plan
 condition, checks as data, and `decide.ask` with jev under it; what was missing is that a step spends a round _before_ it
 checks. Slice 1 closes exactly that, and nothing more.
 
-| #   | Slice                                                                                                                                                            | Status          |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| S1  | `plans`: probe before the round — `Step.probe: 'first'`, journaled `step:<key>:probe-<n>`, `via: 'probe'`, receipt kept, no turn and no `run` actions            | `✓` this change |
+| #   | Slice                                                                                                                                                                                                | Status                                                                                             |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| S1  | `plans`: probe before the round — `Step.probe: 'first'`, journaled `step:<key>:probe-<n>`, `via: 'probe'`, receipt kept, no turn and no `run` actions                                                | `✓` this change                                                                                    |
 | S2  | `decide`: a rule layer before jev and the judge (exit code, stale receipt abstains), so a deterministic guard needs no HTTP and no model; LLM fallback off by default (`decide.rules.modelFallback`) | `◐` this change (exit code, stale abstain, undecided refusal; receipt currency + file exists left) |
-| S3  | `plans`: graph edges — `Step.needs`, `DagLayers` validation, layers at `PlanDefinition.concurrency`                                                              | `✓` this change |
-| S4  | `workstream`: a plan row shows its phase and current step from `plans.get` (read-only, no new state)                                                             | `OPEN`          |
-| S5  | a token meter for plans: per-step `roundTokens`/`decidedBy` from `usage.requests`, so a saving is read, not claimed                                              | `OPEN`          |
-| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                    | `OPEN`          |
+| S3  | `plans`: graph edges — `Step.needs`, `DagLayers` validation, layers at `PlanDefinition.concurrency`                                                                                                  | `✓` this change                                                                                    |
+| S4  | `workstream`: a plan row shows its phase and current step from `plans.get` (read-only, no new state)                                                                                                 | `OPEN`                                                                                             |
+| S5  | a token meter for plans: per-step `roundTokens`/`decidedBy` from `usage.requests`, so a saving is read, not claimed                                                                                  | `OPEN`                                                                                             |
+| S6  | the PoC below, run before S2–S3 claim numbers                                                                                                                                                        | `OPEN`                                                                                             |
 
 ### 5.1 Slice 1 as built
 

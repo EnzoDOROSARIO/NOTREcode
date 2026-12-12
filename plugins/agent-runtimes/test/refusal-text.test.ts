@@ -18,14 +18,10 @@ describe('a CLI refusal by its text', () => {
     'Out of credits',
   ])('reads %s as a spent plan', text => assert.strictEqual(refusalOf(text), 'quota'))
 
-  it.each([
-    'Invalid API key · Please run /login',
-    'Not logged in',
-    'unauthorized',
-    'authentication failed',
-    '401 Unauthorized',
-    'login required',
-  ])('reads %s as a lost login', text => assert.strictEqual(refusalOf(text), 'auth'))
+  it.each(['Invalid API key · Please run /login', 'Not logged in', 'unauthorized', 'authentication failed', '401 Unauthorized', 'login required'])(
+    'reads %s as a lost login',
+    text => assert.strictEqual(refusalOf(text), 'auth'),
+  )
 
   it('keeps quota ahead of the sign-in an upgrade line suggests', () => {
     assert.strictEqual(refusalOf('You hit your limit. Sign in to upgrade your plan.'), 'quota')

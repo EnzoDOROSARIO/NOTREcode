@@ -328,10 +328,20 @@ describe('notre upgrade: the verdict a person reads', () => {
  * replace itself gives. A wrong kind here prints a command that would reinstall the wrong thing.
  */
 describe('notre upgrade: the command it prints for each install kind', () => {
-  const cases: ReadonlyArray<{ readonly name: string; readonly facts: Parameters<typeof detectInstallation>[0]; readonly update: ReadonlyArray<string>; readonly run: ReadonlyArray<string> | null }> = [
+  const cases: ReadonlyArray<{
+    readonly name: string
+    readonly facts: Parameters<typeof detectInstallation>[0]
+    readonly update: ReadonlyArray<string>
+    readonly run: ReadonlyArray<string> | null
+  }> = [
     {
       name: 'an npm global install prints npm’s global add',
-      facts: { script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs', execPath: '/usr/bin/node', moduleUrl: 'file:///usr/lib/node_modules/@notrecode/cli/dist/chunks/upgrade.mjs', checkout: undefined },
+      facts: {
+        script: '/usr/lib/node_modules/@notrecode/cli/dist/notre.mjs',
+        execPath: '/usr/bin/node',
+        moduleUrl: 'file:///usr/lib/node_modules/@notrecode/cli/dist/chunks/upgrade.mjs',
+        checkout: undefined,
+      },
       update: ['npm install --global @notrecode/cli@latest'],
       run: ['npm', 'install', '--global', '@notrecode/cli@latest'],
     },
@@ -348,7 +358,12 @@ describe('notre upgrade: the command it prints for each install kind', () => {
     },
     {
       name: 'a nix install names the flake update and the profile upgrade, and never runs either',
-      facts: { script: '/nix/store/aaaa/bin/notre', execPath: '/nix/store/bbbb/bin/node', moduleUrl: 'file:///nix/store/aaaa/lib/notre.mjs', checkout: undefined },
+      facts: {
+        script: '/nix/store/aaaa/bin/notre',
+        execPath: '/nix/store/bbbb/bin/node',
+        moduleUrl: 'file:///nix/store/aaaa/lib/notre.mjs',
+        checkout: undefined,
+      },
       update: [
         'nix flake update notrecode   # in the flake that pins notrecode, then re-apply it (nixapply, home-manager switch, …)',
         "nix profile upgrade --regex '.*notrecode.*'   # for a profile install",

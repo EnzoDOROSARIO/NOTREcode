@@ -46,7 +46,9 @@ describe('the scripted provider’s token estimates', () => {
   it.effect('reports the script’s own usage as measured, not the estimate', () =>
     Effect.gen(function* () {
       const kernel = yield* modelsKernel([scriptedModels({ turns: [{ text: ['hi'], usage: { inputTokens: 37, outputTokens: 9 } }] })])
-      const finish = finishOf(yield* collect(kernel, { model: 'scripted/default', messages: [{ role: 'user', content: 'a much longer prompt than one token' }] }))
+      const finish = finishOf(
+        yield* collect(kernel, { model: 'scripted/default', messages: [{ role: 'user', content: 'a much longer prompt than one token' }] }),
+      )
 
       assert.isTrue(finish.measured)
       assert.strictEqual(finish.usage.inputTokens, 37)

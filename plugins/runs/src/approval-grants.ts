@@ -62,9 +62,14 @@ export const makeApprovalGrants = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     )
   const keep: ApprovalGrantsShape['keep'] = (key, by) =>
-    Effect.flatMap(Clock.currentTimeMillis, keptAt =>
-      sql`INSERT INTO approval_grants (grant_key, approved_by, kept_at) VALUES (${key}, ${by}, ${keptAt})
+    Effect.flatMap(
+      Clock.currentTimeMillis,
+      keptAt =>
+        sql`INSERT INTO approval_grants (grant_key, approved_by, kept_at) VALUES (${key}, ${by}, ${keptAt})
         ON CONFLICT (grant_key) DO UPDATE SET approved_by = excluded.approved_by, kept_at = excluded.kept_at`,
-    ).pipe(Effect.asVoid, Effect.orElseSucceed(() => undefined))
+    ).pipe(
+      Effect.asVoid,
+      Effect.orElseSucceed(() => undefined),
+    )
   return { find, keep } satisfies ApprovalGrantsShape
 })

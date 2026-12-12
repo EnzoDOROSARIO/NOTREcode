@@ -367,15 +367,13 @@ describe('background tasks of a warm Claude Code session', () => {
           yield* postedUntil('noted the background result')
           yield* fs.writeFileString(`${files.tasks}-2`, '')
           assert.include(yield* postedUntil('noted the second background result'), 'noted the second background result')
-          const runs = yield* kernel
-            .invoke(runsList, { threadId: thread.id })
-            .pipe(
-              Effect.repeat({
-                schedule: Schedule.spaced('100 millis'),
-                until: each => each.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
-              }),
-              Effect.timeout('10 seconds'),
-            )
+          const runs = yield* kernel.invoke(runsList, { threadId: thread.id }).pipe(
+            Effect.repeat({
+              schedule: Schedule.spaced('100 millis'),
+              until: each => each.every(run => ['completed', 'failed', 'cancelled'].includes(run.state)),
+            }),
+            Effect.timeout('10 seconds'),
+          )
           // Two turns of the CLI's own, two wake runs; nothing left running once every task reported.
           assert.lengthOf(
             runs.filter(run => run.runId.startsWith('wake-')),

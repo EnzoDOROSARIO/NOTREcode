@@ -67,10 +67,12 @@ describe('decide.ask rules before the model', () => {
       decide: { rules: { enabled: true, modelFallback: true } },
       use: kernel =>
         Effect.gen(function* () {
-          const outcome = yield* kernel.invoke(decideAsk, {
-            ...asked,
-            evidence: 'node --run typecheck: exit code 0\nvitest run: exit code 1',
-          }).pipe(withInvocation(alice))
+          const outcome = yield* kernel
+            .invoke(decideAsk, {
+              ...asked,
+              evidence: 'node --run typecheck: exit code 0\nvitest run: exit code 1',
+            })
+            .pipe(withInvocation(alice))
           assert.deepInclude(outcome, { verdict: 'fail', decidedBy: 'decide/rule', model: null, costMicros: 0 })
           assert.lengthOf(prompts, 0, 'the rule ran before the fallback it was given')
         }),
@@ -102,9 +104,7 @@ describe('decide.ask rules before the model', () => {
       decide: { rules: { enabled: true } },
       use: kernel =>
         Effect.gen(function* () {
-          const failure = yield* Effect.flip(
-            kernel.invoke(decideAsk, { ...asked, evidence: 'the suite looked green to me' }).pipe(withInvocation(alice)),
-          )
+          const failure = yield* Effect.flip(kernel.invoke(decideAsk, { ...asked, evidence: 'the suite looked green to me' }).pipe(withInvocation(alice)))
           assert.strictEqual(failure._tag, 'DecideUndecided')
           assert.include(failure._tag === 'DecideUndecided' ? failure.hint : '', 'modelFallback')
           assert.lengthOf(prompts, 0, 'the LLM fallback is off by default')
@@ -120,9 +120,7 @@ describe('decide.ask rules before the model', () => {
       decide: { rules: { enabled: true, modelFallback: true } },
       use: kernel =>
         Effect.gen(function* () {
-          const outcome = yield* kernel
-            .invoke(decideAsk, { ...asked, evidence: 'no check was run' })
-            .pipe(withInvocation(alice))
+          const outcome = yield* kernel.invoke(decideAsk, { ...asked, evidence: 'no check was run' }).pipe(withInvocation(alice))
           assert.deepInclude(outcome, { verdict: 'fail', decidedBy: 'decide/judge-turn', model: 'scripted/judge' })
           assert.lengthOf(prompts, 1)
         }),
