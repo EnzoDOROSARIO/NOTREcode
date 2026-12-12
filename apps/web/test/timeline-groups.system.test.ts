@@ -145,6 +145,7 @@ describe('web: groups of tool calls and subagent notices in the timeline', () =>
             assert.notInclude(transcript, 'Subagent result (1 reported)', 'the notice stands for the report, whose text is left out')
             assert.notInclude(transcript, 'Parser handles nested groups', 'the child’s closing message is not quoted in the coordinator’s thread')
             if (viewport.touch === true) yield* seeTouchTarget(page, notice)
+            yield* Effect.promise(() => page.locator(notice).first().scrollIntoViewIfNeeded())
             yield* shoot('04-subagent')
             yield* Effect.promise(() => page.close())
           }

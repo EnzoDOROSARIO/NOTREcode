@@ -234,8 +234,8 @@
         },
         {
           "kind": "screenshot",
-          "desktop": "apps/web/artifacts/timeline-groups/desktop-05-subagent-open.png",
-          "phone": "apps/web/artifacts/timeline-groups/phone-05-subagent-open.png"
+          "desktop": "apps/web/artifacts/timeline-groups/desktop-04-subagent.png",
+          "phone": "apps/web/artifacts/timeline-groups/phone-04-subagent.png"
         }
       ]
     }
