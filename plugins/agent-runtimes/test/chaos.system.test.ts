@@ -16,7 +16,8 @@ import { gone, keeperOf, messagesOf, scratch, session, textOf } from './harness.
  * of the scratch home stays behind.
  */
 type Victim = 'server' | 'keeper' | 'cli'
-type Step = 'before-launch' | 'mid-turn' | 'waiting-approval' | 'posted-not-acked' | 'acked-not-done' | 'wake-pending'
+/** `displaced`: not killed, cut off: a newer drive attached to the same session keeper (the newest wins). */
+type Step = 'before-launch' | 'mid-turn' | 'waiting-approval' | 'posted-not-acked' | 'acked-not-done' | 'wake-pending' | 'displaced'
 type Cell = { readonly victim: Victim; readonly step: Step; readonly mode: 'per-turn' | 'warm'; readonly owner: string }
 
 const cells: ReadonlyArray<Cell> = [
@@ -26,6 +27,7 @@ const cells: ReadonlyArray<Cell> = [
   { victim: 'server', step: 'posted-not-acked', mode: 'per-turn', owner: 'keeper-delivery.system: a server that dies after posting a line' },
   { victim: 'server', step: 'mid-turn', mode: 'warm', owner: 'claude-live.system: the next drive re-attaches to the live session' },
   { victim: 'server', step: 'wake-pending', mode: 'warm', owner: 'claude-live.system: a wake pending when the server stopped' },
+  { victim: 'server', step: 'displaced', mode: 'warm', owner: 'claude-live.system: a turn cut off by a newer attach' },
   { victim: 'keeper', step: 'mid-turn', mode: 'per-turn', owner: 'chaos.system: a keeper killed mid-turn while its server lives' },
   { victim: 'keeper', step: 'waiting-approval', mode: 'per-turn', owner: 'keeper.system: a keeper killed while its CLI asks' },
   { victim: 'keeper', step: 'acked-not-done', mode: 'per-turn', owner: 'keeper-delivery.system: a keeper that dies too leaves its spool' },

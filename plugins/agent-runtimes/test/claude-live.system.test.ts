@@ -412,7 +412,9 @@ const serverDiesMidTurn = (threadTitle: string, text: string) =>
       Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: turn => turn !== undefined }),
       Effect.timeout('15 seconds'),
     )
-    KeeperTurns.handOver()
+    // The draining server waits on the runs it drives that were not handed over: a warm turn is named by its run, not by
+    // its session's keeper, or the drain waits out its cap (incident 2026-12-12-stuck-warm).
+    assert.include(KeeperTurns.handOver(), runId)
     yield* Fiber.interrupt(drive)
     return { threadId: thread.id, runId }
   })
@@ -675,6 +677,57 @@ describe('warm sessions with a process killed', () => {
           yield* wakesOf.pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: names => names.length === 0 }), Effect.timeout('15 seconds'))
         }),
       )
+    }),
+  )
+
+  // Incident 2026-12-12-stuck-warm: a wake's drive attached to the session (the newest wins), the turn it cut off failed,
+  // the wake read that turn's answer, and the next run wrote the same message again; claude dropped it, and the run stayed
+  // `running` for an hour.
+  live('a turn cut off by a newer attach fails once, and the next run settles from the answer the session already gave', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      yield* reapedAtEnd(dirs.home)
+      const fs = yield* FileSystem.FileSystem
+      const files = yield* filesOf(dirs)
+      const claude = yield* shim(dirs, 'warm', { FAKE_CLI_SPAWNS: files.spawns, FAKE_WARM_START_GATE: files.gate, FAKE_WARM_INPUTS: files.inputs })
+      yield* session(
+        { ...dirs, mode: 'claude', keepers: true, claudeBinary: claude, runtimeOptions: { claudeSessions: true } },
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const thread = yield* kernel.invoke(threadsCreate, { title: 'cut off by a newer attach' })
+          yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'first' }] })
+          const runId = globalThis.crypto.randomUUID()
+          const drive = yield* Effect.forkChild(kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', runId, wait: true }))
+          yield* Effect.sync(() => ClaudeSessions.turnOf(runId)).pipe(
+            Effect.repeat({ schedule: Schedule.spaced('20 millis'), until: each => each !== undefined }),
+            Effect.timeout('15 seconds'),
+          )
+          const record = yield* sessionKeeper(dirs.home)
+          // Another drive attaches, as a wake does: the turn's connection closes before claude printed anything for its
+          // message, and the answer comes while only the newcomer reads.
+          yield* Effect.scoped(
+            KeeperClient.attach({
+              record,
+              authorize: Effect.void,
+              launch: { input: null, end: false },
+              after: null,
+              onLine: () => Effect.void,
+              onAttached: () => Effect.void,
+              onConnected: () => fs.writeFileString(files.gate, '').pipe(Effect.orDie),
+              until: text => Effect.succeed(text.includes('"type":"result"')),
+            }),
+          )
+          const cut = yield* Fiber.join(drive).pipe(Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })))
+          assert.strictEqual(cut.state, 'failed', 'the turn whose connection closed fails')
+          const next = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'claude-code', wait: true }).pipe(
+            Effect.timeout('15 seconds'),
+            Effect.flatMap(run => kernel.invoke(runsGet, { runId: run.runId })),
+          )
+          assert.strictEqual(next.state, 'completed', next.reason ?? '')
+        }),
+      )
+      assert.lengthOf(yield* spawnsOf(files.spawns), 1, 'the session kept its one claude')
+      assert.lengthOf(yield* spawnsOf(files.inputs), 1, 'the message was written to claude once')
     }),
   )
 })

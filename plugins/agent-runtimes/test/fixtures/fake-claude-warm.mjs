@@ -5,6 +5,7 @@
 //
 // FAKE_CLI_SPAWNS=<file>  one line per start: the pid and the arguments (a resume shows as `--resume <id>`)
 // FAKE_WARM_GATE=<file>   when set, each result waits until this file exists (a turn held running)
+// FAKE_WARM_START_GATE=<file> when set, each read message stays queued until this file exists (nothing printed for it yet)
 // FAKE_WARM_INPUTS=<file> one line per user message read: its uuid, so a test sees nothing was sent twice
 // FAKE_WARM_TASK_GATE=<file> a message containing BACKGROUND starts a background task (`task_started`) before its result;
 //                         the task reports once this file exists: its output, `task_notification`, and the CLI's own
@@ -12,7 +13,9 @@
 //
 // A line read while a turn runs waits its turn (`command_lifecycle` queued). An interrupt `control_request` answers with
 // the messages still queued (`still_queued`), ends the running turn `aborted_tools` and goes on with the queue, as
-// interrupt-with-queued-later.ndjson recorded (claude 2.1.332).
+// interrupt-with-queued-later.ndjson recorded (claude 2.1.332). A user line whose uuid it already read is dropped without a
+// word, as claude 2.1.314 did in incident 2026-12-12-stuck-warm (a second write of an answered message: no lifecycle, no
+// result).
 /* oxlint-disable no-restricted-imports -- a child script tests spawn, with no Effect runtime */
 import { appendFileSync, existsSync, watch } from 'node:fs'
 import { basename, dirname } from 'node:path'
@@ -42,6 +45,7 @@ const opened = () => gated(gate)
 
 const inputs = process.env.FAKE_WARM_INPUTS
 const queue = []
+const read = new Set()
 let running = null
 let stdinEnded = false
 
@@ -56,6 +60,7 @@ const next = async () => {
   }
   const turn = { uuid: line.uuid, aborted: false }
   running = turn
+  await gated(process.env.FAKE_WARM_START_GATE)
   lifecycle(line.uuid, 'started')
   const text = line.message.content.find(block => block.type === 'text')?.text ?? ''
   write({ type: 'system', subtype: 'init', session_id: session, model: 'claude-opus-5-5' })
@@ -123,6 +128,8 @@ process.stdin.on('data', chunk => {
     }
     if (line.type !== 'user') continue
     if (inputs !== undefined) appendFileSync(inputs, `${line.uuid}\n`)
+    if (read.has(line.uuid)) continue
+    read.add(line.uuid)
     queue.push(line)
     lifecycle(line.uuid, 'queued')
     void next()

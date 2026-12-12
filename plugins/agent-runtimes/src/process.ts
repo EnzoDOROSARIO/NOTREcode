@@ -154,6 +154,15 @@ const makeTracker = Effect.fn('claude session tracker')(function* (uuids: Readon
   return { expect, observe, running: () => [...running], ended: () => [...ended] }
 })
 
+/** The messages a warm-session line names: the one a `command_lifecycle` moves, or the ones a result answered. */
+const uuidsNamed = (text: string): ReadonlyArray<string> => {
+  const line = decodeSessionLine(text)
+  if (Option.isNone(line)) return []
+  if (line.value.type === 'command_lifecycle') return [line.value.command_uuid]
+  if (line.value.type === 'result') return line.value.user_message_uuids ?? []
+  return []
+}
+
 export interface ProcessRequest<E> {
   readonly binary: string
   /** Extra arguments from the runtime settings, before the protocol's own flags. */
@@ -557,14 +566,40 @@ export const runExternalProcess = <E>(
             yield* KeeperClient.finish({ home: keeper.home, runId: resume.keeperId })
             return { exitCode: 0, signal: null }
           }
+          // Claude drops a user line whose uuid it already read (claude 2.1.314, incident 2026-12-12-stuck-warm): a turn
+          // started again on a live session after another drive read its answer waited for a result that never came. The
+          // session's spool names the messages it already took: they are not written again, and the lines that answered
+          // them settle the turn (posting only what no server acknowledged).
+          const tracked = session === undefined ? [] : (session.resume?.uuids ?? session.messages.map(message => message.uuid))
+          const earlier =
+            session === undefined || tracker === undefined || wake !== undefined || Option.isNone(warm)
+              ? Option.none<Spooled>()
+              : yield* KeeperClient.readSpool({ home: keeper.home, runId: keeperId })
+          const prior = Option.match(earlier, {
+            onNone: () => [],
+            onSome: spool => spool.lines.filter(line => line.seq <= (resume?.after ?? spool.lines.length)),
+          })
+          const firstTaken = prior.findIndex(line => uuidsNamed(line.text).some(uuid => tracked.includes(uuid)))
+          const taken = new Set(firstTaken < 0 ? [] : prior.slice(firstTaken).flatMap(line => uuidsNamed(line.text)))
+          /** The last spool line this turn already read: a live attach goes on from it, so no line falls in between. */
+          let readThrough: number | null = null
+          if (firstTaken >= 0 && tracker !== undefined) {
+            const acked = Option.match(earlier, { onNone: () => 0, onSome: spool => spool.acked })
+            // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- lines are applied in stream order
+            for (const line of prior.slice(firstTaken)) {
+              yield* keptLine({ ...line, replay: line.seq <= acked })
+              lastSeq = line.seq
+              readThrough = line.seq
+              if (yield* tracker.observe(line.text)) return { exitCode: 0, signal: null }
+            }
+          }
           // A warm CLI already running takes this turn's lines on its stdin; a new one gets them with its launch.
           const reused = Option.exists(warm, each => each.childPid !== null)
+          const unsent = session === undefined ? [] : session.messages.filter(message => !taken.has(message.uuid))
           const lines =
             session === undefined
               ? null
-              : session.messages
-                  .map((message, index) => request.protocol.stdin(message.text, index === session.messages.length - 1 ? images : [], message.uuid) ?? '')
-                  .join('')
+              : unsent.map((message, index) => request.protocol.stdin(message.text, index === unsent.length - 1 ? images : [], message.uuid) ?? '').join('')
           if (session !== undefined && resume === undefined && Option.isNone(warm))
             yield* ClaudeSessions.makeRoom({ home: keeper.home, cap: session.maxWarmIdle })
           if (session !== undefined) {
@@ -588,7 +623,7 @@ export const runExternalProcess = <E>(
               cleanup: [...keeper.cleanup],
               account: keeper.account,
             }))
-          KeeperTurns.hold(keeperId)
+          KeeperTurns.hold({ keeperId, runId: keeper.runId })
           const kill = yield* Ref.make<Effect.Effect<void>>(Effect.void)
           yield* Effect.addFinalizer(() => Effect.sync(() => KeeperTurns.release(keeperId)))
           // Leaving before the CLI ended stops it unless this server handed the turn over. It runs inside the
@@ -609,7 +644,7 @@ export const runExternalProcess = <E>(
             // that asks keeps its stdin open: each answer is written through the keeper, and the turn's end closes it.
             // A warm session keeps its stdin open across turns: only the session's idle reap closes it.
             launch: lines === null ? { input: stdin, end: prompt === undefined } : { input: lines, end: false },
-            after: wake?.after ?? resume?.after ?? (reused ? null : 0),
+            after: wake?.after ?? resume?.after ?? (reused ? readThrough : 0),
             until: tracker?.observe,
             onConnected: controls =>
               Effect.gen(function* () {
@@ -618,7 +653,7 @@ export const runExternalProcess = <E>(
                 if (lines !== null && reused && wake === undefined && resume === undefined) {
                   // A warm CLI's turn starts after the lines it printed so far: recorded before its messages go out.
                   if (session?.onStart !== undefined) yield* session.onStart({ keeperId, after: controls.printed, uuids: turnUuids })
-                  yield* controls.write(lines)
+                  if (lines !== '') yield* controls.write(lines)
                 }
                 // While this turn runs, a steer may write to its CLI and join it (plans/work/claude-runtime.md S9).
                 if (session !== undefined && tracker !== undefined) {
