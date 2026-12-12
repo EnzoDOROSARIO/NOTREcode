@@ -36,6 +36,8 @@ export const treeGuards: ReadonlyArray<string> = [
   // The stylesheet rules on the recipes, without the quarantined build (2026-12-10: a raw :hover reached main).
   'apps/web/test/stylesheet-rules.test.ts',
   'apps/web/test/theme-tokens.test.ts',
+  // QA 2026-12-12 #4: the turn rail's narrow reset, read from the source YumCSS folds.
+  'apps/web/test/turn-rail-narrow.test.ts',
   'apps/web/test/vite-optimize-deps.test.ts',
   'packages/kernel/test/hash.test.ts',
   'packages/runtime/test/builtin-imports.test.ts',

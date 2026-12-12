@@ -756,7 +756,16 @@ const styles = {
     bottom: '160px',
     // Above the column handle (1) and the back-to-bottom button (2): a mark's card opens over both.
     zIndex: 3,
-    '@container (inline-size < 768px)': { position: 'relative', inset: 'auto', flex: 'none', '&[data-find-open]': { top: 'auto' } },
+    // A narrow pane gives it a row of its own. Each offset is reset by name: as atoms, `inset: auto` lost to `top: 20px`
+    // and the bar sat 20 px down over the first transcript row (QA 2026-12-12 #4).
+    '@container (inline-size < 768px)': {
+      position: 'relative',
+      top: 'auto',
+      right: 'auto',
+      bottom: 'auto',
+      flex: 'none',
+      '&[data-find-open]': { top: 'auto' },
+    },
   }),
   // DSH's header: no model, no context, no palette button (those live in the composer card); the title, the plugins'
   // actions and the run state. A phone keeps one line: its chips fold into the thread's ⋯ (`shell-layout.ts`).
