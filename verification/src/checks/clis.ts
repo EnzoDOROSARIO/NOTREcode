@@ -112,6 +112,41 @@ export const claudeRuntimeTurn: Check = {
     }),
 }
 
+/** The script `agent-runtimes/no-orphans` spawns, named once for the check and `periodic-scripts.system.test.ts`. */
+export const warmNoOrphansScript = 'plugins/agent-runtimes/test/warm-no-orphans.sh'
+
+/**
+ * plans/work/runtime-hardening.md R9 and invariant A: a warm Claude Code session (`agent-runtimes.claudeSessions`) on a
+ * scratch `mao serve` answers one haiku turn, its keeper ends it after `claudeIdleMs`, and no process naming the scratch
+ * home runs 30 s after the server stopped.
+ */
+export const warmNoOrphans: Check = {
+  id: 'agent-runtimes/no-orphans',
+  title: 'A warm Claude Code session is reaped when idle and leaves no process after `serve` stops',
+  cost: 'tokens',
+  ledger: 'C9',
+  requires: { binaries: ['claude', 'bash', 'pgrep', 'git'], note: 'needs the Claude Code CLI, signed in' },
+  run: context =>
+    Effect.gen(function* () {
+      const result = yield* Commands.run({
+        command: 'bash',
+        args: [warmNoOrphansScript],
+        cwd: context.repoRoot,
+        env: { MAOCODE_SMOKE_CLAUDE: '1' },
+        timeoutMs: 300_000,
+      })
+      yield* Checks.requireThat(
+        result.exitCode === 0 && result.stdout.includes('"ok":true'),
+        `the warm session check exited ${result.exitCode}`,
+        Checks.tail(result.stdout, result.stderr),
+      )
+      return Checks.passed(
+        'a warm Claude Code turn completed, its idle keeper ended it, and no process of the scratch home outlived `serve`',
+        Checks.quote(result.stdout, 2),
+      )
+    }),
+}
+
 /** C4: the same integration on the Codex CLI, which reports no plan windows, so only the turn's outcome is asserted. */
 export const codexRuntimeTurn: Check = {
   id: 'agent-runtimes/codex-turn',

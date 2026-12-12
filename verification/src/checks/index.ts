@@ -6,7 +6,7 @@ import { artifactsVisionLive } from './artifacts.ts'
 import { assistX64Fallback } from './assist-x64.ts'
 import { bootBudgetCheck } from './boot-budget.ts'
 import { browserEngines } from './browser-engines.ts'
-import { claudeProbe, claudeRuntimeTurn, codexProbe, codexRuntimeTurn } from './clis.ts'
+import { claudeProbe, claudeRuntimeTurn, codexProbe, codexRuntimeTurn, warmNoOrphans } from './clis.ts'
 import { tsrsLsp, typescriptLanguageServer } from './code-intel.ts'
 import { networkIsolation } from './codemode.ts'
 import { dockerReal, hetznerReal, sshReal } from './compute.ts'
@@ -49,6 +49,7 @@ export const checks: ReadonlyArray<Check> = [
   claudeProbe,
   codexProbe,
   claudeRuntimeTurn,
+  warmNoOrphans,
   codexRuntimeTurn,
   claudeQuota,
   codexQuota,

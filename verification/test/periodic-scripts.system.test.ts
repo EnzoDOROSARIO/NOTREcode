@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest'
 import { Host } from '@maocode/host'
 import { Effect, FileSystem, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { claudeTurnScript } from '../src/checks/clis.ts'
+import { claudeTurnScript, warmNoOrphansScript } from '../src/checks/clis.ts'
 
 /**
  * A periodic check that spawns a script nobody moved with it is dead weight: it still lists, still skips on the same
@@ -41,5 +41,19 @@ describe('the scripts the periodic checks spawn', () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     // Justified: one Node process importing the agent loop, the runtime and this plugin's turns.
     20_000,
+  )
+
+  it.effect('`agent-runtimes/no-orphans` points at a script that exists and skips without its opt-in', () =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+      const path = yield* Path.Path
+      const root = path.resolve(import.meta.dirname, '..', '..')
+      const handle = yield* spawner.spawn(
+        ChildProcess.make('bash', [warmNoOrphansScript], { cwd: root, env: { MAOCODE_SMOKE_CLAUDE: '' }, extendEnv: true, stdin: 'ignore' }),
+      )
+      const [code, stdout] = yield* Effect.all([handle.exitCode, Stream.mkString(Stream.decodeText(handle.stdout))], { concurrency: 'unbounded' })
+      expect(stdout).toContain('Skipped: set MAOCODE_SMOKE_CLAUDE=1')
+      expect(Number(code)).toBe(0)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
 })
