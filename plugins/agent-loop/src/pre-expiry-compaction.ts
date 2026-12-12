@@ -47,7 +47,7 @@ export class PreExpiryCache {
   }): number | undefined => (input.enabled && input.ancestors === 0 && input.promptTokens >= input.minTokens ? input.lifetime : undefined)
 }
 
-export type CompactBeforeExpiry<R> = (input: PreExpiryCompaction) => Effect.Effect<void, unknown, R>
+type CompactBeforeExpiry<R> = (input: PreExpiryCompaction) => Effect.Effect<void, unknown, R>
 
 /** Compacts once per idle stretch, each thread in its own fiber; closing the plugin interrupts them all. */
 export const makePreExpiryCompactor = Effect.fn('context pre-expiry compactor make')(function* <R>(compact: CompactBeforeExpiry<R>) {

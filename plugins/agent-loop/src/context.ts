@@ -50,7 +50,7 @@ const instructionsFor = (threadId: string) =>
   })
 
 /** The system prompt's pieces, in order: what `agent.context` breaks down and what the frozen prefix is made of. */
-export interface SystemParts {
+interface SystemParts {
   readonly agent: string
   readonly instructions: ReadonlyArray<string>
   readonly memory: string | undefined

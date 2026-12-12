@@ -38,7 +38,7 @@ const compactionRequest = (input: {
   return input.cache === undefined ? request : { ...request, cache: input.cache }
 }
 
-export interface CompactInput {
+interface CompactInput {
   readonly threadId: string
   readonly agent: ResolvedAgent
   readonly model: string

@@ -11,7 +11,7 @@ interface S3Credentials {
   readonly secretAccessKey: string
 }
 
-export interface S3ArtifactStoreOptions extends S3Target {
+interface S3ArtifactStoreOptions extends S3Target {
   /** The resolved key pair. The plugin resolves the `secret:` references before it builds this layer. */
   readonly credentials: Effect.Effect<S3Credentials>
   /** The time a request is signed at. Default the wall clock; tests pass a fixed one. */

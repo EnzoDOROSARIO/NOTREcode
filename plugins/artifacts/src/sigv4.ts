@@ -7,7 +7,7 @@ import { Hex } from 'effect/encoding'
  * the same code signs from a Durable Object, a browser or Node. The published `get-vanilla` case of
  * `aws-sig-v4-test-suite` pins canonicalization, the credential scope and the key derivation (`test/sigv4.test.ts`).
  */
-export interface SignRequestInput {
+interface SignRequestInput {
   readonly method: string
   readonly url: string | URL
   /** Extra headers to sign, such as `x-amz-content-sha256`. `host` and `x-amz-date` are added when absent. */
@@ -28,7 +28,7 @@ export interface SignedRequest {
 }
 
 /** The same credentials as {@link SignRequestInput}, for a URL whose signature travels in its query string. */
-export interface PresignInput {
+interface PresignInput {
   readonly method: string
   readonly url: string | URL
   /**
@@ -195,7 +195,7 @@ export const presign = Effect.fn('sigv4 presign')(function* (input: PresignInput
   return { url: url.href, headers: sent, expiresAt: input.now.getTime() + expires * 1000 } satisfies PresignedRequest
 })
 
-export interface VerifyPresignedInput {
+interface VerifyPresignedInput {
   readonly method: string
   readonly url: string | URL
   /** The headers the request actually carries, lowercased, including `host` when the platform sends one. */

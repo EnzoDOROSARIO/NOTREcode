@@ -10,7 +10,7 @@ export interface Loaded {
   readonly declared: string | undefined
 }
 
-export interface SourceInput {
+interface SourceInput {
   readonly path?: string | undefined
   readonly url?: string | undefined
   readonly base64?: string | undefined

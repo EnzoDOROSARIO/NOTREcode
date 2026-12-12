@@ -8,7 +8,7 @@ import { questionsAsk } from './question-contracts.ts'
 export type PlatformServices = FileSystem.FileSystem | Path.Path
 
 /** One slot item the web shell renders from a module in the plugin's `ui/` folder. */
-export interface UiModule {
+interface UiModule {
   readonly slot: string
   readonly id: string
   readonly title: string
@@ -17,7 +17,7 @@ export interface UiModule {
 }
 
 /** What the loop loaded for its views: the slot items its parts back, and where its `ui/` folder is. */
-export interface TimelineViews {
+interface TimelineViews {
   readonly entries: ReadonlyArray<UiModule>
   readonly root: string | undefined
 }
