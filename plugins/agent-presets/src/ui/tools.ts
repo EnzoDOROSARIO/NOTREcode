@@ -21,7 +21,7 @@ import { agentPresetsList } from '../contracts.ts'
  *
  * Owner round 37 (r37-img10) gave it DSH's model-picker grammar, kept here: one line per choice at Linear's dropdown
  * density (glyph, name, the check on the current one, a quiet Default mark), then the details of the row under the keys
- * or the pointer, as Raycast's list detail shows them. The details area has a fixed height, so moving between a short
+ * or the pointer, as Raycast's list detail shows them. The details area is as tall as the tallest listed agent's, so moving between a short
  * and a long description never moves the menu (owner round 51: hovering shifted the popover).
  */
 
@@ -209,9 +209,15 @@ const styles = {
   list: css.class({ flex: '1 1 auto', minHeight: 0, overflowY: 'auto' }),
   entryLabel: css.class({ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
   separator: css.class({ height: '1px', marginBlock: 0.5, backgroundColor: 'border' }),
-  // The details hug the row: two lines of brief at most, then the policy (owner r-y3: a one-line brief reserved an empty
-  // three-line block and made the menu 300 px tall). A long brief is cut at two lines; the Agents panel holds the whole text.
+  // The details hold every listed agent's in one cell, only the shown one visible: the area is as tall as the tallest of
+  // them, so a pointer moving between a one-line and a two-line brief never moves the rows the menu hangs above its anchor
+  // (the rows jumped under a still pointer, which then sat on another row, round and round). A menu whose briefs all take
+  // one line stays one line tall (owner r-y3: a fixed three-line block made the menu 300 px tall).
+  details: css.class({ display: 'grid' }),
+  // Two lines of brief at most, then the policy. A long brief is cut at two lines; the Agents panel holds the whole text.
   detail: css.class({
+    gridArea: '1 / 1',
+    alignSelf: 'start',
     display: 'flex',
     flexDirection: 'column',
     gap: 0.25,
@@ -220,6 +226,7 @@ const styles = {
     paddingInline: 1.75,
     paddingBlock: 0.5,
   }),
+  detailSizer: css.class({ visibility: 'hidden' }),
   detailText: css.class({ flex: 'none', maxHeight: '39px', margin: 0, overflow: 'hidden', fontSize: 'sm', lineHeight: 'tight' }),
   detailTools: css.class({
     flex: 'none',
@@ -336,16 +343,28 @@ export const ThreadToolsNoDeps = ToolsDef.make({
                 h.div.class(styles.separator),
                 shown === undefined
                   ? null
-                  : h.div
-                      .class(styles.detail)
-                      .attr('data-agent-detail', shown.id)
-                      .children(
-                        ...(shown.description === '' ? [] : [h.p.class(styles.detailText).attr('data-agent-brief', '').children(shown.description)]),
-                        h.p
-                          .class(styles.detailTools)
-                          .attr('data-agent-policy', shown.policy ?? 'all')
-                          .children(policyLine(shown)),
+                  : h.div.class(styles.details).children(
+                      ...ordered.map(agent =>
+                        agent.id === shown.id
+                          ? h.div
+                              .class(styles.detail)
+                              .attr('data-agent-detail', agent.id)
+                              .children(
+                                ...(agent.description === '' ? [] : [h.p.class(styles.detailText).attr('data-agent-brief', '').children(agent.description)]),
+                                h.p
+                                  .class(styles.detailTools)
+                                  .attr('data-agent-policy', agent.policy ?? 'all')
+                                  .children(policyLine(agent)),
+                              )
+                          : h.div
+                              .class(`${styles.detail} ${styles.detailSizer}`)
+                              .attr('aria-hidden', 'true')
+                              .children(
+                                ...(agent.description === '' ? [] : [h.p.class(styles.detailText).children(agent.description)]),
+                                h.p.class(styles.detailTools).children(policyLine(agent)),
+                              ),
                       ),
+                    ),
                 ...(model.error === null ? [] : [h.p.class(styles.alert).attr('role', 'alert').children(model.error)]),
               ),
           ),
