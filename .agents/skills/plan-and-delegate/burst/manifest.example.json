@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "id": "burst-2026-12-12-example",
+  "title": "Burst: two doc fixes, one integrator",
+  "expectedBase": null,
+  "slices": [
+    {
+      "id": "readme-typos",
+      "title": "Fix the three README typos",
+      "touchset": ["README.md"],
+      "acceptance": "the three sentences read right and no link is broken",
+      "precheck": "node --run burst:precheck -- --slice readme-typos"
+    },
+    {
+      "id": "skill-burst",
+      "title": "Document burst mode in the plan-and-delegate skill",
+      "touchset": [".agents/skills/plan-and-delegate/SKILL.md"],
+      "acceptance": "the section names the manifest, the waves, the hold and the tally",
+      "precheck": "node --run burst:precheck -- --slice skill-burst"
+    }
+  ]
+}

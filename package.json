@@ -10,6 +10,9 @@
   "type": "module",
   "scripts": {
     "check": "node tooling/check-changed/main.ts",
+    "burst:plan": "node tooling/burst/main.ts plan",
+    "burst:precheck": "node tooling/burst/main.ts precheck",
+    "burst:tally": "node tooling/burst/main.ts tally",
     "typecheck": "node tooling/typecheck/main.ts",
     "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",

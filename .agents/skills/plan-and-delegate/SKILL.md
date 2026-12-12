@@ -83,6 +83,29 @@ The integrator's own rules — rebuild a refused line, queue only your own line,
 at the cause, keep main green, run the heavy checks on the CI host, stop the processes you started:
 [references/standing-integrator.md](references/standing-integrator.md).
 
+### Burst mode: many small slices, cheap executors, one integrator
+
+1. **When.** More than four small, independent slices whose exact files are disjoint, a cheap route for the executors
+   and one strong route for the integrator. Not for one file, one decision, or work that needs a design review first.
+2. **Manifest.** [burst/manifest.example.json](burst/manifest.example.json): `id`, `title`, `expectedBase`, and per slice
+   `{ id, title, touchset, acceptance, precheck }`. Touchsets are exact files; `node --run burst:plan -- --manifest <f>`
+   refuses overlap, globs, directories and an empty precheck before an executor starts.
+3. **Waves.** The plan prints the waves within the session's live-child cap (12), and `--json` feeds the checked-in
+   template [burst/workflow.js](burst/workflow.js): one executor per slice, no wave before the previous reported. Pin the
+   template's revision, never a model id.
+4. **Hold.** A repo-wide change (rename, respell, generated-file regeneration) rewrites every touched line: do not start
+   a burst while one is in flight. `expectedBase` makes `burst:plan` refuse a trunk that moved; replan after it lands.
+5. **Executors.** Own workspace on `expectedBase`, `jj describe` first, then `node --run burst:precheck -- --slice <id>`
+   (format + `lint:changed` + the selected own tests; receipt under `.notrecode/burst/receipts/`), one commit, `jj new`.
+   No push, no queue, no typecheck or knip: those are pooled for the integrator.
+6. **Integrator.** Dedupe by slice id and patch id, rebase onto trunk, read every receipt, fix at the cause, run the
+   pooled `typecheck:all` + `lint` + knip and the full selected tests on a fleet host, then queue one stack. A slice
+   whose receipt is missing or red is held, never landed on trust.
+7. **Tally.** `node --run burst:tally -- --tally <rows.json> --ledger <ledger.tsv> --out <file>`: AS-IS / FIX / DROP with
+   its reason, and a row reads landed only when the landing ledger says the line was pushed.
+
+Details and the exact refusals: [tooling/burst/README.md](../../../tooling/burst/README.md).
+
 ## 5. Landing
 
 The lead runs one checklist per landing, not per commit: [references/landing-checklist.md](references/landing-checklist.md).

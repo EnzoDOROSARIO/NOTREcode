@@ -22,6 +22,8 @@
         "tooling/test-leaks/global.ts",
         // `node --run test:select` answers from Vitest's record, and nothing imports the command.
         "tooling/test-select/main.ts",
+        // `node --run burst:plan|precheck|tally` is the burst kit's one command: the skill and the workflow template run it by path.
+        "tooling/burst/main.ts",
         // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
         "tooling/vitest/load-sensitive-main.ts",
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's
