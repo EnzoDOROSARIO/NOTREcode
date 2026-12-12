@@ -40,7 +40,7 @@ One scripted scratch notrecode instance: web + kernel on --port 0, its own NOTRE
   shot --dir <dir> --name <n> [--at /path] [--expect <text>] [--click <text>]
                                            [--select <css>] [--type <css>=<text>] [--role <role>:<name>] [--phone-tap <button>]
                                            [--viewport desktop|phone|both]
-                                           full-page screenshots <evidence>/<n>-<viewport>.png;
+                                           full-page screenshots <evidence>/<n>-<viewport>.webp;
                                            --click/--select/--type/--role run in the order given, on every viewport, before
                                            the shot; --click opens what that text names first (a sidebar thread, so its
                                            timeline is shown); --select clicks the one visible element that CSS selector

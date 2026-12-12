@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
-import { decodePng, verdictFor, writeScreenshot } from './screenshot-write.ts'
+import { compareSwitch, decodeScreenshot, verdictFor, writeScreenshot } from './screenshot-write.ts'
 
 const crc = (bytes: Uint8Array): number => {
   let value = 0xffffffff
@@ -85,18 +85,19 @@ const changedPixel = (count: number, total: number): ReadonlyArray<number> =>
   Array.from({ length: count }, (_unused, index) => index * Math.floor(total / count) + 1)
 
 describe('the screenshot writer', () => {
-  it('decodes a Chromium screenshot as committed, filters and all', () =>
+  it.effect('decodes a Chromium screenshot as committed, filters and all', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const bytes = yield* fs.readFile(path.resolve(import.meta.dirname, '..', 'artifacts', 'accounts-desktop-01-detected.png'))
-      const decoded = yield* Effect.promise(() => decodePng(bytes))
+      const decoded = yield* Effect.promise(() => decodeScreenshot(bytes))
       assert.isAbove(decoded.width, 1000)
       assert.isAbove(decoded.height, 500)
-    }).pipe(Effect.provide(NodeServices.layer)))
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
 
   it('decodes what it was given, so the comparison is over pixels and not bytes', async () => {
-    const decoded = await decodePng(picture({ width: 3, height: 2 }))
+    const decoded = await decodeScreenshot(picture({ width: 3, height: 2 }))
     assert.strictEqual(decoded.width, 3)
     assert.strictEqual(decoded.height, 2)
     assert.deepStrictEqual([...decoded.pixels.subarray(0, 4)], [10, 20, 30, 255])
@@ -127,18 +128,67 @@ describe('the screenshot writer', () => {
     assert.strictEqual(verdict.reason, 'same-bytes')
   })
 
-  it('leaves the committed PNG alone for one pixel and rewrites it for a real change', () =>
+  it.effect('writes lossless WebP, ignores one pixel and rewrites a real change without touching legacy PNGs', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-shot-' })
       const file = path.join(directory, 'view.png')
-      yield* fs.writeFile(file, picture({ width: 40, height: 40 }))
+      const original = picture({ width: 40, height: 40 })
+      yield* fs.writeFile(file, original)
+      const output = path.join(directory, 'view.webp')
+      assert.strictEqual(yield* writeScreenshot({ file, bytes: original }), 'rewritten view.webp (missing)')
+      const webp = yield* fs.readFile(output)
+      assert.strictEqual(new TextDecoder().decode(webp.slice(8, 16)), 'WEBPVP8L')
+      assert.strictEqual((yield* Effect.promise(() => verdictFor(webp, original))).ratio, 0)
       const kept = yield* writeScreenshot({ file, bytes: picture({ width: 40, height: 40, changed: [17] }) })
       assert.match(kept, /^kept/u)
-      assert.deepStrictEqual(yield* fs.readFile(file), picture({ width: 40, height: 40 }))
+      assert.deepStrictEqual(yield* fs.readFile(output), webp)
       const rewritten = yield* writeScreenshot({ file, bytes: picture({ width: 40, height: 40, changed: changedPixel(160, 1600) }) })
       assert.match(rewritten, /^rewritten/u)
-      assert.deepStrictEqual(yield* fs.readFile(file), picture({ width: 40, height: 40, changed: changedPixel(160, 1600) }))
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)))
+      assert.deepStrictEqual(yield* fs.readFile(file), original)
+      const updated = yield* fs.readFile(output)
+      assert.strictEqual((yield* Effect.promise(() => verdictFor(webp, updated))).ratio, 0.1)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  /**
+   * `verification/src/checks/web-screenshots.ts` runs the suite over a copy of the checkout with this switch on: it is a
+   * drift check, not a refresh, so a screen that still matches its committed PNG is kept (no WebP appears), and a screen
+   * that drifted is written as the new format for a person to commit.
+   */
+  it.effect('a drift check keeps an unchanged legacy PNG and writes the WebP only when it drifted', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-compare-' })
+      const file = path.join(directory, 'view.png')
+      const output = path.join(directory, 'view.webp')
+      const original = picture({ width: 40, height: 40 })
+      yield* fs.writeFile(file, original)
+      const env = globalThis.process?.env
+      const withCompare = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+        Effect.acquireUseRelease(
+          Effect.sync(() => {
+            const previous = env?.[compareSwitch]
+            if (env !== undefined) env[compareSwitch] = '1'
+            return previous
+          }),
+          () => effect,
+          previous =>
+            Effect.sync(() => {
+              if (env === undefined) return
+              if (previous === undefined) delete env[compareSwitch]
+              else env[compareSwitch] = previous
+            }),
+        )
+      assert.strictEqual(yield* withCompare(writeScreenshot({ file, bytes: original })), 'kept view.webp (0.0000)')
+      assert.isFalse(yield* fs.exists(output), 'a check that found no drift wrote nothing')
+      yield* withCompare(writeScreenshot({ file, bytes: picture({ width: 40, height: 40, changed: changedPixel(160, 1600) }) })).pipe(
+        Effect.tap(report => Effect.sync(() => assert.match(report, /^rewritten view\.webp \(0\.1000\)$/u))),
+      )
+      assert.isTrue(yield* fs.exists(output), 'a check that found drift wrote the new format')
+      assert.deepStrictEqual(yield* fs.readFile(file), original, 'the legacy PNG is never rewritten')
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
 })

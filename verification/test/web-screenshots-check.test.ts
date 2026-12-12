@@ -31,7 +31,7 @@ const checkpoints = [
 ]
 
 /** Both viewports shoot every checkpoint; the phone draws the menu drawer a wide screen has no room for. */
-const expected = [...checkpoints.flatMap(checkpoint => [`desktop-${checkpoint}.png`, `phone-${checkpoint}.png`]), 'phone-05-drawer.png'].sort()
+const expected = [...checkpoints.flatMap(checkpoint => [`desktop-${checkpoint}.webp`, `phone-${checkpoint}.webp`]), 'phone-05-drawer.webp'].sort()
 
 const complete = expected.map(name => kept(name))
 
@@ -45,18 +45,18 @@ const group = (label: string, names: ReadonlyArray<string>) => `${label} (${Stri
 
 describe('the screenshots-current check', () => {
   it('reads a clean run as every picture kept, and nothing drifted', () => {
-    const verdict = WebScreenshots.verdict(run([kept('desktop-01-empty.png'), kept('desktop-02-conversation.png', '0.0004')]))
-    expect(verdict.kept).toEqual(['desktop-01-empty.png', 'desktop-02-conversation.png'])
+    const verdict = WebScreenshots.verdict(run([kept('desktop-01-empty.webp'), kept('desktop-02-conversation.webp', '0.0004')]))
+    expect(verdict.kept).toEqual(['desktop-01-empty.webp', 'desktop-02-conversation.webp'])
     expect(verdict.rewritten).toEqual([])
     expect(WebScreenshots.drift(verdict)).toBe('')
   })
 
   it('turns a "compared above threshold" into drift, naming the PNG and the share the writer measured', () => {
     const verdict = WebScreenshots.verdict(
-      run([kept('desktop-01-empty.png'), rewritten('desktop-02-conversation.png', '0.4312'), rewritten('phone-02-conversation.png', 'missing')]),
+      run([kept('desktop-01-empty.webp'), rewritten('desktop-02-conversation.webp', '0.4312'), rewritten('phone-02-conversation.webp', 'missing')]),
     )
-    expect(verdict.kept).toEqual(['desktop-01-empty.png'])
-    expect(WebScreenshots.drift(verdict)).toBe('desktop-02-conversation.png (0.4312), phone-02-conversation.png (missing)')
+    expect(verdict.kept).toEqual(['desktop-01-empty.webp'])
+    expect(WebScreenshots.drift(verdict)).toBe('desktop-02-conversation.webp (0.4312), phone-02-conversation.webp (missing)')
   })
 
   it('proves nothing from a run that reported no picture at all', () => {
@@ -77,36 +77,36 @@ describe('the screenshots-current check', () => {
 
   it('fails a partial green run, naming the pictures a passing suite never reported', () => {
     // The trap plans/17 W7's gate had: a suite that exits zero, and one legitimate line to show for it.
-    const gate = gateOf(run([kept('desktop-01-empty.png')]))
+    const gate = gateOf(run([kept('desktop-01-empty.webp')]))
     expect(gate.passed).toBe(false)
     expect(gate.missing.length).toBe(20)
-    expect(gate.missing).toContain('phone-05-drawer.png')
-    expect(gate.missing).not.toContain('desktop-01-empty.png')
+    expect(gate.missing).toContain('phone-05-drawer.webp')
+    expect(gate.missing).not.toContain('desktop-01-empty.webp')
     expect(gate.message).toContain('missing 20')
     expect(gate.evidence).toContainEqual(`${group('missing', gate.missing)}: ${gate.missing.join(', ')}`)
   })
 
   it('fails a picture reported twice, since one checkpoint is one verdict', () => {
-    const gate = gateOf(run([...complete, kept('phone-05-drawer.png')]))
+    const gate = gateOf(run([...complete, kept('phone-05-drawer.webp')]))
     expect(gate.passed).toBe(false)
-    expect(gate.duplicate).toEqual(['phone-05-drawer.png'])
+    expect(gate.duplicate).toEqual(['phone-05-drawer.webp'])
     expect([gate.missing, gate.unexpected]).toEqual([[], []])
     expect(gate.message).toContain('duplicate 1')
   })
 
   it('fails a picture no checkpoint writes, instead of counting it towards the total', () => {
-    const gate = gateOf(run([...complete, kept('desktop-12-extra.png')]))
+    const gate = gateOf(run([...complete, kept('desktop-12-extra.webp')]))
     expect(gate.passed).toBe(false)
-    expect(gate.unexpected).toEqual(['desktop-12-extra.png'])
+    expect(gate.unexpected).toEqual(['desktop-12-extra.webp'])
     expect([gate.missing, gate.duplicate]).toEqual([[], []])
-    expect(gate.evidence.join('\n')).toContain('desktop-12-extra.png')
+    expect(gate.evidence.join('\n')).toContain('desktop-12-extra.webp')
   })
 
   it('reports drift before completeness, so a rewritten picture is read as the drift it is', () => {
-    const gate = gateOf(run([...complete.filter(name => name !== kept('desktop-03-approval.png')), rewritten('desktop-03-approval.png', '0.2048')]))
+    const gate = gateOf(run([...complete.filter(name => name !== kept('desktop-03-approval.webp')), rewritten('desktop-03-approval.webp', '0.2048')]))
     expect(gate.passed).toBe(false)
-    expect(gate.rewritten).toEqual([{ name: 'desktop-03-approval.png', detail: '0.2048' }])
-    expect(gate.message).toContain('drifted from the UI: desktop-03-approval.png (0.2048)')
+    expect(gate.rewritten).toEqual([{ name: 'desktop-03-approval.webp', detail: '0.2048' }])
+    expect(gate.message).toContain('drifted from the UI: desktop-03-approval.webp (0.2048)')
     // Actionable: what to run, where, and with which switch.
     expect(gate.evidence.join('\n')).toContain('NOTRECODE_SCREENSHOTS=1 pnpm exec vitest run apps/web/test/web.system.test.ts')
     expect(gate.evidence.join('\n')).toContain('on linux')
@@ -131,9 +131,9 @@ describe('the screenshots-current check', () => {
     expect(WebScreenshots.testFile).toBe('apps/web/test/web.system.test.ts')
   })
 
-  it('lists the inventory the order names: both viewports, every checkpoint, the phone drawer, all .png', () => {
+  it('lists the inventory the order names: both viewports, every checkpoint, the phone drawer, all .webp', () => {
     expect([...WebScreenshots.expected].sort()).toEqual(expected)
-    expect(WebScreenshots.expected.every(name => name.endsWith('.png'))).toBe(true)
+    expect(WebScreenshots.expected.every(name => name.endsWith('.webp'))).toBe(true)
     expect(WebScreenshots.expected.length).toBe(21)
   })
 
@@ -145,7 +145,7 @@ describe('the screenshots-current check', () => {
       // Every checkpoint the suite shoots, read from the suite itself: a `shoot('…')` call is one committed picture.
       const shot = [...source.matchAll(/shoot\('([^']+)'\)/gu)].flatMap(match => (match[1] === undefined ? [] : [match[1]]))
       expect(shot.length).toBeGreaterThan(0)
-      const inventory = WebScreenshots.expected.map(name => name.replace(/^(?:desktop|phone)-/u, '').replace(/\.png$/u, ''))
+      const inventory = WebScreenshots.expected.map(name => name.replace(/^(?:desktop|phone)-/u, '').replace(/\.webp$/u, ''))
       // Neither direction may drift: a new `shoot(…)` needs a name here, and a name here needs a `shoot(…)`.
       expect([...new Set(inventory)].sort()).toEqual([...new Set(shot)].sort())
       expect(inventory.length).toBe(WebScreenshots.expected.length)

@@ -111,6 +111,20 @@ const sceneIndex = (
   )
 
 describe('features:check', () => {
+  it.effect('accepts a WebP capture beside a PNG and refuses mislabeled or truncated images', () =>
+    Effect.gen(function* () {
+      const file = 'apps/web/artifacts/board-phone.webp'
+      const features = JSON.stringify(feature()).replace('board-phone.png', 'board-phone.webp')
+      const webp = Uint8Array.from(atob('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=='), c => c.charCodeAt(0))
+      for (const bytes of [webp, png, webp.slice(0, 16)]) {
+        const root = yield* repository({ features, files: { [file]: bytes } })
+        const report = yield* Features.run({ repoRoot: root })
+        expect(report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.message)).toEqual(
+          bytes === webp ? [] : [`${file} is not a WebP image`],
+        )
+      }
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
   it.effect('checks per-surface evidence and scene ownership for migrated features', () =>
     Effect.gen(function* () {
       const manifest = feature({ surfaces: ['web', 'cli'] })
@@ -386,7 +400,7 @@ describe('features:check', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
-  it.effect('a capture must be a real PNG file inside the checkout, and two captures must be two files', () =>
+  it.effect('a capture must be a real PNG or WebP inside the checkout, and two captures must be two files', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
@@ -444,9 +458,9 @@ describe('features:check', () => {
       // Every refusal says what to do next, never just that the file is wrong.
       expect(report.findings.filter(finding => finding.kind === 'broken').map(finding => finding.fix)).toEqual([
         'Capture the evidence and use its repository-relative file path, never a folder or a path outside the repository.',
-        'Re-capture it as a PNG (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
+        'Re-capture it as WebP (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
         'Commit the capture in the checkout and name that path, never a symlink to a file outside the repository.',
-        'Re-capture it as a PNG (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
+        'Re-capture it as WebP (`shot --feature`, or a system test with NOTRECODE_SCREENSHOTS=1) and name the file it writes.',
         'Capture two distinct screenshots: the desktop and the phone are two pictures, never one file named twice.',
       ])
       expect(Features.exitWorthy(report)).toBe(true)

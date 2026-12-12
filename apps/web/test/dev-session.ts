@@ -45,6 +45,7 @@ const layout = Effect.map(Path.Path, path => {
   }
 })
 type Layout = Effect.Success<typeof layout>
+export type Shoot = Layout['shoot']
 
 /**
  * Each session's own prebundled dependencies, inside its temp directory: two dev servers sharing one cache directory

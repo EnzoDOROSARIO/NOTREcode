@@ -1,5 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { loadSharp } from '../../../plugins/artifacts/src/image.ts'
 import { Host } from '@notrecode/host'
 import { Console, Effect, FileSystem, Option, Path, Redacted, Schema, Stdio } from 'effect'
 import { decodeFile } from '../features/schema.ts'
@@ -274,7 +275,7 @@ const smoke = (parsed: Parsed) => {
     yield* Console.log(run.teardown)
     if (run.evidence === undefined) return
     yield* fs.writeFileString(path.join(run.evidence, 'smoke.txt'), `${[...transcript, run.teardown].join('\n')}\n`).pipe(Effect.ignore)
-    yield* Console.log(`\nevidence: ${run.evidence} (smoke.txt, cli.txt, threads-desktop.png, threads-phone.png)`)
+    yield* Console.log(`\nevidence: ${run.evidence} (smoke.txt, cli.txt, threads-desktop.webp, threads-phone.webp)`)
   })
   return body.pipe(
     Effect.scoped,
@@ -428,7 +429,16 @@ export const copyProofs = Effect.fn('scratch feature update')(function* (options
   for (const write of options.writes) {
     const destination = path.join(options.repoRoot, write.to)
     yield* fs.makeDirectory(path.dirname(destination), { recursive: true })
-    yield* fs.copyFile(write.from, destination).pipe(
+    // --update must refresh the exact path a legacy feature declares, never put WebP bytes in a PNG.
+    const copy =
+      write.from.endsWith('.webp') && destination.endsWith('.png')
+        ? Effect.gen(function* () {
+            const bytes = yield* fs.readFile(write.from)
+            const sharp = yield* loadSharp
+            yield* fs.writeFile(destination, yield* Effect.tryPromise(() => sharp(bytes).png().toBuffer()))
+          })
+        : fs.copyFile(write.from, destination)
+    yield* copy.pipe(
       Effect.mapError(
         error =>
           new ScratchFailure({
@@ -630,7 +640,7 @@ const remoteSmoke = (parsed: Parsed) => {
     const path = yield* Path.Path
     if (evidence === undefined) return
     yield* fs.writeFileString(path.join(evidence, 'smoke.txt'), `${transcript.join('\n')}\n`).pipe(Effect.ignore)
-    yield* Console.log(`\nevidence: ${evidence} (smoke.txt, remote-desktop.png, remote-phone.png)`)
+    yield* Console.log(`\nevidence: ${evidence} (smoke.txt, remote-desktop.webp, remote-phone.webp)`)
   })
   return body.pipe(Effect.ensuring(report))
 }

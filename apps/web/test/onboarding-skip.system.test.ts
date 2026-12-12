@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, PlatformError, Schema } from 'effect'
-import { openSession, platform, seeAttached, seeText, type Viewport } from './dev-session.ts'
+import { Effect, FileSystem, Path, Schema } from 'effect'
+import { openSession, platform, seeAttached, seeText, type Shoot, type Viewport } from './dev-session.ts'
 
 /**
  * The first-run card's Skip and Offer again, clicked in a real browser on a fresh installation home, wide and at 390 px
@@ -95,12 +95,7 @@ const reload = (page: Page) =>
   })
 
 /** The round trip on one viewport: Skip, reload, Offer again, reload, with a picture at each settled state. */
-const roundTrip = (options: {
-  readonly page: Page
-  readonly home: string
-  readonly viewport: Viewport
-  readonly shoot: (page: Page, name: string) => Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path>
-}) =>
+const roundTrip = (options: { readonly page: Page; readonly home: string; readonly viewport: Viewport; readonly shoot: Shoot }) =>
   Effect.gen(function* () {
     const { page, home, viewport, shoot } = options
     const name = (shot: string) => `onboarding-skip-${viewport.name}-${shot}.png`

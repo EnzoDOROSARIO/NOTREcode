@@ -189,6 +189,26 @@ describe('shot --feature', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('--update preserves the declared format of each feature proof', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped()
+      const from = path.join(root, 'capture.webp')
+      const bytes = Uint8Array.from(atob('UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=='), c => c.charCodeAt(0))
+      yield* fs.writeFile(from, bytes)
+      yield* copyProofs({
+        repoRoot: root,
+        writes: [
+          { from, to: 'legacy.png' },
+          { from, to: 'current.webp' },
+        ],
+      })
+      expect(Array.from(yield* fs.readFile(path.join(root, 'current.webp')))).toEqual(Array.from(bytes))
+      expect(Array.from((yield* fs.readFile(path.join(root, 'legacy.png'))).slice(0, 4))).toEqual([137, 80, 78, 71])
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('--update copies the pair onto the screenshot proof paths, and needs both halves and a pair', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

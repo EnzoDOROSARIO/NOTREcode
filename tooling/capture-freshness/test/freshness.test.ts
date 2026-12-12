@@ -24,7 +24,7 @@ const scratch = Effect.gen(function* () {
   yield* write('plugins/demo/src/ui/view.ts', 'export const view = 1\n')
   yield* write('verification/features/generated.json', JSON.stringify({ targets: [{ kind: 'panel', plugin: 'demo', id: 'demo.view' }], features: {} }))
   yield* write('apps/web/artifacts/generated/panel-demo-view-desktop.png', 'png')
-  yield* write('apps/web/artifacts/generated/panel-demo-view-phone.png', 'png')
+  yield* write('apps/web/artifacts/generated/panel-demo-view-phone.webp', 'png')
   return { root, write }
 })
 
@@ -51,7 +51,7 @@ describe('capture freshness', () => {
         assert.strictEqual(after[0]?.refresh, 'NOTRECODE_SCREENSHOTS=1 node --run proofs:generate -- --group panel:demo', 'retakes that group alone')
         assert.deepStrictEqual(after[0]?.captures, [
           'apps/web/artifacts/generated/panel-demo-view-desktop.png',
-          'apps/web/artifacts/generated/panel-demo-view-phone.png',
+          'apps/web/artifacts/generated/panel-demo-view-phone.webp',
         ])
       }).pipe(Effect.scoped),
     )
@@ -115,17 +115,21 @@ describe('capture freshness', () => {
     /**
      * The gate: every committed scene and panel capture of this repository was taken from the UI source it shows. A red
      * run lists each stale view and the command that refreshes it (`node --run captures:check` prints the same).
+     * Its own budget: it hashes every plugin's UI in the repository (6 s quiet, past the 10 s default on a loaded lander).
      */
-    it.effect('every committed capture is newer than its view’s UI source', () =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path
-        const stale = yield* CaptureFreshness.stale(repository(path))
-        assert.deepStrictEqual(
-          stale.map(group => `${group.key}: ${group.refresh}`),
-          [],
-          'these views changed since their captures; run the commands listed',
-        )
-      }),
+    it.effect(
+      'every committed capture is newer than its view’s UI source',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const stale = yield* CaptureFreshness.stale(repository(path))
+          assert.deepStrictEqual(
+            stale.map(group => `${group.key}: ${group.refresh}`),
+            [],
+            'these views changed since their captures; run the commands listed',
+          )
+        }),
+      30_000,
     )
   })
 })

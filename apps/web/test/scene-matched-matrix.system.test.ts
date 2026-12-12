@@ -4,14 +4,14 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { sandboxIndex, serveSandbox } from '../sandbox/serve.ts'
 import { capturing, capturePicture, captureLink, captureViewport, matrixCells, matrixDirectory, matrixFile, sceneReady } from './scene-captures.ts'
-import { decodePng, writeScreenshot } from './screenshot-write.ts'
+import { decodeScreenshot, writeScreenshot } from './screenshot-write.ts'
 
 /**
  * One scene in every cell it can be shown in — 1280 and 390, light and dark — the phone/desktop theme matrix of
  * `plans/sandbox.md` §5B and VISION §16.21. The scene id never changes between the four cells, so the only things that
  * differ between two pictures are the viewport and the scheme: a cell that also changed scene would prove nothing.
  *
- * This is controlled evidence, not a production preference: the canonical capture stays one dark PNG per declared scene,
+ * This is controlled evidence, not a production preference: the canonical capture stays one dark picture per declared scene,
  * the canonical enumerator (`scene-captures.system.test.ts`) keeps naming it, and nothing here reaches the app.
  */
 
@@ -24,7 +24,7 @@ const sameBytes = (one: Uint8Array, other: Uint8Array) => one.length === other.l
 /** A picture's average channel value: a light cell must read brighter than its dark pair of the same scene and viewport. */
 const brightness = (bytes: Uint8Array) =>
   Effect.promise(async () => {
-    const decoded = await decodePng(bytes)
+    const decoded = await decodeScreenshot(bytes)
     let total = 0
     for (let at = 0; at < decoded.pixels.length; at += 4) total += (decoded.pixels[at] ?? 0) + (decoded.pixels[at + 1] ?? 0) + (decoded.pixels[at + 2] ?? 0)
     return total / Math.max(1, decoded.pixels.length * 0.75)
@@ -68,10 +68,10 @@ describe('the matched scene matrix', () => {
         assert.deepStrictEqual(
           files.map(file => path.basename(file)),
           [
-            'scene-health-populated-1280-light.png',
-            'scene-health-populated-1280-dark.png',
-            'scene-health-populated-390-light.png',
-            'scene-health-populated-390-dark.png',
+            'scene-health-populated-1280-light.webp',
+            'scene-health-populated-1280-dark.webp',
+            'scene-health-populated-390-light.webp',
+            'scene-health-populated-390-dark.webp',
           ],
         )
         for (const file of files) assert.strictEqual(path.dirname(file), path.join(root, 'artifacts', matrixDirectory))

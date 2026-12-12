@@ -354,7 +354,7 @@ const program = Effect.gen(function* () {
   const indexText = Effect.fn('proofs index')(function* (plan: Plan, targets: ReadonlyArray<UiTarget>) {
     const named = [
       ...plan.recordings.map(each => each.file),
-      ...plan.captures.flatMap(each => [each.desktop, each.phone]),
+      ...plan.captures.flatMap(each => [each.desktop, each.phone]).flatMap(file => [file, file.replace(/\.webp$/u, '.png')]),
       ...Object.values(plan.tui).flatMap(each => each.files),
     ]
     const present = new Set<string>()

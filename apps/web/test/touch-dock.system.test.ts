@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Locator, Page } from '@playwright/test'
-import { Effect, FileSystem, Path, PlatformError } from 'effect'
-import { centerGroup, openSession, platform, type Viewport } from './dev-session.ts'
+import { Effect } from 'effect'
+import { centerGroup, openSession, platform, type Shoot, type Viewport } from './dev-session.ts'
 
 /**
  * A finger on the dock (plans/17 WB3, WB9): the layout's gesture machine reads pointer events, so a touch press that
@@ -67,12 +67,7 @@ const finger = (page: Page) =>
   })
 
 /** A finger drag from one point to another; `during` runs once every move landed and before the release. */
-const touchDrag = (
-  page: Page,
-  from: Point,
-  to: Point,
-  during: Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> = Effect.void,
-) =>
+const touchDrag = (page: Page, from: Point, to: Point, during: ReturnType<Shoot> = Effect.void) =>
   Effect.gen(function* () {
     const hand = yield* finger(page)
     yield* Effect.promise(() => hand.down(from))

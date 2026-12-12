@@ -395,7 +395,7 @@ export interface ShootSource {
 
 /**
  * Opens the app in Playwright's Chromium at each viewport, waits for the live connection (and `expect` text when
- * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.png`. One browser for all viewports, closed
+ * given), and saves a full-page screenshot as `<evidence>/<name>-<viewport>.webp`. One browser for all viewports, closed
  * with the scope.
  */
 export const shoot = Effect.fn('scratch shot')(function* (
@@ -425,9 +425,9 @@ export const shoot = Effect.fn('scratch shot')(function* (
   const files: Array<string> = []
   for (const name of options.viewports) {
     const viewport = viewports[name]
-    const file = path.join(options.evidence, `${options.name}-${name}.png`)
+    const file = path.join(options.evidence, `${options.name}-${name}.webp`)
     /** The page this capture kept when it gave up, and the log beside it: every failure below points at both. */
-    const failed = file.replace(/\.png$/u, '-failed.png')
+    const failed = file.replace(/\.webp$/u, '-failed.png')
     const failureHint =
       options.log === undefined
         ? `Look at ${failed}; the remote server’s log is not on this machine.`

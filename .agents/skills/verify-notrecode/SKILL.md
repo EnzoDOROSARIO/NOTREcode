@@ -31,7 +31,7 @@ export NOTRECODE_VERIFY_DIR=<dir it printed>
 $S doctor                                # read-only; each ✗ names its fix
 $S notre -- threads new "my check"         # the real `notre` on the scratch home; recorded in <evidence>/cli.txt
 $S notre -- -p "hello"                     # a whole agent turn, scripted
-$S shot --name my-check --expect "my check" --phone-tap Threads   # <evidence>/my-check-{desktop,phone}.png
+$S shot --name my-check --expect "my check" --phone-tap Threads   # <evidence>/my-check-{desktop,phone}.webp
 $S down --dry-run && $S down             # stops the process group, deletes the dir, proves 0 processes remain
 $S gc --dry-run                          # lists instances whose owner died or lease expired; `gc` reaps them
 ```
