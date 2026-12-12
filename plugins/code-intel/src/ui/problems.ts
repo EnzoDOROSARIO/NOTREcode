@@ -63,8 +63,9 @@ const readOnlyTools = new Set(['fs.read', 'fs.glob', 'fs.grep', 'workspace.root'
 
 /** The files an agent patch writes: the `*** Add/Update/Delete File:` and `*** Move to:` headers. */
 const patchPaths = (patch: string): ReadonlyArray<string> =>
-  patch.split('\n').flatMap(line => {
-    const found = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/u.exec(line.trim())
+  // yumcss 0.1.0 does not fold the `line` style below while another binding shares its name.
+  patch.split('\n').flatMap(patchLine => {
+    const found = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/u.exec(patchLine.trim())
     return found?.[1] === undefined ? [] : [found[1].trim()]
   })
 

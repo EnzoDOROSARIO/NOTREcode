@@ -1,0 +1,75 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, Path } from 'effect'
+import { createServer } from 'vite'
+import { buttonClasses } from '../src/web/ui/button-classes.ts'
+import { cssExtractor, webViteConfig } from '../src/vite-config.ts'
+
+/**
+ * The web stylesheet guards that scan every UI source against a 30 s budget, apart from `styles.test.ts` so their
+ * quarantine (plans/17 Q10: the scan timed out on a loaded gate host) keeps the build's guards in the gate.
+ */
+describe('web styles: the source scan', () => {
+  it.layer(NodeServices.layer)(it => {
+    // The button classes are shared: every Effect UI component uses one as its `class`, so all draw the same button. The
+    // extractor folds a `css.class` call into the one atomic stylesheet at build time, and its scan of the sources is what proves these classes fold at all: nothing
+    // imports them yet (each view's own migration chunk swaps its recipe for one), so no view would render broken to
+    // show a call the extractor left unfolded — and a class it leaves unfolded ships no rule.
+    it(
+      'folds every shared button class into the atomic stylesheet',
+      () => {
+        const sheet = cssExtractor().load('\0yumcss:css.css') ?? ''
+        /** A class name that starts with a digit is written as its hex escape (`3obni5` → `\33 obni5`). */
+        const selector = (name: string) => name.replace(/^\d/u, digit => `\\${digit.codePointAt(0)!.toString(16)} `)
+        const unfolded = Object.entries(buttonClasses).flatMap(([name, classes]) =>
+          classes
+            .split(' ')
+            .filter(className => !sheet.includes(`.${selector(className)}`))
+            .map(className => `${name}: ${className}`),
+        )
+        assert.deepStrictEqual(unfolded, [], 'a class the extractor did not fold ships no CSS: keep the css.class call literal')
+        // What a view cannot get anywhere else: the inverse fill on tokens, its hover blend, and the phone floor.
+        assert.include(sheet, 'background-color:var(--mao-color-fg)')
+        assert.include(sheet, 'color-mix(in oklab, var(--mao-color-fg) 85%')
+        assert.match(sheet, /@media \(max-width: 767px\)\{[^@]*min-height:44px/u)
+      },
+      // CPU-bound, no timer to wait on: one single-threaded scan of every UI source. Linux x86-64, 2026-12-06: 8.1 s alone on
+      // two idle cores (taskset -c 6,7), 8.7 s on one, 19.6 s on one core shared with a busy loop; macOS M-series at load
+      // 40: 9.3-11.6 s. CI's 2-core VM runs two workers and timed out at 10 s.
+      30_000,
+    )
+
+    // Guards yumcss's HMR scoping with the shell's extractor (scan rooted at the repository): before yumcss 0.1.0, a
+    // screenshot or SQLite write pushed a stylesheet update into the page, and any change made
+    // HMR reload the preset by a URL relative to the scan root (`/apps/web/src/web/design/css.ts`) that Vite, rooted at
+    // apps/web, could not load, so the page showed the error overlay.
+    it.effect(
+      'only a change to a scanned source pushes a stylesheet update, and any change reloads the preset without failing',
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path
+          const root = path.resolve(import.meta.dirname, '..')
+          const extractor = cssExtractor()
+          const server = yield* Effect.acquireRelease(
+            Effect.promise(() => createServer({ ...webViteConfig({ root }), plugins: [extractor], server: { middlewareMode: true, hmr: false, watch: null } })),
+            server => Effect.promise(() => server.close()),
+          )
+          yield* Effect.promise(() => server.transformRequest('yumcss:css'))
+          // A view importing `css` registers the preset as a composition, which HMR reloads on a change.
+          yield* Effect.promise(() => server.transformRequest('/src/web/views/queue-component.ts'))
+          const pushed = (file: string) =>
+            Effect.tryPromise(() => extractor.handleHotUpdate({ file: path.join(root, file), modules: [], server })).pipe(
+              Effect.map(modules => (modules ?? []).map(module => module.id)),
+              Effect.catch(error => Effect.succeed([`failed: ${String(error)}`])),
+            )
+          assert.deepStrictEqual(yield* pushed('artifacts/desktop-01-empty.png'), [])
+          assert.deepStrictEqual(yield* pushed('.runtime/home/maocode.db'), [])
+          assert.deepStrictEqual(yield* pushed('src/web/shell/shell-view.ts'), ['\0yumcss:css.css'])
+        }).pipe(Effect.scoped),
+      // CPU-bound, no timer or watcher to wait on: it boots a Vite dev server, scans every UI source (most of the time)
+      // and SSR-loads the preset on the first hot update. Linux x86-64, 2026-12-02: 3-4 s alone on two idle cores; 19 s
+      // on one core of a box at load 24, of which 10-18 s is the scan. CI's 2-core VM runs two workers and timed out at 10 s.
+      30_000,
+    )
+  })
+})

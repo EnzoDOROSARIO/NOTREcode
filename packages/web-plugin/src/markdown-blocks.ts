@@ -373,7 +373,17 @@ export const cell = {
   right: css.class(cellBase, { textAlign: 'right' }),
 }
 
-const headerBase = { ...cellBase, color: 'fg-muted', fontWeight: 'medium', borderBottomColor: 'border-strong' } as const
+// yumcss 0.1.0 leaves a css() call to the runtime when a style constant it reads is also used elsewhere: spelled out here.
+const headerBase = {
+  paddingBlock: 0.75,
+  paddingInline: 1.25,
+  borderBottomWidth: '1px',
+  borderBottomStyle: 'solid',
+  borderBottomColor: 'border-strong',
+  verticalAlign: 'top',
+  color: 'fg-muted',
+  fontWeight: 'medium',
+} as const
 
 export const headerCell = {
   left: css.class(headerBase, { textAlign: 'left' }),

@@ -538,7 +538,7 @@ const stageGlyphs = {
   }),
 } as const satisfies Record<BoardStage, string>
 
-const focusRing = { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' } as const
+// yumcss 0.1.0 leaves a css() call to the runtime when a nested value is a constant: each focus ring is spelled out.
 
 /** Everything one list row is, except its column widths. */
 const rowFrame = {
@@ -563,7 +563,7 @@ const rowFrame = {
   textAlign: 'start',
   cursor: 'pointer',
   _hover: { backgroundColor: 'bg-hover' },
-  _focusVisible: focusRing,
+  _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
   '&[data-caret="true"]': { backgroundColor: 'bg-hover' },
   '&[aria-current="true"]': { backgroundColor: 'bg-active', $raw: { boxShadow: 'inset 2px 0 0 var(--mao-color-accent)' } },
   // A narrow pane or a phone: the glyph, the title on one line, the rail; every row one height (council round 20).
@@ -632,7 +632,7 @@ const styles = {
     color: 'fg-muted',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[data-work-filters]:not([data-work-filters="0"])': { color: 'accent-ink' },
     phone: { display: 'inline-flex', position: 'absolute', right: 0, top: 0, alignItems: 'center', justifyContent: 'center', width: '44px', height: '44px' },
     '& > [aria-hidden="true"]': { marginInlineEnd: '6px' },
@@ -721,7 +721,7 @@ const styles = {
     font: 'inherit',
     cursor: 'pointer',
     _hover: { color: 'fg' },
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[aria-expanded="false"] > [data-work-chevron]': { transform: 'rotate(-90deg)' },
     // The chevron starts where the rows' glyph does, so the header and its rows share one glyph column.
     paneCompact: { paddingInline: 0 },
@@ -867,7 +867,7 @@ const styles = {
     fontSize: 'sm',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover', color: 'fg' },
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px', paddingInlineStart: '38px' },
   }),
   /** A lane's `N more below`, under its cards and outside their fade: a quiet hint, not a control (the lane scrolls). */
@@ -1028,7 +1028,7 @@ const styles = {
     border: 'none',
     background: 'none',
     cursor: 'pointer',
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&::before': { content: '""', width: '6px', height: '6px', borderRadius: 'full', backgroundColor: 'border-strong' },
     '&[aria-current="true"]::before': { backgroundColor: 'fg-muted' },
   }),
@@ -1064,7 +1064,7 @@ const styles = {
     textAlign: 'start',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
   }),
   /** An empty lane folds to a 44 px strip that still reads as a lane: glyph, count, then its name turned to read upward. */
@@ -1297,7 +1297,7 @@ const styles = {
     fontSize: 'sm',
     textAlign: 'start',
     cursor: 'pointer',
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
   }),
   relatedGlyph: css.class({ flex: 'none', width: '12px', height: '12px' }),
@@ -1414,7 +1414,7 @@ const styles = {
     fontWeight: 'medium',
     textAlign: 'start',
     cursor: 'pointer',
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     '&[aria-expanded="false"] > [data-work-chevron]': { transform: 'rotate(-90deg)' },
     phone: { minHeight: '44px' },
   }),
@@ -1438,7 +1438,7 @@ const styles = {
     textAlign: 'start',
     cursor: 'pointer',
     _hover: { backgroundColor: 'bg-hover' },
-    _focusVisible: focusRing,
+    _focusVisible: { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: 'focus', outlineOffset: '-2px' },
     phone: { minHeight: '44px' },
   }),
   linkButton: css.class({

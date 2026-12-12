@@ -9,11 +9,11 @@
       "issue": "plans/17-verification-debt.md Q17"
     },
     {
-      "file": "apps/web/test/styles.test.ts",
+      "file": "apps/web/test/styles-scan.test.ts",
       "name": null,
       "owner": "web-ux lead",
       "since": "2026-12-08",
-      "reason": "the file builds the real production bundle and scans every UI source against a 30 s wall-clock budget; alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cachyos 2026-12-08)",
+      "reason": "the file scans every UI source against a 30 s wall-clock budget (its build guards stay gating in styles.test.ts); alone those cases take 11-22 s, and on the shared gate host at load 27-33 the scan reached 32 s and timed out, refusing l-r74-split and l-classify-map (cachyos 2026-12-08)",
       "issue": "plans/17-verification-debt.md Q10"
     },
     {
