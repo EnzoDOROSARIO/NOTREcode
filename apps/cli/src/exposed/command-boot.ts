@@ -11,7 +11,8 @@ import { commandEntry } from '../command-table.ts'
  * `None` is "boot every enabled entry", and it is the answer whenever the derivation is unsure: a row that names no
  * operation (`ops run`), an operation the snapshot does not know (a plugin file's, an operation with no plan), a
  * mutation (only a query may rerun), or an operation whose plan includes a plugin outside every entry (the runtime's
- * own `runtime.info`, which describes the booted set and would describe a narrowed one).
+ * own `runtime.info`, which describes the booted set and would describe a narrowed one). A row that declares its own
+ * `boot` (a mutation whose writer owns the list, `config set`) answers with it: there is nothing to derive.
  */
 export const commandBuiltins = (options: {
   readonly command: ReadonlyArray<string>
@@ -22,7 +23,10 @@ export const commandBuiltins = (options: {
     // may trust it (the same reason `narrowedBuiltins` waits for `MAO_BUILD_ID`).
     if (!options.bundled) return Option.none()
     const entry = commandEntry(options.command.join(' '))
-    if (entry === undefined || entry.target.kind !== 'operations') return Option.none()
+    if (entry === undefined) return Option.none()
+    // Declared beside the command: a mutation derives no boot set, and the writer that knows what its call needs lists it.
+    if (entry.boot !== undefined) return Option.some(entry.boot)
+    if (entry.target.kind !== 'operations') return Option.none()
     const { builtinOperations } = yield* Effect.promise(() => import('./builtin-operations.gen.ts'))
     const rows = entry.target.operations.map(operation => builtinOperations.find(each => each.operation === operation))
     if (rows.some(row => row === undefined || row.kind !== 'query' || row.builtins === undefined)) return Option.none()

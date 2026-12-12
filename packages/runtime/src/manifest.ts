@@ -155,6 +155,13 @@ export const PluginCliCommand = Schema.Struct({
   export: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-zA-Z_$][a-zA-Z0-9_$]*$/u, { message: 'an export name is an identifier' }))),
   operations: OperationIds,
   capabilities: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
+  /**
+   * The built-in entries this command's one-shot boot needs, when boot cannot derive them safely (`config set` is a
+   * mutation, and only queries derive a boot set from the shipped snapshot). Declared beside the command, checked by
+   * `apps/cli/test/command-boot.test.ts` on the bundle: a value a running `mao serve` owns applies there, so a narrowed
+   * boot only has to serve the call itself.
+   */
+  boot: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)),
   json: Schema.NonEmptyString,
   replaces: Schema.optionalKey(OperationIds),
   /** Live candidates for the first positional argument (`thread` ids for `threads show`). */

@@ -14,6 +14,10 @@ const replOf = (entry: { readonly repl?: boolean | undefined }): Pick<CommandEnt
 /** The shorthand a plugin declared on its own row, read beside the words it abbreviates (`mao t n` = `mao threads new`). */
 const aliasOf = (entry: { readonly alias?: string | undefined }): Pick<CommandEntry, 'alias'> => (entry.alias === undefined ? {} : { alias: entry.alias })
 
+/** The boot set a mutation declares because boot cannot derive one (`config set`); read only in a bundle. */
+const bootOf = (entry: { readonly boot?: ReadonlyArray<string> | undefined }): Pick<CommandEntry, 'boot'> =>
+  entry.boot === undefined ? {} : { boot: entry.boot }
+
 /**
  * A manifest row reaches a server the same way a hand-written one does: `localOnly` stays in this process, `url` names
  * its server with its own flag (`mao fleet enroll --url`), and every other row takes `--remote` like a generated command.
@@ -39,6 +43,7 @@ export const contributedEntries: ReadonlyArray<CommandEntry> = contributedIndex.
     ...completeOf(entry),
     ...replOf(entry),
     ...aliasOf(entry),
+    ...bootOf(entry),
   }
   return replaces === undefined ? declared : { ...declared, replaces }
 })

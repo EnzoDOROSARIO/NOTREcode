@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type KernelShape } from '@maocode/kernel'
 import { runtimeInfo } from '@maocode/runtime'
-import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Stdio, Stream, Terminal } from 'effect'
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema, Stdio, Stream, Terminal } from 'effect'
 import { commandBuiltins, invokedCommand } from '../src/exposed/command-boot.ts'
 import { stdioOutput } from '../src/output.ts'
 import type { Capability } from '../src/profile.ts'
@@ -17,11 +17,18 @@ describe('the boot set a hand-written command derives', () => {
         assert.isTrue(Option.isSome(only), `mao ${command.join(' ')} derives a boot set`)
         assert.includeMembers([...Option.getOrThrow(only)], ['runs', 'plugin-manager'])
       }
+      // A mutation derives nothing, but its row may declare the set its writer needs: `config set` writes a setting and
+      // leaves the generation to the runtime that watches the store, so it boots the settings registry and nothing else.
+      assert.deepStrictEqual(
+        Option.getOrUndefined(yield* derived(['config', 'set'])),
+        ['config', 'plugin-manager', 'runs'],
+        'config set boots what its declared boot names',
+      )
       // `runtime.info` describes what booted, so a narrowed boot would print a different list: never narrow it.
       assert.isTrue(Option.isNone(yield* derived(['status'])), 'status reads the booted set')
       // A mutation reruns no effect, a row that names no operation is any operation, and from sources the snapshot is the
       // last build's: all three boot everything.
-      assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a mutation never narrows')
+      assert.isTrue(Option.isNone(yield* derived(['secrets', 'set'])), 'a mutation never derives a boot set')
       assert.isTrue(Option.isNone(yield* derived(['threads', 'list'])), 'a generated command derives its own set')
       assert.isTrue(Option.isNone(yield* derived(['ops', 'run'])), 'a command that names no operation of its own never narrows')
       assert.isTrue(Option.isNone(yield* derived(['not-a-command'])), 'an unknown command narrows nothing')
@@ -102,6 +109,38 @@ describe('a narrowed hand-written boot answers like the full one', () => {
         }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
       60_000,
     )
+
+  live('config set writes on the boot its row declares, and boots fewer built-ins', () =>
+    Effect.gen(function* () {
+      const only = Option.getOrThrow(yield* commandBuiltins({ command: ['config', 'set'], bundled: true }))
+      const ids = ({ kernel }: { readonly kernel: KernelShape }) => Effect.map(kernel.invoke(runtimeInfo, {}), info => info.plugins.builtin)
+      const set = Schema.decodeUnknownSync(Schema.Struct({ key: Schema.String, value: Schema.Json, scope: Schema.String, restartRequired: Schema.Boolean }))
+      const settings = Schema.decodeUnknownSync(Schema.Struct({ settings: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.Json })) }))
+      const written = set(
+        yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded('config.set', { key: 'runs.pollIntervalMillis', value: 1500 }), {
+          capabilities: ['config'],
+          onlyBuiltins: only,
+        }),
+      )
+      assert.deepStrictEqual(
+        { key: written.key, value: written.value, scope: written.scope, restartRequired: written.restartRequired },
+        { key: 'runs.pollIntervalMillis', value: 1500, scope: 'installation', restartRequired: false },
+      )
+      const read = settings(
+        yield* withCliRuntime(({ kernel }) => kernel.invokeEncoded('config.get', { key: 'runs.pollIntervalMillis' }), {
+          capabilities: ['config'],
+          onlyBuiltins: only,
+        }),
+      )
+      assert.deepStrictEqual(
+        read.settings.map(({ key, value }) => ({ key, value })),
+        [{ key: 'runs.pollIntervalMillis', value: 1500 }],
+      )
+      const narrowedIds = yield* withCliRuntime(ids, { capabilities: ['config'], onlyBuiltins: only })
+      assert.isBelow(narrowedIds.length, (yield* withCliRuntime(ids, { capabilities: ['config'] })).length, 'the declared boot boots fewer built-ins')
+      for (const id of only) assert.include(narrowedIds, id, `${id} was declared but not booted`)
+    }),
+  )
 
   live('config get and review list print what the full boot prints', () =>
     Effect.gen(function* () {

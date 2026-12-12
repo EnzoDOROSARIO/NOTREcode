@@ -75,6 +75,11 @@
         "capabilities": [
           "config"
         ],
+        "boot": [
+          "config",
+          "plugin-manager",
+          "runs"
+        ],
         "json": "SetResult {key, scope, location, previous, value, apply, restartRequired, effective, note}",
         "replaces": [
           "config.set"
@@ -95,6 +100,11 @@
         "capabilities": [
           "config"
         ],
+        "boot": [
+          "config",
+          "plugin-manager",
+          "runs"
+        ],
         "json": "SetResult",
         "replaces": [
           "config.unset"
@@ -113,6 +123,11 @@
         ],
         "capabilities": [
           "config"
+        ],
+        "boot": [
+          "config",
+          "plugin-manager",
+          "runs"
         ],
         "json": "UndoResult {undone: SetResult | null, hint}",
         "replaces": [
