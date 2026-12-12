@@ -108,6 +108,23 @@ const diffChanges = (files: ReadonlyArray<{ readonly path: string; readonly remo
     after: files.flatMap(file => linesAsFiles(file.path, file.added)),
   })
 
+const checkbox = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$/u
+const leadingStatus = /^\*\*[A-Z][A-Z -]{0,22}[A-Z]\*\*\s+/u
+
+/**
+ * An item's checklist line with one field put back: its box (`done`) or its author's status word (`status`), every other
+ * word and mark kept. Its words (`text`) are not rebuilt: the history keeps them as plain text, the line holds Markdown.
+ */
+const itemLineWith = (input: { readonly line: string; readonly field: string; readonly value: string | null }): string | undefined => {
+  const match = checkbox.exec(input.line)
+  if (match === null) return undefined
+  const [, open = '', box = ' ', close = '', body = ''] = match
+  if (input.field === 'done') return `${open}${input.value === 'yes' ? 'x' : ' '}${close}${body}`
+  if (input.field !== 'status') return undefined
+  const words = body.replace(leadingStatus, '')
+  return `${open}${box}${close}${input.value === null ? words : `**${input.value.toUpperCase()}** ${words}`}`
+}
+
 const migration = {
   id: '003-workstream-history',
   run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -171,12 +188,14 @@ const makeStore = (sql: SqlClient.SqlClient) => {
     readonly actor?: string | undefined
     readonly since: number
     readonly limit: number
+    readonly seq?: number | undefined
   }) =>
     sql`SELECT seq, at, root, item, field, before, after, operation, actor_kind AS "actorKind", actor_id AS "actorId",
           on_behalf_of AS "onBehalfOf", channel, thread
         FROM workstream_history
         WHERE root = ${input.root} AND at >= ${input.since} ${input.item === undefined ? sql`` : sql`AND item = ${input.item}`}
           ${input.actor === undefined ? sql`` : sql`AND (actor_id = ${input.actor} OR actor_kind = ${input.actor})`}
+          ${input.seq === undefined ? sql`` : sql`AND seq = ${input.seq}`}
         ORDER BY seq DESC LIMIT ${input.limit}`.pipe(
       Effect.flatMap(decodeStoredRows),
       Effect.map(rows =>
@@ -198,7 +217,10 @@ const makeStore = (sql: SqlClient.SqlClient) => {
       ),
       Effect.mapError(storageFailure),
     )
-  return { record, list }
+  /** One recorded row by its sequence, or none. */
+  const entry = (input: { readonly root: string; readonly seq: number }) =>
+    Effect.map(list({ root: input.root, since: 0, limit: 1, seq: input.seq }), rows => rows[0])
+  return { record, list, entry }
 }
 
 const decodeStoredRows = Schema.decodeUnknownEffect(
@@ -221,4 +243,4 @@ const decodeStoredRows = Schema.decodeUnknownEffect(
   ),
 )
 
-export const WorkstreamHistory = { askFields, fieldChanges, diffChanges, migration, makeStore }
+export const WorkstreamHistory = { askFields, itemFields, fieldChanges, diffChanges, itemLineWith, migration, makeStore }

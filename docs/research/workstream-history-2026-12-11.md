@@ -92,6 +92,15 @@ helper's unlanded edits; trunk shows only landed truth).
    verb muted, `old → new` kept together, age on one right rail with the full date in its tip (Linear); a change read
    from a commit has a small commit mark whose tip names it; a reworded line folds its old and new words.
 
+4. **`workstream.restore --change <entry id> [--apply]`** (H5): puts one field back to its value before a listed change,
+   as a new edit of the work file, and records the restore. Without `--apply` it returns the line before and after and
+   writes nothing (golden rule 17); it refuses an agent caller, a field that changed again since (only the newest
+   change of a field restores) and what the history cannot write back: an item's Markdown words, a created, removed
+   or moved line (restore the file from its revision by hand) and a thread link (`notre workstream unlink`).
+5. **Not built:** H0 (behind-main notice), H2 (attribution through the landing record), H4 (board-wide "since you last
+   looked" with a per-person cursor), H6 (the recap skill reading `workstream.history`), and a Restore button in the
+   sheet: today restore is the operation on every channel (CLI, MCP, agent tool refused, palette).
+
 ### Visual council (replicate-best §5)
 
 Captures: [`workstream-history-2026-12-11/`](workstream-history-2026-12-11/) (`ours-*` round 2, `ref-*` the references).
@@ -103,7 +112,7 @@ a seeded scratch project (four commits by two authors, an agent's link, a person
 | Round | Opus (lead, Claude R) ours p1/p2/p3a/p3b | Flash alex                     | Flash mathias | Top asks                                                                                                                                                                    |
 | ----- | ---------------------------------------- | ------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1     | 7.5 / 7.5 / 7 / 7 (refs 8 / 8)           | 7 / 7 / 7 / 6 (refs 8 / 6)     | empty answer  | an orphan thread row with no actor or time; `old → new` broke after the arrow; drop the sha column (one time rail); a spine through the glyphs; one row rhythm on the phone |
-| 2     | 8.5 / 8.5 / 8 / 7.5 → **8.25**           | 8 / 8 (refs 6 / 6), p3 cut off | empty answer  | lighter commit mark (done, 60 %); the phone's last row under the footer mid-scroll: at scroll end it clears the footer (the sheet pads 64 px, `ours-390-end.png`), kept   |
+| 2     | 8.5 / 8.5 / 8 / 7.5 → **8.25**           | 8 / 8 (refs 6 / 6), p3 cut off | empty answer  | lighter commit mark (done, 60 %); the phone's last row under the footer mid-scroll: at scroll end it clears the footer (the sheet pads 64 px, `ours-390-end.png`), kept     |
 
 ## Appendix: round 1 answers, verbatim
 

@@ -4,7 +4,16 @@ import { makeKernel, withInvocation, type Invocation } from '@notrecode/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { workstreamAsksClose, workstreamAsksDecide, workstreamAsksMerge, workstreamHistory, workstreamLink, workstreamUnlink } from '../src/contracts.ts'
+import {
+  workstreamAsksClose,
+  workstreamAsksDecide,
+  workstreamAsksMerge,
+  workstreamHistory,
+  workstreamLink,
+  workstreamRestore,
+  workstreamUnlink,
+} from '../src/contracts.ts'
+import { WorkstreamHistory } from '../src/history.ts'
 import { workstreamPlugin } from '../src/plugin.ts'
 
 /**
@@ -107,4 +116,68 @@ describe('workstream history', () => {
       }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it.effect(
+    'restores one change only when asked: a preview writes nothing, apply writes the old value back and records it, a field changed since is refused',
+    () =>
+      Effect.gen(function* () {
+        const scratch = yield* scratchRepository
+        yield* Effect.gen(function* () {
+          const kernel = yield* makeKernel([workstreamPlugin()])
+          const fs = yield* FileSystem.FileSystem
+          const path = yield* Path.Path
+          const file = path.join(scratch.root, 'plans', 'work', 'asks.md')
+          yield* kernel.invoke(workstreamAsksClose, { root: scratch.root, id: 'aaaa0001', state: 'closed-by-owner', words: 'yes', by: 'owner', apply: true })
+          yield* kernel.invoke(workstreamLink, { threadId: 't1', root: scratch.root, nodes: ['bbbb0002'] })
+          const closed = yield* fs.readFileString(file)
+          const entries = (yield* kernel.invoke(workstreamHistory, { root: scratch.root })).entries
+          const state = entries.find(entry => entry.field === 'state')
+          const thread = entries.find(entry => entry.field === 'thread')
+          assert.isDefined(state)
+          assert.isDefined(thread)
+
+          const preview = yield* kernel.invoke(workstreamRestore, { root: scratch.root, change: state?.id ?? '' })
+          assert.deepStrictEqual(
+            [preview.applied, preview.item, preview.field, preview.from, preview.to],
+            [false, 'aaaa0001', 'state', 'closed-by-owner', 'answered'],
+          )
+          assert.match(preview.after, /\^aaaa0001 state:answered /u)
+          assert.strictEqual(yield* fs.readFileString(file), closed, 'a preview changes no file')
+          const refused = yield* Effect.exit(
+            kernel.invoke(workstreamRestore, { root: scratch.root, change: state?.id ?? '', apply: true }).pipe(withInvocation(asAgent('t1'))),
+          )
+          assert.isTrue(Exit.isFailure(refused), 'an agent does not undo a change')
+
+          const restored = yield* kernel.invoke(workstreamRestore, { root: scratch.root, change: state?.id ?? '', apply: true })
+          assert.strictEqual(restored.applied, true)
+          assert.match(yield* fs.readFileString(file), /\^aaaa0001 state:answered answer:#42851 owner:agent reason:"yes"/u)
+          const newest = (yield* kernel.invoke(workstreamHistory, { root: scratch.root, item: 'aaaa0001' })).entries[0]
+          assert.deepStrictEqual(
+            [newest?.field, newest?.before, newest?.after, newest?.operation],
+            ['state', 'closed-by-owner', 'answered', 'workstream.restore'],
+          )
+
+          const again = yield* Effect.exit(kernel.invoke(workstreamRestore, { root: scratch.root, change: state?.id ?? '', apply: true }))
+          assert.match(JSON.stringify(again), /changed since/u, 'a field that moved again is not overwritten')
+          const linked = yield* Effect.exit(kernel.invoke(workstreamRestore, { root: scratch.root, change: thread?.id ?? '' }))
+          assert.match(JSON.stringify(linked), /workstream unlink/u, 'a link is undone by unlinking')
+        }).pipe(Effect.provide(SqlitePlatform.node({ filename: scratch.database })))
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  )
+
+  it('writes an item line back to its old status or box, keeping its words and marks', () => {
+    const line = '- [x] **LANDED** Highlight `lines` ^aaaa0001 #user'
+    assert.strictEqual(WorkstreamHistory.itemLineWith({ line, field: 'status', value: 'In flight' }), '- [x] **IN FLIGHT** Highlight `lines` ^aaaa0001 #user')
+    assert.strictEqual(WorkstreamHistory.itemLineWith({ line, field: 'status', value: null }), '- [x] Highlight `lines` ^aaaa0001 #user')
+    assert.strictEqual(
+      WorkstreamHistory.itemLineWith({ line: '  - [ ] Edit ^aaaa0002', field: 'status', value: 'Not started' }),
+      '  - [ ] **NOT STARTED** Edit ^aaaa0002',
+    )
+    assert.strictEqual(WorkstreamHistory.itemLineWith({ line, field: 'done', value: 'no' }), '- [ ] **LANDED** Highlight `lines` ^aaaa0001 #user')
+    assert.strictEqual(
+      WorkstreamHistory.itemLineWith({ line, field: 'text', value: 'Highlight' }),
+      undefined,
+      'the words are not rebuilt from their plain text',
+    )
+  })
 })

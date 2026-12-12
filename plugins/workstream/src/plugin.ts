@@ -22,6 +22,7 @@ import {
   WorkstreamFailure,
   type HistoryEntry,
   workstreamHistory,
+  workstreamRestore,
   workstreamLink,
   WorkstreamOptions,
   workstreamRecap,
@@ -32,7 +33,7 @@ import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
 import { type BoardFilter, WorkstreamFilters } from './filters.ts'
-import { type AskLine, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
+import { type AskLine, AskState, claimedOf, type WorkFile, WorkstreamMarkdown } from './markdown.ts'
 import { proposeCaptures } from './asks.ts'
 import { type FieldChange, WorkstreamHistory } from './history.ts'
 import { askRowsOf } from './question-rows.ts'
@@ -98,6 +99,20 @@ const exposures = exposeTools({
       _tag: 'Tool',
       operation: workstreamAsksList.id,
       render: { _tag: 'Text', lines: boardLines },
+    },
+    {
+      _tag: 'Tool',
+      operation: workstreamRestore.id,
+      cli: { flags: { change: 'change' } },
+      render: {
+        _tag: 'Text',
+        lines: [
+          '{item} {field}: {from|default:—} → {to|default:—}[[ {applied|yes:restored|no:(preview: --apply writes it)}]]',
+          '  {path}:{line}',
+          '  - {before}',
+          '  + {after}',
+        ],
+      },
     },
     {
       _tag: 'Tool',
@@ -264,6 +279,17 @@ const workFiles = (sources: ReadonlyArray<{ readonly path: string; readonly text
     return file === undefined ? [] : [file]
   })
 
+/** An ask with one field the history keeps set back to `value`; undefined for a field it cannot write. */
+const askWith = (ask: AskLine, field: string, value: string | null): AskLine | undefined => {
+  if (field === 'state') return Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(AskState)(value), state => ({ ...ask, state })))
+  if (field === 'answer') return { ...ask, answer: value }
+  if (field === 'reason') return { ...ask, reason: value }
+  if (field === 'dupe') return { ...ask, dupe: value }
+  if (field === 'revs') return { ...ask, revs: value === null ? [] : value.split(' ') }
+  if (field === 'text' && value !== null) return { ...ask, text: value }
+  return undefined
+}
+
 /**
  * The workstream plugin: recap and changelog from landed revisions, the shared check, and a thread's links to work nodes
  * with their context-column card. Reads the repository with jj, read-only; the links live in the entry point's SQLite.
@@ -361,6 +387,41 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
             })),
           )
         }).pipe(Effect.provideContext(services))
+
+      /** One change `workstream.history` listed, by its id: a recorded row, or a field one trunk commit changed. */
+      const changeOf = (input: { readonly root: string; readonly jj: boolean; readonly id: string }) =>
+        Effect.gen(function* () {
+          const missing = new WorkstreamFailure({
+            message: `no change ${input.id} in the history of ${input.root}`,
+            hint: 'Pass an entry id `notre workstream history --item <id>` lists (`op:12`, or `<commit>:<n>`).',
+          })
+          const recorded = /^op:(\d+)$/u.exec(input.id)
+          if (recorded !== null) {
+            const found = yield* history.entry({ root: input.root, seq: Number(recorded[1]) })
+            if (found === undefined) return yield* missing
+            if (found.field === 'thread')
+              return yield* new WorkstreamFailure({
+                message: `${input.id} links a thread: a link is not restored, it is removed`,
+                hint: `Run \`notre workstream unlink --thread ${found.after ?? found.before ?? '<thread>'} --nodes ${found.item}\`.`,
+              })
+            return found
+          }
+          const committed = /^([0-9a-f]{40}):(\d+)$/u.exec(input.id)
+          if (committed === null || !input.jj) return yield* missing
+          const commit = committed[1] ?? ''
+          const known = commitChanges.get(commit)
+          const changes =
+            known ?? WorkstreamHistory.diffChanges((yield* WorkstreamRepo.workDiffs({ root: input.root, roots, commits: [commit] })).get(commit) ?? [])
+          const found = changes[Number(committed[2])]
+          if (found === undefined) return yield* missing
+          return found
+        }).pipe(Effect.provideContext(services))
+
+      /** An ask's line with one field put back, rendered; undefined for a field the history cannot write. */
+      const askLineWith = (ask: AskLine, field: string, value: string | null): string | undefined => {
+        const next = askWith(ask, field, value)
+        return next === undefined ? undefined : WorkstreamMarkdown.renderAsk(next)
+      }
 
       /** A thread's links before a call changes them, node id → the repository it was linked in. */
       const linksBefore = (input: { readonly threadId?: string | undefined }) =>
@@ -929,6 +990,74 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
               )
               return { entries: [...recorded, ...committed].toSorted((left, right) => right.at - left.at).slice(0, limit) }
             }).pipe(Effect.withSpan('workstream history')),
+        }),
+        contribute(workstreamRestore).impl({
+          name: 'jj',
+          strength: 'default',
+          run: input =>
+            Effect.gen(function* () {
+              if ((yield* CurrentInvocation).participant.kind === 'agent')
+                return yield* new WorkstreamFailure({
+                  message: 'only the person restores a change',
+                  hint: `Ask the owner to run \`notre workstream restore --change ${input.change} --apply\`; an agent reads the history, it does not undo it.`,
+                })
+              const project = yield* projectOf(input.root)
+              const change = yield* changeOf({ root: project.root, jj: project.jj, id: input.change })
+              const fs = yield* FileSystem.FileSystem
+              const path = yield* Path.Path
+              const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: project.root, roots }))
+              const ask = files.flatMap(file => file.asks.map(each => ({ ask: each, path: file.path }))).find(each => each.ask.id === change.item)
+              const item = files.flatMap(file => file.items.map(each => ({ item: each, path: file.path }))).find(each => each.item.id === change.item)
+              const target = ask ?? item
+              if (target === undefined)
+                return yield* new WorkstreamFailure({
+                  message: `no work file under ${roots.join(', ')} holds ^${change.item} any more`,
+                  hint: 'A removed line comes back by restoring the file by hand (`jj restore --from <revision> <file>`); `notre workstream history --item <id>` names the commit that removed it.',
+                })
+              const fullPath = path.join(project.root, target.path)
+              const lines = (yield* fs.readFileString(fullPath).pipe(Effect.mapError(asksFileFailure))).split('\n')
+              const first = ask === undefined ? (item?.item.line ?? 1) : ask.ask.line
+              const last = ask === undefined ? first : ask.ask.lineEnd
+              const fields = ask === undefined ? WorkstreamHistory.itemFields(item?.item ?? { text: '', checked: false }) : WorkstreamHistory.askFields(ask.ask)
+              const current = new Map(fields).get(change.field) ?? null
+              if (current !== change.after)
+                return yield* new WorkstreamFailure({
+                  message: `${change.field} of ^${change.item} changed since: it reads ${current ?? 'nothing'}, not ${change.after ?? 'nothing'}`,
+                  hint: 'Restore the newest change instead: `notre workstream history --item <id>` lists them, newest first.',
+                })
+              const rewritten =
+                ask === undefined
+                  ? WorkstreamHistory.itemLineWith({ line: lines[first - 1] ?? '', field: change.field, value: change.before })
+                  : askLineWith(ask.ask, change.field, change.before)
+              const parsed =
+                rewritten === undefined
+                  ? undefined
+                  : WorkstreamMarkdown.parse({ path: target.path, text: ['---', 'work: workstream', 'id: 00000000', '---', rewritten].join('\n') })
+              if (rewritten === undefined || parsed === undefined || (parsed.items.length === 0 && parsed.asks.length === 0))
+                return yield* new WorkstreamFailure({
+                  message: `the ${change.field} of ^${change.item} cannot be put back from the history`,
+                  hint: "Edit that line by hand; the history keeps a status, a box and an ask's fields, not the Markdown of an item's words.",
+                })
+              const result = {
+                item: change.item,
+                field: change.field,
+                from: current,
+                to: change.before,
+                path: target.path,
+                line: first,
+                before: lines.slice(first - 1, last).join('\n'),
+                after: rewritten,
+              }
+              if (input.apply !== true) return { applied: false, ...result }
+              lines.splice(first - 1, last - first + 1, ...rewritten.split('\n'))
+              yield* fs.writeFileString(fullPath, lines.join('\n')).pipe(Effect.mapError(asksFileFailure))
+              yield* history.record({
+                root: project.root,
+                operation: workstreamRestore.id,
+                changes: [{ item: change.item, field: change.field, before: current, after: change.before }],
+              })
+              return { applied: true, ...result }
+            }).pipe(Effect.provideContext(services), Effect.withSpan('workstream restore')),
         }),
         /**
          * History (docs/research/workstream-history-2026-12-11.md): each mutation reads what it is about to change, runs,

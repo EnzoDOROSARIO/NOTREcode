@@ -599,9 +599,38 @@ export const workstreamHistory = defineOperation({
   error: WorkstreamFailure,
 })
 
+export const workstreamRestore = defineOperation({
+  id: 'workstream.restore',
+  kind: 'mutation',
+  description:
+    "Put one changed field of a work item or ask back to its value before a change `workstream.history` lists (its `id`): an ask's state, words, answer, reason, duplicate or revisions, or an item's status word or box. The old value is written into the work file as a new edit, never by rewriting history, and the restore is itself recorded. Previews unless `apply: true` (the golden rule: a destructive call without its opt-in changes nothing), refuses a field that changed again since, and refuses an agent caller. Runs only when the user asked.",
+  input: Schema.Struct({
+    root: Root,
+    change: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)).annotate({
+      description: 'The change to undo: an entry id from `workstream.history` (`op:12`, or `<commit>:<n>` for one read from a commit).',
+    }),
+    apply: Schema.optionalKey(Schema.Boolean.annotate({ description: 'Write the old value back; without it, nothing changes.' })),
+  }),
+  output: Schema.Struct({
+    applied: Schema.Boolean,
+    item: WorkId,
+    field: Schema.String,
+    /** The value the field holds now, and the one the restore writes. */
+    from: Schema.NullOr(Schema.String),
+    to: Schema.NullOr(Schema.String),
+    path: Schema.String,
+    line: Schema.Int,
+    /** The line as it reads now, and as the restore leaves it. */
+    before: Schema.String,
+    after: Schema.String,
+  }),
+  error: WorkstreamFailure,
+})
+
 export const operations = [
   workstreamBoard,
   workstreamHistory,
+  workstreamRestore,
   workstreamRecap,
   workstreamChangelog,
   workstreamCheck,
