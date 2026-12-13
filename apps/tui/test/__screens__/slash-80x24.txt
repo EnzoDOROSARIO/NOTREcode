@@ -8,15 +8,15 @@
 │                      ││                                                      │
 │                      ││                                                      │
 │                      ││                                                      │
-│                      │┌─ commands 79 ────────────────────────────────────────┐
+│                      │┌─ commands 78 ────────────────────────────────────────┐
 │                      ││› /new                New thread: the next message cr…│
 │                      ││  /threads            Threads of this project in the …│
 │                      ││  /search             Search threads by title and ful…│
 │                      ││  /model              Use a model for the next turns,…│
 │                      ││  /agent              Use an agent for the next turns…│
-│                      ││  /goal <verb>        Pause, resume or complete the g…│
-│                      ││  /inbox              What needs you                  │
 │                      ││  /palette            Every action and exposed operat…│
+│                      ││  /help               The keys                        │
+│                      ││  /exit               Leave; a running turn stays dur…│
 │                      │└──────────────────────────────────────────────────────┘
 │                      │┌─ message · enter sends · ctrl+j newline ─────────────┐
 │                      ││ /                                                    │
