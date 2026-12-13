@@ -277,22 +277,21 @@ export interface StoredRecipe {
   readonly createdAt: number
 }
 
-const toStoredRecipe = (row: RecipeRow): Effect.Effect<StoredRecipe, WorkspaceStorageFailure> =>
-  Effect.gen(function* () {
-    const stored = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
-    const files = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.files), storageFailure)
-    const withheld = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.withheld), storageFailure)
+const toStoredRecipe = Effect.fn('to stored recipe')(function* (row: RecipeRow): Effect.fn.Return<StoredRecipe, WorkspaceStorageFailure> {
+  const stored = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(RecipeDefinitionJson))(row.definition), storageFailure)
+  const files = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.files), storageFailure)
+  const withheld = yield* Effect.mapError(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(row.withheld), storageFailure)
 
-    return {
-      thread: row.thread_id,
-      project: row.project,
-      slot: Math.trunc(row.slot),
-      definition: { ...stored, allowSecrets: stored.allowSecrets ?? false },
-      files,
-      withheld,
-      createdAt: Math.trunc(row.created_at),
-    }
-  })
+  return {
+    thread: row.thread_id,
+    project: row.project,
+    slot: Math.trunc(row.slot),
+    definition: { ...stored, allowSecrets: stored.allowSecrets ?? false },
+    files,
+    withheld,
+    createdAt: Math.trunc(row.created_at),
+  }
+})
 
 /** Recipes for recorded workspaces: the port slot per project and what creation copied. */
 export const makeRecipeStore = (sql: SqlClient.SqlClient) => {

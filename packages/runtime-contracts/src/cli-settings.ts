@@ -100,27 +100,26 @@ export interface FileSettingsRead {
  * malformed one is the defaults plus `malformed`; a file that cannot be read for another reason fails, so a caller that
  * must not guess (the shared-server mode) can say why.
  */
-export const readFileSettings = (options: {
+export const readFileSettings = Effect.fn('file settings read')(function* (options: {
   readonly home: string | undefined
-}): Effect.Effect<FileSettingsRead, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    if (options.home === undefined) return { settings: {}, malformed: undefined }
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const file = path.join(options.home, 'config.json')
-    const text = yield* fs.readFileString(file).pipe(
-      Effect.catchIf(
-        error => error.reason._tag === 'NotFound',
-        () => Effect.succeed(undefined),
-      ),
-    )
+}): Effect.fn.Return<FileSettingsRead, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  if (options.home === undefined) return { settings: {}, malformed: undefined }
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(options.home, 'config.json')
+  const text = yield* fs.readFileString(file).pipe(
+    Effect.catchIf(
+      error => error.reason._tag === 'NotFound',
+      () => Effect.succeed(undefined),
+    ),
+  )
 
-    if (text === undefined) return { settings: {}, malformed: undefined }
-    return Option.match(decodeFileSettings(text), {
-      onNone: (): FileSettingsRead => ({ settings: {}, malformed: file }),
-      onSome: (settings): FileSettingsRead => ({ settings, malformed: undefined }),
-    })
+  if (text === undefined) return { settings: {}, malformed: undefined }
+  return Option.match(decodeFileSettings(text), {
+    onNone: (): FileSettingsRead => ({ settings: {}, malformed: file }),
+    onSome: (settings): FileSettingsRead => ({ settings, malformed: undefined }),
   })
+})
 
 /**
  * Where the last one-shot query ran, and why: `daemon` (the shared server answered), or in-process because the setting

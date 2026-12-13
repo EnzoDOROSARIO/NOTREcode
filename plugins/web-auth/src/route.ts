@@ -140,18 +140,17 @@ const pollAccess = Effect.fn('access poll')(function* (options: { readonly kerne
   )
 })
 
-export const webAuthRoute = (options: {
+export const webAuthRoute = Effect.fn('web auth route')(function* (options: {
   readonly kernel: KernelShape
-}): Effect.Effect<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const [path = '/'] = request.url.split('?')
-    if (path === '/web/login') return yield* login(options)
-    if (path === '/web/request') return yield* askAccess(options)
-    if (path === '/web/request/status') return yield* pollAccess(options)
+}): Effect.fn.Return<HttpServerResponse.HttpServerResponse, HttpServerError.HttpServerError | InvokeError, HttpServerRequest.HttpServerRequest> {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const [path = '/'] = request.url.split('?')
+  if (path === '/web/login') return yield* login(options)
+  if (path === '/web/request') return yield* askAccess(options)
+  if (path === '/web/request/status') return yield* pollAccess(options)
 
-    return json(404, {
-      error: `${path} is not a sign-in endpoint`,
-      hint: 'POST /web/login with a code, /web/request to ask the owner, or /web/request/status to poll a request.',
-    })
+  return json(404, {
+    error: `${path} is not a sign-in endpoint`,
+    hint: 'POST /web/login with a code, /web/request to ask the owner, or /web/request/status to poll a request.',
   })
+})

@@ -174,25 +174,27 @@ const decodeSome = <A>(option: Option.Option<A>, what: string): Effect.Effect<A,
     : Effect.fail(storageOf(`${what} answered an unexpected shape`, `Check that the ${what} plugin is up to date, then retry.`))
 
 /** The bytes of a stored file, read here so the recipient re-stores them under its own artifact store. */
-const filePayload = (options: { readonly kernel: KernelShape; readonly row: StoredDrop }): Effect.Effect<PeerPayload, DropFailure> =>
-  Effect.gen(function* () {
-    if (options.row.artifact === null) return yield* failure('not-found', `drop ${options.row.id} carries no stored file any more`, 'Send the file again.')
-    const answer = yield* options.kernel
-      .invokeEncoded('artifacts.get', { id: options.row.artifact, include: 'base64' })
-      .pipe(
-        Effect.mapError(() =>
-          storageOf(
-            `the bytes of drop ${options.row.id} could not be read, so nothing was delivered`,
-            'Check the artifacts plugin and its storage (`notre doctor`), then run `notre drop outbox drain`.',
-          ),
+const filePayload = Effect.fn('file payload')(function* (options: {
+  readonly kernel: KernelShape
+  readonly row: StoredDrop
+}): Effect.fn.Return<PeerPayload, DropFailure> {
+  if (options.row.artifact === null) return yield* failure('not-found', `drop ${options.row.id} carries no stored file any more`, 'Send the file again.')
+  const answer = yield* options.kernel
+    .invokeEncoded('artifacts.get', { id: options.row.artifact, include: 'base64' })
+    .pipe(
+      Effect.mapError(() =>
+        storageOf(
+          `the bytes of drop ${options.row.id} could not be read, so nothing was delivered`,
+          'Check the artifacts plugin and its storage (`notre doctor`), then run `notre drop outbox drain`.',
         ),
-      )
-    const stored = yield* decodeSome(ArtifactGet(answer), 'artifacts.get')
-    if (stored.base64 === null)
-      return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
+      ),
+    )
+  const stored = yield* decodeSome(ArtifactGet(answer), 'artifacts.get')
+  if (stored.base64 === null)
+    return yield* failure('not-found', `the bytes of drop ${options.row.id} were pruned before they could be delivered`, 'Send the file again.')
 
-    return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
-  })
+  return { kind: 'file', base64: stored.base64, mediaType: stored.artifact.mediaType }
+})
 
 const payloadOf = (options: { readonly kernel: KernelShape; readonly row: StoredDrop }): Effect.Effect<PeerPayload, DropFailure> => {
   if (options.row.kind === 'text') return Effect.succeed({ kind: 'text', text: options.row.text ?? '' })

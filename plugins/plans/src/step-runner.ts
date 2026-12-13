@@ -444,21 +444,20 @@ const contextOf = (plan: PlanRunInput) =>
  * with the plan's own variables. The first failure is reported and stops the list — a step whose `run` half-failed has
  * not made its change — and the caller decides what that means for the round.
  */
-const runActions = (input: {
+const runActions = Effect.fn('actions run')(function* (input: {
   readonly plan: PlanRunInput
   readonly actions: ReadonlyArray<TriggerAction>
-}): Effect.Effect<{ readonly ran: number; readonly error: string | null }, never, Kernel> =>
-  Effect.gen(function* () {
-    const context = contextOf(input.plan)
-    let ran = 0
-    for (const action of input.actions) {
-      const result = yield* Effect.result(runAction({ plan: input.plan, action, context }))
-      if (result._tag === 'Failure') return { ran, error: PlanConditions.describe(result.failure) }
-      ran += 1
-    }
+}): Effect.fn.Return<{ readonly ran: number; readonly error: string | null }, never, Kernel> {
+  const context = contextOf(input.plan)
+  let ran = 0
+  for (const action of input.actions) {
+    const result = yield* Effect.result(runAction({ plan: input.plan, action, context }))
+    if (result._tag === 'Failure') return { ran, error: PlanConditions.describe(result.failure) }
+    ran += 1
+  }
 
-    return { ran, error: null }
-  })
+  return { ran, error: null }
+})
 
 /** The failure an operation declares, before the kernel adds its own `InvokeError` to the call. */
 type OperationFailure<O> = O extends OperationDef<infer _Input, infer _Output, infer Failure, infer _Kind> ? Failure : never
@@ -476,44 +475,43 @@ type ActionFailure =
   | OperationFailure<typeof agentRun>
 
 /** One declared action or rollback step. */
-const runAction = (input: {
+const runAction = Effect.fn('action run')(function* (input: {
   readonly plan: PlanRunInput
   readonly action: TriggerAction
   readonly context: typeof Schema.Json.Type
-}): Effect.Effect<void, ActionFailure, Kernel> =>
-  Effect.gen(function* () {
-    const kernel: KernelShape = yield* Kernel
-    const action = input.action
-    if (action._tag === 'Invoke') {
-      yield* kernel.invokeEncoded(action.operation, Template.render(action.input, input.context))
-      return
-    }
-    if (action._tag === 'Signal') {
-      const runId = action.runId === undefined ? input.plan.runId : Template.renderText(action.runId, input.context)
-      yield* kernel.invoke(
-        runsSignal,
-        action.data === undefined ? { event: action.event, runId } : { event: action.event, runId, data: Template.render(action.data, input.context) },
-      )
-      return
-    }
-    if (action._tag === 'StartRun') {
-      yield* kernel.invoke(runsStart, {
-        kind: action.kind,
-        input: Template.render(action.input, input.context),
-        ...(action.threadId === undefined ? { threadId: input.plan.threadId } : { threadId: Template.renderText(action.threadId, input.context) }),
-      })
-      return
-    }
-    if (action._tag === 'Wake') {
-      yield* kernel.invoke(messagesSend, {
-        thread: Template.renderText(action.threadId, input.context),
-        parts: [{ _tag: 'Text', text: Template.renderText(action.message ?? `Woken by plan ${input.plan.definition.title}`, input.context) }],
-      })
-      yield* kernel.invoke(agentRun, { threadId: Template.renderText(action.threadId, input.context), wait: false })
-      return
-    }
-    for (const step of action.steps) yield* runAction({ plan: input.plan, action: step, context: input.context })
-  })
+}): Effect.fn.Return<void, ActionFailure, Kernel> {
+  const kernel: KernelShape = yield* Kernel
+  const action = input.action
+  if (action._tag === 'Invoke') {
+    yield* kernel.invokeEncoded(action.operation, Template.render(action.input, input.context))
+    return
+  }
+  if (action._tag === 'Signal') {
+    const runId = action.runId === undefined ? input.plan.runId : Template.renderText(action.runId, input.context)
+    yield* kernel.invoke(
+      runsSignal,
+      action.data === undefined ? { event: action.event, runId } : { event: action.event, runId, data: Template.render(action.data, input.context) },
+    )
+    return
+  }
+  if (action._tag === 'StartRun') {
+    yield* kernel.invoke(runsStart, {
+      kind: action.kind,
+      input: Template.render(action.input, input.context),
+      ...(action.threadId === undefined ? { threadId: input.plan.threadId } : { threadId: Template.renderText(action.threadId, input.context) }),
+    })
+    return
+  }
+  if (action._tag === 'Wake') {
+    yield* kernel.invoke(messagesSend, {
+      thread: Template.renderText(action.threadId, input.context),
+      parts: [{ _tag: 'Text', text: Template.renderText(action.message ?? `Woken by plan ${input.plan.definition.title}`, input.context) }],
+    })
+    yield* kernel.invoke(agentRun, { threadId: Template.renderText(action.threadId, input.context), wait: false })
+    return
+  }
+  for (const step of action.steps) yield* runAction({ plan: input.plan, action: step, context: input.context })
+})
 
 /** The step engine, for a caller that wants to run a plan body itself (a test, or another run kind). */
 export class PlanSteps {

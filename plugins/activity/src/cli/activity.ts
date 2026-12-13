@@ -39,28 +39,27 @@ export const cursorOf = (entries: ReadonlyArray<ActivityEntry>): Cursor =>
  * parameters, and their errors and requirements pass through, so a test drives the same loop with `TestClock` and a
  * scripted sequence of pages.
  */
-export const followTimeline = <CallError, CallRequirement, EmitError, EmitRequirement>(options: {
+export const followTimeline = Effect.fn('follow timeline')(function* <CallError, CallRequirement, EmitError, EmitRequirement>(options: {
   readonly call: Effect.Effect<Page, CallError, CallRequirement>
   readonly emit: (page: Page) => Effect.Effect<void, EmitError, EmitRequirement>
   readonly intervalMs: number
   readonly initial: Cursor
-}): Effect.Effect<never, CallError | EmitError, CallRequirement | EmitRequirement> =>
-  Effect.gen(function* () {
-    const cursor = yield* Ref.make(options.initial)
-    return yield* Effect.forever(
-      Effect.gen(function* () {
-        yield* Effect.sleep(options.intervalMs)
-        const page = yield* options.call
-        const seen = yield* Ref.get(cursor)
-        const fresh = page.entries.filter(entry => after(entry, seen))
-        // Nothing new: print nothing, so a quiet installation leaves the terminal quiet.
-        if (fresh.length === 0) return
-        yield* Ref.set(cursor, cursorOf(fresh))
-        // The kinds were reported with the first page; a follow row is an entry, never a repeated kind line.
-        yield* options.emit({ entries: fresh, kinds: [] })
-      }),
-    )
-  })
+}): Effect.fn.Return<never, CallError | EmitError, CallRequirement | EmitRequirement> {
+  const cursor = yield* Ref.make(options.initial)
+  return yield* Effect.forever(
+    Effect.gen(function* () {
+      yield* Effect.sleep(options.intervalMs)
+      const page = yield* options.call
+      const seen = yield* Ref.get(cursor)
+      const fresh = page.entries.filter(entry => after(entry, seen))
+      // Nothing new: print nothing, so a quiet installation leaves the terminal quiet.
+      if (fresh.length === 0) return
+      yield* Ref.set(cursor, cursorOf(fresh))
+      // The kinds were reported with the first page; a follow row is an entry, never a repeated kind line.
+      yield* options.emit({ entries: fresh, kinds: [] })
+    }),
+  )
+})
 
 /** The age column: `2m ago` and `Nov 22` both fit, so the kind starts in one cell down the whole page. */
 const AgeWidth = 8

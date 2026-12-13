@@ -51,26 +51,25 @@ export interface HealthFinding {
  * One neutral event, published as the observability producer: a center stores it if one is loaded, and nothing happens
  * when it is not, so health never depends on the inbox. `health.list` stays the record either way.
  */
-export const publishHealthFinding = (finding: HealthFinding): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = healthFindingDedupeKey(finding.key)
-    return yield* NotificationKinds.publish({
-      kind: healthFindingKind,
-      payload: { key: finding.key, count: finding.count, windowed: finding.windowed },
-      audience: { _tag: 'Participant', participant: finding.participant },
-      eventId: `${dedupeKey}:${finding.count}`.slice(0, 200),
-      dedupeKey,
-      sourceRevision: finding.count,
-      subject: { kind: 'health', id: finding.key.slice(0, 200) },
-      title: finding.title.slice(0, 200),
-      body: finding.body.slice(0, 2_000),
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: observabilityProducer,
-        scope: {},
-        correlationId: `health-notification:${finding.key}`.slice(0, 200),
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishHealthFinding = Effect.fn('health finding publish')(function* (finding: HealthFinding): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = healthFindingDedupeKey(finding.key)
+  return yield* NotificationKinds.publish({
+    kind: healthFindingKind,
+    payload: { key: finding.key, count: finding.count, windowed: finding.windowed },
+    audience: { _tag: 'Participant', participant: finding.participant },
+    eventId: `${dedupeKey}:${finding.count}`.slice(0, 200),
+    dedupeKey,
+    sourceRevision: finding.count,
+    subject: { kind: 'health', id: finding.key.slice(0, 200) },
+    title: finding.title.slice(0, 200),
+    body: finding.body.slice(0, 2_000),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: observabilityProducer,
+      scope: {},
+      correlationId: `health-notification:${finding.key}`.slice(0, 200),
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

@@ -41,30 +41,29 @@ const placeId = (row: ElsewhereCacheRow) => `shared:${row.owner}:${row.resource}
  * the shared deadline cut short are five different answers, and none of them is `idle` or `running`. The timeout belongs
  * to the schedule, so this check never sets one.
  */
-const checkShare = (row: ElsewhereCacheRow): Effect.Effect<ElsewhereProbe, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const answer = yield* kernel
-      .invokeEncoded('peers.call', {
-        resource: row.resource,
-        operation: 'peers.thread.read',
-        input: { thread: row.resource, operation: 'runs.list', input: activeRunsInput },
-      })
-      .pipe(Effect.result)
-    if (answer._tag === 'Failure') {
-      const failure = answer.failure
-      if (failure._tag === 'OperationDenied') return { state: 'refused', hint: refusedHint }
-      // `ResolutionError` is this installation's own gap: `peers.call` is not served here at all.
-      if (failure._tag === 'ResolutionError') return { state: 'unknown', hint: unsignableHint }
-      return { state: 'unreachable', hint: unreachableHint }
-    }
-    // Decoded against the very states the query sent: an empty listing is idle and a listed run is running, while a state
-    // this check did not ask for is a listing it cannot read — `unknown`, never a claim about that thread.
-    const listed = yield* Schema.decodeUnknownEffect(ElsewhereListedRuns)(answer.success).pipe(Effect.result)
+const checkShare = Effect.fn('share check')(function* (row: ElsewhereCacheRow): Effect.fn.Return<ElsewhereProbe, never, Kernel> {
+  const kernel = yield* Kernel
+  const answer = yield* kernel
+    .invokeEncoded('peers.call', {
+      resource: row.resource,
+      operation: 'peers.thread.read',
+      input: { thread: row.resource, operation: 'runs.list', input: activeRunsInput },
+    })
+    .pipe(Effect.result)
+  if (answer._tag === 'Failure') {
+    const failure = answer.failure
+    if (failure._tag === 'OperationDenied') return { state: 'refused', hint: refusedHint }
+    // `ResolutionError` is this installation's own gap: `peers.call` is not served here at all.
+    if (failure._tag === 'ResolutionError') return { state: 'unknown', hint: unsignableHint }
+    return { state: 'unreachable', hint: unreachableHint }
+  }
+  // Decoded against the very states the query sent: an empty listing is idle and a listed run is running, while a state
+  // this check did not ask for is a listing it cannot read — `unknown`, never a claim about that thread.
+  const listed = yield* Schema.decodeUnknownEffect(ElsewhereListedRuns)(answer.success).pipe(Effect.result)
 
-    if (listed._tag === 'Failure') return { state: 'unknown', hint: unexpectedHint }
-    return { state: listed.success.length === 0 ? 'idle' : 'running' }
-  })
+  if (listed._tag === 'Failure') return { state: 'unknown', hint: unexpectedHint }
+  return { state: listed.success.length === 0 ? 'idle' : 'running' }
+})
 
 /**
  * The share jobs one scan may dial: one per thread this installation holds a live grant on (D16's signed targets), keyed
@@ -89,43 +88,42 @@ const millisOf = (input: Duration.Input) => Math.max(1, Math.round(Duration.toMi
  * work it schedules. Whatever answered before the cutoff keeps its answer, and every unfinished row says `pending` —
  * never `idle`, and never a truncated list a client could read as complete.
  */
-export const scheduleElsewhereProbes = (input: {
+export const scheduleElsewhereProbes = Effect.fn('schedule elsewhere probes')(function* (input: {
   readonly jobs: ReadonlyArray<ElsewhereProbeJob>
   /** The scan's own start, read once before the jobs were collected: both windows count from here. */
   readonly startedAt: number
   readonly budgets?: ElsewhereProbeBudgets | undefined
-}): Effect.Effect<Readonly<Record<string, ElsewhereProbe>>, never, Kernel> =>
-  Effect.gen(function* () {
-    const hosts = Math.max(1, input.budgets?.hosts ?? 4)
-    const hostWindow = millisOf(input.budgets?.hostWindow ?? '2 seconds')
-    const scanDeadline = input.startedAt + millisOf(input.budgets?.scan ?? '5 seconds')
-    const groups = new Map<string, Array<ElsewhereProbeJob>>()
-    for (const job of input.jobs) {
-      const held = groups.get(job.group)
-      if (held === undefined) groups.set(job.group, [job])
-      else held.push(job)
-    }
-    const answered = yield* Ref.make<ReadonlyMap<string, ElsewhereProbe>>(new Map())
-    yield* Effect.forEach(
-      [...groups.values()],
-      jobs =>
-        Effect.gen(function* () {
-          const hostDeadline = Math.min(input.startedAt + hostWindow, scanDeadline)
-          // One host's jobs run one at a time on purpose: two checks against the same host must not overlap or share a
-          // window, and a scan serializes a host rather than batching its grants into one call.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- serializing one host is the rule
-          for (const job of jobs) {
-            const remaining = hostDeadline - (yield* Clock.currentTimeMillis)
-            if (remaining <= 0) break
-            const answer = yield* Effect.timeoutOption(job.check, remaining)
-            if (Option.isSome(answer)) yield* Ref.update(answered, seen => new Map(seen).set(job.rowId, answer.value))
-          }
-        }),
-      { concurrency: hosts, discard: true },
-    )
-    const seen = yield* Ref.get(answered)
+}): Effect.fn.Return<Readonly<Record<string, ElsewhereProbe>>, never, Kernel> {
+  const hosts = Math.max(1, input.budgets?.hosts ?? 4)
+  const hostWindow = millisOf(input.budgets?.hostWindow ?? '2 seconds')
+  const scanDeadline = input.startedAt + millisOf(input.budgets?.scan ?? '5 seconds')
+  const groups = new Map<string, Array<ElsewhereProbeJob>>()
+  for (const job of input.jobs) {
+    const held = groups.get(job.group)
+    if (held === undefined) groups.set(job.group, [job])
+    else held.push(job)
+  }
+  const answered = yield* Ref.make<ReadonlyMap<string, ElsewhereProbe>>(new Map())
+  yield* Effect.forEach(
+    [...groups.values()],
+    jobs =>
+      Effect.gen(function* () {
+        const hostDeadline = Math.min(input.startedAt + hostWindow, scanDeadline)
+        // One host's jobs run one at a time on purpose: two checks against the same host must not overlap or share a
+        // window, and a scan serializes a host rather than batching its grants into one call.
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- serializing one host is the rule
+        for (const job of jobs) {
+          const remaining = hostDeadline - (yield* Clock.currentTimeMillis)
+          if (remaining <= 0) break
+          const answer = yield* Effect.timeoutOption(job.check, remaining)
+          if (Option.isSome(answer)) yield* Ref.update(answered, seen => new Map(seen).set(job.rowId, answer.value))
+        }
+      }),
+    { concurrency: hosts, discard: true },
+  )
+  const seen = yield* Ref.get(answered)
 
-    const probes: Record<string, ElsewhereProbe> = {}
-    for (const job of input.jobs) probes[job.rowId] = seen.get(job.rowId) ?? { state: 'pending', hint: pendingHint }
-    return probes
-  })
+  const probes: Record<string, ElsewhereProbe> = {}
+  for (const job of input.jobs) probes[job.rowId] = seen.get(job.rowId) ?? { state: 'pending', hint: pendingHint }
+  return probes
+})

@@ -62,32 +62,34 @@ const noRoot = (threadId: string) =>
   })
 
 /** One repository's state: JJ metadata, or the commit a git working copy is at. */
-const captureRepo = (deps: Pick<RecorderDeps, 'jj' | 'git'>, repo: WorkspaceRepo): Effect.Effect<CheckpointRepo, CheckpointRepoFailed> =>
-  Effect.gen(function* () {
-    if (repo.vcs === 'git') {
-      const state = yield* deps.git.state(repo.path)
-      return {
-        name: repo.name,
-        project: repo.project,
-        workspacePath: repo.path,
-        vcs: 'git',
-        operationId: null,
-        changeId: state.changeId,
-        commitId: state.commitId,
-      }
-    }
-    const state = yield* deps.jj.state(repo.path)
-
+const captureRepo = Effect.fn('capture repo')(function* (
+  deps: Pick<RecorderDeps, 'jj' | 'git'>,
+  repo: WorkspaceRepo,
+): Effect.fn.Return<CheckpointRepo, CheckpointRepoFailed> {
+  if (repo.vcs === 'git') {
+    const state = yield* deps.git.state(repo.path)
     return {
       name: repo.name,
       project: repo.project,
       workspacePath: repo.path,
-      vcs: 'jj',
-      operationId: state.operationId,
+      vcs: 'git',
+      operationId: null,
       changeId: state.changeId,
       commitId: state.commitId,
     }
-  })
+  }
+  const state = yield* deps.jj.state(repo.path)
+
+  return {
+    name: repo.name,
+    project: repo.project,
+    workspacePath: repo.path,
+    vcs: 'jj',
+    operationId: state.operationId,
+    changeId: state.changeId,
+    commitId: state.commitId,
+  }
+})
 
 /** Content-addressed blob rows for one capture: a hash twice (same content in two files) stores once. */
 const blobsOf = (files: ReadonlyArray<{ readonly hash: string; readonly bytes: Uint8Array }>): ReadonlyArray<StoredBlob> => {

@@ -157,32 +157,31 @@ const kindOf = (platform: string): InhibitorKind => {
 }
 
 /** One held child: its own scope holds the process, so closing that scope kills it, and release closes that scope. */
-const heldChild = (options: {
+const heldChild = Effect.fn('held child')(function* (options: {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
   readonly invocation: InhibitorInvocation
   readonly lifetime: Scope.Scope
   readonly onUnavailable: (message: string) => Effect.Effect<void>
-}): Effect.Effect<InhibitorHandle> =>
-  Effect.gen(function* () {
-    const childScope = yield* Scope.make()
-    // The generation's scope owns the child too, so an unload kills it even if a release never ran.
-    yield* Scope.addFinalizer(options.lifetime, Scope.close(childScope, Exit.void))
-    const spawned = yield* options.spawner.spawn(ChildProcess.make(options.invocation.command, [...options.invocation.args], { stdin: 'ignore' })).pipe(
-      Scope.provide(childScope),
-      Effect.map(Option.some),
-      Effect.catchTag('PlatformError', error =>
-        Effect.as(options.onUnavailable(`the sleep inhibitor ${options.invocation.command} could not start (${error.message})`), Option.none()),
-      ),
-    )
-    if (Option.isNone(spawned)) {
-      yield* Scope.close(childScope, Exit.void)
-      return { release: Effect.void }
-    }
-    // The child outlives this call: a fiber waits for it to exit, then closes its scope.
-    yield* spawned.value.exitCode.pipe(Effect.ensuring(Scope.close(childScope, Exit.void)), Effect.forkIn(options.lifetime))
+}): Effect.fn.Return<InhibitorHandle> {
+  const childScope = yield* Scope.make()
+  // The generation's scope owns the child too, so an unload kills it even if a release never ran.
+  yield* Scope.addFinalizer(options.lifetime, Scope.close(childScope, Exit.void))
+  const spawned = yield* options.spawner.spawn(ChildProcess.make(options.invocation.command, [...options.invocation.args], { stdin: 'ignore' })).pipe(
+    Scope.provide(childScope),
+    Effect.map(Option.some),
+    Effect.catchTag('PlatformError', error =>
+      Effect.as(options.onUnavailable(`the sleep inhibitor ${options.invocation.command} could not start (${error.message})`), Option.none()),
+    ),
+  )
+  if (Option.isNone(spawned)) {
+    yield* Scope.close(childScope, Exit.void)
+    return { release: Effect.void }
+  }
+  // The child outlives this call: a fiber waits for it to exit, then closes its scope.
+  yield* spawned.value.exitCode.pipe(Effect.ensuring(Scope.close(childScope, Exit.void)), Effect.forkIn(options.lifetime))
 
-    return { release: Scope.close(childScope, Exit.void).pipe(Effect.asVoid) }
-  })
+  return { release: Scope.close(childScope, Exit.void).pipe(Effect.asVoid) }
+})
 
 /** The real inhibitor, holding one child per assertion and killing it on release or when the plugin's scope closes. */
 export const systemInhibitorLayer = (options: { readonly commands?: InhibitorCommands | undefined }) =>

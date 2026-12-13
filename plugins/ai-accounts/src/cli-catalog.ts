@@ -237,36 +237,35 @@ interface CatalogRead {
  * Reads one profile's catalog. A CLI that refuses, is missing or times out does not fail the caller: the reading says
  * `unavailable` (or falls back to the configured ids) so `agents.list` still answers with its agents.
  */
-export const readCatalog = (input: CatalogRead): Effect.Effect<CatalogReading, never, Kernel> =>
-  Effect.gen(function* () {
-    const configured = dedupe(input.configured)
-    const source = catalogSourceOf(input.kind)
-    const configuredReading = (why: string): CatalogReading =>
-      configured.length === 0
-        ? { ids: [], state: 'unavailable', detail: why }
-        : { ids: configured, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
-    if (source === undefined) return configuredReading(catalogUnknown[input.kind])
-    const output = yield* (
-      input.runner
-        .run({
-          binary: input.binary,
-          args: [...input.args, ...source.args],
-          environment: input.environment,
-          cwd: input.cwd,
-          stdin: source.stdin,
-          done: source.done,
-          timeout: input.timeout,
-        })
-        // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
-        .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
-    )
+export const readCatalog = Effect.fn('catalog read')(function* (input: CatalogRead): Effect.fn.Return<CatalogReading, never, Kernel> {
+  const configured = dedupe(input.configured)
+  const source = catalogSourceOf(input.kind)
+  const configuredReading = (why: string): CatalogReading =>
+    configured.length === 0
+      ? { ids: [], state: 'unavailable', detail: why }
+      : { ids: configured, state: 'configured', detail: `${why} Listing the ${configured.length} kept id(s).` }
+  if (source === undefined) return configuredReading(catalogUnknown[input.kind])
+  const output = yield* (
+    input.runner
+      .run({
+        binary: input.binary,
+        args: [...input.args, ...source.args],
+        environment: input.environment,
+        cwd: input.cwd,
+        stdin: source.stdin,
+        done: source.done,
+        timeout: input.timeout,
+      })
+      // One span per catalog read, with the kind and no payload: the read names its profile only through the environment.
+      .pipe(Effect.withSpan('account catalog run', { attributes: { kind: input.kind } }), Effect.option)
+  )
 
-    if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
-    const answer: CliOutput = output.value
-    if (answer.exitCode !== 0 && answer.stdout.length === 0)
-      return configuredReading(`${input.binary} could not list its models (exit ${answer.exitCode ?? 'signal'}).`)
-    const read = Option.getOrElse(source.parse(answer.stdout), () => configuredReading(`${input.binary} answered no model list.`))
-    // An installation's own list stands in whenever the CLI listed nothing: a refused request, an older build, or a
-    // login with no models says nothing about ids a person checked against that CLI's picker.
-    return read.ids.length === 0 ? configuredReading(read.detail) : read
-  })
+  if (Option.isNone(output)) return configuredReading(`${input.binary} did not answer its model list.`)
+  const answer: CliOutput = output.value
+  if (answer.exitCode !== 0 && answer.stdout.length === 0)
+    return configuredReading(`${input.binary} could not list its models (exit ${answer.exitCode ?? 'signal'}).`)
+  const read = Option.getOrElse(source.parse(answer.stdout), () => configuredReading(`${input.binary} answered no model list.`))
+  // An installation's own list stands in whenever the CLI listed nothing: a refused request, an older build, or a
+  // login with no models says nothing about ids a person checked against that CLI's picker.
+  return read.ids.length === 0 ? configuredReading(read.detail) : read
+})

@@ -91,26 +91,29 @@ const operationsIn = (file: SourceFile): number => {
 }
 
 /** Every `src/` source of one plugin: its tests ask different questions, so they are not part of its weight. */
-const sourcesOf = (root: string, directory: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const absolute = path.join(root, directory, 'src')
-    if (!(yield* fs.exists(absolute))) return []
-    const names = (yield* fs.glob('**/*.ts', { root: absolute })).filter(name => !name.endsWith('.test.ts') && !name.startsWith('test/')).toSorted()
-    return yield* Effect.forEach(names, name =>
-      Effect.map(fs.readFileString(path.join(absolute, name)), text => ({ path: `${directory}/src/${name}`, text }) satisfies SourceFile),
-    )
-  })
+const sourcesOf = Effect.fn('sources of')(function* (
+  root: string,
+  directory: string,
+): Effect.fn.Return<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const absolute = path.join(root, directory, 'src')
+  if (!(yield* fs.exists(absolute))) return []
+  const names = (yield* fs.glob('**/*.ts', { root: absolute })).filter(name => !name.endsWith('.test.ts') && !name.startsWith('test/')).toSorted()
+  return yield* Effect.forEach(names, name =>
+    Effect.map(fs.readFileString(path.join(absolute, name)), text => ({ path: `${directory}/src/${name}`, text }) satisfies SourceFile),
+  )
+})
 
 /** Every plugin directory of the workspace: `plugins/*`, sorted, whether or not its manifest names it. */
-const directories = (root: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const names = (yield* fs.readDirectory(path.join(root, 'plugins'))).toSorted()
-    return yield* Effect.filter(names, name => fs.exists(path.join(root, 'plugins', name, 'package.json')))
-  })
+const directories = Effect.fn('composition directories')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = (yield* fs.readDirectory(path.join(root, 'plugins'))).toSorted()
+  return yield* Effect.filter(names, name => fs.exists(path.join(root, 'plugins', name, 'package.json')))
+})
 
 /** One plugin's weight: the two numbers a threshold reads, from its sources. `directory` is a bare `plugins/` name. */
 const weigh = (root: string, directory: string): Effect.Effect<PluginWeight, unknown, FileSystem.FileSystem | Path.Path> =>

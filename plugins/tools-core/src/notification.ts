@@ -63,29 +63,28 @@ export interface ShellOsc {
  * One neutral event, published as the tools-core producer: a center stores it if one is loaded, and nothing happens when
  * it is not. A command that sends no title keeps its row readable with `shell <command>`, as the legacy bridge did.
  */
-export const publishShellOsc = (input: ShellOsc): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const command = input.command.slice(0, 200)
-    const { title, body } = notificationText({ fallback: `shell ${command}`, title: input.title, body: input.body })
-    const dedupeKey = shellOscDedupeKey({ execution: input.execution, index: input.index })
-    const subject: NotificationSubject = { kind: 'shell', id: command }
-    const scoped = input.thread === null ? subject : { ...subject, thread: input.thread }
-    return yield* NotificationKinds.publish({
-      kind: shellOscKind,
-      payload: { command, index: input.index },
-      audience: { _tag: 'Participant', participant: input.recipient },
-      eventId: dedupeKey.slice(0, 200),
-      dedupeKey,
-      subject: scoped,
-      title,
-      body,
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: toolsCoreProducer,
-        scope: input.thread === null ? {} : { thread: input.thread },
-        correlationId: `shell-notification:${command}`,
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishShellOsc = Effect.fn('shell osc publish')(function* (input: ShellOsc): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const command = input.command.slice(0, 200)
+  const { title, body } = notificationText({ fallback: `shell ${command}`, title: input.title, body: input.body })
+  const dedupeKey = shellOscDedupeKey({ execution: input.execution, index: input.index })
+  const subject: NotificationSubject = { kind: 'shell', id: command }
+  const scoped = input.thread === null ? subject : { ...subject, thread: input.thread }
+  return yield* NotificationKinds.publish({
+    kind: shellOscKind,
+    payload: { command, index: input.index },
+    audience: { _tag: 'Participant', participant: input.recipient },
+    eventId: dedupeKey.slice(0, 200),
+    dedupeKey,
+    subject: scoped,
+    title,
+    body,
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: toolsCoreProducer,
+      scope: input.thread === null ? {} : { thread: input.thread },
+      correlationId: `shell-notification:${command}`,
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

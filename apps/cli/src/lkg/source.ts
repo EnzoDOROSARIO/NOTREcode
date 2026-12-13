@@ -5,15 +5,16 @@ import type { LkgSource } from './store.ts'
 const buildScript = 'apps/cli/build.ts'
 
 /** The nearest directory at or above `start` that holds the CLI's build script. */
-const checkoutAbove = (start: string): Effect.Effect<Option.Option<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (yield* fs.exists(path.join(start, buildScript))) return Option.some(start)
+const checkoutAbove = Effect.fn('checkout above')(function* (
+  start: string,
+): Effect.fn.Return<Option.Option<string>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (yield* fs.exists(path.join(start, buildScript))) return Option.some(start)
 
-    const parent = path.dirname(start)
-    return parent === start ? Option.none() : yield* checkoutAbove(parent)
-  })
+  const parent = path.dirname(start)
+  return parent === start ? Option.none() : yield* checkoutAbove(parent)
+})
 
 /**
  * The checkout to build from: `--source`, else the one this module runs from (sources), else the working directory's.

@@ -14,18 +14,20 @@ const maxRows = 1_000
 type Criteria = { readonly olderThanDays: number; readonly project: string | null }
 
 /** Every artifact one page chain yields, up to `maxRows`, following `cursor`/`next`. */
-const readAll = (cursor: string | null, seen: number): Effect.Effect<ReadonlyArray<Artifact>, InvokeError | ArtifactStorageFailure, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const query: { readonly limit: number; readonly cursor?: string } = cursor === null ? { limit: 200 } : { limit: 200, cursor }
-    return yield* kernel.invoke(artifactsList, query).pipe(
-      Effect.flatMap(page => {
-        const read = [...page.artifacts]
-        if (page.next === null || seen + read.length >= maxRows) return Effect.succeed(read)
-        return Effect.map(readAll(page.next, seen + read.length), rest => [...read, ...rest])
-      }),
-    )
-  })
+const readAll = Effect.fn('all read')(function* (
+  cursor: string | null,
+  seen: number,
+): Effect.fn.Return<ReadonlyArray<Artifact>, InvokeError | ArtifactStorageFailure, Kernel> {
+  const kernel = yield* Kernel
+  const query: { readonly limit: number; readonly cursor?: string } = cursor === null ? { limit: 200 } : { limit: 200, cursor }
+  return yield* kernel.invoke(artifactsList, query).pipe(
+    Effect.flatMap(page => {
+      const read = [...page.artifacts]
+      if (page.next === null || seen + read.length >= maxRows) return Effect.succeed(read)
+      return Effect.map(readAll(page.next, seen + read.length), rest => [...read, ...rest])
+    }),
+  )
+})
 
 /**
  * The artifacts side of the leftovers seam: an artifact past the `expiresAt` its retention set, and not pinned, is a

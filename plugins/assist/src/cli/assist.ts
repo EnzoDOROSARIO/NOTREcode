@@ -329,12 +329,11 @@ const noFields = Schema.Struct({})
  * What `notre assist` needs booted before it can mint anything: the plugin that delivers the host's pairing into this
  * session, and the queue the host's delivery lands in. Neither exists in a profile this command does not boot.
  */
-const prepareInvite = (): Effect.Effect<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> =>
-  Effect.gen(function* () {
-    const deliveries = yield* Queue.unbounded<AssistDelivery>()
+const prepareInvite = Effect.fn('invite prepare')(function* (): Effect.fn.Return<CliPreparation<Queue.Queue<AssistDelivery>>, never, PrepareServices> {
+  const deliveries = yield* Queue.unbounded<AssistDelivery>()
 
-    return { plugins: [assistInvitePlugin({ deliveries })], pluginLoad: 'off', value: deliveries }
-  })
+  return { plugins: [assistInvitePlugin({ deliveries })], pluginLoad: 'off', value: deliveries }
+})
 
 /**
  * `notre assist`: a contribution of `@notrecode/assist`, so help, completion and the typo guard read it from the manifest and

@@ -42,25 +42,26 @@ export interface NewRemoteClient {
  * One neutral event, published as the server-clients producer: a center stores it if one is loaded, and nothing happens
  * when it is not, so serving a client never depends on the inbox. The session row stays the record either way.
  */
-export const publishNewRemoteClient = (client: NewRemoteClient): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = serverClientNewDedupeKey(client.sessionId)
-    return yield* NotificationKinds.publish({
-      kind: serverClientNewKind,
-      payload: { sessionId: client.sessionId.slice(0, 200) },
-      audience: { _tag: 'Participant', participant: client.owner },
-      eventId: dedupeKey.slice(0, 200),
-      dedupeKey,
-      subject: { kind: 'server', id: client.sessionId.slice(0, 200) },
-      title: client.title.slice(0, 200),
-      body: client.body.slice(0, 2_000),
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: serverClientsProducer,
-        scope: {},
-        correlationId: `server-client-notification:${client.sessionId}`.slice(0, 200),
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishNewRemoteClient = Effect.fn('new remote client publish')(function* (
+  client: NewRemoteClient,
+): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = serverClientNewDedupeKey(client.sessionId)
+  return yield* NotificationKinds.publish({
+    kind: serverClientNewKind,
+    payload: { sessionId: client.sessionId.slice(0, 200) },
+    audience: { _tag: 'Participant', participant: client.owner },
+    eventId: dedupeKey.slice(0, 200),
+    dedupeKey,
+    subject: { kind: 'server', id: client.sessionId.slice(0, 200) },
+    title: client.title.slice(0, 200),
+    body: client.body.slice(0, 2_000),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: serverClientsProducer,
+      scope: {},
+      correlationId: `server-client-notification:${client.sessionId}`.slice(0, 200),
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

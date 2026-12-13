@@ -43,30 +43,29 @@ export interface Distribution {
  * Read `root`'s distribution. `file` names another one, relative to `root`: that is how a build with a different plugin
  * set is generated from the same tree.
  */
-export const readDistribution = (options: {
+export const readDistribution = Effect.fn('distribution read')(function* (options: {
   readonly root: string
   readonly file?: string | undefined
-}): Effect.Effect<Distribution, InvalidDistribution, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const relative = options.file ?? distributionFile
-    const text = yield* fs.readFileString(path.join(options.root, relative)).pipe(
-      Effect.mapError(
-        () =>
-          new InvalidDistribution({
-            message: `No distribution at ${relative}: a build is generated from the plugin packages it ships. Write that file, or pass --distribution <file>.`,
-          }),
-      ),
-    )
-    const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))(text).pipe(
-      Effect.mapError(
-        () =>
-          new InvalidDistribution({
-            message: `${relative} is not a distribution: it names the plugin packages this build ships under \`packages\` and the default profile under \`profile\`.`,
-          }),
-      ),
-    )
+}): Effect.fn.Return<Distribution, InvalidDistribution, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const relative = options.file ?? distributionFile
+  const text = yield* fs.readFileString(path.join(options.root, relative)).pipe(
+    Effect.mapError(
+      () =>
+        new InvalidDistribution({
+          message: `No distribution at ${relative}: a build is generated from the plugin packages it ships. Write that file, or pass --distribution <file>.`,
+        }),
+    ),
+  )
+  const document = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))(text).pipe(
+    Effect.mapError(
+      () =>
+        new InvalidDistribution({
+          message: `${relative} is not a distribution: it names the plugin packages this build ships under \`packages\` and the default profile under \`profile\`.`,
+        }),
+    ),
+  )
 
-    return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
-  })
+  return { packages: new Set(document.packages), profile: document.profile, bootstrap: document.bootstrap ?? [], offline: document.offline ?? [] }
+})

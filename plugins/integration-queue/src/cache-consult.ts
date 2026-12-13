@@ -64,17 +64,16 @@ const trustedPassKeysFile = 'tooling/cache/trusted-keys.json'
  * all mean no pass counts, so the gate runs every check. A read never fails a landing, which is why the answer is a list
  * and not an error.
  */
-export const readTrustedPassKeys = (project: string): Effect.Effect<ReadonlyArray<TrustedPassKey>> =>
-  Effect.gen(function* () {
-    const [files, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
-    if (Option.isNone(files) || Option.isNone(path) || project.trim().length === 0) return []
-    const text = yield* files.value.readFileString(path.value.join(project, trustedPassKeysFile)).pipe(Effect.option)
+export const readTrustedPassKeys = Effect.fn('trusted pass keys read')(function* (project: string): Effect.fn.Return<ReadonlyArray<TrustedPassKey>> {
+  const [files, path] = yield* Effect.all([Effect.serviceOption(FileSystem.FileSystem), Effect.serviceOption(Path.Path)])
+  if (Option.isNone(files) || Option.isNone(path) || project.trim().length === 0) return []
+  const text = yield* files.value.readFileString(path.value.join(project, trustedPassKeysFile)).pipe(Effect.option)
 
-    return Option.match(text, {
-      onNone: () => [],
-      onSome: content => Option.match(decodeTrustedKeys(content), { onNone: () => [], onSome: document => document.keys }),
-    })
+  return Option.match(text, {
+    onNone: () => [],
+    onSome: content => Option.match(decodeTrustedKeys(content), { onNone: () => [], onSome: document => document.keys }),
   })
+})
 
 /** One stored entry as `cache.get` answers it: the body byte for byte, because a signature covers those bytes. */
 const StoredEntry = Schema.Struct({ key: Schema.String, body: Schema.String, storedAt: Schema.Number })

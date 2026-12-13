@@ -39,22 +39,21 @@ const decodeTrustVerdict = Schema.decodeUnknownOption(TrustVerdict)
  * `trust.status` has no trust model at all (a plugin test, an embedding) and also trusts nothing: the import stays
  * skipped with the recovery path that opens it.
  */
-const projectTrust = (): Effect.Effect<ProjectTrust, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return () => Effect.succeed(false)
+const projectTrust = Effect.fn('project trust')(function* (): Effect.fn.Return<ProjectTrust, never, Kernel> {
+  const kernel = yield* Kernel
+  if (Option.isNone(yield* Effect.option(kernel.operation('trust.status')))) return () => Effect.succeed(false)
 
-    return () =>
-      kernel.invokeEncoded('trust.status', {}).pipe(
-        Effect.map(report =>
-          Option.match(decodeTrustVerdict(report), {
-            onNone: () => false,
-            onSome: verdict => verdict.status === 'trusted',
-          }),
-        ),
-        Effect.orElseSucceed(() => false),
-      )
-  })
+  return () =>
+    kernel.invokeEncoded('trust.status', {}).pipe(
+      Effect.map(report =>
+        Option.match(decodeTrustVerdict(report), {
+          onNone: () => false,
+          onSome: verdict => verdict.status === 'trusted',
+        }),
+      ),
+      Effect.orElseSucceed(() => false),
+    )
+})
 
 /**
  * The default global roots: this installation's own config directory for the platform (`~/.config/notrecode` on Linux,

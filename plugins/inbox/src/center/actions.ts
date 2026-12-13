@@ -73,32 +73,31 @@ const buildInput = (input: { readonly fixed: Readonly<Record<string, Schema.Json
   return Object.fromEntries([...fixed, ...editable])
 }
 
-const runTarget = <I, O, E>(input: {
+const runTarget = Effect.fn('target run')(function* <I, O, E>(input: {
   readonly target: OperationDef<I, O, E, UnaryKind>
   readonly generation: number
   readonly value: Readonly<Record<string, Schema.Json>>
   readonly claim: Effect.Effect<boolean, InboxStorageFailure>
-}) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const decoded = yield* Schema.decodeUnknownEffect(input.target.input, { onExcessProperty: 'error' })(input.value).pipe(
-      Effect.mapError(() => allowed('Provide values matching the fields in the current notification action.')),
-    )
-    if (input.target.kind === 'mutation' && !(yield* input.claim)) return yield* closed('acted')
-    const target = yield* Effect.result(kernel.invoke(input.target, decoded, { currentGeneration: input.generation }))
-    if (target._tag === 'Success') return
-    const error = target.failure
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      '_tag' in error &&
-      (error._tag === 'PlanDrift' || error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' || error._tag === 'ResolutionError')
-    ) {
-      return yield* allowed('Use an action currently available to your account, or open the source directly.')
-    }
-    // Unknown failures have an ambiguous commit outcome. Keep the claim; only the source can safely decide what to retry.
-    return yield* targetFailure()
-  })
+}) {
+  const kernel = yield* Kernel
+  const decoded = yield* Schema.decodeUnknownEffect(input.target.input, { onExcessProperty: 'error' })(input.value).pipe(
+    Effect.mapError(() => allowed('Provide values matching the fields in the current notification action.')),
+  )
+  if (input.target.kind === 'mutation' && !(yield* input.claim)) return yield* closed('acted')
+  const target = yield* Effect.result(kernel.invoke(input.target, decoded, { currentGeneration: input.generation }))
+  if (target._tag === 'Success') return
+  const error = target.failure
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    '_tag' in error &&
+    (error._tag === 'PlanDrift' || error._tag === 'OperationDenied' || error._tag === 'ApprovalRequired' || error._tag === 'ResolutionError')
+  ) {
+    return yield* allowed('Use an action currently available to your account, or open the source directly.')
+  }
+  // Unknown failures have an ambiguous commit outcome. Keep the claim; only the source can safely decide what to retry.
+  return yield* targetFailure()
+})
 
 /** Each refusal keeps its own reason and text when a delivery channel reports it on the neutral seam. */
 export const neutralRefusal = (error: Refusal): NotificationActionRefused => {

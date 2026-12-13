@@ -125,14 +125,13 @@ const lkgPaths = Effect.fn('lkg paths')(function* () {
   } satisfies LkgPaths
 })
 
-const readJson = <A, I>(options: { readonly file: string; readonly schema: Schema.Codec<A, I> }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    if (!(yield* fs.exists(options.file))) return Option.none<A>()
-    const text = yield* fs.readFileString(options.file)
+const readJson = Effect.fn('json read')(function* <A, I>(options: { readonly file: string; readonly schema: Schema.Codec<A, I> }) {
+  const fs = yield* FileSystem.FileSystem
+  if (!(yield* fs.exists(options.file))) return Option.none<A>()
+  const text = yield* fs.readFileString(options.file)
 
-    return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
-  })
+  return Option.some(yield* Schema.decodeUnknownEffect(Schema.fromJsonString(options.schema))(text))
+})
 
 /** Writes next to the target, then renames: a reader (the shim, another `notre`) never sees half a file. */
 const writeAtomic = Effect.fn('atomic write')(function* (options: { readonly file: string; readonly text: string }) {
@@ -209,24 +208,23 @@ const findVersion = (options: { readonly versions: ReadonlyArray<LkgManifest>; r
 }
 
 /** Relative paths of every file under `root`, sorted, so the same tree hashes the same anywhere. */
-const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
+const listFiles = Effect.fn('files list')(function* (root: string): Effect.fn.Return<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
 
-    const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
-      Effect.flatMap(fs.readDirectoryEntries(path.join(root, relative)), entries =>
-        Effect.map(
-          Effect.forEach(entries, entry => {
-            const child = relative === '' ? entry.name : path.join(relative, entry.name)
-            if (entry.type === 'Directory') return walk(child)
-            return Effect.succeed(entry.type === 'File' ? [child] : [])
-          }),
-          nested => nested.flat(),
-        ),
-      )
-    return [...(yield* walk(''))].sort()
-  })
+  const walk = (relative: string): Effect.Effect<ReadonlyArray<string>, unknown, FileSystem.FileSystem | Path.Path> =>
+    Effect.flatMap(fs.readDirectoryEntries(path.join(root, relative)), entries =>
+      Effect.map(
+        Effect.forEach(entries, entry => {
+          const child = relative === '' ? entry.name : path.join(relative, entry.name)
+          if (entry.type === 'Directory') return walk(child)
+          return Effect.succeed(entry.type === 'File' ? [child] : [])
+        }),
+        nested => nested.flat(),
+      ),
+    )
+  return [...(yield* walk(''))].sort()
+})
 
 const encoder = new TextEncoder()
 

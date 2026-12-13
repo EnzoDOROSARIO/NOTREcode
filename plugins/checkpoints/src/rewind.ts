@@ -126,25 +126,24 @@ const changedFiles = (
  * A message's seq in its thread. No operation reads a message by id, so this pages newest first over a bounded number of
  * pages; a message older than that is refused with the recovery rather than guessed.
  */
-const messageSeq = (threadId: string, messageId: string): Effect.Effect<number, CheckpointDiffError, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    let cursor: number | undefined
-    for (let page = 0; page < messagePages; page += 1) {
-      const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
-      const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
-      const found = result.messages.find(message => message.id === messageId)
-      if (found !== undefined) return found.seq
-      if (result.next === null) break
-      cursor = result.next
-    }
-    return yield* new CheckpointSinceUnavailable({
-      since: 'message',
-      reference: messageId,
-      message: `message ${messageId} is not in thread ${threadId}`,
-      hint: 'Check the id (`notre threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
-    })
+const messageSeq = Effect.fn('message seq')(function* (threadId: string, messageId: string): Effect.fn.Return<number, CheckpointDiffError, Kernel> {
+  const kernel = yield* Kernel
+  let cursor: number | undefined
+  for (let page = 0; page < messagePages; page += 1) {
+    const next = { thread: threadId, order: 'desc' as const, limit: pageLimit }
+    const result = yield* kernel.invoke(messagesList, cursor === undefined ? next : { ...next, cursor })
+    const found = result.messages.find(message => message.id === messageId)
+    if (found !== undefined) return found.seq
+    if (result.next === null) break
+    cursor = result.next
+  }
+  return yield* new CheckpointSinceUnavailable({
+    since: 'message',
+    reference: messageId,
+    message: `message ${messageId} is not in thread ${threadId}`,
+    hint: 'Check the id (`notre threads export <thread>` lists message ids), or pass a checkpoint id from `checkpoints.list`.',
   })
+})
 
 const noBaseline = () =>
   new CheckpointDiffInvalid({

@@ -34,17 +34,16 @@ type ParamsSchema<Fields extends Schema.Struct.Fields> = Schema.Struct<Fields> &
  * It lives apart from `island.ts` so a shell that only provides `IslandParams` at boot carries neither this decode nor
  * the refusal's two sentences: the panels that read parameters load this module with their own island chunk.
  */
-export const islandParams = <Fields extends Schema.Struct.Fields>(
+export const islandParams = Effect.fn('island params')(function* <Fields extends Schema.Struct.Fields>(
   schema: ParamsSchema<Fields>,
-): Effect.Effect<Schema.Struct<Fields>['Type'], IslandParamsInvalid, IslandParams> =>
-  Effect.gen(function* () {
-    const params = yield* IslandParams
-    const decoded = Schema.decodeUnknownOption(schema)(params)
-    if (Option.isSome(decoded)) return decoded.value
-    const param = unreadParam(schema, params)
-    return yield* new IslandParamsInvalid({
-      param,
-      message: `The panel is missing its ${param} panel parameter.`,
-      hint: `Open this panel from the view that names its ${param}: a panel opened on its own has no ${param} to read.`,
-    })
+): Effect.fn.Return<Schema.Struct<Fields>['Type'], IslandParamsInvalid, IslandParams> {
+  const params = yield* IslandParams
+  const decoded = Schema.decodeUnknownOption(schema)(params)
+  if (Option.isSome(decoded)) return decoded.value
+  const param = unreadParam(schema, params)
+  return yield* new IslandParamsInvalid({
+    param,
+    message: `The panel is missing its ${param} panel parameter.`,
+    hint: `Open this panel from the view that names its ${param}: a panel opened on its own has no ${param} to read.`,
   })
+})

@@ -110,98 +110,119 @@ const secretToken = Effect.fn('secret token')(function* (options: {
   return { value, hash: yield* options.digest.digestHex(Digest.sha256, new TextEncoder().encode(value)) }
 })
 
-export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<PortalGatewayShape, never, Scope.Scope> =>
-  Effect.gen(function* () {
-    const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
-    const digest = Context.get(crypto, Digest.Digest)
-    const random = Context.get(crypto, SecureRandom.SecureRandom)
-    const tickets = yield* Ref.make(new Map<string, Ticket>())
-    const listeners = yield* Ref.make(new Map<string, Listener>())
+export const makePortalGateway = Effect.fn('portal gateway make')(function* (
+  options: PortalGatewayOptions,
+): Effect.fn.Return<PortalGatewayShape, never, Scope.Scope> {
+  const crypto = yield* Layer.build(Layer.mergeAll(Digest.layerWebCrypto, SecureRandom.layerWebCrypto))
+  const digest = Context.get(crypto, Digest.Digest)
+  const random = Context.get(crypto, SecureRandom.SecureRandom)
+  const tickets = yield* Ref.make(new Map<string, Ticket>())
+  const listeners = yield* Ref.make(new Map<string, Listener>())
 
-    const hashOf = (value: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(value))
+  const hashOf = (value: string) => digest.digestHex(Digest.sha256, new TextEncoder().encode(value))
 
-    const rememberTicket = (hash: string, ticket: Ticket) =>
-      Effect.gen(function* () {
-        const next = new Map((yield* Ref.get(tickets)).set(hash, ticket))
-        if (next.size > maxTickets) {
-          const oldest = next.keys().next()
-          if (!oldest.done) next.delete(oldest.value)
-        }
-        yield* Ref.set(tickets, next)
-      })
-
-    /** Consumes one ticket: a second use, a wrong portal or an expired one all answer `None`. */
-    const redeem = (hash: string, portal: string) =>
-      Effect.gen(function* () {
-        const current = yield* Ref.get(tickets)
-        const ticket = current.get(hash)
-        if (ticket === undefined) return Option.none<Session>()
-        const next = new Map(current)
-        next.delete(hash)
-        yield* Ref.set(tickets, next)
-        if (ticket.portal !== portal) return Option.none<Session>()
-        if (ticket.expiresAt <= (yield* options.now)) return Option.none<Session>()
-
-        return Option.some({ portal: ticket.portal, participant: ticket.participant })
-      })
-
-    /** Pumps one owner-side WebSocket between the browser socket and the local app, then closes it. */
-    const pump = <E>(socket: Socket.Socket, answer: PortalWsAnswer<E>) =>
-      Effect.gen(function* () {
-        const reader = yield* socket.reader
-        const writer = yield* socket.writer
-        const toApp = Effect.gen(function* () {
-          for (;;) {
-            const frames = yield* reader.pull
-            for (const frame of frames) {
-              const mapped: PortalWsFrame =
-                frame instanceof Socket.CloseEvent
-                  ? { _tag: 'Close', code: frame.code, reason: frame.reason ?? '' }
-                  : typeof frame === 'string'
-                    ? { _tag: 'Text', text: frame }
-                    : { _tag: 'Binary', bytes: frame }
-              yield* answer.send(mapped)
-              if (frame instanceof Socket.CloseEvent) return
-            }
-          }
-        })
-        const toBrowser = Effect.gen(function* () {
-          for (;;) {
-            for (const frame of yield* answer.receive) {
-              yield* writer.write(frame._tag === 'Close' ? new Socket.CloseEvent(frame.code, frame.reason) : frame._tag === 'Text' ? frame.text : frame.bytes)
-              if (frame._tag === 'Close') return
-            }
-          }
-        })
-        // Either direction ending is a normal end of this WebSocket; the reason is logged for the next bug report.
-        yield* Effect.raceFirst(toApp, toBrowser).pipe(Effect.catchCause(cause => Effect.logDebug('portal browser socket closed', Cause.pretty(cause))))
-        yield* writer
-          .write(new Socket.CloseEvent(1000, 'portal closed'))
-          .pipe(Effect.catchCause(cause => Effect.logDebug('portal browser close frame not sent', Cause.pretty(cause))))
-      })
-
-    const forwardOptions = (request: { readonly port: number; readonly origin: string; readonly viewer: string }) => ({
-      client: options.client,
-      port: request.port,
-      origin: request.origin,
-      viewer: request.viewer,
+  const rememberTicket = (hash: string, ticket: Ticket) =>
+    Effect.gen(function* () {
+      const next = new Map((yield* Ref.get(tickets)).set(hash, ticket))
+      if (next.size > maxTickets) {
+        const oldest = next.keys().next()
+        if (!oldest.done) next.delete(oldest.value)
+      }
+      yield* Ref.set(tickets, next)
     })
 
-    /** One forwarded exchange as the session's participant, WebSocket upgrades included. */
-    const forward = (request: HttpServerRequest.HttpServerRequest, session: Session, origin: string) =>
-      Effect.gen(function* () {
-        const checked = yield* Effect.result(options.connect(session.participant, session.portal))
-        if (checked._tag === 'Failure') return refusalOf(checked.failure)
-        const route = checked.success
-        const forward_ = forwardOptions({ port: route.port, origin, viewer: session.participant.kind })
-        // Every forwarded request names the move epoch it was sent under: the app there is fenced to its own epoch.
-        const forwarded = { ...PortalBrowser.requestOf(request), headers: { ...PortalBrowser.headersOf(request), [epochHeader]: route.epoch } }
-        if (request.headers.upgrade?.toLowerCase() !== 'websocket') {
+  /** Consumes one ticket: a second use, a wrong portal or an expired one all answer `None`. */
+  const redeem = (hash: string, portal: string) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(tickets)
+      const ticket = current.get(hash)
+      if (ticket === undefined) return Option.none<Session>()
+      const next = new Map(current)
+      next.delete(hash)
+      yield* Ref.set(tickets, next)
+      if (ticket.portal !== portal) return Option.none<Session>()
+      if (ticket.expiresAt <= (yield* options.now)) return Option.none<Session>()
+
+      return Option.some({ portal: ticket.portal, participant: ticket.participant })
+    })
+
+  /** Pumps one owner-side WebSocket between the browser socket and the local app, then closes it. */
+  const pump = <E>(socket: Socket.Socket, answer: PortalWsAnswer<E>) =>
+    Effect.gen(function* () {
+      const reader = yield* socket.reader
+      const writer = yield* socket.writer
+      const toApp = Effect.gen(function* () {
+        for (;;) {
+          const frames = yield* reader.pull
+          for (const frame of frames) {
+            const mapped: PortalWsFrame =
+              frame instanceof Socket.CloseEvent
+                ? { _tag: 'Close', code: frame.code, reason: frame.reason ?? '' }
+                : typeof frame === 'string'
+                  ? { _tag: 'Text', text: frame }
+                  : { _tag: 'Binary', bytes: frame }
+            yield* answer.send(mapped)
+            if (frame instanceof Socket.CloseEvent) return
+          }
+        }
+      })
+      const toBrowser = Effect.gen(function* () {
+        for (;;) {
+          for (const frame of yield* answer.receive) {
+            yield* writer.write(frame._tag === 'Close' ? new Socket.CloseEvent(frame.code, frame.reason) : frame._tag === 'Text' ? frame.text : frame.bytes)
+            if (frame._tag === 'Close') return
+          }
+        }
+      })
+      // Either direction ending is a normal end of this WebSocket; the reason is logged for the next bug report.
+      yield* Effect.raceFirst(toApp, toBrowser).pipe(Effect.catchCause(cause => Effect.logDebug('portal browser socket closed', Cause.pretty(cause))))
+      yield* writer
+        .write(new Socket.CloseEvent(1000, 'portal closed'))
+        .pipe(Effect.catchCause(cause => Effect.logDebug('portal browser close frame not sent', Cause.pretty(cause))))
+    })
+
+  const forwardOptions = (request: { readonly port: number; readonly origin: string; readonly viewer: string }) => ({
+    client: options.client,
+    port: request.port,
+    origin: request.origin,
+    viewer: request.viewer,
+  })
+
+  /** One forwarded exchange as the session's participant, WebSocket upgrades included. */
+  const forward = (request: HttpServerRequest.HttpServerRequest, session: Session, origin: string) =>
+    Effect.gen(function* () {
+      const checked = yield* Effect.result(options.connect(session.participant, session.portal))
+      if (checked._tag === 'Failure') return refusalOf(checked.failure)
+      const route = checked.success
+      const forward_ = forwardOptions({ port: route.port, origin, viewer: session.participant.kind })
+      // Every forwarded request names the move epoch it was sent under: the app there is fenced to its own epoch.
+      const forwarded = { ...PortalBrowser.requestOf(request), headers: { ...PortalBrowser.headersOf(request), [epochHeader]: route.epoch } }
+      if (request.headers.upgrade?.toLowerCase() !== 'websocket') {
+        const answer = yield* Effect.result(
+          forwardPortal(forward_)({ ...forwarded, body: request.stream }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket)),
+        )
+        if (answer._tag === 'Failure') {
+          // Between a move's two ports: the route changed under this request, so say so instead of blaming the app.
+          const latest = yield* Effect.result(options.connect(session.participant, session.portal))
+          if (latest._tag === 'Success' && latest.success.epoch !== route.epoch) return betweenPorts(latest.success.epoch)
+          return PortalBrowserResponses.refusal({
+            status: 502,
+            title: 'The portal is not reachable',
+            reason: answer.failure.message,
+            hint: answer.failure.hint,
+          })
+        }
+        const answered = answer.success
+        if (answered._tag === 'Ws') return HttpServerResponse.empty({ status: 502 })
+        return PortalBrowserResponses.of({ head: { status: answered.status, headers: answered.headers }, body: answered.body })
+      }
+      // The upstream socket lives exactly as long as this pump: the scope closes it when either side is done.
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
           const answer = yield* Effect.result(
             forwardPortal(forward_)({ ...forwarded, body: request.stream }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket)),
           )
           if (answer._tag === 'Failure') {
-            // Between a move's two ports: the route changed under this request, so say so instead of blaming the app.
             const latest = yield* Effect.result(options.connect(session.participant, session.portal))
             if (latest._tag === 'Success' && latest.success.epoch !== route.epoch) return betweenPorts(latest.success.epoch)
             return PortalBrowserResponses.refusal({
@@ -211,146 +232,126 @@ export const makePortalGateway = (options: PortalGatewayOptions): Effect.Effect<
               hint: answer.failure.hint,
             })
           }
-          const answered = answer.success
-          if (answered._tag === 'Ws') return HttpServerResponse.empty({ status: 502 })
-          return PortalBrowserResponses.of({ head: { status: answered.status, headers: answered.headers }, body: answered.body })
-        }
-        // The upstream socket lives exactly as long as this pump: the scope closes it when either side is done.
-        return yield* Effect.scoped(
-          Effect.gen(function* () {
-            const answer = yield* Effect.result(
-              forwardPortal(forward_)({ ...forwarded, body: request.stream }).pipe(Effect.provideService(Socket.WebSocketConstructor, options.socket)),
-            )
-            if (answer._tag === 'Failure') {
-              const latest = yield* Effect.result(options.connect(session.participant, session.portal))
-              if (latest._tag === 'Success' && latest.success.epoch !== route.epoch) return betweenPorts(latest.success.epoch)
-              return PortalBrowserResponses.refusal({
-                status: 502,
-                title: 'The portal is not reachable',
-                reason: answer.failure.message,
-                hint: answer.failure.hint,
-              })
-            }
-            if (answer.success._tag === 'Http')
-              return PortalBrowserResponses.of({ head: { status: answer.success.status, headers: answer.success.headers }, body: answer.success.body })
-            const socket = yield* request.upgrade
-            yield* pump(socket, answer.success)
+          if (answer.success._tag === 'Http')
+            return PortalBrowserResponses.of({ head: { status: answer.success.status, headers: answer.success.headers }, body: answer.success.body })
+          const socket = yield* request.upgrade
+          yield* pump(socket, answer.success)
 
-            return HttpServerResponse.empty()
-          }),
-        )
-      })
+          return HttpServerResponse.empty()
+        }),
+      )
+    })
 
-    /** The listener's app: the ticket exchange, then the forwarded exchange as the cookie's participant. */
-    const app = (portal: string, sessions: Ref.Ref<Map<string, Session>>, origin: string) =>
-      Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const path = request.url.split('?')[0] ?? ''
-        const query = request.url.includes('?') ? new URLSearchParams(request.url.slice(request.url.indexOf('?') + 1)) : new URLSearchParams()
+  /** The listener's app: the ticket exchange, then the forwarded exchange as the cookie's participant. */
+  const app = (portal: string, sessions: Ref.Ref<Map<string, Session>>, origin: string) =>
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest
+      const path = request.url.split('?')[0] ?? ''
+      const query = request.url.includes('?') ? new URLSearchParams(request.url.slice(request.url.indexOf('?') + 1)) : new URLSearchParams()
 
-        if (path === '/__notre_portal/enter') {
-          const ticket = query.get('t')
-          if (ticket === null || ticket.length === 0)
-            return PortalBrowserResponses.refusal({
-              status: 401,
-              title: 'This portal needs a fresh link',
-              reason: 'the page was opened without a ticket',
-              hint: 'Open the portal from the thread again: `notre portals ticket <id>` prints a one-use URL.',
-            })
-          const redeemed = yield* redeem(yield* hashOf(ticket), portal)
-          if (Option.isNone(redeemed))
-            return PortalBrowserResponses.refusal({
-              status: 401,
-              title: 'This portal link is spent or expired',
-              reason: 'a ticket works once, for 60 seconds, and only for the portal it was minted for',
-              hint: 'Open the portal from the thread again to get a fresh link.',
-            })
-          const session = yield* secretToken({ random, digest })
-          yield* Ref.update(sessions, current => new Map(current).set(session.hash, redeemed.value))
-          const redirected = HttpServerResponse.redirect('/', { status: 302 })
-          return yield* HttpServerResponse.setCookie(redirected, cookieNameOf(portal), session.value, {
-            httpOnly: true,
-            sameSite: 'lax',
-            path: '/',
-            maxAge: '8 hours',
-          }).pipe(Effect.orDie)
-        }
-
-        const value = request.cookies[cookieNameOf(portal)]
-        if (value === undefined || value.length === 0)
+      if (path === '/__notre_portal/enter') {
+        const ticket = query.get('t')
+        if (ticket === null || ticket.length === 0)
           return PortalBrowserResponses.refusal({
             status: 401,
             title: 'This portal needs a fresh link',
-            reason: 'the browser holds no portal cookie for it',
-            hint: 'Open the portal from the thread again and follow the one-use URL in this browser: `notre portals ticket <id>` prints one, or ask the portal’s owner to open it again.',
+            reason: 'the page was opened without a ticket',
+            hint: 'Open the portal from the thread again: `notre portals ticket <id>` prints a one-use URL.',
           })
-        const session = (yield* Ref.get(sessions)).get(yield* hashOf(value))
-        if (session === undefined)
+        const redeemed = yield* redeem(yield* hashOf(ticket), portal)
+        if (Option.isNone(redeemed))
           return PortalBrowserResponses.refusal({
             status: 401,
-            title: 'The portal session ended',
-            reason: 'the portal was closed or this process restarted',
+            title: 'This portal link is spent or expired',
+            reason: 'a ticket works once, for 60 seconds, and only for the portal it was minted for',
             hint: 'Open the portal from the thread again to get a fresh link.',
           })
-        return yield* forward(request, session, origin)
-      })
+        const session = yield* secretToken({ random, digest })
+        yield* Ref.update(sessions, current => new Map(current).set(session.hash, redeemed.value))
+        const redirected = HttpServerResponse.redirect('/', { status: 302 })
+        return yield* HttpServerResponse.setCookie(redirected, cookieNameOf(portal), session.value, {
+          httpOnly: true,
+          sameSite: 'lax',
+          path: '/',
+          maxAge: '8 hours',
+        }).pipe(Effect.orDie)
+      }
 
-    const ensureListener = (portal: string) =>
+      const value = request.cookies[cookieNameOf(portal)]
+      if (value === undefined || value.length === 0)
+        return PortalBrowserResponses.refusal({
+          status: 401,
+          title: 'This portal needs a fresh link',
+          reason: 'the browser holds no portal cookie for it',
+          hint: 'Open the portal from the thread again and follow the one-use URL in this browser: `notre portals ticket <id>` prints one, or ask the portal’s owner to open it again.',
+        })
+      const session = (yield* Ref.get(sessions)).get(yield* hashOf(value))
+      if (session === undefined)
+        return PortalBrowserResponses.refusal({
+          status: 401,
+          title: 'The portal session ended',
+          reason: 'the portal was closed or this process restarted',
+          hint: 'Open the portal from the thread again to get a fresh link.',
+        })
+      return yield* forward(request, session, origin)
+    })
+
+  const ensureListener = (portal: string) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(listeners)
+      const existing = current.get(portal)
+      if (existing !== undefined) return existing
+      const sessions = yield* Ref.make(new Map<string, Session>())
+      const scope = yield* Scope.make()
+      const bound = yield* Effect.gen(function* () {
+        const server = yield* makeNodeHttpServer({ port: 0, host: options.bindHost, websocket: { clientTracking: false } })
+        const port = Number(new URL(HttpServer.formatAddress(server.address)).port)
+        const origin = PortalBrowser.originOf(options.urlHost, port)
+        yield* server.serve(app(portal, sessions, origin))
+
+        return origin
+      }).pipe(
+        Scope.provide(scope),
+        Effect.onError(() => Scope.close(scope, Exit.void)),
+        Effect.mapError(
+          error =>
+            new PortalRefused({
+              reason: 'invalid',
+              message: `the portal gateway could not listen on ${options.bindHost}: ${String(error)}`,
+              hint: 'Check that the gateway host accepts a loopback listener, then open the portal again.',
+            }),
+        ),
+      )
+      const listener: Listener = { origin: bound, scope, sessions }
+      yield* Ref.update(listeners, map => new Map(map).set(portal, listener))
+
+      return listener
+    }).pipe(Effect.withSpan('portal gateway open'))
+
+  return {
+    ticketUrl: request =>
+      Effect.gen(function* () {
+        const listener = yield* ensureListener(request.portal)
+        const minted = yield* secretToken({ random, digest })
+        yield* rememberTicket(minted.hash, {
+          portal: request.portal,
+          participant: request.participant,
+          expiresAt: (yield* options.now) + ticketTtlMillis,
+        })
+
+        return `${listener.origin}/__notre_portal/enter?t=${minted.value}`
+      }),
+    close: portal =>
       Effect.gen(function* () {
         const current = yield* Ref.get(listeners)
-        const existing = current.get(portal)
-        if (existing !== undefined) return existing
-        const sessions = yield* Ref.make(new Map<string, Session>())
-        const scope = yield* Scope.make()
-        const bound = yield* Effect.gen(function* () {
-          const server = yield* makeNodeHttpServer({ port: 0, host: options.bindHost, websocket: { clientTracking: false } })
-          const port = Number(new URL(HttpServer.formatAddress(server.address)).port)
-          const origin = PortalBrowser.originOf(options.urlHost, port)
-          yield* server.serve(app(portal, sessions, origin))
-
-          return origin
-        }).pipe(
-          Scope.provide(scope),
-          Effect.onError(() => Scope.close(scope, Exit.void)),
-          Effect.mapError(
-            error =>
-              new PortalRefused({
-                reason: 'invalid',
-                message: `the portal gateway could not listen on ${options.bindHost}: ${String(error)}`,
-                hint: 'Check that the gateway host accepts a loopback listener, then open the portal again.',
-              }),
-          ),
-        )
-        const listener: Listener = { origin: bound, scope, sessions }
-        yield* Ref.update(listeners, map => new Map(map).set(portal, listener))
-
-        return listener
-      }).pipe(Effect.withSpan('portal gateway open'))
-
-    return {
-      ticketUrl: request =>
-        Effect.gen(function* () {
-          const listener = yield* ensureListener(request.portal)
-          const minted = yield* secretToken({ random, digest })
-          yield* rememberTicket(minted.hash, {
-            portal: request.portal,
-            participant: request.participant,
-            expiresAt: (yield* options.now) + ticketTtlMillis,
-          })
-
-          return `${listener.origin}/__notre_portal/enter?t=${minted.value}`
-        }),
-      close: portal =>
-        Effect.gen(function* () {
-          const current = yield* Ref.get(listeners)
-          const listener = current.get(portal)
-          if (listener === undefined) return
-          yield* Ref.update(listeners, map => {
-            const next = new Map(map)
-            next.delete(portal)
-            return next
-          })
-          yield* Scope.close(listener.scope, Exit.void)
-        }),
-    } satisfies PortalGatewayShape
-  })
+        const listener = current.get(portal)
+        if (listener === undefined) return
+        yield* Ref.update(listeners, map => {
+          const next = new Map(map)
+          next.delete(portal)
+          return next
+        })
+        yield* Scope.close(listener.scope, Exit.void)
+      }),
+  } satisfies PortalGatewayShape
+})

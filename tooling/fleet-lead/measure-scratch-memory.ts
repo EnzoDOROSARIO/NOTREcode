@@ -263,21 +263,20 @@ const ownedRows = Effect.fn('scratch memory listing')(function* (procRoot: strin
 })
 
 /** One selected process's readings: `status` for RSS as a fallback, `smaps_rollup` for the number that splits shared pages. */
-const readMemory = (procRoot: string, stat: ProcStat): Effect.Effect<ProcessMemory, never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
-      Effect.map(parseStatus),
-      Effect.orElseSucceed(() => undefined),
-    )
-    const rollup = yield* fs.readFileString(`${procRoot}/${stat.pid}/smaps_rollup`).pipe(
-      Effect.map(parseSmapsRollup),
-      Effect.orElseSucceed(() => parseSmapsRollup('')),
-    )
+const readMemory = Effect.fn('memory read')(function* (procRoot: string, stat: ProcStat): Effect.fn.Return<ProcessMemory, never, FileSystem.FileSystem> {
+  const fs = yield* FileSystem.FileSystem
+  const status = yield* fs.readFileString(`${procRoot}/${stat.pid}/status`).pipe(
+    Effect.map(parseStatus),
+    Effect.orElseSucceed(() => undefined),
+  )
+  const rollup = yield* fs.readFileString(`${procRoot}/${stat.pid}/smaps_rollup`).pipe(
+    Effect.map(parseSmapsRollup),
+    Effect.orElseSucceed(() => parseSmapsRollup('')),
+  )
 
-    const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
-    return { stat, rssBytes, pssBytes: rollup.pssBytes }
-  })
+  const rssBytes = rollup.rssBytes ?? status?.rssBytes ?? null
+  return { stat, rssBytes, pssBytes: rollup.pssBytes }
+})
 
 /** Every process the harness owns right now: a fresh listing, so a process that exited is not reported from an old read. */
 export const sample = Effect.fn('scratch memory sample')(function* ({ root, procRoot }: SampleOptions) {

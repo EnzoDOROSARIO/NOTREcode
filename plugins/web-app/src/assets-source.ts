@@ -44,42 +44,40 @@ const gzip = (path: string, bytes: Uint8Array): Effect.Effect<Uint8Array, WebAss
   }).pipe(Effect.map(buffer => new Uint8Array(buffer)))
 
 /** Either alphabet, so a producer that emits base64 or base64url still decodes. */
-const decodeEmbedded = (assets: Record<string, string>): Effect.Effect<WebAssets, WebAssetsFailure> =>
-  Effect.gen(function* () {
-    const map = new Map<string, WebAsset>()
-    for (const [path, encoded] of Object.entries(assets)) {
-      const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
-      if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
-      map.set(normalizePath(path), { gz: decoded.success })
-    }
+const decodeEmbedded = Effect.fn('embedded decode')(function* (assets: Record<string, string>): Effect.fn.Return<WebAssets, WebAssetsFailure> {
+  const map = new Map<string, WebAsset>()
+  for (const [path, encoded] of Object.entries(assets)) {
+    const decoded = Base64.decode(encoded.replace(/-/gu, '+').replace(/_/gu, '/'))
+    if (Result.isFailure(decoded)) return yield* corruptAsset(`the embedded web asset ${path} is not base64: ${decoded.failure.message}`)
+    map.set(normalizePath(path), { gz: decoded.success })
+  }
 
-    return map
-  })
+  return map
+})
 
 /** Every regular file under `directory`, keyed by its `/`-prefixed path; `None` when the directory does not exist. */
-export const loadAssetsFrom = (
+export const loadAssetsFrom = Effect.fn('assets from load')(function* (
   directory: string,
-): Effect.Effect<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    if (!(yield* fs.exists(directory))) return Option.none()
-    const map = new Map<string, WebAsset>()
-    const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
-      Effect.gen(function* () {
-        const entries = yield* fs.readDirectory(path.join(directory, relative))
-        for (const entry of entries) {
-          const child = relative === '' ? entry : `${relative}/${entry}`
-          const absolute = path.join(directory, child)
-          const info = yield* fs.stat(absolute)
-          if (info.type === 'Directory') yield* walk(child)
-          else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
-        }
-      })
-    yield* walk('')
+): Effect.fn.Return<Option.Option<WebAssets>, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  if (!(yield* fs.exists(directory))) return Option.none()
+  const map = new Map<string, WebAsset>()
+  const walk = (relative: string): Effect.Effect<void, PlatformError.PlatformError | WebAssetsFailure, FileSystem.FileSystem | Path.Path> =>
+    Effect.gen(function* () {
+      const entries = yield* fs.readDirectory(path.join(directory, relative))
+      for (const entry of entries) {
+        const child = relative === '' ? entry : `${relative}/${entry}`
+        const absolute = path.join(directory, child)
+        const info = yield* fs.stat(absolute)
+        if (info.type === 'Directory') yield* walk(child)
+        else map.set(`/${child}`, { gz: yield* gzip(`/${child}`, yield* fs.readFile(absolute)) })
+      }
+    })
+  yield* walk('')
 
-    return Option.some(map)
-  })
+  return Option.some(map)
+})
 
 const read = Effect.gen(function* () {
   if (embeddedAssets !== null) return Option.some(yield* decodeEmbedded(embeddedAssets))

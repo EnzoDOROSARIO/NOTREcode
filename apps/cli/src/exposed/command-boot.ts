@@ -16,25 +16,24 @@ import { commandEntry } from '../command-table.ts'
  * that may start a run (`./manifest.ts` records no set for it), or an operation whose plan includes a plugin outside every
  * entry (the runtime's own `runtime.info`, which describes the booted set and would describe a narrowed one).
  */
-export const commandBuiltins = (options: {
+export const commandBuiltins = Effect.fn('command builtins')(function* (options: {
   readonly command: ReadonlyArray<string>
   readonly bundled: boolean
-}): Effect.Effect<Option.Option<ReadonlyArray<string>>, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    // From a source checkout the snapshot is the last build's, and a plugin's own edit does not change it: only a bundle
-    // may trust it (the same reason `narrowedBuiltins` waits for `NOTRE_BUILD_ID`).
-    if (!options.bundled) return Option.none()
-    const entry = commandEntry(options.command.join(' '))
-    if (entry === undefined || entry.target.kind !== 'operations') return Option.none()
-    const { manifestFile } = yield* Effect.promise(() => import('./manifest-file.ts'))
-    const table = yield* manifestFile.currentBootSets(options.bundled)
+}): Effect.fn.Return<Option.Option<ReadonlyArray<string>>, never, FileSystem.FileSystem | Path.Path> {
+  // From a source checkout the snapshot is the last build's, and a plugin's own edit does not change it: only a bundle
+  // may trust it (the same reason `narrowedBuiltins` waits for `NOTRE_BUILD_ID`).
+  if (!options.bundled) return Option.none()
+  const entry = commandEntry(options.command.join(' '))
+  if (entry === undefined || entry.target.kind !== 'operations') return Option.none()
+  const { manifestFile } = yield* Effect.promise(() => import('./manifest-file.ts'))
+  const table = yield* manifestFile.currentBootSets(options.bundled)
 
-    if (table === undefined) return Option.none()
-    const rows = entry.target.operations.map(operation => table.find(each => each.operation === operation))
-    if (rows.some(row => row?.builtins === undefined)) return Option.none()
-    const entries = new Set(rows.flatMap(row => row?.builtins ?? []))
-    return entries.size === 0 ? Option.none() : Option.some([...entries].sort())
-  })
+  if (table === undefined) return Option.none()
+  const rows = entry.target.operations.map(operation => table.find(each => each.operation === operation))
+  if (rows.some(row => row?.builtins === undefined)) return Option.none()
+  const entries = new Set(rows.flatMap(row => row?.builtins ?? []))
+  return entries.size === 0 ? Option.none() : Option.some([...entries].sort())
+})
 
 /**
  * The command this process was started with, from argv: `['threads', 'list', '--json']` is `threads list`. The words

@@ -130,53 +130,52 @@ const aliasOf = (ref: string) => (ref.startsWith('secret:') ? ref.slice('secret:
  * account's endpoint). Credentials come from `secret:` references resolved here; a missing setting or resolver fails setup
  * with the recovery path instead of falling back to another store.
  */
-const s3LayerOf = (input: {
+const s3LayerOf = Effect.fn('s 3 layer of')(function* (input: {
   readonly kind: 's3' | 'r2'
   readonly block: S3Options | undefined
   readonly resolveSecret: ResolveSecret | undefined
   readonly now: () => Date
-}): Effect.Effect<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> =>
-  Effect.gen(function* () {
-    const { kind, block } = input
-    if (block === undefined)
-      return yield* new ArtifactStorageFailure({
-        message: `the artifact store is ${kind} but plugins.builtin.artifacts.config.${kind} is not set`,
-        hint: s3ConfigHint(kind),
-      })
-    const resolveSecret = input.resolveSecret
-    if (resolveSecret === undefined)
-      return yield* new ArtifactStorageFailure({
-        message: `the artifact store is ${kind} but nothing resolves ${block.accessKeyId} and ${block.secretAccessKey} to credentials`,
-        hint: s3ConfigHint(kind),
-      })
-    const resolve = (ref: string) =>
-      resolveSecret(ref).pipe(
-        Effect.mapError(
-          error =>
-            new ArtifactStorageFailure({
-              message: `${ref} does not resolve: ${error.message}`,
-              hint: `Export the variable ${ref} names (NOTRECODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
-            }),
-        ),
-      )
-    const target = s3TargetOf(block, kind)
-    if (target === undefined)
-      return yield* new ArtifactStorageFailure({
-        message:
-          kind === 'r2'
-            ? 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is'
-            : 'the artifact store is s3 but s3.endpoint does not say where the bucket is',
-        hint: s3ConfigHint(kind),
-      })
-    const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
-
-    return s3ArtifactStore({
-      ...target,
-      kind,
-      credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
-      now: input.now,
+}): Effect.fn.Return<Layer.Layer<ArtifactStore, never, HttpClient.HttpClient | Digest.Digest | Mac.Mac>, ArtifactStorageFailure> {
+  const { kind, block } = input
+  if (block === undefined)
+    return yield* new ArtifactStorageFailure({
+      message: `the artifact store is ${kind} but plugins.builtin.artifacts.config.${kind} is not set`,
+      hint: s3ConfigHint(kind),
     })
+  const resolveSecret = input.resolveSecret
+  if (resolveSecret === undefined)
+    return yield* new ArtifactStorageFailure({
+      message: `the artifact store is ${kind} but nothing resolves ${block.accessKeyId} and ${block.secretAccessKey} to credentials`,
+      hint: s3ConfigHint(kind),
+    })
+  const resolve = (ref: string) =>
+    resolveSecret(ref).pipe(
+      Effect.mapError(
+        error =>
+          new ArtifactStorageFailure({
+            message: `${ref} does not resolve: ${error.message}`,
+            hint: `Export the variable ${ref} names (NOTRECODE_SECRET_${aliasOf(ref)} unless the secrets mapping renames it) on the server, then retry.`,
+          }),
+      ),
+    )
+  const target = s3TargetOf(block, kind)
+  if (target === undefined)
+    return yield* new ArtifactStorageFailure({
+      message:
+        kind === 'r2'
+          ? 'the artifact store is r2 but neither r2.endpoint nor r2.accountId says where the bucket is'
+          : 'the artifact store is s3 but s3.endpoint does not say where the bucket is',
+      hint: s3ConfigHint(kind),
+    })
+  const credentials = yield* Effect.all({ accessKeyId: resolve(block.accessKeyId), secretAccessKey: resolve(block.secretAccessKey) })
+
+  return s3ArtifactStore({
+    ...target,
+    kind,
+    credentials: Effect.succeed({ accessKeyId: Redacted.value(credentials.accessKeyId), secretAccessKey: Redacted.value(credentials.secretAccessKey) }),
+    now: input.now,
   })
+})
 
 const exposures = exposeTools({
   name: 'artifacts',

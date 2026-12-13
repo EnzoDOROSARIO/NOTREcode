@@ -209,33 +209,32 @@ const serveAsset = Effect.fn('asset serve')(function* (request: HttpServerReques
   return respond(request, { status: 200, body, contentType: contentTypeOf(path), headers })
 })
 
-const serve = (
+const serve = Effect.fn('web-app serve')(function* (
   options: WebAppRouteOptions,
-): Effect.Effect<
+): Effect.fn.Return<
   HttpServerResponse.HttpServerResponse,
   HttpServerError.HttpServerError | PlatformError.PlatformError | WebAssetsFailure,
   HttpServerRequest.HttpServerRequest
-> =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    if (request.method !== 'GET' && request.method !== 'HEAD')
-      return json(405, { error: `${request.method} is not served here`, hint: 'GET the page; it signs in through its own requests.' })
-    const path = servePathOf(request)
-    if (path === null) return notFound()
-    const frame = framePathOf(path)
-    if (frame !== null) {
-      const readUiFile = options.readUiFile
-      return readUiFile === undefined ? notFound() : yield* serveFrame(request, frame, readUiFile)
-    }
-    const assets = yield* options.assets
-    if (Option.isNone(assets)) return missingBuild()
-    const found = assets.value.get(path === '/' ? '/index.html' : path)
-    if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
+> {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  if (request.method !== 'GET' && request.method !== 'HEAD')
+    return json(405, { error: `${request.method} is not served here`, hint: 'GET the page; it signs in through its own requests.' })
+  const path = servePathOf(request)
+  if (path === null) return notFound()
+  const frame = framePathOf(path)
+  if (frame !== null) {
+    const readUiFile = options.readUiFile
+    return readUiFile === undefined ? notFound() : yield* serveFrame(request, frame, readUiFile)
+  }
+  const assets = yield* options.assets
+  if (Option.isNone(assets)) return missingBuild()
+  const found = assets.value.get(path === '/' ? '/index.html' : path)
+  if (found !== undefined) return yield* path === '/' || path === '/index.html' ? serveIndex(request, found) : serveAsset(request, path, found)
 
-    // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
-    // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
-    return notFound()
-  })
+  // The page is `/` alone: the app keeps its state in the fragment and the query, so it has no client-routed paths to
+  // fall back for. A path that names no built file is a typo, and saying so (404) is the only answer that helps.
+  return notFound()
+})
 
 export const webAppRoute = (
   options: WebAppRouteOptions,

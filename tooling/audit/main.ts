@@ -16,18 +16,19 @@ class AuditUsage extends Schema.TaggedError<AuditUsage>()('AuditUsage', { messag
 const skipped = new Set(['node_modules', 'dist', '.turbo', 'coverage'])
 
 /** Walks without descending into `skipped` directories or symlinks (pnpm links every package into node_modules). */
-const listFiles = (root: string): Effect.Effect<ReadonlyArray<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const info = yield* fs.stat(root)
-    if (info.type === 'File') return [root]
-    if (info.type !== 'Directory') return []
-    const entries = (yield* fs.readDirectory(root)).filter(entry => !skipped.has(entry) && !entry.startsWith('.'))
-    const nested = yield* Effect.forEach(entries, entry => listFiles(path.join(root, entry)), { concurrency: 8 })
+const listFiles = Effect.fn('files list')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const info = yield* fs.stat(root)
+  if (info.type === 'File') return [root]
+  if (info.type !== 'Directory') return []
+  const entries = (yield* fs.readDirectory(root)).filter(entry => !skipped.has(entry) && !entry.startsWith('.'))
+  const nested = yield* Effect.forEach(entries, entry => listFiles(path.join(root, entry)), { concurrency: 8 })
 
-    return nested.flat()
-  })
+  return nested.flat()
+})
 
 const readSources = Effect.fn('sources read')(function* (files: ReadonlyArray<string>, repoRoot: string) {
   const fs = yield* FileSystem.FileSystem

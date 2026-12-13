@@ -155,24 +155,23 @@ const accessOf = (options: {
   )
 
 /** The caller may queue on the thread, and the recipient may read it: both checked as themselves, never from input. */
-const authorizeParticipant = (options: {
+const authorizeParticipant = Effect.fn('authorize participant')(function* (options: {
   readonly kernel: KernelShape
   readonly thread: string
   readonly participant: string
   readonly caller: Caller
-}): Effect.Effect<void, DropFailure> =>
-  Effect.gen(function* () {
-    const own = yield* accessOf({ kernel: options.kernel, thread: options.thread, participant: options.caller })
-    if (!own.rights.includes('queue') && (own.enforced || options.caller.id.startsWith('guest:'))) return yield* forbiddenQueue(options.thread)
-    const theirs = yield* accessOf({
-      kernel: options.kernel,
-      thread: options.thread,
-      participant: { id: options.participant, kind: 'human' },
-      role: 'recipient',
-    })
-    if (!theirs.rights.includes('read') && (theirs.enforced || options.participant.startsWith('guest:')))
-      return yield* forbiddenRecipient(options.thread, options.participant)
+}): Effect.fn.Return<void, DropFailure> {
+  const own = yield* accessOf({ kernel: options.kernel, thread: options.thread, participant: options.caller })
+  if (!own.rights.includes('queue') && (own.enforced || options.caller.id.startsWith('guest:'))) return yield* forbiddenQueue(options.thread)
+  const theirs = yield* accessOf({
+    kernel: options.kernel,
+    thread: options.thread,
+    participant: { id: options.participant, kind: 'human' },
+    role: 'recipient',
   })
+  if (!theirs.rights.includes('read') && (theirs.enforced || options.participant.startsWith('guest:')))
+    return yield* forbiddenRecipient(options.thread, options.participant)
+})
 
 /** A device may be dropped to when the owner asks, or when the device's own exposure carries `drop.send`. */
 const deviceMaySend = (device: Device, caller: Caller): boolean =>
@@ -219,7 +218,7 @@ const onlineInThread = (kernel: KernelShape, thread: string, participant: string
   )
 
 /** Who the caller may drop to, across every source that answers: paired devices and the people of one thread. */
-export const listTargets = (options: {
+export const listTargets = Effect.fn('targets list')(function* (options: {
   readonly kernel: KernelShape
   readonly store: DropStore
   readonly caller: Caller
@@ -227,76 +226,75 @@ export const listTargets = (options: {
   readonly query?: string | undefined
   readonly thread?: string | undefined
   readonly limit: number
-}): Effect.Effect<ReadonlyArray<TargetCandidate>, DropFailure> =>
-  Effect.gen(function* () {
-    const { kernel, store, caller } = options
-    const devices = yield* devicesOf(kernel)
-    const fromDevices: ReadonlyArray<TargetCandidate> = yield* Effect.forEach(
-      devices.filter(device => deviceIsLive(device, options.now) && deviceMaySend(device, caller)),
-      device =>
-        Effect.map(store.keyOf(device.did), (key): TargetCandidate => ({
-          target: { kind: 'device', deviceId: device.id },
-          label: device.name,
-          online: device.lastSeenAt !== null && options.now - device.lastSeenAt < onlineWindowMillis,
+}): Effect.fn.Return<ReadonlyArray<TargetCandidate>, DropFailure> {
+  const { kernel, store, caller } = options
+  const devices = yield* devicesOf(kernel)
+  const fromDevices: ReadonlyArray<TargetCandidate> = yield* Effect.forEach(
+    devices.filter(device => deviceIsLive(device, options.now) && deviceMaySend(device, caller)),
+    device =>
+      Effect.map(store.keyOf(device.did), (key): TargetCandidate => ({
+        target: { kind: 'device', deviceId: device.id },
+        label: device.name,
+        online: device.lastSeenAt !== null && options.now - device.lastSeenAt < onlineWindowMillis,
+        secretCapable: key !== undefined,
+      })),
+  )
+
+  const none: ReadonlyArray<TargetCandidate> = []
+  const fromThread = yield* Effect.gen(function* () {
+    const thread = options.thread
+    if (thread === undefined) return none
+    const own = yield* accessOf({ kernel, thread, participant: caller })
+    if (!own.rights.includes('queue') && own.enforced) return none
+    const presence = yield* kernel.invokeEncoded('presence.list', { thread }).pipe(
+      Effect.flatMap(output => decodeSome(PresenceList(output), 'presence.list')),
+      Effect.catch((error: unknown) =>
+        isUnknownOperation(error) || isDenied(error)
+          ? Effect.succeed({ watchers: [] })
+          : Effect.fail(failure('storage', `presence.list failed: ${messageOf(error)}`, 'Check that the presence plugin is up to date, then retry.')),
+      ),
+    )
+    // Everyone named by an explicit grant, plus whoever watches the thread right now: deduplicated by participant.
+    const grantees = own.grants.filter(grant => grant.rights.includes('read')).map(grant => grant.participant)
+    const watchers = presence.watchers
+      .filter(watcher => watcher.kind === 'human' || watcher.kind === 'device' || watcher.kind === 'peer')
+      .map(watcher => watcher.participant)
+    const people = [...new Set([...grantees, ...watchers])].filter(participant => participant !== caller.id)
+    const candidates = yield* Effect.forEach(people, participant =>
+      Effect.gen(function* () {
+        // A candidate the caller cannot actually reach is left out, so the list never offers a refused send.
+        const theirs = yield* accessOf({ kernel, thread, participant: { id: participant, kind: 'human' }, role: 'recipient' }).pipe(Effect.option)
+        const reachable = Option.isSome(theirs) && (theirs.value.rights.includes('read') || !theirs.value.enforced)
+        if (!reachable) return undefined
+        const [label, key] = yield* Effect.all([labelOf(kernel, participant), store.keyOf(participant)], { concurrency: 2 })
+
+        return {
+          target: { kind: 'participant', thread, participant },
+          label,
+          online: true,
           secretCapable: key !== undefined,
-        })),
+        } satisfies TargetCandidate
+      }),
     )
 
-    const none: ReadonlyArray<TargetCandidate> = []
-    const fromThread = yield* Effect.gen(function* () {
-      const thread = options.thread
-      if (thread === undefined) return none
-      const own = yield* accessOf({ kernel, thread, participant: caller })
-      if (!own.rights.includes('queue') && own.enforced) return none
-      const presence = yield* kernel.invokeEncoded('presence.list', { thread }).pipe(
-        Effect.flatMap(output => decodeSome(PresenceList(output), 'presence.list')),
-        Effect.catch((error: unknown) =>
-          isUnknownOperation(error) || isDenied(error)
-            ? Effect.succeed({ watchers: [] })
-            : Effect.fail(failure('storage', `presence.list failed: ${messageOf(error)}`, 'Check that the presence plugin is up to date, then retry.')),
-        ),
-      )
-      // Everyone named by an explicit grant, plus whoever watches the thread right now: deduplicated by participant.
-      const grantees = own.grants.filter(grant => grant.rights.includes('read')).map(grant => grant.participant)
-      const watchers = presence.watchers
-        .filter(watcher => watcher.kind === 'human' || watcher.kind === 'device' || watcher.kind === 'peer')
-        .map(watcher => watcher.participant)
-      const people = [...new Set([...grantees, ...watchers])].filter(participant => participant !== caller.id)
-      const candidates = yield* Effect.forEach(people, participant =>
-        Effect.gen(function* () {
-          // A candidate the caller cannot actually reach is left out, so the list never offers a refused send.
-          const theirs = yield* accessOf({ kernel, thread, participant: { id: participant, kind: 'human' }, role: 'recipient' }).pipe(Effect.option)
-          const reachable = Option.isSome(theirs) && (theirs.value.rights.includes('read') || !theirs.value.enforced)
-          if (!reachable) return undefined
-          const [label, key] = yield* Effect.all([labelOf(kernel, participant), store.keyOf(participant)], { concurrency: 2 })
-
-          return {
-            target: { kind: 'participant', thread, participant },
-            label,
-            online: true,
-            secretCapable: key !== undefined,
-          } satisfies TargetCandidate
-        }),
-      )
-
-      return candidates.filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== undefined)
-    })
-
-    const query = options.query?.toLowerCase()
-    const all = [...fromDevices, ...fromThread]
-    const seen = new Set<string>()
-    const deduped = all.filter(candidate => {
-      const key = targetKey(candidate.target)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    const matched =
-      query === undefined
-        ? deduped
-        : deduped.filter(candidate => candidate.label.toLowerCase().includes(query) || JSON.stringify(candidate.target).toLowerCase().includes(query))
-    return matched.slice(0, options.limit)
+    return candidates.filter((candidate): candidate is NonNullable<typeof candidate> => candidate !== undefined)
   })
+
+  const query = options.query?.toLowerCase()
+  const all = [...fromDevices, ...fromThread]
+  const seen = new Set<string>()
+  const deduped = all.filter(candidate => {
+    const key = targetKey(candidate.target)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  const matched =
+    query === undefined
+      ? deduped
+      : deduped.filter(candidate => candidate.label.toLowerCase().includes(query) || JSON.stringify(candidate.target).toLowerCase().includes(query))
+  return matched.slice(0, options.limit)
+})
 
 /** One key per distinct target, so a target listed twice (a device that is also a participant's) shows once. */
 const targetKey = (target: Target): string => {
@@ -313,79 +311,78 @@ const targetKey = (target: Target): string => {
 }
 
 /** One target resolved and authorized: the recipient the row names, whether it is online, and whether it holds a key. */
-export const resolveTarget = (options: {
+export const resolveTarget = Effect.fn('target resolve')(function* (options: {
   readonly kernel: KernelShape
   readonly store: DropStore
   readonly target: Target
   readonly caller: Caller
   readonly now: number
-}): Effect.Effect<ResolvedTarget, DropFailure> =>
-  Effect.gen(function* () {
-    const { kernel, store, target, caller } = options
-    if (target.kind !== 'participant' && caller.id.startsWith('guest:'))
-      return yield* failure('forbidden', 'a guest may only drop to participants of the invited thread', 'Choose a participant in the thread you joined.')
-    if (target.kind === 'participant') {
-      yield* authorizeParticipant({ kernel, thread: target.thread, participant: target.participant, caller })
-      const [label, key, online] = yield* Effect.all(
-        [labelOf(kernel, target.participant), store.keyOf(target.participant), onlineInThread(kernel, target.thread, target.participant)],
-        {
-          concurrency: 3,
-        },
-      )
-      return { target, recipient: target.participant, recipientKind: 'human', label, online, secretCapable: key !== undefined, thread: target.thread }
-    }
+}): Effect.fn.Return<ResolvedTarget, DropFailure> {
+  const { kernel, store, target, caller } = options
+  if (target.kind !== 'participant' && caller.id.startsWith('guest:'))
+    return yield* failure('forbidden', 'a guest may only drop to participants of the invited thread', 'Choose a participant in the thread you joined.')
+  if (target.kind === 'participant') {
+    yield* authorizeParticipant({ kernel, thread: target.thread, participant: target.participant, caller })
+    const [label, key, online] = yield* Effect.all(
+      [labelOf(kernel, target.participant), store.keyOf(target.participant), onlineInThread(kernel, target.thread, target.participant)],
+      {
+        concurrency: 3,
+      },
+    )
+    return { target, recipient: target.participant, recipientKind: 'human', label, online, secretCapable: key !== undefined, thread: target.thread }
+  }
 
-    if (target.kind === 'device') {
-      const devices = yield* devicesOf(kernel)
-      if (devices.length === 0)
-        return yield* failure(
-          'not-found',
-          'no paired device is reachable',
-          'Pair a phone or a browser first (`notre pair`), and check that the relay plugin is enabled.',
-        )
-      const device = devices.find(each => each.id === target.deviceId || each.did === target.deviceId)
-      if (device === undefined)
-        return yield* failure('not-found', `no device ${target.deviceId}`, 'List the paired devices with `notre devices list` and use one of those ids.')
-      if (!deviceIsLive(device, options.now))
-        return yield* failure(
-          'forbidden',
-          `device ${device.name} is not confirmed, or no longer reaches this installation`,
-          'Confirm it from the pairing screen, or pair it again with `notre pair`.',
-        )
-      if (!deviceMaySend(device, caller))
-        return yield* failure(
-          'forbidden',
-          `device ${device.name} was not granted drop.send`,
-          'Ask the owner to pair it with the `@default` exposure (or add `drop.send`), then retry.',
-        )
-      return {
-        target,
-        recipient: device.did,
-        recipientKind: 'device',
-        label: device.name,
-        online: device.lastSeenAt !== null && options.now - device.lastSeenAt < onlineWindowMillis,
-        secretCapable: (yield* store.keyOf(device.did)) !== undefined,
-        thread: null,
-      }
-    }
-
-    // A channel is delivered by another plugin straight from `drop.send`: it has no recipient here, so no key either.
-    if (target.kind === 'channel')
+  if (target.kind === 'device') {
+    const devices = yield* devicesOf(kernel)
+    if (devices.length === 0)
       return yield* failure(
-        'invalid',
-        `the ${target.channel} channel carries text and files, not secrets, and has no recipient key here`,
-        'Send a secret to a paired device or a thread participant instead.',
+        'not-found',
+        'no paired device is reachable',
+        'Pair a phone or a browser first (`notre pair`), and check that the relay plugin is enabled.',
       )
-
-    // A peer installation: another machine, a teammate or a federated participant. The outbox drains it (D5); the row and
-    // its authorization live here, so the core never depends on one transport.
-    if (caller.kind === 'agent')
+    const device = devices.find(each => each.id === target.deviceId || each.did === target.deviceId)
+    if (device === undefined)
+      return yield* failure('not-found', `no device ${target.deviceId}`, 'List the paired devices with `notre devices list` and use one of those ids.')
+    if (!deviceIsLive(device, options.now))
       return yield* failure(
         'forbidden',
-        'an agent may drop to the owner’s devices and to thread participants, not to a bare peer installation',
-        'Send to a thread participant, or ask the user to run it (`notre drop …`).',
+        `device ${device.name} is not confirmed, or no longer reaches this installation`,
+        'Confirm it from the pairing screen, or pair it again with `notre pair`.',
       )
+    if (!deviceMaySend(device, caller))
+      return yield* failure(
+        'forbidden',
+        `device ${device.name} was not granted drop.send`,
+        'Ask the owner to pair it with the `@default` exposure (or add `drop.send`), then retry.',
+      )
+    return {
+      target,
+      recipient: device.did,
+      recipientKind: 'device',
+      label: device.name,
+      online: device.lastSeenAt !== null && options.now - device.lastSeenAt < onlineWindowMillis,
+      secretCapable: (yield* store.keyOf(device.did)) !== undefined,
+      thread: null,
+    }
+  }
 
-    const recipient = target.participant ?? target.installation
-    return { target, recipient, recipientKind: 'peer', label: recipient, online: false, secretCapable: false, thread: null }
-  })
+  // A channel is delivered by another plugin straight from `drop.send`: it has no recipient here, so no key either.
+  if (target.kind === 'channel')
+    return yield* failure(
+      'invalid',
+      `the ${target.channel} channel carries text and files, not secrets, and has no recipient key here`,
+      'Send a secret to a paired device or a thread participant instead.',
+    )
+
+  // A peer installation: another machine, a teammate or a federated participant. The outbox drains it (D5); the row and
+  // its authorization live here, so the core never depends on one transport.
+  if (caller.kind === 'agent')
+    return yield* failure(
+      'forbidden',
+      'an agent may drop to the owner’s devices and to thread participants, not to a bare peer installation',
+      'Send to a thread participant, or ask the user to run it (`notre drop …`).',
+    )
+
+  const recipient = target.participant ?? target.installation
+  return { target, recipient, recipientKind: 'peer', label: recipient, online: false, secretCapable: false, thread: null }
+})

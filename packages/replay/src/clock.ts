@@ -63,57 +63,56 @@ interface Waiter {
  * with `ReplayOutOfOrder`) and resolves every sleep whose target it reached, so a sleeping program is driven by the
  * archive's next boundary and never by a real timer.
  */
-const makeVirtualClock = (options: VirtualClockOptions): Effect.Effect<VirtualClock> =>
-  Effect.gen(function* () {
-    const now = yield* Ref.make(0n)
-    const waiting = yield* Ref.make<ReadonlyArray<Waiter>>([])
+const makeVirtualClock = Effect.fn('virtual clock make')(function* (options: VirtualClockOptions): Effect.fn.Return<VirtualClock> {
+  const now = yield* Ref.make(0n)
+  const waiting = yield* Ref.make<ReadonlyArray<Waiter>>([])
 
-    const outOfOrder = (current: bigint, requested: number) =>
-      new ReplayOutOfOrder({
-        currentNanos: Number(current),
-        requestedNanos: requested,
-        hint: 'This archive moves its virtual clock backwards, which a replay never does: re-export it, or report the exporter.',
-      })
-    const advanceTo = (offsetNanos: number) =>
-      Effect.gen(function* () {
-        const requested = BigInt(offsetNanos)
-        const current = yield* Ref.get(now)
-        if (requested < current) return yield* outOfOrder(current, offsetNanos)
-        yield* Ref.set(now, requested)
-        const pending = yield* Ref.get(waiting)
-        yield* Ref.set(
-          waiting,
-          pending.filter(entry => entry.target > requested),
-        )
-        yield* Effect.forEach(
-          pending.filter(entry => entry.target <= requested),
-          entry => Deferred.succeed(entry.resume, undefined),
-          { discard: true },
-        )
-      })
-    const expect = (targetNanos: number) =>
-      Effect.gen(function* () {
-        const target = BigInt(targetNanos)
-        const current = yield* Ref.get(now)
-        if (target < current) return yield* outOfOrder(current, targetNanos)
-        const resume = yield* Deferred.make<void>()
-        yield* Ref.update(waiting, entries => [...entries, { target, resume }])
-      })
-    // Effect's `Clock.sleep` takes a Duration: the wait is registered at the offset it implies, and `advanceTo` resumes it.
-    const sleep = (duration: Duration.Duration) =>
-      Effect.gen(function* () {
-        const current = yield* Ref.get(now)
-        const resume = yield* Deferred.make<void>()
-        yield* Ref.update(waiting, entries => [...entries, { target: current + BigInt(Duration.toMillis(duration)) * nanosPerMillis, resume }])
-        yield* Deferred.await(resume)
-      })
-    return {
-      nowNanos: Ref.get(now),
-      advanceTo,
-      expect,
-      clock: clockOf({ wallOriginMillis: options.wallOriginMillis, monotonicOriginNanos: BigInt(options.monotonicOriginNanos), now, sleep }),
-    }
-  })
+  const outOfOrder = (current: bigint, requested: number) =>
+    new ReplayOutOfOrder({
+      currentNanos: Number(current),
+      requestedNanos: requested,
+      hint: 'This archive moves its virtual clock backwards, which a replay never does: re-export it, or report the exporter.',
+    })
+  const advanceTo = (offsetNanos: number) =>
+    Effect.gen(function* () {
+      const requested = BigInt(offsetNanos)
+      const current = yield* Ref.get(now)
+      if (requested < current) return yield* outOfOrder(current, offsetNanos)
+      yield* Ref.set(now, requested)
+      const pending = yield* Ref.get(waiting)
+      yield* Ref.set(
+        waiting,
+        pending.filter(entry => entry.target > requested),
+      )
+      yield* Effect.forEach(
+        pending.filter(entry => entry.target <= requested),
+        entry => Deferred.succeed(entry.resume, undefined),
+        { discard: true },
+      )
+    })
+  const expect = (targetNanos: number) =>
+    Effect.gen(function* () {
+      const target = BigInt(targetNanos)
+      const current = yield* Ref.get(now)
+      if (target < current) return yield* outOfOrder(current, targetNanos)
+      const resume = yield* Deferred.make<void>()
+      yield* Ref.update(waiting, entries => [...entries, { target, resume }])
+    })
+  // Effect's `Clock.sleep` takes a Duration: the wait is registered at the offset it implies, and `advanceTo` resumes it.
+  const sleep = (duration: Duration.Duration) =>
+    Effect.gen(function* () {
+      const current = yield* Ref.get(now)
+      const resume = yield* Deferred.make<void>()
+      yield* Ref.update(waiting, entries => [...entries, { target: current + BigInt(Duration.toMillis(duration)) * nanosPerMillis, resume }])
+      yield* Deferred.await(resume)
+    })
+  return {
+    nowNanos: Ref.get(now),
+    advanceTo,
+    expect,
+    clock: clockOf({ wallOriginMillis: options.wallOriginMillis, monotonicOriginNanos: BigInt(options.monotonicOriginNanos), now, sleep }),
+  }
+})
 
 /** A program run with the virtual clock and a seeded Random: the two things a replay must not take from the machine. */
 const withVirtualTimeOf = <A, E, R>(options: {
@@ -123,15 +122,14 @@ const withVirtualTimeOf = <A, E, R>(options: {
 }): Effect.Effect<A, E, R> => options.effect.pipe(Effect.provideService(Clock.Clock, options.clock.clock), Random.withSeed(String(options.seed)))
 
 /** The seeded id source: a replay mints `prefix:0`, `prefix:1`, ... the same way twice, never from the clock. */
-const seededIdsOf = (options: { readonly prefix: string }): Effect.Effect<Effect.Effect<string>> =>
-  Effect.gen(function* () {
-    const counter = yield* Ref.make(0)
+const seededIdsOf = Effect.fn('seeded ids of')(function* (options: { readonly prefix: string }): Effect.fn.Return<Effect.Effect<string>> {
+  const counter = yield* Ref.make(0)
 
-    return Effect.map(
-      Ref.getAndUpdate(counter, current => current + 1),
-      index => `${options.prefix}:${index}`,
-    )
-  })
+  return Effect.map(
+    Ref.getAndUpdate(counter, current => current + 1),
+    index => `${options.prefix}:${index}`,
+  )
+})
 
 /** The deterministic substitutes a replay provides: a clock the player moves, and ids a seed repeats. */
 export const VirtualTime = { clock: makeVirtualClock, with: withVirtualTimeOf, ids: seededIdsOf }

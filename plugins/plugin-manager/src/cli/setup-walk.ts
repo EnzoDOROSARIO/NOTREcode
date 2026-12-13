@@ -142,40 +142,39 @@ const observedText = (step: OnboardingStepStatus) => {
  * Walks the pending steps one at a time, reading the status again after each action: an earlier step (adopting a login)
  * changes what a later one offers (the models to pick from). `decide` answers one step, or leaves it.
  */
-const walk = <R>(options: {
+const walk = Effect.fn('plugin-manager walk')(function* <R>(options: {
   readonly calls: StepCalls
   readonly plugin: string | undefined
   readonly decide: (step: OnboardingStepStatus) => Effect.Effect<Decision, CliFailure, R>
   /** The step a saved place names (`onboarding.place`): asked first when it is still to do. */
   readonly first?: string | undefined
-}) =>
-  Effect.gen(function* () {
-    const out = yield* Output
-    const seen = new Set<string>()
-    const outcomes: Array<StepOutcome> = []
-    for (;;) {
-      const report = yield* status(options.calls, options.plugin)
-      const pending = report.steps.filter(step => step.status === 'todo' && !seen.has(keyOf(step)))
-      const next = pending.find(step => seen.size === 0 && keyOf(step) === options.first) ?? pending[0]
-      if (next === undefined) return { report, outcomes }
-      seen.add(keyOf(next))
-      const decision = yield* options.decide(next)
-      const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.calls, next, decision.answers)
-      const checked = outcome.outcome === 'ran' ? yield* status(options.calls, options.plugin) : undefined
-      const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
-      const final: StepOutcome =
-        outcome.outcome === 'ran'
-          ? after?.status === 'done' || after === undefined
-            ? { ...outcome, outcome: 'done' }
-            : {
-                ...outcome,
-                message: `${outcome.message}: the step is still to do — ${observedText(after)}; ${next.command ?? next.hint}`,
-              }
-          : outcome
-      outcomes.push(final)
-      yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
-    }
-  })
+}) {
+  const out = yield* Output
+  const seen = new Set<string>()
+  const outcomes: Array<StepOutcome> = []
+  for (;;) {
+    const report = yield* status(options.calls, options.plugin)
+    const pending = report.steps.filter(step => step.status === 'todo' && !seen.has(keyOf(step)))
+    const next = pending.find(step => seen.size === 0 && keyOf(step) === options.first) ?? pending[0]
+    if (next === undefined) return { report, outcomes }
+    seen.add(keyOf(next))
+    const decision = yield* options.decide(next)
+    const outcome = decision._tag === 'Outcome' ? decision.outcome : yield* runAction(options.calls, next, decision.answers)
+    const checked = outcome.outcome === 'ran' ? yield* status(options.calls, options.plugin) : undefined
+    const after = checked?.steps.find(step => keyOf(step) === keyOf(next))
+    const final: StepOutcome =
+      outcome.outcome === 'ran'
+        ? after?.status === 'done' || after === undefined
+          ? { ...outcome, outcome: 'done' }
+          : {
+              ...outcome,
+              message: `${outcome.message}: the step is still to do — ${observedText(after)}; ${next.command ?? next.hint}`,
+            }
+        : outcome
+    outcomes.push(final)
+    yield* out.status(`  ${final.outcome === 'done' ? '✓' : final.outcome === 'failed' ? '✕' : '·'} ${final.message}`)
+  }
+})
 
 /**
  * The steps an installation still owes: required ones that are `todo`, or that were skipped. Skipping records that the

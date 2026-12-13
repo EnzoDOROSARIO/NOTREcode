@@ -57,58 +57,57 @@ export const pidIsAlive = (pid: number) => {
   )
 }
 
-export const acquireLock = <Requirements>(options: {
+export const acquireLock = Effect.fn('acquire lock')(function* <Requirements>(options: {
   lock: string
   pid: number
   token: string
   isAlive: (pid: number) => Effect.Effect<boolean, never, Requirements>
-}) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const guard = `${options.lock}.recovery`
-    const entered = yield* fs.makeDirectory(guard).pipe(
-      Effect.as(true),
-      Effect.catch(() => Effect.succeed(false)),
-    )
-    if (!entered)
-      return yield* new LockBusy({
-        message: `Recovery guard ${guard} is busy or stale.`,
-        hint: `Another process is recovering ${options.lock}. Wait for it to finish, or remove ${guard} after verifying the pid it names is gone.`,
-      })
-    const pidFile = path.join(options.lock, 'pid')
-    const identity = `${options.pid}\n${options.token}`
-    return yield* Effect.gen(function* () {
-      if (yield* fs.exists(options.lock)) {
-        const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
-        const match = /^(\d+)\n([^\n]+)$/.exec(holder)
-        if (!match || Number(match[1]) < 1)
-          return yield* new LockHolderCorrupt({
-            message: `Lock holder in ${pidFile} is incomplete.`,
-            hint: `Read ${pidFile} and the pid it names: if that process is gone, remove ${options.lock} and retry.`,
-          })
-        if (yield* options.isAlive(Number(match[1]))) return null
-        if ((yield* fs.readFileString(pidFile)) !== holder) return null
-        yield* fs.remove(options.lock, { recursive: true })
-      }
-      yield* fs.makeDirectory(options.lock)
-      yield* fs.writeFileString(pidFile, identity)
+}) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const guard = `${options.lock}.recovery`
+  const entered = yield* fs.makeDirectory(guard).pipe(
+    Effect.as(true),
+    Effect.catch(() => Effect.succeed(false)),
+  )
+  if (!entered)
+    return yield* new LockBusy({
+      message: `Recovery guard ${guard} is busy or stale.`,
+      hint: `Another process is recovering ${options.lock}. Wait for it to finish, or remove ${guard} after verifying the pid it names is gone.`,
+    })
+  const pidFile = path.join(options.lock, 'pid')
+  const identity = `${options.pid}\n${options.token}`
+  return yield* Effect.gen(function* () {
+    if (yield* fs.exists(options.lock)) {
+      const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
+      const match = /^(\d+)\n([^\n]+)$/.exec(holder)
+      if (!match || Number(match[1]) < 1)
+        return yield* new LockHolderCorrupt({
+          message: `Lock holder in ${pidFile} is incomplete.`,
+          hint: `Read ${pidFile} and the pid it names: if that process is gone, remove ${options.lock} and retry.`,
+        })
+      if (yield* options.isAlive(Number(match[1]))) return null
+      if ((yield* fs.readFileString(pidFile)) !== holder) return null
+      yield* fs.remove(options.lock, { recursive: true })
+    }
+    yield* fs.makeDirectory(options.lock)
+    yield* fs.writeFileString(pidFile, identity)
 
-      const release = Effect.gen(function* () {
-        const enteredRelease = yield* fs.makeDirectory(guard).pipe(
-          Effect.as(true),
-          Effect.catch(() => Effect.succeed(false)),
-        )
-        if (!enteredRelease)
-          return yield* new LockBusy({
-            message: `Recovery guard ${guard} is busy or stale.`,
-            hint: `Retry the release of ${options.lock} after verifying the owner named in ${guard}'s lock.`,
-          })
-        yield* Effect.gen(function* () {
-          const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
-          if (holder === identity) yield* fs.remove(options.lock, { recursive: true })
-        }).pipe(Effect.ensuring(fs.remove(guard, { recursive: true }).pipe(Effect.ignore)))
-      })
-      return { release }
-    }).pipe(Effect.ensuring(fs.remove(guard, { recursive: true }).pipe(Effect.ignore)))
-  })
+    const release = Effect.gen(function* () {
+      const enteredRelease = yield* fs.makeDirectory(guard).pipe(
+        Effect.as(true),
+        Effect.catch(() => Effect.succeed(false)),
+      )
+      if (!enteredRelease)
+        return yield* new LockBusy({
+          message: `Recovery guard ${guard} is busy or stale.`,
+          hint: `Retry the release of ${options.lock} after verifying the owner named in ${guard}'s lock.`,
+        })
+      yield* Effect.gen(function* () {
+        const holder = yield* fs.readFileString(pidFile).pipe(Effect.catch(() => Effect.succeed('')))
+        if (holder === identity) yield* fs.remove(options.lock, { recursive: true })
+      }).pipe(Effect.ensuring(fs.remove(guard, { recursive: true }).pipe(Effect.ignore)))
+    })
+    return { release }
+  }).pipe(Effect.ensuring(fs.remove(guard, { recursive: true }).pipe(Effect.ignore)))
+})

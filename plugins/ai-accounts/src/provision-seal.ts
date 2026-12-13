@@ -68,12 +68,13 @@ const decodeHeader = (bytes: Uint8Array) =>
  * The header an envelope is bound to, read without opening it: enough to refuse an expired delivery, or one for another
  * receipt, before the ciphertext is touched. Every field stays authenticated — a rewritten header makes the open fail.
  */
-export const readProvisionHeader = (envelope: SealedProvision): Effect.Effect<ProvisionEnvelopeHeader, ProvisionFailure> =>
-  Effect.gen(function* () {
-    const bytes = bytesOf(envelope.header)
-    if (bytes === undefined) return yield* invalid('the delivery header is not base64url', 'Ask the owner to send it again, then retry.')
-    return yield* decodeHeader(bytes)
-  })
+export const readProvisionHeader = Effect.fn('provision header read')(function* (
+  envelope: SealedProvision,
+): Effect.fn.Return<ProvisionEnvelopeHeader, ProvisionFailure> {
+  const bytes = bytesOf(envelope.header)
+  if (bytes === undefined) return yield* invalid('the delivery header is not base64url', 'Ask the owner to send it again, then retry.')
+  return yield* decodeHeader(bytes)
+})
 
 /** The HKDF `info`: the protocol, the receipt the envelope belongs to and the recipient's public key. */ const infoOf = (options: {
   readonly receipt: string

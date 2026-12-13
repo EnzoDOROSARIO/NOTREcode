@@ -47,14 +47,13 @@ export const readDefaultInterface = (options: {
  * An absent or invalid value means `auto`; a file that cannot be read for another reason fails, so the caller can print
  * its hint and run in-process.
  */
-export const readSharedServerSetting = (options: {
+export const readSharedServerSetting = Effect.fn('shared server setting read')(function* (options: {
   readonly home?: string | undefined
   readonly env?: Readonly<Record<string, string | undefined>>
-}): Effect.Effect<SharedServerMode, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
-    const env = options.env ?? {}
-    const read = yield* readFileSettings({ home: options.home ?? installationHomeOf({ env, path }) })
+}): Effect.fn.Return<SharedServerMode, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const path = yield* Path.Path
+  const env = options.env ?? {}
+  const read = yield* readFileSettings({ home: options.home ?? installationHomeOf({ env, path }) })
 
-    return sharedServerMode({ env: env['NOTRECODE_SHARED_SERVER'], file: read.settings.cli?.sharedServer })
-  })
+  return sharedServerMode({ env: env['NOTRECODE_SHARED_SERVER'], file: read.settings.cli?.sharedServer })
+})

@@ -114,40 +114,38 @@ const entriesOf = (options: {
     },
   })
 
-const directoryAt = (options: {
+const directoryAt = Effect.fn('directory at')(function* (options: {
   readonly root: FileSystemDirectoryHandle
   readonly segments: ReadonlyArray<string>
   readonly method: string
   readonly input: string
   readonly create?: boolean
-}): Effect.Effect<FileSystemDirectoryHandle, PlatformError.PlatformError> =>
-  Effect.gen(function* () {
-    const [name, ...rest] = options.segments
-    if (name === undefined) return options.root
-    const opened = yield* call({
-      method: options.method,
-      input: options.input,
-      run: () => options.root.getDirectoryHandle(name, { create: options.create ?? false }),
-    })
-    return yield* directoryAt({ ...options, root: opened, segments: rest })
+}): Effect.fn.Return<FileSystemDirectoryHandle, PlatformError.PlatformError> {
+  const [name, ...rest] = options.segments
+  if (name === undefined) return options.root
+  const opened = yield* call({
+    method: options.method,
+    input: options.input,
+    run: () => options.root.getDirectoryHandle(name, { create: options.create ?? false }),
   })
+  return yield* directoryAt({ ...options, root: opened, segments: rest })
+})
 
-const entryAt = (options: {
+const entryAt = Effect.fn('entry at')(function* (options: {
   readonly root: FileSystemDirectoryHandle
   readonly segments: ReadonlyArray<string>
   readonly method: string
   readonly input: string
-}): Effect.Effect<FileSystemFileHandle | FileSystemDirectoryHandle, PlatformError.PlatformError> =>
-  Effect.gen(function* () {
-    const name = options.segments.at(-1)
-    if (name === undefined) return yield* Effect.fail(notFound(options.method, options.input))
-    const parent = yield* directoryAt({ ...options, segments: options.segments.slice(0, -1) })
-    const entries = yield* entriesOf({ directory: parent, method: options.method, input: options.input })
-    const found = entries.find(entry => entry.name === name)
-    if (found === undefined) return yield* Effect.fail(notFound(options.method, options.input))
+}): Effect.fn.Return<FileSystemFileHandle | FileSystemDirectoryHandle, PlatformError.PlatformError> {
+  const name = options.segments.at(-1)
+  if (name === undefined) return yield* Effect.fail(notFound(options.method, options.input))
+  const parent = yield* directoryAt({ ...options, segments: options.segments.slice(0, -1) })
+  const entries = yield* entriesOf({ directory: parent, method: options.method, input: options.input })
+  const found = entries.find(entry => entry.name === name)
+  if (found === undefined) return yield* Effect.fail(notFound(options.method, options.input))
 
-    return found.handle
-  })
+  return found.handle
+})
 
 /** What the browser knows: a file's size and modification time, and only the kind for a folder. */
 const infoOf = (options: {
@@ -172,18 +170,17 @@ const infoOf = (options: {
   blocks: Option.none(),
 })
 
-const infoAt = (options: {
+const infoAt = Effect.fn('info at')(function* (options: {
   readonly handle: FileSystemFileHandle | FileSystemDirectoryHandle
   readonly method: string
   readonly input: string
-}): Effect.Effect<FileSystem.File.Info, PlatformError.PlatformError> =>
-  Effect.gen(function* () {
-    const handle = options.handle
-    if (handle.kind === 'directory') return infoOf({ type: 'Directory', size: 0n, mtime: Option.none(), mode: 0o755 })
-    const file = yield* call({ method: options.method, input: options.input, run: () => handle.getFile() })
+}): Effect.fn.Return<FileSystem.File.Info, PlatformError.PlatformError> {
+  const handle = options.handle
+  if (handle.kind === 'directory') return infoOf({ type: 'Directory', size: 0n, mtime: Option.none(), mode: 0o755 })
+  const file = yield* call({ method: options.method, input: options.input, run: () => handle.getFile() })
 
-    return infoOf({ type: 'File', size: BigInt(file.size), mtime: Option.some(new Date(file.lastModified)), mode: 0o644 })
-  })
+  return infoOf({ type: 'File', size: BigInt(file.size), mtime: Option.some(new Date(file.lastModified)), mode: 0o644 })
+})
 
 const isMissing = (error: PlatformError.PlatformError): boolean => error.reason._tag === 'NotFound'
 

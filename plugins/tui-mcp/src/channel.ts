@@ -71,23 +71,22 @@ interface Terminal {
  * (`notre tui`, `sdk.localConnection`) has no transport to authenticate against, so its invocation is the authority, and an
  * agent participant is refused either way: an agent asks to drive a terminal, it never becomes one.
  */
-const caller = (operation: string): Effect.Effect<Caller, TuiUnavailable> =>
-  Effect.gen(function* () {
-    const session = yield* CallerSession
-    const invocation = yield* CurrentInvocation
-    const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
-    if (session === undefined) {
-      if (!person) return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
-      return { session: undefined, authority: { participant: invocation.participant, scope: invocation.scope, owner: true, grant: undefined } }
-    }
-    const authority = yield* session
-      .check(operation)
-      .pipe(Effect.mapError(() => unavailable('This connection no longer grants the terminal channel. Reconnect and pair again.')))
-    if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
-      return yield* unavailable('The caller is not the principal authenticated on this session.')
+const caller = Effect.fn('tui-mcp caller')(function* (operation: string): Effect.fn.Return<Caller, TuiUnavailable> {
+  const session = yield* CallerSession
+  const invocation = yield* CurrentInvocation
+  const person = invocation.participant.kind === 'human' && invocation.participant.onBehalfOf === undefined
+  if (session === undefined) {
+    if (!person) return yield* unavailable('Only a person’s own terminal pairs: an agent cannot open one, or keep it open.')
+    return { session: undefined, authority: { participant: invocation.participant, scope: invocation.scope, owner: true, grant: undefined } }
+  }
+  const authority = yield* session
+    .check(operation)
+    .pipe(Effect.mapError(() => unavailable('This connection no longer grants the terminal channel. Reconnect and pair again.')))
+  if (!sameParticipant(invocation.participant, authority.participant) || !sameScope(invocation.scope, authority.scope))
+    return yield* unavailable('The caller is not the principal authenticated on this session.')
 
-    return { session, authority }
-  })
+  return { session, authority }
+})
 
 /** The person's own terminal: a human principal, never an agent speaking for one. */
 const openable = (who: Caller) =>

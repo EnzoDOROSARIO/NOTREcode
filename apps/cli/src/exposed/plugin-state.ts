@@ -123,27 +123,26 @@ const builtinSettings = (id: string, layers: ReadonlyArray<Option.Option<typeof 
  * conditional entry with a recorded config asks the runtime's catalogue (`./builtin-condition.ts`). An entry that is on,
  * or an id nothing declares, answers `absent`, so the caller keeps its generic line.
  */
-const builtinPluginState = (options: {
+const builtinPluginState = Effect.fn('builtin plugin state')(function* (options: {
   readonly id: string
   readonly settings: typeof PluginEntry.Type
-}): Effect.Effect<'absent' | 'enabled' | 'builtin-off'> =>
-  Effect.gen(function* () {
-    // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
-    // turned off, which no reinstall fixes.
-    if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
-    const placement = (yield* builtinPlacements).find(each => each.id === options.id)
-    if (placement === undefined) return 'absent' as const
-    const config = options.settings.config
-    const enabled =
-      placement.conditional && config !== undefined
-        ? yield* Effect.flatMap(
-            Effect.promise(() => import('./builtin-condition.ts')),
-            module => module.enabledUnderConfig({ id: options.id, config }),
-          )
-        : placement.enabled
+}): Effect.fn.Return<'absent' | 'enabled' | 'builtin-off'> {
+  // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
+  // turned off, which no reinstall fixes.
+  if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
+  const placement = (yield* builtinPlacements).find(each => each.id === options.id)
+  if (placement === undefined) return 'absent' as const
+  const config = options.settings.config
+  const enabled =
+    placement.conditional && config !== undefined
+      ? yield* Effect.flatMap(
+          Effect.promise(() => import('./builtin-condition.ts')),
+          module => module.enabledUnderConfig({ id: options.id, config }),
+        )
+      : placement.enabled
 
-    return enabled === false ? ('builtin-off' as const) : ('absent' as const)
-  })
+  return enabled === false ? ('builtin-off' as const) : ('absent' as const)
+})
 
 /**
  * What this installation says about one plugin id, as the files and this build's declarations say it: `disabled`

@@ -262,111 +262,110 @@ export interface RunDaemonOptions {
  * is open for the idle window, when its home or slot is gone, or when another pid owns its lock (plans/03-harness.md
  * "Shared kernel for terminal sessions", §2.3, §2.4, §2.8).
  */
-export const runDaemon = (options: RunDaemonOptions): Effect.Effect<number, unknown, CliRequirements | Scope.Scope> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const host = yield* Host
-    const path = yield* Path.Path
-    const owned = yield* claimServer(options.paths)
-    if (!owned) return 0
-    // Recorded before it serves: a daemon nobody started by hand is still a process that outlives the terminal that asked
-    // for it, and the ledger is the only place `leftovers.list` could name it from.
-    yield* ownDaemon({ home: options.home, title: `shared server for ${path.basename(options.home)}` })
-    const token = hex(SecureRandom.randomBytesUnsafe(32))
-    yield* fs.writeFileString(options.paths.token, token, { mode: 0o600 })
-    const sessions = yield* makeSessionRegistry
-    const draining = yield* SubscriptionRef.make(false)
-    const drain = Effect.gen(function* () {
-      yield* SubscriptionRef.set(draining, true)
-      yield* fs
-        .writeFileString(options.paths.draining, '', { mode: 0o600 })
-        .pipe(
-          Effect.catchCause(cause =>
-            Effect.logWarning("shared server: could not write the slot's draining file; terminals still see it draining through server.info", cause),
-          ),
-        )
-    })
-    const runtimes = yield* makeProjectRuntimes({
-      pid: host.pid,
-      build: options.build,
-      token,
-      maxProjects: options.settings.maxProjects,
-      projectIdleMs: options.settings.projectIdleMs,
-      graceMs: options.settings.graceMs,
-      draining,
-      sessions,
-      home: options.home,
-      // Read per project boot, so `notre server reload <project>` applies an edited script instead of the daemon's snapshot.
-      scriptedModelFile: options.env['NOTRECODE_SCRIPTED_MODEL'],
-      drain,
-    })
-    const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
-    // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
-    // project of its own (`notre server status|stop|restart|reload|unload`) never boots a runtime to reach them.
-    const daemonInfo: Effect.Effect<ServerInfo> = Effect.gen(function* () {
-      return {
-        pid: host.pid,
-        build: options.build,
-        sessions: sessions.count(),
-        projects: yield* runtimes.list,
-        draining: SubscriptionRef.getUnsafe(draining),
-      }
-    })
-    const router: SharedServerRouterOptions = { runtimes, token, daemon: { info: daemonInfo, drain } }
-    yield* server.serve(makeSharedServerRouter(router))
-    const address = HttpServer.formatAddress(server.address)
-    const startedAt = yield* Clock.currentTimeMillis
-    const serverFile: ServerFile = {
-      schema: 2,
-      pid: host.pid,
-      // Without `?project=`: one daemon serves every project, and a client appends the project it wants.
-      url: address,
-      build: options.build,
-      builtAt: builtAtOf(options.build) ?? null,
-      envKey: options.envKey,
-      startedAt,
-    }
-    // Written last: its presence is readiness, and the token is already on disk for the clients that read it.
-    yield* writeAtomic({ file: options.paths.serverFile, text: JSON.stringify(serverFile) })
-    yield* fs.remove(options.paths.startLock, { force: true })
-    const emptySince = yield* Ref.make(Option.none<number>())
-    const shouldStop = Effect.gen(function* () {
-      const held = yield* readServerLock(options.paths)
-      if (Option.isNone(held) || held.value !== host.pid) return true
-      if (!(yield* fs.exists(options.paths.directory))) return true
-      if (!(yield* fs.exists(options.home))) return true
-      // `loaded` counts a project whose boot is in flight too: it registers only once booted, and a boot longer than the
-      // idle window used to end the process under the attach that asked for it.
-      const busy = (yield* runtimes.loaded).length > 0 || sessions.count() > 0
-      const at = yield* Clock.currentTimeMillis
-      if (busy) {
-        yield* Ref.set(emptySince, Option.none())
-        return false
-      }
-      const since = yield* Ref.get(emptySince)
-      if (Option.isNone(since)) {
-        yield* Ref.set(emptySince, Option.some(at))
-        return false
-      }
-
-      const idleFor = at - since.value
-      // Draining: exit as soon as nothing is loaded or attached, whatever the idle window (plan §2.9).
-      return idleFor >= (SubscriptionRef.getUnsafe(draining) ? 0 : options.settings.idleMs)
-    })
-    const tick = Effect.gen(function* () {
-      yield* runtimes.unloadIdle.pipe(Effect.catchCause(cause => Effect.logWarning('shared server: idle unload failed; projects stay loaded', cause)))
-      return yield* shouldStop
-    })
-    yield* Stream.tick(tickIntervalOf(options.settings)).pipe(
-      Stream.mapEffect(() => tick),
-      Stream.takeUntil(stop => stop),
-      Stream.runDrain,
-      // A clean stop: the slot goes, and so does the record that named this daemon a leftover.
-      Effect.ensuring(Effect.all([releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
-    )
-
-    return 0
+export const runDaemon = Effect.fn('daemon run')(function* (options: RunDaemonOptions): Effect.fn.Return<number, unknown, CliRequirements | Scope.Scope> {
+  const fs = yield* FileSystem.FileSystem
+  const host = yield* Host
+  const path = yield* Path.Path
+  const owned = yield* claimServer(options.paths)
+  if (!owned) return 0
+  // Recorded before it serves: a daemon nobody started by hand is still a process that outlives the terminal that asked
+  // for it, and the ledger is the only place `leftovers.list` could name it from.
+  yield* ownDaemon({ home: options.home, title: `shared server for ${path.basename(options.home)}` })
+  const token = hex(SecureRandom.randomBytesUnsafe(32))
+  yield* fs.writeFileString(options.paths.token, token, { mode: 0o600 })
+  const sessions = yield* makeSessionRegistry
+  const draining = yield* SubscriptionRef.make(false)
+  const drain = Effect.gen(function* () {
+    yield* SubscriptionRef.set(draining, true)
+    yield* fs
+      .writeFileString(options.paths.draining, '', { mode: 0o600 })
+      .pipe(
+        Effect.catchCause(cause =>
+          Effect.logWarning("shared server: could not write the slot's draining file; terminals still see it draining through server.info", cause),
+        ),
+      )
   })
+  const runtimes = yield* makeProjectRuntimes({
+    pid: host.pid,
+    build: options.build,
+    token,
+    maxProjects: options.settings.maxProjects,
+    projectIdleMs: options.settings.projectIdleMs,
+    graceMs: options.settings.graceMs,
+    draining,
+    sessions,
+    home: options.home,
+    // Read per project boot, so `notre server reload <project>` applies an edited script instead of the daemon's snapshot.
+    scriptedModelFile: options.env['NOTRECODE_SCRIPTED_MODEL'],
+    drain,
+  })
+  const server = yield* makeNodeHttpServer({ port: 0, host: '127.0.0.1', websocket: { clientTracking: false } })
+  // The daemon answers `server.info`, `server.drain`, `server.reload` and `server.unload` itself, so a command with no
+  // project of its own (`notre server status|stop|restart|reload|unload`) never boots a runtime to reach them.
+  const daemonInfo: Effect.Effect<ServerInfo> = Effect.gen(function* () {
+    return {
+      pid: host.pid,
+      build: options.build,
+      sessions: sessions.count(),
+      projects: yield* runtimes.list,
+      draining: SubscriptionRef.getUnsafe(draining),
+    }
+  })
+  const router: SharedServerRouterOptions = { runtimes, token, daemon: { info: daemonInfo, drain } }
+  yield* server.serve(makeSharedServerRouter(router))
+  const address = HttpServer.formatAddress(server.address)
+  const startedAt = yield* Clock.currentTimeMillis
+  const serverFile: ServerFile = {
+    schema: 2,
+    pid: host.pid,
+    // Without `?project=`: one daemon serves every project, and a client appends the project it wants.
+    url: address,
+    build: options.build,
+    builtAt: builtAtOf(options.build) ?? null,
+    envKey: options.envKey,
+    startedAt,
+  }
+  // Written last: its presence is readiness, and the token is already on disk for the clients that read it.
+  yield* writeAtomic({ file: options.paths.serverFile, text: JSON.stringify(serverFile) })
+  yield* fs.remove(options.paths.startLock, { force: true })
+  const emptySince = yield* Ref.make(Option.none<number>())
+  const shouldStop = Effect.gen(function* () {
+    const held = yield* readServerLock(options.paths)
+    if (Option.isNone(held) || held.value !== host.pid) return true
+    if (!(yield* fs.exists(options.paths.directory))) return true
+    if (!(yield* fs.exists(options.home))) return true
+    // `loaded` counts a project whose boot is in flight too: it registers only once booted, and a boot longer than the
+    // idle window used to end the process under the attach that asked for it.
+    const busy = (yield* runtimes.loaded).length > 0 || sessions.count() > 0
+    const at = yield* Clock.currentTimeMillis
+    if (busy) {
+      yield* Ref.set(emptySince, Option.none())
+      return false
+    }
+    const since = yield* Ref.get(emptySince)
+    if (Option.isNone(since)) {
+      yield* Ref.set(emptySince, Option.some(at))
+      return false
+    }
+
+    const idleFor = at - since.value
+    // Draining: exit as soon as nothing is loaded or attached, whatever the idle window (plan §2.9).
+    return idleFor >= (SubscriptionRef.getUnsafe(draining) ? 0 : options.settings.idleMs)
+  })
+  const tick = Effect.gen(function* () {
+    yield* runtimes.unloadIdle.pipe(Effect.catchCause(cause => Effect.logWarning('shared server: idle unload failed; projects stay loaded', cause)))
+    return yield* shouldStop
+  })
+  yield* Stream.tick(tickIntervalOf(options.settings)).pipe(
+    Stream.mapEffect(() => tick),
+    Stream.takeUntil(stop => stop),
+    Stream.runDrain,
+    // A clean stop: the slot goes, and so does the record that named this daemon a leftover.
+    Effect.ensuring(Effect.all([releaseServer(options.paths), disownDaemon({ home: options.home })], { discard: true })),
+  )
+
+  return 0
+})
 
 /** The `server run` handler: resolves this process's slot and runs the daemon in it. */
 export const runServer = (): Effect.Effect<number, CliFailure, CliRequirements> =>

@@ -200,29 +200,28 @@ export class WebScreenshots {
  * Copies the checkout without its installed packages and histories, and links those back: the copy runs the packages
  * the checkout has installed, and every capture the writer rewrites lands in the copy.
  */
-const copyTree = (options: {
+const copyTree = Effect.fn('copy tree')(function* (options: {
   readonly from: string
   readonly to: string
-}): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    yield* fs.makeDirectory(options.to, { recursive: true })
-    const entries = yield* fs.readDirectoryEntries(options.from)
-    yield* Effect.forEach(
-      entries,
-      entry => {
-        const source = path.join(options.from, entry.name)
-        const target = path.join(options.to, entry.name)
-        if (skipped.includes(entry.name)) return entry.type === 'Directory' ? fs.symlink(source, target) : Effect.void
-        if (entry.type === 'Directory') return copyTree({ from: source, to: target })
-        // A symbolic link the checkout itself carries is not this check's business: the report names files it wrote, and
-        // a link to nothing would fail the copy for a reason the check cannot explain.
-        return entry.type === 'File' ? fs.copyFile(source, target) : Effect.void
-      },
-      { concurrency: 8 },
-    )
-  })
+}): Effect.fn.Return<void, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  yield* fs.makeDirectory(options.to, { recursive: true })
+  const entries = yield* fs.readDirectoryEntries(options.from)
+  yield* Effect.forEach(
+    entries,
+    entry => {
+      const source = path.join(options.from, entry.name)
+      const target = path.join(options.to, entry.name)
+      if (skipped.includes(entry.name)) return entry.type === 'Directory' ? fs.symlink(source, target) : Effect.void
+      if (entry.type === 'Directory') return copyTree({ from: source, to: target })
+      // A symbolic link the checkout itself carries is not this check's business: the report names files it wrote, and
+      // a link to nothing would fail the copy for a reason the check cannot explain.
+      return entry.type === 'File' ? fs.copyFile(source, target) : Effect.void
+    },
+    { concurrency: 8 },
+  )
+})
 
 export const webScreenshots: Check = {
   id: 'web/screenshots-current',

@@ -72,99 +72,98 @@ export interface TuiRecording {
 const after = (milliseconds: number) => new Promise<void>(resolve => setTimeout(resolve, milliseconds))
 const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(() => after(milliseconds))
 
-export const startTuiRecording = (options: TuiRecordingOptions): Effect.Effect<TuiRecording, ReplayWriteFailed> =>
-  Effect.gen(function* () {
-    const manifest: ReplayManifest = {
-      kind: 'manifest',
-      formatVersion: replayFormatVersion,
-      recordVersion: 1,
-      producer: options.producer,
-      surface: 'tui',
-      // A TUI records the ids its answers carry; nothing in the loop mints one from a clock or a seed.
-      idScheme: 'recorded',
-      seed: options.seed ?? 0,
-      wallOriginMillis: 0,
-      monotonicOriginNanos: 0,
-      capturePolicy: { version: 1, projectors: [] },
-    }
-    const projectors: ReplayProjectors = Scrub.projectors(options.projectors)
-    const capture: Capture = yield* startCapture({ manifest, projectors }, options.limits)
-    const sink = yield* makeRecordWriter({ capture })
-    const frames = yield* Ref.make<ReadonlyArray<TuiFrame>>([])
-    const inflight = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
-    /** A counter of records written: quiescence is "nothing new for a moment", not a fixed delay. */
-    const signal = yield* Ref.make(0)
-    const ask = (call: string) => SubscriptionRef.update(inflight, calls => [...calls, call])
-    const answer = (call: string) => SubscriptionRef.update(inflight, calls => calls.filter(current => current !== call))
-    // The size the session starts at is the first thing a replay needs: no manifest field carries a viewport.
-    yield* sink.writer.input({ _tag: 'Resized', width: options.size.columns, height: options.size.rows })
+export const startTuiRecording = Effect.fn('tui recording start')(function* (options: TuiRecordingOptions): Effect.fn.Return<TuiRecording, ReplayWriteFailed> {
+  const manifest: ReplayManifest = {
+    kind: 'manifest',
+    formatVersion: replayFormatVersion,
+    recordVersion: 1,
+    producer: options.producer,
+    surface: 'tui',
+    // A TUI records the ids its answers carry; nothing in the loop mints one from a clock or a seed.
+    idScheme: 'recorded',
+    seed: options.seed ?? 0,
+    wallOriginMillis: 0,
+    monotonicOriginNanos: 0,
+    capturePolicy: { version: 1, projectors: [] },
+  }
+  const projectors: ReplayProjectors = Scrub.projectors(options.projectors)
+  const capture: Capture = yield* startCapture({ manifest, projectors }, options.limits)
+  const sink = yield* makeRecordWriter({ capture })
+  const frames = yield* Ref.make<ReadonlyArray<TuiFrame>>([])
+  const inflight = yield* SubscriptionRef.make<ReadonlyArray<string>>([])
+  /** A counter of records written: quiescence is "nothing new for a moment", not a fixed delay. */
+  const signal = yield* Ref.make(0)
+  const ask = (call: string) => SubscriptionRef.update(inflight, calls => [...calls, call])
+  const answer = (call: string) => SubscriptionRef.update(inflight, calls => calls.filter(current => current !== call))
+  // The size the session starts at is the first thing a replay needs: no manifest field carries a viewport.
+  yield* sink.writer.input({ _tag: 'Resized', width: options.size.columns, height: options.size.rows })
 
-    return {
-      connection: live =>
-        recordingConnection({
-          connection: live,
-          writer: sink.writer,
-          projectors,
-          gap: capture.gap,
-          nextCall: sink.nextCall,
-          onAsked: ask,
-          onAnswered: answer,
-        }),
-      onMessage: (msg, origin) =>
-        Effect.gen(function* () {
-          yield* Ref.update(signal, beats => beats + 1)
-          if (origin === 'input') {
-            if (isInjected(msg)) yield* sink.writer.input(msg)
-            else yield* capture.gap({ operation: 'tui.input', field: msg._tag, reason: 'not-recordable' })
-            return
-          }
-          // A generation and a terminal lease are live-only: nothing in the archive answers them, so nothing expects them.
-          if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded') return
-          yield* sink.writer.witness(msg._tag)
-        }),
-      onFrame: (frame, _model, bytes) =>
-        Effect.gen(function* () {
-          yield* Ref.update(signal, beats => beats + 1)
-          const index = (yield* Ref.get(frames)).length
-          yield* Ref.update(frames, drawn => [
-            ...drawn,
-            { index, width: frame.screen.width, height: frame.screen.height, text: maskFrameText(Canvas.toPlainText(frame.screen)), bytes },
-          ])
-          yield* sink.writer.render(index)
-        }),
-      frames: Ref.get(frames),
-      finish: finishOptions => capture.finish(finishOptions),
-      stopped: sink.stopped,
-      gaps: Effect.map(capture.gaps, gaps => [...gaps]),
-      pending: SubscriptionRef.get(inflight),
-      settled: settleOptions =>
-        Effect.gen(function* () {
-          // Quiescence, not speed: the loop is done when nothing is in flight *and* nothing new arrived for a couple of
-          // checks — the live loop forks a Command after a batch, so an empty in-flight list alone can be a moment
-          // between two batches. A session stopped before then would lose the call its last witness produced.
-          const limit = settleOptions?.timeoutMs ?? 5_000
-          const step = 20
-          let waited = 0
-          let quiet = 0
-          let beats = yield* Ref.get(signal)
-          while (waited < limit) {
-            yield* realSleep(step)
-            waited += step
-            const calls = yield* SubscriptionRef.get(inflight)
-            const now = yield* Ref.get(signal)
-            if (calls.length === 0 && now === beats) {
-              quiet += 1
-              if (quiet >= 2) return
-            } else quiet = 0
-            beats = now
-          }
+  return {
+    connection: live =>
+      recordingConnection({
+        connection: live,
+        writer: sink.writer,
+        projectors,
+        gap: capture.gap,
+        nextCall: sink.nextCall,
+        onAsked: ask,
+        onAnswered: answer,
+      }),
+    onMessage: (msg, origin) =>
+      Effect.gen(function* () {
+        yield* Ref.update(signal, beats => beats + 1)
+        if (origin === 'input') {
+          if (isInjected(msg)) yield* sink.writer.input(msg)
+          else yield* capture.gap({ operation: 'tui.input', field: msg._tag, reason: 'not-recordable' })
+          return
+        }
+        // A generation and a terminal lease are live-only: nothing in the archive answers them, so nothing expects them.
+        if (msg._tag === 'Generation' || msg._tag === 'Paired' || msg._tag === 'PairEnded') return
+        yield* sink.writer.witness(msg._tag)
+      }),
+    onFrame: (frame, _model, bytes) =>
+      Effect.gen(function* () {
+        yield* Ref.update(signal, beats => beats + 1)
+        const index = (yield* Ref.get(frames)).length
+        yield* Ref.update(frames, drawn => [
+          ...drawn,
+          { index, width: frame.screen.width, height: frame.screen.height, text: maskFrameText(Canvas.toPlainText(frame.screen)), bytes },
+        ])
+        yield* sink.writer.render(index)
+      }),
+    frames: Ref.get(frames),
+    finish: finishOptions => capture.finish(finishOptions),
+    stopped: sink.stopped,
+    gaps: Effect.map(capture.gaps, gaps => [...gaps]),
+    pending: SubscriptionRef.get(inflight),
+    settled: settleOptions =>
+      Effect.gen(function* () {
+        // Quiescence, not speed: the loop is done when nothing is in flight *and* nothing new arrived for a couple of
+        // checks — the live loop forks a Command after a batch, so an empty in-flight list alone can be a moment
+        // between two batches. A session stopped before then would lose the call its last witness produced.
+        const limit = settleOptions?.timeoutMs ?? 5_000
+        const step = 20
+        let waited = 0
+        let quiet = 0
+        let beats = yield* Ref.get(signal)
+        while (waited < limit) {
+          yield* realSleep(step)
+          waited += step
           const calls = yield* SubscriptionRef.get(inflight)
-          return yield* Effect.fail(
-            new ReplayUnsettled({
-              message: `the session never settled after ${limit} ms: ${calls.length === 0 ? 'records kept arriving' : `still in flight: ${calls.join(', ')}`}`,
-              hint: 'Stop the session, then export it again: an archive written between a message and the call it starts replays to a different last frame.',
-            }),
-          )
-        }),
-    }
-  })
+          const now = yield* Ref.get(signal)
+          if (calls.length === 0 && now === beats) {
+            quiet += 1
+            if (quiet >= 2) return
+          } else quiet = 0
+          beats = now
+        }
+        const calls = yield* SubscriptionRef.get(inflight)
+        return yield* Effect.fail(
+          new ReplayUnsettled({
+            message: `the session never settled after ${limit} ms: ${calls.length === 0 ? 'records kept arriving' : `still in flight: ${calls.join(', ')}`}`,
+            hint: 'Stop the session, then export it again: an archive written between a message and the call it starts replays to a different last frame.',
+          }),
+        )
+      }),
+  }
+})

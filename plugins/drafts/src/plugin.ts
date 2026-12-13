@@ -216,69 +216,71 @@ export interface Follower {
  * That position is the snapshot's own `seq`: the stream always opens on the whole state at the head, so a caller's
  * `after` never moves where it resumes.
  */
-export const makeFollower = (options: { readonly id: string; readonly store: DraftStore }): Effect.Effect<Follower, DraftNotFound | DraftStorageFailure> =>
-  Effect.gen(function* () {
-    const crdt = yield* DraftDocuments.load()
-    const initial = yield* options.store.get(options.id)
-    const state = crdt.state(initial.doc)
-    const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
-    let cursor = initial.summary.seq
-    let local = crdt.empty()
-    const restored = crdt.apply(local, state)
-    if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
+export const makeFollower = Effect.fn('follower make')(function* (options: {
+  readonly id: string
+  readonly store: DraftStore
+}): Effect.fn.Return<Follower, DraftNotFound | DraftStorageFailure> {
+  const crdt = yield* DraftDocuments.load()
+  const initial = yield* options.store.get(options.id)
+  const state = crdt.state(initial.doc)
+  const opened: DraftEvent = { _tag: 'Snapshot', draft: initial.summary, text: crdt.text(initial.doc), state, seq: initial.summary.seq }
+  let cursor = initial.summary.seq
+  let local = crdt.empty()
+  const restored = crdt.apply(local, state)
+  if (Result.isFailure(restored)) return yield* Effect.fail(corrupt('snapshot'))
 
-    let title = initial.summary.title
-    let ended = false
-    const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
-      local.destroy()
-      local = crdt.empty()
-      const currentState = crdt.state(current.doc)
-      const applied = crdt.apply(local, currentState)
-      if (Result.isFailure(applied)) return undefined
-      title = current.summary.title
-      cursor = Math.max(cursor, current.summary.seq)
-      return {
-        _tag: 'Snapshot',
-        draft: current.summary,
-        text: crdt.text(current.doc),
-        state: currentState,
-        seq: current.summary.seq,
-      } satisfies DraftEvent
-    }
-    const catchUp = (): Effect.Effect<ReadonlyArray<DraftEvent>, DraftNotFound | DraftStorageFailure> =>
-      Effect.gen(function* () {
-        if (ended) return []
-        const head = yield* options.store.head(options.id)
-        if (head === undefined) {
-          ended = true
-          return [{ _tag: 'Removed', draftId: options.id } satisfies DraftEvent]
+  let title = initial.summary.title
+  let ended = false
+  const replace = (current: { readonly summary: DraftSummary; readonly doc: Doc }) => {
+    local.destroy()
+    local = crdt.empty()
+    const currentState = crdt.state(current.doc)
+    const applied = crdt.apply(local, currentState)
+    if (Result.isFailure(applied)) return undefined
+    title = current.summary.title
+    cursor = Math.max(cursor, current.summary.seq)
+    return {
+      _tag: 'Snapshot',
+      draft: current.summary,
+      text: crdt.text(current.doc),
+      state: currentState,
+      seq: current.summary.seq,
+    } satisfies DraftEvent
+  }
+  const catchUp = (): Effect.Effect<ReadonlyArray<DraftEvent>, DraftNotFound | DraftStorageFailure> =>
+    Effect.gen(function* () {
+      if (ended) return []
+      const head = yield* options.store.head(options.id)
+      if (head === undefined) {
+        ended = true
+        return [{ _tag: 'Removed', draftId: options.id } satisfies DraftEvent]
+      }
+      // The rows this cursor needs are folded into the snapshot: a fresh snapshot replaces the client's view.
+      if (cursor < head.compactedThrough) {
+        const current = yield* options.store.get(options.id)
+        const snapshot = replace(current)
+        if (snapshot === undefined) return yield* Effect.fail(corrupt('snapshot'))
+        return [snapshot]
+      }
+      const events: Array<DraftEvent> = []
+      let rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
+      while (rows.length > 0) {
+        // The deltas only merge in log order, and one bad row fails the feed.
+        // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- log order is the contract here
+        for (const row of rows) {
+          const applied = crdt.apply(local, row.update_base64)
+          if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
+          title = crdt.title(local, title)
+          events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
+          cursor = row.seq
         }
-        // The rows this cursor needs are folded into the snapshot: a fresh snapshot replaces the client's view.
-        if (cursor < head.compactedThrough) {
-          const current = yield* options.store.get(options.id)
-          const snapshot = replace(current)
-          if (snapshot === undefined) return yield* Effect.fail(corrupt('snapshot'))
-          return [snapshot]
-        }
-        const events: Array<DraftEvent> = []
-        let rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
-        while (rows.length > 0) {
-          // The deltas only merge in log order, and one bad row fails the feed.
-          // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- log order is the contract here
-          for (const row of rows) {
-            const applied = crdt.apply(local, row.update_base64)
-            if (Result.isFailure(applied)) return yield* Effect.fail(corrupt('update'))
-            title = crdt.title(local, title)
-            events.push({ _tag: 'Updated', draftId: options.id, title, update: row.update_base64, text: crdt.text(local), seq: row.seq })
-            cursor = row.seq
-          }
-          rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
-        }
+        rows = yield* options.store.updatesAfter({ id: options.id, cursor, limit: readBatch })
+      }
 
-        return events
-      })
-    return { opened, catchUp }
-  })
+      return events
+    })
+  return { opened, catchUp }
+})
 
 /** Follows one draft: subscribe first, then snapshot, then every log row after the position reached, plus the live
  * carets of the other participants. */

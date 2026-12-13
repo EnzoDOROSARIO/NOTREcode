@@ -47,23 +47,26 @@ export interface LogTail {
  * The last `tail` lines of a log, read from its end: the whole file is never loaded, so a dev server that has been
  * running for days still answers in bounded time.
  */
-export const readLogTail = (fs: FileSystem.FileSystem, file: string, tail: number): Effect.Effect<LogTail, ProcessControlFailure> =>
-  Effect.gen(function* () {
-    const size = yield* sizeOf(fs, file)
-    if (size === undefined || size === 0) return { text: '', cursor: 0, truncated: false }
-    const window = Math.min(size, logWindow.maxTailBytes)
-    const bytes = yield* readAt(fs, file, size - window, window)
+export const readLogTail = Effect.fn('log tail read')(function* (
+  fs: FileSystem.FileSystem,
+  file: string,
+  tail: number,
+): Effect.fn.Return<LogTail, ProcessControlFailure> {
+  const size = yield* sizeOf(fs, file)
+  if (size === undefined || size === 0) return { text: '', cursor: 0, truncated: false }
+  const window = Math.min(size, logWindow.maxTailBytes)
+  const bytes = yield* readAt(fs, file, size - window, window)
 
-    if (bytes === undefined) return { text: '', cursor: size, truncated: false }
-    let text = decoder.decode(bytes)
-    // The window can start mid-line (and mid-character): drop up to the first newline so text starts on a line.
-    if (window < size) {
-      const newline = text.indexOf('\n')
-      text = newline < 0 ? '' : text.slice(newline + 1)
-    }
-    const kept = lastLines(text, tail)
-    return { text: kept.text, cursor: size, truncated: window < size || kept.dropped > 0 }
-  })
+  if (bytes === undefined) return { text: '', cursor: size, truncated: false }
+  let text = decoder.decode(bytes)
+  // The window can start mid-line (and mid-character): drop up to the first newline so text starts on a line.
+  if (window < size) {
+    const newline = text.indexOf('\n')
+    text = newline < 0 ? '' : text.slice(newline + 1)
+  }
+  const kept = lastLines(text, tail)
+  return { text: kept.text, cursor: size, truncated: window < size || kept.dropped > 0 }
+})
 
 export interface LogChunk {
   readonly text: string
@@ -103,18 +106,21 @@ const wholePrefix = (bytes: Uint8Array): number => {
  * New output after `from`. `undefined` means nothing was appended since; a `from` past the file's end (the log was
  * replaced, which the supervisor never does) restarts at zero instead of looping forever.
  */
-export const readLogFrom = (fs: FileSystem.FileSystem, file: string, from: number): Effect.Effect<LogChunk | undefined, ProcessControlFailure> =>
-  Effect.gen(function* () {
-    const size = yield* sizeOf(fs, file)
-    if (size === undefined || size === 0) return undefined
-    const start = from > size ? 0 : from
-    if (start >= size) return undefined
-    const length = Math.min(size - start, logWindow.maxTailBytes)
-    const bytes = yield* readAt(fs, file, start, length)
+export const readLogFrom = Effect.fn('log from read')(function* (
+  fs: FileSystem.FileSystem,
+  file: string,
+  from: number,
+): Effect.fn.Return<LogChunk | undefined, ProcessControlFailure> {
+  const size = yield* sizeOf(fs, file)
+  if (size === undefined || size === 0) return undefined
+  const start = from > size ? 0 : from
+  if (start >= size) return undefined
+  const length = Math.min(size - start, logWindow.maxTailBytes)
+  const bytes = yield* readAt(fs, file, start, length)
 
-    if (bytes === undefined) return undefined
-    // A byte cut can split a multi-byte character; leave its remainder for the next read rather than print a replacement.
-    const whole = wholePrefix(bytes)
-    const text = decoder.decode(bytes.subarray(0, whole))
-    return text === '' ? undefined : { text, cursor: start + whole }
-  })
+  if (bytes === undefined) return undefined
+  // A byte cut can split a multi-byte character; leave its remainder for the next read rather than print a replacement.
+  const whole = wholePrefix(bytes)
+  const text = decoder.decode(bytes.subarray(0, whole))
+  return text === '' ? undefined : { text, cursor: start + whole }
+})

@@ -178,38 +178,36 @@ interface ResolvedAction {
 }
 
 /** The step's action with each `choicesFrom` prompt filled from its query; a query that fails leaves the static choices. */
-const actionOf = (step: OnboardingStep): Effect.Effect<ResolvedAction | null, never, Kernel> =>
-  Effect.gen(function* () {
-    if (step.action === undefined) return null
-    const kernel = yield* Kernel
-    const prompts = yield* Effect.forEach(step.action.prompts ?? [], prompt =>
-      Effect.gen(function* () {
-        const source = prompt.choicesFrom
-        const read =
-          source === undefined
-            ? undefined
-            : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
+const actionOf = Effect.fn('action of')(function* (step: OnboardingStep): Effect.fn.Return<ResolvedAction | null, never, Kernel> {
+  if (step.action === undefined) return null
+  const kernel = yield* Kernel
+  const prompts = yield* Effect.forEach(step.action.prompts ?? [], prompt =>
+    Effect.gen(function* () {
+      const source = prompt.choicesFrom
+      const read =
+        source === undefined
+          ? undefined
+          : yield* Effect.option(kernel.invokeEncoded(source.operation, source.input ?? {}).pipe(Effect.provideService(CheckingOnboarding, true)))
 
-        const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
-        const at =
-          decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : OnboardingEvaluation.valueAt(decoded.value, source.path)
-        const dynamic = at === undefined ? undefined : choicesOf(at)
-        const choices = dynamic ?? prompt.choices ?? []
-        const multiple = prompt.multiple === true
-        const fallback = multiple ? choices.join(',') : (choices[0] ?? null)
-        return {
-          key: prompt.key,
-          label: prompt.label,
-          default: prompt.default ?? (fallback === '' ? null : fallback),
-          choices,
-          multiple,
-          labels: at === undefined ? [] : labelsOf(at),
-        }
-      }),
-    )
+      const decoded = read === undefined ? undefined : Option.flatMap(read, Schema.decodeUnknownOption(Schema.Json))
+      const at = decoded === undefined || Option.isNone(decoded) || source === undefined ? undefined : OnboardingEvaluation.valueAt(decoded.value, source.path)
+      const dynamic = at === undefined ? undefined : choicesOf(at)
+      const choices = dynamic ?? prompt.choices ?? []
+      const multiple = prompt.multiple === true
+      const fallback = multiple ? choices.join(',') : (choices[0] ?? null)
+      return {
+        key: prompt.key,
+        label: prompt.label,
+        default: prompt.default ?? (fallback === '' ? null : fallback),
+        choices,
+        multiple,
+        labels: at === undefined ? [] : labelsOf(at),
+      }
+    }),
+  )
 
-    return { operation: step.action.operation, input: step.action.input ?? {}, label: step.action.label, prompts }
-  })
+  return { operation: step.action.operation, input: step.action.input ?? {}, label: step.action.label, prompts }
+})
 
 /**
  * Set while a check runs: a check may read `plugins.info` (to look at a plugin's config), which must not evaluate

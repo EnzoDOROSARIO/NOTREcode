@@ -73,84 +73,84 @@ const emptyTablesAsLists = (value: Schema.Json): Schema.Json => {
  * kernel (checked against the grant) and returns `value` or `nil, error`. Each call runs in its own coroutine, so a
  * handler waiting on the kernel does not block the others.
  */
-export const startLua = (options: LuaStart): Effect.Effect<{ readonly hello: Hello; readonly transport: Transport }, LanguagePluginFault, Scope.Scope> =>
-  Effect.gen(function* () {
-    const plugin = options.plugin
-    const wasmoon = yield* Effect.tryPromise({
-      try: () => import('wasmoon'),
-      catch: error =>
-        Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @notrecode/language-host.'),
-    })
-    const engine = yield* Effect.acquireRelease(
-      Effect.tryPromise({
-        try: () => new wasmoon.LuaFactory().createEngine({ openStandardLibs: false, injectObjects: false, enableProxy: false, traceAllocations: true }),
-        catch: error => Bind.fault(plugin, `the Lua VM did not start: ${String(error)}`, 'Check that WebAssembly is available on this runtime.'),
-      }),
-      vm => Effect.sync(() => vm.global.close()),
-    )
-    const global = engine.global
-    for (const library of libraries) global.loadLibrary(library as never)
-    global.setMemoryMax(options.maxMemoryBytes)
-    const loaded = yield* Effect.try({
-      try: () => {
-        engine.doStringSync(prelude(options.script))
-        return helloOf(global.get('__notrecode_hello'))
-      },
-      catch: error =>
-        Bind.fault(
-          plugin,
-          `its script failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
-          `Fix ${plugin}'s script: it must return its hello table.`,
-        ),
-    })
-    const hello = yield* decodeHello(loaded).pipe(
-      Effect.mapError(error =>
-        Bind.fault(plugin, `its hello is invalid: ${error.message}`, 'Return a table with protocol = 1, plugin, operations and contributions.'),
-      ),
-    )
-    const lua = global.lua
-
-    const transport: Transport = {
-      repair: emptyTablesAsLists,
-      call: request =>
-        Effect.gen(function* () {
-          const ctx = {
-            invocation: request.invocation,
-            __invoke: (operation: string, input: Schema.Json): Promise<CallbackReply> =>
-              request.runtime.promise(
-                Effect.flatMap(asJson(input ?? null), json => request.callbacks({ operation, input: json })).pipe(
-                  Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'the input is not JSON' } })),
-                ),
-              ),
-          }
-          const outcome = yield* Effect.tryPromise({
-            try: async () => {
-              const thread = global.newThread()
-              const ref = lua.luaL_ref(global.address, registry)
-              try {
-                lua.lua_getglobal(thread.address, '__notrecode_dispatch')
-                thread.pushValue(request.contribution.name)
-                thread.pushValue(request.payload)
-                thread.pushValue(ctx)
-                return await thread.run(3, { timeout: options.callTimeoutMs })
-              } finally {
-                lua.luaL_unref(global.address, registry, ref)
-              }
-            },
-            catch: error => (error instanceof Error ? (error.message.split('\n')[0] ?? error.message) : String(error)),
-          }).pipe(Effect.result)
-          if (outcome._tag === 'Failure') return { _tag: 'Fault', message: outcome.failure } satisfies CallExit
-          const [value, error] = outcome.success
-          if (error !== undefined && error !== null)
-            return yield* asJson(error).pipe(
-              Effect.map((json): CallExit => ({ _tag: 'Failure', error: json })),
-              Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: 'its error is not JSON' })),
-            )
-          return yield* asJson(value ?? null).pipe(
-            Effect.map((json): CallExit => ({ _tag: 'Success', value: json })),
-            Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: `${request.contribution.name} returned something that is not JSON` })),
-          )
-        }),
-    }
-    return { hello, transport }
+export const startLua = Effect.fn('lua start')(function* (
+  options: LuaStart,
+): Effect.fn.Return<{ readonly hello: Hello; readonly transport: Transport }, LanguagePluginFault, Scope.Scope> {
+  const plugin = options.plugin
+  const wasmoon = yield* Effect.tryPromise({
+    try: () => import('wasmoon'),
+    catch: error => Bind.fault(plugin, `the Lua runtime could not load: ${String(error)}`, 'Reinstall notrecode: wasmoon ships with @notrecode/language-host.'),
   })
+  const engine = yield* Effect.acquireRelease(
+    Effect.tryPromise({
+      try: () => new wasmoon.LuaFactory().createEngine({ openStandardLibs: false, injectObjects: false, enableProxy: false, traceAllocations: true }),
+      catch: error => Bind.fault(plugin, `the Lua VM did not start: ${String(error)}`, 'Check that WebAssembly is available on this runtime.'),
+    }),
+    vm => Effect.sync(() => vm.global.close()),
+  )
+  const global = engine.global
+  for (const library of libraries) global.loadLibrary(library as never)
+  global.setMemoryMax(options.maxMemoryBytes)
+  const loaded = yield* Effect.try({
+    try: () => {
+      engine.doStringSync(prelude(options.script))
+      return helloOf(global.get('__notrecode_hello'))
+    },
+    catch: error =>
+      Bind.fault(
+        plugin,
+        `its script failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`,
+        `Fix ${plugin}'s script: it must return its hello table.`,
+      ),
+  })
+  const hello = yield* decodeHello(loaded).pipe(
+    Effect.mapError(error =>
+      Bind.fault(plugin, `its hello is invalid: ${error.message}`, 'Return a table with protocol = 1, plugin, operations and contributions.'),
+    ),
+  )
+  const lua = global.lua
+
+  const transport: Transport = {
+    repair: emptyTablesAsLists,
+    call: request =>
+      Effect.gen(function* () {
+        const ctx = {
+          invocation: request.invocation,
+          __invoke: (operation: string, input: Schema.Json): Promise<CallbackReply> =>
+            request.runtime.promise(
+              Effect.flatMap(asJson(input ?? null), json => request.callbacks({ operation, input: json })).pipe(
+                Effect.orElseSucceed((): CallbackReply => ({ error: { _tag: 'Defect', message: 'the input is not JSON' } })),
+              ),
+            ),
+        }
+        const outcome = yield* Effect.tryPromise({
+          try: async () => {
+            const thread = global.newThread()
+            const ref = lua.luaL_ref(global.address, registry)
+            try {
+              lua.lua_getglobal(thread.address, '__notrecode_dispatch')
+              thread.pushValue(request.contribution.name)
+              thread.pushValue(request.payload)
+              thread.pushValue(ctx)
+              return await thread.run(3, { timeout: options.callTimeoutMs })
+            } finally {
+              lua.luaL_unref(global.address, registry, ref)
+            }
+          },
+          catch: error => (error instanceof Error ? (error.message.split('\n')[0] ?? error.message) : String(error)),
+        }).pipe(Effect.result)
+        if (outcome._tag === 'Failure') return { _tag: 'Fault', message: outcome.failure } satisfies CallExit
+        const [value, error] = outcome.success
+        if (error !== undefined && error !== null)
+          return yield* asJson(error).pipe(
+            Effect.map((json): CallExit => ({ _tag: 'Failure', error: json })),
+            Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: 'its error is not JSON' })),
+          )
+        return yield* asJson(value ?? null).pipe(
+          Effect.map((json): CallExit => ({ _tag: 'Success', value: json })),
+          Effect.orElseSucceed((): CallExit => ({ _tag: 'Fault', message: `${request.contribution.name} returned something that is not JSON` })),
+        )
+      }),
+  }
+  return { hello, transport }
+})

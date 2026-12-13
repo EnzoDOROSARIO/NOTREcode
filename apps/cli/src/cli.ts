@@ -1209,15 +1209,16 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
  * plugin's group, `notre codemode run` codemode's `codemode.run`. Every answer comes from
  * the declarations (`./exposed/manifest.ts`), never from a group's spelling: `accounts` is `ai-accounts`.
  */
-const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const [word = ''] = words
-    const named = yield* pluginStateOf(word)
-    if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
-    const owner = yield* offOwnerOf(words)
+const offPluginFor = Effect.fn('off plugin for')(function* (
+  words: ReadonlyArray<string>,
+): Effect.fn.Return<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> {
+  const [word = ''] = words
+  const named = yield* pluginStateOf(word)
+  if (named === 'disabled' || named === 'builtin-off') return { id: word, command: `notre ${word}`, state: named }
+  const owner = yield* offOwnerOf(words)
 
-    return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
-  })
+  return owner === undefined ? undefined : { id: owner.plugin, command: `notre ${words.join(' ')}`, state: owner.state, declared: true }
+})
 
 /**
  * A typed line the tables know. A group word alone (`notre watchtower`) is not one: the paths carry a group so a word below
@@ -1233,32 +1234,31 @@ const isKnownLine = (words: ReadonlyArray<string>, paths: ReadonlyArray<Readonly
  * it on instead of printing the root's REPL help or offering to spend a model turn on the word. A declared word no plugin
  * claims (`layout`, a summary with nothing behind it) names the whole command list: never a dead end, never the root help.
  */
-const refuseUnservedGroup = (options: {
+const refuseUnservedGroup = Effect.fn('refuse unserved group')(function* (options: {
   readonly args: ReadonlyArray<string>
   readonly generated: Generated
-}): Effect.Effect<void, CliFailure, CliRequirements> =>
-  Effect.gen(function* () {
-    const words = typedCommandWords(options.args)
-    const [word = ''] = words ?? []
-    if (word === '') return
-    if (!helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated: options.generated }).has(word)) return
-    const owner = yield* offOwnerOf([word])
-    if (owner === undefined) {
-      // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
-      const state = yield* pluginStateOf(word)
-      return yield* Effect.fail(
-        state === 'disabled' || state === 'builtin-off'
-          ? offPluginFailure({ id: word, command: `notre ${word}`, state })
-          : cliErrors.failure(
-              `notre ${word} is not a command: nothing in this build serves the ${word} group`,
-              `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
-              'unknown_command',
-            ),
-      )
-    }
-    // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
-    return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state }))
-  })
+}): Effect.fn.Return<void, CliFailure, CliRequirements> {
+  const words = typedCommandWords(options.args)
+  const [word = ''] = words ?? []
+  if (word === '') return
+  if (!helpTiers.unservedGroups({ entries: commandTable, groups: commandGroups, generated: options.generated }).has(word)) return
+  const owner = yield* offOwnerOf([word])
+  if (owner === undefined) {
+    // Nothing declares the word: a summary somebody wrote for commands no plugin here contributes.
+    const state = yield* pluginStateOf(word)
+    return yield* Effect.fail(
+      state === 'disabled' || state === 'builtin-off'
+        ? offPluginFailure({ id: word, command: `notre ${word}`, state })
+        : cliErrors.failure(
+            `notre ${word} is not a command: nothing in this build serves the ${word} group`,
+            `notre --help --all lists every command this build has, and notre plugins list shows which plugins are on: one that contributes the group appears there once it is enabled.`,
+            'unknown_command',
+          ),
+    )
+  }
+  // Declared and off: the plugin, and the command that turns it on (the same answer or refuseMistypedCommand gives).
+  return yield* Effect.fail(offPluginFailure({ id: owner.plugin, command: `notre ${word}`, state: owner.state }))
+})
 
 /** Whether this installation's config names a plugin of its own, read from the config files: no boot. */
 const configNamesPlugins = Effect.gen(function* () {
@@ -1288,122 +1288,120 @@ const declaredCommand = (words: ReadonlyArray<string>): CommandEntry | undefined
  * defer there and `runCli` asks again with the table its boot built. Refusing on a cold or stale cache made a real
  * generated command look like a typo (`export` → `import`).
  */
-const refuseMistypedCommand = <Known extends GeneratedCommandsKnown, R>(options: {
+const refuseMistypedCommand = Effect.fn('refuse mistyped command')(function* <Known extends GeneratedCommandsKnown, R>(options: {
   readonly args: ReadonlyArray<string>
   /** `cli.barePrompt` of this installation: what a word that names no command means here. */
   readonly barePrompt: 'explicit' | 'chat'
   /** Read only when the words are not all hand-written, so a known command never pays for the manifest. */
   readonly generated: Effect.Effect<Known, never, R>
-}): Effect.Effect<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const words = typedCommandWords(options.args)
-    if (words === undefined || words.length === 0) return
-    const generated = yield* options.generated
-    const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
-    const asksForACommand = words.length > 1 || asksForHelp
-    const paths = [...handWrittenPaths, ...generated.paths]
-    /**
-     * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
-     * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
-     * the exception (`notre drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
-     * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
-     * answers it even then, and a command a plugin contributes (`notre budgets set`) answers for its own plugin.
-     */
-    const entry = declaredCommand(words)
-    // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`notre tui tools`) are judged.
-    if (entry?.interactive === true && words.length === 1) return generated
-    const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
-    const known = isKnownLine(words, paths)
-    if (known && !handWrittenForAPlugin) return generated
-    const mistyped = mistypedCommand({ words, paths })
-    /**
-     * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
-     * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
-     * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
-     */
-    const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
-    const [word = ''] = words
-    const namesAGroup = isKnownCommand([word], paths)
-    // A command line this installation turned off is the command the person expected: name the plugin and the command
-    // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
-    // A line no table declares, below a hand-written group (`notre drop lsit`), stays that group's business instead: its
-    // parser knows the verbs and suggests one. A prompt takes one argv (`notre "explain this"`) and is no command path, so
-    // it pays for no lookup.
-    const mayBeACommand = word !== '' && !/\s/u.test(word)
-    const off = mayBeACommand ? yield* offPluginFor(words) : undefined
-    // A line the off plugin declares (`notre accounts list`) is its command even below a group it fills itself
-    // (`notre accounts provision …`); a word only its group's name points at (`notre budgets lsit`) is the parser's typo.
-    const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
-    if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
-    if (certainTypo) {
-      const asPrompt = `${words.join(' ')}`
-      return yield* Effect.fail(
-        cliErrors.failure(
-          `unknown command "${mistyped.word}"`,
-          `Did you mean notre ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command.`,
-          'unknown_command',
-        ),
-      )
-    }
-    // A word that names no command is a prompt only when the whole command line is that one word (`notre "explain this"`,
-    // `notre hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
-    // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
-    // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
-    // lists no generated verb, so `notre context` (a generated command) would look like a prompt. A second word, or
-    // `--help`, asks for a command that does not exist in either mode.
-    // Only the root word is judged here: once it names a command, the words after it are that command's arguments
-    // (`notre context <threadId>`, `notre mode <thread> plan`), never command words the table has to list. A group's own
-    // verbs (`notre threads list`) are the parser's business for the same reason: the table lists the operations a
-    // command calls, not every subcommand a group builds.
-    if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
-      return yield* Effect.fail(refuseBarePrompt(word))
-    if (!generated.current || !asksForACommand || namesAGroup) return generated
-    // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
-    // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
-    const plugin = yield* pluginStateOf(word)
-    if (plugin === 'enabled')
-      return yield* Effect.fail(
-        cliErrors.failure(
-          `the ${word} plugin is installed, but its commands are not loaded`,
-          `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
-          'unknown_command',
-        ),
-      )
-    // A snapshot-sourced list speaks for a default installation only, and this one names plugins of its own in its config:
-    // the word may be a command they add once they load (`dsh`, from `dsh-compat`), so the snapshot's silence proves
-    // nothing here and the parser answers instead of a refusal.
-    if (generated.fromSnapshot) {
-      const named = yield* configNamesPlugins
-      if (named) return generated
-    }
+}): Effect.fn.Return<Known | undefined, CliFailure, R | FileSystem.FileSystem | Path.Path> {
+  const words = typedCommandWords(options.args)
+  if (words === undefined || words.length === 0) return
+  const generated = yield* options.generated
+  const asksForHelp = options.args.some(arg => arg === '--help' || arg === '-h')
+  const asksForACommand = words.length > 1 || asksForHelp
+  const paths = [...handWrittenPaths, ...generated.paths]
+  /**
+   * A command the whole table knows (`notre hello greet Ada`, a generated command) is not judged at all; the boot's table
+   * is what knows it, and it is the one that answers. The commands this build hand-writes for a plugin's operations are
+   * the exception (`notre drop list` is in the table whether or not the drop plugin is on, so it would otherwise boot and
+   * report the operation id): those are judged below. `--help` is a question about a command, not a call, so the table
+   * answers it even then, and a command a plugin contributes (`notre budgets set`) answers for its own plugin.
+   */
+  const entry = declaredCommand(words)
+  // The interactive word alone: what opens does not depend on a plugin. Generated verbs below it (`notre tui tools`) are judged.
+  if (entry?.interactive === true && words.length === 1) return generated
+  const handWrittenForAPlugin = entry !== undefined && entry.plugin === undefined && !asksForHelp
+  const known = isKnownLine(words, paths)
+  if (known && !handWrittenForAPlugin) return generated
+  const mistyped = mistypedCommand({ words, paths })
+  /**
+   * A root word one keystroke from a command (or a prefix of one) is a typo whether or not this process has read the
+   * installation's table; a looser guess waits for it, because the word may be a command a plugin adds. A word below a
+   * group waits too, unless the table is current: that is where generated verbs live (`notre threads export`).
+   */
+  const certainTypo = mistyped !== undefined && mistyped.certain && (mistyped.index === 0 || generated.current)
+  const [word = ''] = words
+  const namesAGroup = isKnownCommand([word], paths)
+  // A command line this installation turned off is the command the person expected: name the plugin and the command
+  // that turns it on, before the word is guessed as a typo and before the parser or the root answers in its own words.
+  // A line no table declares, below a hand-written group (`notre drop lsit`), stays that group's business instead: its
+  // parser knows the verbs and suggests one. A prompt takes one argv (`notre "explain this"`) and is no command path, so
+  // it pays for no lookup.
+  const mayBeACommand = word !== '' && !/\s/u.test(word)
+  const off = mayBeACommand ? yield* offPluginFor(words) : undefined
+  // A line the off plugin declares (`notre accounts list`) is its command even below a group it fills itself
+  // (`notre accounts provision …`); a word only its group's name points at (`notre budgets lsit`) is the parser's typo.
+  const parserJudgesBelow = !known && off?.declared !== true && handWrittenPaths.some(path => path.length > 1 && path[0] === word)
+  if (off !== undefined && !parserJudgesBelow) return yield* Effect.fail(offPluginFailure(off))
+  if (certainTypo) {
     const asPrompt = `${words.join(' ')}`
     return yield* Effect.fail(
       cliErrors.failure(
-        `unknown command "${word}"`,
-        `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+        `unknown command "${mistyped.word}"`,
+        `Did you mean notre ${mistyped.suggestion}? To send it as a prompt anyway: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command.`,
         'unknown_command',
       ),
     )
-  })
+  }
+  // A word that names no command is a prompt only when the whole command line is that one word (`notre "explain this"`,
+  // `notre hi`), and only while this installation still opts into it: under `cli.barePrompt: explicit` — the default —
+  // the word is no more a command than a mistyped one, so it is refused here with the forms that do start a turn. That
+  // judgment needs the current table for the same reason as the refusal below: the snapshot a cold home starts from
+  // lists no generated verb, so `notre context` (a generated command) would look like a prompt. A second word, or
+  // `--help`, asks for a command that does not exist in either mode.
+  // Only the root word is judged here: once it names a command, the words after it are that command's arguments
+  // (`notre context <threadId>`, `notre mode <thread> plan`), never command words the table has to list. A group's own
+  // verbs (`notre threads list`) are the parser's business for the same reason: the table lists the operations a
+  // command calls, not every subcommand a group builds.
+  if (options.barePrompt === 'explicit' && generated.current && !asksForACommand && !namesAGroup && word !== '')
+    return yield* Effect.fail(refuseBarePrompt(word))
+  if (!generated.current || !asksForACommand || namesAGroup) return generated
+  // A word the installation's config names as an installed plugin whose commands are missing from a current table: say
+  // which plugin and how to get it back, instead of the generic line about plugins a first-run reader has no plugin in.
+  const plugin = yield* pluginStateOf(word)
+  if (plugin === 'enabled')
+    return yield* Effect.fail(
+      cliErrors.failure(
+        `the ${word} plugin is installed, but its commands are not loaded`,
+        `notre plugins history says what its file did; fix that file, or reinstall it with notre plugins update ${word}.`,
+        'unknown_command',
+      ),
+    )
+  // A snapshot-sourced list speaks for a default installation only, and this one names plugins of its own in its config:
+  // the word may be a command they add once they load (`dsh`, from `dsh-compat`), so the snapshot's silence proves
+  // nothing here and the parser answers instead of a refusal.
+  if (generated.fromSnapshot) {
+    const named = yield* configNamesPlugins
+    if (named) return generated
+  }
+  const asPrompt = `${words.join(' ')}`
+  return yield* Effect.fail(
+    cliErrors.failure(
+      `unknown command "${word}"`,
+      `To send it as a prompt: ${promptForms(asPrompt, options.barePrompt)}. Run notre --help for every command; a plugin's own commands appear once its plugin is installed and enabled (notre plugins list).`,
+      'unknown_command',
+    ),
+  )
+})
 
 /**
  * This installation's `cli.aliases`, read before anything parses (`<home>/config.json`, one small file read, no boot).
  * A file that cannot be read never keeps a command from running: the declared aliases run, and the problem is said once
  * with the setting that fixes it.
  */
-const aliasesOf = (): Effect.Effect<AliasConfig, never, CliRequirements> =>
-  Effect.gen(function* () {
-    const config = yield* commandAliases
-      .readConfig()
-      .pipe(
-        Effect.catch(error =>
-          Effect.succeed<AliasConfig>({ configured: undefined, barePrompt: 'explicit', problem: `${error.message}; the declared aliases run instead.` }),
-        ),
-      )
-    if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
+const aliasesOf = Effect.fn('aliases of')(function* (): Effect.fn.Return<AliasConfig, never, CliRequirements> {
+  const config = yield* commandAliases
+    .readConfig()
+    .pipe(
+      Effect.catch(error =>
+        Effect.succeed<AliasConfig>({ configured: undefined, barePrompt: 'explicit', problem: `${error.message}; the declared aliases run instead.` }),
+      ),
+    )
+  if (config.problem !== undefined) yield* Effect.flatMap(Output, out => out.status(`warning: ${config.problem}`))
 
-    return config
-  })
+  return config
+})
 
 /** The `notre` command line. Effect log records (plugin-load warnings, failed boot recovery) are diagnostics: stderr,
  * never results. Usage errors and help become a `CliFailure` / success here, so `main` owns every exit code.
@@ -1592,24 +1590,26 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
  * Runs the CLI and returns the process exit code: 0, or the failure's code after rendering it on stderr — the JSON
  * envelope with `--json` (and headless json/stream-json), `error:`/`hint:` lines otherwise. stdout never holds an error.
  */
-export const runMain = (args: ReadonlyArray<string>, options: RunCliOptions = {}): Effect.Effect<number, never, CliRequirements> =>
-  Effect.gen(function* () {
-    const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
-    // `--verbose` is read once, here, and before the command runs: a command renders its own failure where it happens
-    // (`cliErrors.renderError`), so the renderer has to know the flag the printer holds.
-    cliErrors.armInvocation({ verbose: settings.verbose })
-    const out = yield* Output
-    const exit = yield* Effect.exit(runCli(args, options))
-    if (exit._tag === 'Success') return 0
-    const failure = Cause.findErrorOption(exit.cause).pipe(Option.map(cliErrors.renderError))
-    if (Option.isNone(failure)) {
-      if (Cause.hasInterruptsOnly(exit.cause)) return errorCodes.cancelled
-      yield* out.status(`error: ${Cause.pretty(exit.cause)}`)
-      return 1
-    }
-    const error = failure.value
-    if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
-    else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
+export const runMain = Effect.fn('main run')(function* (
+  args: ReadonlyArray<string>,
+  options: RunCliOptions = {},
+): Effect.fn.Return<number, never, CliRequirements> {
+  const settings = settingsFromArgs(args, options.environment ?? { stdoutIsTerminal: false, noColor: false, dumbTerminal: false })
+  // `--verbose` is read once, here, and before the command runs: a command renders its own failure where it happens
+  // (`cliErrors.renderError`), so the renderer has to know the flag the printer holds.
+  cliErrors.armInvocation({ verbose: settings.verbose })
+  const out = yield* Output
+  const exit = yield* Effect.exit(runCli(args, options))
+  if (exit._tag === 'Success') return 0
+  const failure = Cause.findErrorOption(exit.cause).pipe(Option.map(cliErrors.renderError))
+  if (Option.isNone(failure)) {
+    if (Cause.hasInterruptsOnly(exit.cause)) return errorCodes.cancelled
+    yield* out.status(`error: ${Cause.pretty(exit.cause)}`)
+    return 1
+  }
+  const error = failure.value
+  if (settings.json) yield* out.status(JSON.stringify(cliErrors.envelope(error)))
+  else yield* out.status(`error: ${error.message}\nhint: ${error.hint}`)
 
-    return cliErrors.exitCodeOf(error)
-  })
+  return cliErrors.exitCodeOf(error)
+})

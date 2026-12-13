@@ -202,13 +202,12 @@ const write = (options: { readonly target: string; readonly mtime: number; reado
   )
 
 /** The SHA-256 of a stream, as lowercase hex: what a file is, computed without holding it. */
-const hash = <E>(source: Stream.Stream<Uint8Array, E>) =>
-  Effect.gen(function* () {
-    const hasher = Sha256.hasher()
-    yield* Stream.runForEach(source, chunk => Effect.sync(() => hasher.update(chunk)))
+const hash = Effect.fn('backup hash')(function* <E>(source: Stream.Stream<Uint8Array, E>) {
+  const hasher = Sha256.hasher()
+  yield* Stream.runForEach(source, chunk => Effect.sync(() => hasher.update(chunk)))
 
-    return hasher.digestHex()
-  })
+  return hasher.digestHex()
+})
 
 const readAt = Effect.fn('at read')(function* (file: string, offset: number, size: number) {
   const fs = yield* FileSystem.FileSystem

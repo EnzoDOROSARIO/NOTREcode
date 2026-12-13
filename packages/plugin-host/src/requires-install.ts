@@ -319,40 +319,39 @@ const resolveManager = (deps: Pick<Deps, 'fs' | 'path'>) =>
   })
 
 /** A harness CLI's own plan, when that operation is loaded: `step` to run it, `met` to leave it, `gap` to hand over. */
-const harnessAnswer = (item: RequirementItem): Effect.Effect<Option.Option<HarnessAnswer>, never, Kernel> =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    const known = yield* kernel.operations
-    if (!known.some(operation => operation.id === harnessInstallPlanId)) return Option.none<HarnessAnswer>()
-    // The harness's own plan is a nicety: when it cannot answer, the generic install step below still runs, so log why.
-    const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(
-      Effect.map(Option.some),
-      Effect.catch(error =>
-        Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
-      ),
-    )
+const harnessAnswer = Effect.fn('harness answer')(function* (item: RequirementItem): Effect.fn.Return<Option.Option<HarnessAnswer>, never, Kernel> {
+  const kernel = yield* Kernel
+  const known = yield* kernel.operations
+  if (!known.some(operation => operation.id === harnessInstallPlanId)) return Option.none<HarnessAnswer>()
+  // The harness's own plan is a nicety: when it cannot answer, the generic install step below still runs, so log why.
+  const encoded = yield* kernel.invokeEncoded(harnessInstallPlanId, { runtime: item.name }).pipe(
+    Effect.map(Option.some),
+    Effect.catch(error =>
+      Effect.logWarning(`the harness install plan for ${item.name} is unavailable: ${error._tag}`, error).pipe(Effect.as(Option.none<Schema.Json>())),
+    ),
+  )
 
-    if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
-    const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
-    if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
-    const [target] = plan.value.targets
-    if (target === undefined) return Option.none<HarnessAnswer>()
-    if (target.state === 'installed') return Option.some<HarnessAnswer>({ _tag: 'met' })
-    if (target.state !== 'missing' || target.command === null) return Option.some<HarnessAnswer>({ _tag: 'gap', fix: target.hint })
-    return Option.some<HarnessAnswer>({
-      _tag: 'step',
-      step: withVersion(
-        {
-          kind: item.kind,
-          name: item.name,
-          why: item.why,
-          argv: [...target.command.argv],
-          undo: target.rollback,
-        },
-        item.version,
-      ),
-    })
+  if (Option.isNone(encoded)) return Option.none<HarnessAnswer>()
+  const plan = Schema.decodeUnknownOption(HarnessPlan)(encoded.value)
+  if (Option.isNone(plan)) return Option.none<HarnessAnswer>()
+  const [target] = plan.value.targets
+  if (target === undefined) return Option.none<HarnessAnswer>()
+  if (target.state === 'installed') return Option.some<HarnessAnswer>({ _tag: 'met' })
+  if (target.state !== 'missing' || target.command === null) return Option.some<HarnessAnswer>({ _tag: 'gap', fix: target.hint })
+  return Option.some<HarnessAnswer>({
+    _tag: 'step',
+    step: withVersion(
+      {
+        kind: item.kind,
+        name: item.name,
+        why: item.why,
+        argv: [...target.command.argv],
+        undo: target.rollback,
+      },
+      item.version,
+    ),
   })
+})
 
 /** The plan for one plugin on this machine: what notrecode will run, and what it hands to a person. */
 const planFor = (deps: Pick<Deps, 'fs' | 'path'>) =>

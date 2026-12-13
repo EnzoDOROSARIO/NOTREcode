@@ -111,20 +111,19 @@ const regenerationCommands = Effect.fn('regeneration commands')(function* (fs: F
 })
 
 /** One pipeline step: a JSON line, and the failure re-raised with its own exit code. */
-const trace = <A, E, R>(step: string, effect: Effect.Effect<A, E, R>, detail: (value: A) => string) =>
-  Effect.gen(function* () {
-    const started = yield* Clock.currentTimeMillis
-    const exit = yield* Effect.exit(effect)
-    const millis = (yield* Clock.currentTimeMillis) - started
-    if (Exit.isFailure(exit)) {
-      const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
-      yield* Land.report(step, false, millis, formatError(error).split('\n')[0] ?? '')
-      return yield* Effect.failCause(exit.cause)
-    }
-    yield* Land.report(step, true, millis, detail(exit.value))
+const trace = Effect.fn('land trace')(function* <A, E, R>(step: string, effect: Effect.Effect<A, E, R>, detail: (value: A) => string) {
+  const started = yield* Clock.currentTimeMillis
+  const exit = yield* Effect.exit(effect)
+  const millis = (yield* Clock.currentTimeMillis) - started
+  if (Exit.isFailure(exit)) {
+    const error = Exit.isFailure(exit) ? Option.getOrUndefined(Cause.findErrorOption(exit.cause)) : undefined
+    yield* Land.report(step, false, millis, formatError(error).split('\n')[0] ?? '')
+    return yield* Effect.failCause(exit.cause)
+  }
+  yield* Land.report(step, true, millis, detail(exit.value))
 
-    return exit.value
-  })
+  return exit.value
+})
 
 const regenerate = Effect.fn('land regenerate')(function* (context: Context, tip: Commit) {
   const fs = yield* FileSystem.FileSystem

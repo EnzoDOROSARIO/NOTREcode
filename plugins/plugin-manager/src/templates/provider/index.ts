@@ -30,41 +30,40 @@ export const providerTemplateOperation = (id: string) => `${id}.protocol`
  * byte for byte: one file is the reference the conformance test proves and the one the scaffold ships, so the two can
  * never drift.
  */
-export const providerTemplateFiles = (options: { readonly id: string; readonly description: string }) =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const id = options.id
-    const description = options.description
-    const adapterSource = yield* fs.readFileString(yield* path.fromFileUrl(new URL('./protocol.ts', import.meta.url)))
+export const providerTemplateFiles = Effect.fn('provider template files')(function* (options: { readonly id: string; readonly description: string }) {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const id = options.id
+  const description = options.description
+  const adapterSource = yield* fs.readFileString(yield* path.fromFileUrl(new URL('./protocol.ts', import.meta.url)))
 
-    return {
-      'notrecode.plugin.json': `${JSON.stringify(
-        {
-          id,
-          name: title(id),
-          description,
-          version: '0.1.0',
-          entry: 'src/plugin.ts',
-          requires: { plugins: ['agent-loop', 'runs', 'agent-runtimes'] },
-          capabilities: { operations: [providerTemplateOperation(id)], permissions: ['process'] },
-        },
-        null,
-        2,
-      )}\n`,
-      'package.json': `${JSON.stringify(
-        {
-          name: `notrecode-plugin-${id}`,
-          version: '0.1.0',
-          private: true,
-          type: 'module',
-          description,
-          dependencies: { '@notrecode/agent-runtimes': '*' },
-        },
-        null,
-        2,
-      )}\n`,
-      'src/identity.ts': `/**
+  return {
+    'notrecode.plugin.json': `${JSON.stringify(
+      {
+        id,
+        name: title(id),
+        description,
+        version: '0.1.0',
+        entry: 'src/plugin.ts',
+        requires: { plugins: ['agent-loop', 'runs', 'agent-runtimes'] },
+        capabilities: { operations: [providerTemplateOperation(id)], permissions: ['process'] },
+      },
+      null,
+      2,
+    )}\n`,
+    'package.json': `${JSON.stringify(
+      {
+        name: `notrecode-plugin-${id}`,
+        version: '0.1.0',
+        private: true,
+        type: 'module',
+        description,
+        dependencies: { '@notrecode/agent-runtimes': '*' },
+      },
+      null,
+      2,
+    )}\n`,
+    'src/identity.ts': `/**
  * Who this adapter is, in one place: the rest of the plugin reads these three fields instead of repeating a name.
  */
 export const identity = {
@@ -76,8 +75,8 @@ export const identity = {
   defaultModel: '${id}-default',
 } as const
 `,
-      'src/protocol.ts': adapterSource,
-      'src/operation.ts': `import { contribute } from '@notrecode/kernel/contribution'
+    'src/protocol.ts': adapterSource,
+    'src/operation.ts': `import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Schema } from 'effect'
 import { protocol } from './protocol.ts'
@@ -105,7 +104,7 @@ export const adapterContribution = contribute(adapter).impl({
     }),
 })
 `,
-      'src/plugin.ts': `import { definePlugin } from '@notrecode/kernel/plugin'
+    'src/plugin.ts': `import { definePlugin } from '@notrecode/kernel/plugin'
 import { externalAgentPlugin } from '@notrecode/agent-runtimes'
 import { Effect } from 'effect'
 import { identity } from './identity.ts'
@@ -132,7 +131,7 @@ export default definePlugin({
   }),
 })
 `,
-      [`test/${id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
+    [`test/${id}.test.ts`]: `import { assert, describe, it } from '@effect/vitest'
 import { layer } from '@notrecode/kernel/kernel'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -185,7 +184,7 @@ describe('${id} as a provider', () => {
   )
 })
 `,
-      'README.md': `# ${title(id)}
+    'README.md': `# ${title(id)}
 
 ${description}
 
@@ -209,5 +208,5 @@ An adapter for a CLI notrecode does not ship: the plugin adds one agent (\`${id}
    spawns your CLI; after installing, \`notre agents list\` shows \`${id}\` and
    \`notre ops run ${providerTemplateOperation(id)} '{}'\` shows the adapter this plugin drives.
 `,
-    }
-  })
+  }
+})

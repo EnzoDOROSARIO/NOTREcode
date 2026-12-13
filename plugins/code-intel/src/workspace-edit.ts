@@ -216,24 +216,23 @@ const locatedOf = (planning: Planning, uri: string): LocatedResult => {
 
 type EntryResult = { readonly _tag: 'Entry'; readonly entry: Entry } | { readonly _tag: 'Directory' } | { readonly _tag: 'TooLarge' }
 
-const entryOf = (planning: Planning, absolute: string): Effect.Effect<EntryResult> =>
-  Effect.gen(function* () {
-    const cached = planning.virtual.get(absolute)
-    if (cached !== undefined) return { _tag: 'Entry', entry: cached }
-    const read = yield* planning.read(absolute)
+const entryOf = Effect.fn('entry of')(function* (planning: Planning, absolute: string): Effect.fn.Return<EntryResult> {
+  const cached = planning.virtual.get(absolute)
+  if (cached !== undefined) return { _tag: 'Entry', entry: cached }
+  const read = yield* planning.read(absolute)
 
-    if (read._tag === 'Directory') return { _tag: 'Directory' }
-    if (read._tag === 'TooLarge') return { _tag: 'TooLarge' }
-    if (read._tag === 'Missing') {
-      const entry: Entry = { content: null, origin: undefined }
-      planning.virtual.set(absolute, entry)
-      return { _tag: 'Entry', entry }
-    }
-    planning.disk.set(absolute, read.text)
-    const entry: Entry = { content: read.text, origin: absolute }
+  if (read._tag === 'Directory') return { _tag: 'Directory' }
+  if (read._tag === 'TooLarge') return { _tag: 'TooLarge' }
+  if (read._tag === 'Missing') {
+    const entry: Entry = { content: null, origin: undefined }
     planning.virtual.set(absolute, entry)
     return { _tag: 'Entry', entry }
-  })
+  }
+  planning.disk.set(absolute, read.text)
+  const entry: Entry = { content: read.text, origin: absolute }
+  planning.virtual.set(absolute, entry)
+  return { _tag: 'Entry', entry }
+})
 
 const relativeOf = (planning: Planning, absolute: string): string =>
   WorkspacePaths.locate({ root: planning.root, path: planning.path, file: absolute })?.relative ?? absolute

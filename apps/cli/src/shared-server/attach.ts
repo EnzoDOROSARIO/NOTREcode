@@ -78,13 +78,12 @@ const daemonCall = (options: { readonly target: DaemonTarget; readonly operation
   )
 
 /** The daemon behind an attached slot, asked at its own address: `None` when it does not answer `server.info`. */
-const daemonInfo = (target: DaemonTarget): Effect.Effect<Option.Option<ServerInfo>, never> =>
-  Effect.gen(function* () {
-    const answered = yield* daemonCall({ target, operation: 'server.info', input: {} }).pipe(Effect.timeoutOption('2 seconds'))
+const daemonInfo = Effect.fn('daemon info')(function* (target: DaemonTarget): Effect.fn.Return<Option.Option<ServerInfo>, never> {
+  const answered = yield* daemonCall({ target, operation: 'server.info', input: {} }).pipe(Effect.timeoutOption('2 seconds'))
 
-    if (Option.isNone(answered) || answered.value.status !== 200) return Option.none<ServerInfo>()
-    return Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
-  })
+  if (Option.isNone(answered) || answered.value.status !== 200) return Option.none<ServerInfo>()
+  return Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
+})
 
 const tokenOf = Effect.fn('token of')(function* (paths: SlotPaths) {
   const fs = yield* FileSystem.FileSystem
@@ -101,21 +100,23 @@ type SlotProbe =
   | { readonly _tag: 'failed'; readonly reason: string }
   | { readonly _tag: 'unreachable'; readonly reason: string }
 
-const probe = (candidate: { readonly server: ServerFile; readonly paths: SlotPaths }): Effect.Effect<SlotProbe, never, FileSystem.FileSystem> =>
-  Effect.gen(function* () {
-    const token = yield* tokenOf(candidate.paths)
-    if (Option.isNone(token)) return { _tag: 'unreachable', reason: 'its token file is missing' }
-    const answered = yield* daemonCall({ target: { url: candidate.server.url, token: token.value }, operation: 'server.info', input: {} }).pipe(
-      Effect.timeoutOption('2 seconds'),
-    )
+const probe = Effect.fn('cli probe')(function* (candidate: {
+  readonly server: ServerFile
+  readonly paths: SlotPaths
+}): Effect.fn.Return<SlotProbe, never, FileSystem.FileSystem> {
+  const token = yield* tokenOf(candidate.paths)
+  if (Option.isNone(token)) return { _tag: 'unreachable', reason: 'its token file is missing' }
+  const answered = yield* daemonCall({ target: { url: candidate.server.url, token: token.value }, operation: 'server.info', input: {} }).pipe(
+    Effect.timeoutOption('2 seconds'),
+  )
 
-    if (Option.isNone(answered)) return { _tag: 'unreachable', reason: 'server.info did not answer in 2 s' }
-    if (answered.value.status >= 500) return { _tag: 'failed', reason: `server.info answered HTTP ${answered.value.status}` }
-    if (answered.value.status !== 200) return { _tag: 'unreachable', reason: `server.info answered HTTP ${answered.value.status}` }
-    const info = Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
-    if (Option.isNone(info)) return { _tag: 'unreachable', reason: 'server.info answered a shape this build does not know' }
-    return { _tag: 'ready', token: token.value, info: info.value }
-  })
+  if (Option.isNone(answered)) return { _tag: 'unreachable', reason: 'server.info did not answer in 2 s' }
+  if (answered.value.status >= 500) return { _tag: 'failed', reason: `server.info answered HTTP ${answered.value.status}` }
+  if (answered.value.status !== 200) return { _tag: 'unreachable', reason: `server.info answered HTTP ${answered.value.status}` }
+  const info = Schema.decodeUnknownOption(ServerInfo)(answered.value.body)
+  if (Option.isNone(info)) return { _tag: 'unreachable', reason: 'server.info answered a shape this build does not know' }
+  return { _tag: 'ready', token: token.value, info: info.value }
+})
 
 const warn = Effect.fn('cli warn')(function* (message: string, hint: string) {
   const output = yield* Output
@@ -293,155 +294,156 @@ const attached = (options: {
  * under `auto` a daemon is started when none is. `None` always means in-process, and every `None` explains itself with a
  * hint on stderr (plan §2.9, §2.10, opencode `service-probe.ts`).
  */
-export const sharedServer = (options: SharedServerOptions): Effect.Effect<Option.Option<SharedServerAttached>, never, SharedServerRequirements> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const host = yield* Host
-    const env = options.env ?? (yield* host.env)
-    const project = yield* fs.realPath(options.project).pipe(Effect.option)
+export const sharedServer = Effect.fn('shared server')(function* (
+  options: SharedServerOptions,
+): Effect.fn.Return<Option.Option<SharedServerAttached>, never, SharedServerRequirements> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const host = yield* Host
+  const env = options.env ?? (yield* host.env)
+  const project = yield* fs.realPath(options.project).pipe(Effect.option)
 
-    /** Anything unexpected while finding or starting the server is "no shared server", which is a supported mode. */
-    const safely = (): Effect.Effect<Option.Option<SharedServerAttached>, never, SharedServerRequirements> =>
-      Effect.gen(function* () {
-        const outcome = yield* Effect.exit(resolve())
-        if (outcome._tag === 'Success') return outcome.value
-        yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `notre server status` to see the slot.')
+  /** Anything unexpected while finding or starting the server is "no shared server", which is a supported mode. */
+  const safely = (): Effect.Effect<Option.Option<SharedServerAttached>, never, SharedServerRequirements> =>
+    Effect.gen(function* () {
+      const outcome = yield* Effect.exit(resolve())
+      if (outcome._tag === 'Success') return outcome.value
+      yield* warn(Cause.pretty(outcome.cause), 'Set cli.sharedServer off to always run in-process, or run `notre server status` to see the slot.')
 
-        return Option.none()
-      })
+      return Option.none()
+    })
 
-    const resolve = (): Effect.Effect<Option.Option<SharedServerAttached>, unknown, SharedServerRequirements> =>
-      Effect.gen(function* () {
-        if (options.mode === 'off') return Option.none<SharedServerAttached>()
-        if (Option.isNone(project))
+  const resolve = (): Effect.Effect<Option.Option<SharedServerAttached>, unknown, SharedServerRequirements> =>
+    Effect.gen(function* () {
+      if (options.mode === 'off') return Option.none<SharedServerAttached>()
+      if (Option.isNone(project))
+        return yield* Effect.andThen(
+          warn(`${options.project} is not a directory`, 'Run `notre` from the project you want the shared server to host.'),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      const home = installationHomeOf({ env, path })
+      if (home === undefined)
+        return yield* Effect.andThen(
+          warn(
+            'neither NOTRECODE_HOME nor HOME is set',
+            'Set NOTRECODE_HOME to the installation directory, or set cli.sharedServer off to always run in-process.',
+          ),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      const build = yield* buildKey
+      const key = yield* homeKey(home)
+      const environmentKey = yield* envKey({ key, env })
+      const paths = yield* slotPaths({ home, build, envKey: environmentKey })
+      const reconnect = Effect.suspend(safely)
+      const candidates = yield* listSlots({ home, envKey: environmentKey })
+      const mine = candidates.filter(candidate => candidate.server.build === build).sort((left, right) => right.server.startedAt - left.server.startedAt)
+
+      // A daemon of this exact build: the only one a terminal may attach to (§2.9).
+      for (const candidate of mine) {
+        const readiness = yield* slotReadiness({ paths: candidate.paths, now: WallClock.currentTimeMillis() })
+        if (readiness === 'failed') {
+          // No server.json and no live starter: nothing serves this slot, and a start will claim it again.
+          yield* discardSlot(candidate.paths)
+          continue
+        }
+        if (readiness === 'starting' && !(yield* waitForServerFile(candidate.paths, WallClock.currentTimeMillis() + 15_000))) continue
+        const probed = yield* probe(candidate)
+        if (probed._tag === 'ready')
+          return Option.some(attached({ server: candidate.server, paths: candidate.paths, token: probed.token, project: project.value, reconnect }))
+        if (probed._tag === 'failed') {
+          // A 5xx readiness answer is evidence the daemon cannot serve: drop its slot instead of waiting out a deadline.
+          yield* discardSlot(candidate.paths)
           return yield* Effect.andThen(
-            warn(`${options.project} is not a directory`, 'Run `notre` from the project you want the shared server to host.'),
-            Effect.succeed(Option.none<SharedServerAttached>()),
-          )
-        const home = installationHomeOf({ env, path })
-        if (home === undefined)
-          return yield* Effect.andThen(
-            warn(
-              'neither NOTRECODE_HOME nor HOME is set',
-              'Set NOTRECODE_HOME to the installation directory, or set cli.sharedServer off to always run in-process.',
-            ),
-            Effect.succeed(Option.none<SharedServerAttached>()),
-          )
-        const build = yield* buildKey
-        const key = yield* homeKey(home)
-        const environmentKey = yield* envKey({ key, env })
-        const paths = yield* slotPaths({ home, build, envKey: environmentKey })
-        const reconnect = Effect.suspend(safely)
-        const candidates = yield* listSlots({ home, envKey: environmentKey })
-        const mine = candidates.filter(candidate => candidate.server.build === build).sort((left, right) => right.server.startedAt - left.server.startedAt)
-
-        // A daemon of this exact build: the only one a terminal may attach to (§2.9).
-        for (const candidate of mine) {
-          const readiness = yield* slotReadiness({ paths: candidate.paths, now: WallClock.currentTimeMillis() })
-          if (readiness === 'failed') {
-            // No server.json and no live starter: nothing serves this slot, and a start will claim it again.
-            yield* discardSlot(candidate.paths)
-            continue
-          }
-          if (readiness === 'starting' && !(yield* waitForServerFile(candidate.paths, WallClock.currentTimeMillis() + 15_000))) continue
-          const probed = yield* probe(candidate)
-          if (probed._tag === 'ready')
-            return Option.some(attached({ server: candidate.server, paths: candidate.paths, token: probed.token, project: project.value, reconnect }))
-          if (probed._tag === 'failed') {
-            // A 5xx readiness answer is evidence the daemon cannot serve: drop its slot instead of waiting out a deadline.
-            yield* discardSlot(candidate.paths)
-            return yield* Effect.andThen(
-              warn(probed.reason, `See ${candidate.paths.log}, or set cli.sharedServer off to always run in-process.`),
-              Effect.succeed(Option.none<SharedServerAttached>()),
-            )
-          }
-          const alive = yield* host.isAlive(candidate.server.pid)
-          if (!alive) {
-            yield* discardSlot(candidate.paths)
-            continue
-          }
-          return yield* Effect.andThen(
-            warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
+            warn(probed.reason, `See ${candidate.paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
         }
-
-        // Another build on this home: an older one drains, a newer one is left alone (it exits on its own idle window).
-        const mineBuiltAt = builtAtOf(build)
-        const others = candidates.filter(candidate => candidate.server.build !== build)
-        const isNewer = (candidate: { readonly server: ServerFile }) => {
-          const theirs = builtAtOf(candidate.server.build)
-          if (theirs === undefined) return false
-          return mineBuiltAt === undefined || theirs > mineBuiltAt
+        const alive = yield* host.isAlive(candidate.server.pid)
+        if (!alive) {
+          yield* discardSlot(candidate.paths)
+          continue
         }
-        const newer = others.filter(isNewer)
-        if (newer.length > 0)
-          return yield* Effect.andThen(
-            warn(
-              `a newer NOTREcode (${newer[0]?.server.build}) owns this home's shared server`,
-              'Run that version, or `notre server stop` from it; this one runs in-process.',
+        return yield* Effect.andThen(
+          warn(probed.reason, `The daemon (pid ${candidate.server.pid}) still runs: see ${candidate.paths.log}, or stop it with \`notre server stop\`.`),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      }
+
+      // Another build on this home: an older one drains, a newer one is left alone (it exits on its own idle window).
+      const mineBuiltAt = builtAtOf(build)
+      const others = candidates.filter(candidate => candidate.server.build !== build)
+      const isNewer = (candidate: { readonly server: ServerFile }) => {
+        const theirs = builtAtOf(candidate.server.build)
+        if (theirs === undefined) return false
+        return mineBuiltAt === undefined || theirs > mineBuiltAt
+      }
+      const newer = others.filter(isNewer)
+      if (newer.length > 0)
+        return yield* Effect.andThen(
+          warn(
+            `a newer NOTREcode (${newer[0]?.server.build}) owns this home's shared server`,
+            'Run that version, or `notre server stop` from it; this one runs in-process.',
+          ),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      if (options.mode === 'attach')
+        return yield* Effect.andThen(
+          warn(
+            `no shared server runs for ${build}`,
+            'Run `notre` once with cli.sharedServer auto to start one, or set cli.sharedServer off to always run in-process.',
+          ),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      // Under `auto` we are about to take the home: ask every older build to drain, so two versions never serve one project.
+      for (const older of others) {
+        const token = yield* tokenOf(older.paths)
+        if (Option.isNone(token)) continue
+        const drained = yield* daemonCall({ target: { url: older.server.url, token: token.value }, operation: 'server.drain', input: {} })
+        if (drained.status !== 200)
+          yield* Effect.flatMap(Output, output =>
+            output.status(
+              `warning: could not ask the older shared server (${older.server.build}, pid ${older.server.pid}) to drain; it exits on its own once its terminals leave.`,
             ),
+          )
+      }
+
+      // Start on demand, once, under `start.lock`: the loser waits for `server.json` instead of spawning a second daemon.
+      const starting = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
+      if (starting === 'starting' || starting === 'ready') {
+        if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
+          return yield* Effect.andThen(
+            warn('the shared server did not finish starting', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
-        if (options.mode === 'attach')
-          return yield* Effect.andThen(
-            warn(
-              `no shared server runs for ${build}`,
-              'Run `notre` once with cli.sharedServer auto to start one, or set cli.sharedServer off to always run in-process.',
-            ),
-            Effect.succeed(Option.none<SharedServerAttached>()),
-          )
-        // Under `auto` we are about to take the home: ask every older build to drain, so two versions never serve one project.
-        for (const older of others) {
-          const token = yield* tokenOf(older.paths)
-          if (Option.isNone(token)) continue
-          const drained = yield* daemonCall({ target: { url: older.server.url, token: token.value }, operation: 'server.drain', input: {} })
-          if (drained.status !== 200)
-            yield* Effect.flatMap(Output, output =>
-              output.status(
-                `warning: could not ask the older shared server (${older.server.build}, pid ${older.server.pid}) to drain; it exits on its own once its terminals leave.`,
-              ),
-            )
-        }
-
-        // Start on demand, once, under `start.lock`: the loser waits for `server.json` instead of spawning a second daemon.
-        const starting = yield* slotReadiness({ paths, now: WallClock.currentTimeMillis() })
-        if (starting === 'starting' || starting === 'ready') {
-          if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
+      } else {
+        const claim = yield* claimStartLock({ paths, pid: host.pid, now: WallClock.currentTimeMillis() })
+        if (claim === 'owned') {
+          const started = yield* Effect.exit(spawnDaemon({ paths, home, env, daemonEnv: options.daemonEnv }))
+          if (started._tag === 'Failure')
             return yield* Effect.andThen(
-              warn('the shared server did not finish starting', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
-              Effect.succeed(Option.none<SharedServerAttached>()),
-            )
-        } else {
-          const claim = yield* claimStartLock({ paths, pid: host.pid, now: WallClock.currentTimeMillis() })
-          if (claim === 'owned') {
-            const started = yield* Effect.exit(spawnDaemon({ paths, home, env, daemonEnv: options.daemonEnv }))
-            if (started._tag === 'Failure')
-              return yield* Effect.andThen(
-                warn('could not start the daemon', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
-                Effect.succeed(Option.none<SharedServerAttached>()),
-              )
-          }
-          if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
-            return yield* Effect.andThen(
-              warn('the shared server did not come up', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+              warn('could not start the daemon', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
               Effect.succeed(Option.none<SharedServerAttached>()),
             )
         }
-        const serving = yield* awaitServing({ home, directory: paths.directory, deadline: WallClock.currentTimeMillis() + 15_000 })
-        if (serving === undefined)
+        if (!(yield* waitForServerFile(paths, WallClock.currentTimeMillis() + 15_000)))
           return yield* Effect.andThen(
-            warn('the shared server wrote no server.json', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+            warn('the shared server did not come up', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
             Effect.succeed(Option.none<SharedServerAttached>()),
           )
-        if (serving.token === undefined)
-          return yield* Effect.andThen(
-            warn('the shared server it started does not answer', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
-            Effect.succeed(Option.none<SharedServerAttached>()),
-          )
+      }
+      const serving = yield* awaitServing({ home, directory: paths.directory, deadline: WallClock.currentTimeMillis() + 15_000 })
+      if (serving === undefined)
+        return yield* Effect.andThen(
+          warn('the shared server wrote no server.json', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
+      if (serving.token === undefined)
+        return yield* Effect.andThen(
+          warn('the shared server it started does not answer', `See ${paths.log}, or set cli.sharedServer off to always run in-process.`),
+          Effect.succeed(Option.none<SharedServerAttached>()),
+        )
 
-        return Option.some(attached({ server: serving.self.server, paths: serving.self.paths, token: serving.token, project: project.value, reconnect }))
-      })
-    return yield* safely()
-  })
+      return Option.some(attached({ server: serving.self.server, paths: serving.self.paths, token: serving.token, project: project.value, reconnect }))
+    })
+  return yield* safely()
+})

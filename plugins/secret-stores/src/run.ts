@@ -47,7 +47,7 @@ export interface RunResult {
  * Where a backend binary is, when it is on `PATH`: each directory is checked, in order, for the name (and `.exe` on
  * Windows). The probe never starts the program to find it, and a `PATH` that cannot be read means "not found here".
  */
-export const findOnPath = (
+export const findOnPath = Effect.fn('on path find')(function* (
   services: { readonly fs: FileSystem.FileSystem; readonly path: Path.Path },
   options: {
     readonly binary: string
@@ -55,20 +55,19 @@ export const findOnPath = (
     /** `darwin`, `linux` or `win32`: only a Windows host looks for the `.exe` name and splits `PATH` on `;`. */
     readonly platform?: string | undefined
   },
-): Effect.Effect<Option.Option<string>, never> =>
-  Effect.gen(function* () {
-    const windows = options.platform === 'win32'
-    const names = windows ? [`${options.binary}.exe`, options.binary] : [options.binary]
-    const directories = options.searchPath.split(windows ? ';' : ':').filter(directory => directory.length > 0)
-    const candidates = directories.flatMap(directory => names.map(name => services.path.join(directory, name)))
-    // Bounded and unordered: a PATH with a hundred entries still costs one stat per entry, and only existence is read.
-    const present = yield* Effect.forEach(candidates, candidate => services.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), {
-      concurrency: 'unbounded',
-    })
-
-    const candidate = candidates[present.findIndex(each => each)]
-    return candidate === undefined ? Option.none() : Option.some(candidate)
+): Effect.fn.Return<Option.Option<string>, never> {
+  const windows = options.platform === 'win32'
+  const names = windows ? [`${options.binary}.exe`, options.binary] : [options.binary]
+  const directories = options.searchPath.split(windows ? ';' : ':').filter(directory => directory.length > 0)
+  const candidates = directories.flatMap(directory => names.map(name => services.path.join(directory, name)))
+  // Bounded and unordered: a PATH with a hundred entries still costs one stat per entry, and only existence is read.
+  const present = yield* Effect.forEach(candidates, candidate => services.fs.exists(candidate).pipe(Effect.orElseSucceed(() => false)), {
+    concurrency: 'unbounded',
   })
+
+  const candidate = candidates[present.findIndex(each => each)]
+  return candidate === undefined ? Option.none() : Option.some(candidate)
+})
 
 /** How a backend command is named and found. `onPath` only checks presence, never whether a value may be read. */
 export class BackendBinaries {

@@ -503,51 +503,49 @@ export const mergeConfig = (options: {
 }
 
 /** Reads one document through the store and decodes it as boot does: unknown keys rejected, forbidden keys named. */
-const readDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+const readDocument = Effect.fn('document read')(function* <S extends Schema.Codec<unknown, unknown>>(options: {
   readonly store: ConfigStoreShape
   readonly target: ConfigTarget
   readonly schema: S
   readonly forbidden: ReadonlyArray<string>
   readonly hint: string
-}) =>
-  Effect.gen(function* () {
-    const file = options.store.location(options.target)
-    const read = yield* options.store
-      .read(options.target)
-      .pipe(
-        Effect.mapError(error =>
-          error.reason === 'malformed'
-            ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
-            : invalidConfig({ file, problem: error.message, hint: error.hint }),
-        ),
-      )
-    if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
-    const raw = read.value
-    const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
+}) {
+  const file = options.store.location(options.target)
+  const read = yield* options.store
+    .read(options.target)
+    .pipe(
+      Effect.mapError(error =>
+        error.reason === 'malformed'
+          ? invalidConfig({ file, problem: error.message.replace(`${file}: `, ''), hint: error.hint })
+          : invalidConfig({ file, problem: error.message, hint: error.hint }),
+      ),
+    )
+  if (Option.isNone(read)) return Option.none<{ readonly raw: JsonObject; readonly value: S['Type'] }>()
+  const raw = read.value
+  const decoded = yield* decodeDocument({ file, raw, schema: options.schema, forbidden: options.forbidden, hint: options.hint })
 
-    return Option.some({ raw, value: decoded })
-  })
+  return Option.some({ raw, value: decoded })
+})
 
-const decodeDocument = <S extends Schema.Codec<unknown, unknown>>(options: {
+const decodeDocument = Effect.fn('document decode')(function* <S extends Schema.Codec<unknown, unknown>>(options: {
   readonly file: string
   readonly raw: JsonObject
   readonly schema: S
   readonly forbidden: ReadonlyArray<string>
   readonly hint: string
-}) =>
-  Effect.gen(function* () {
-    const raw = options.raw
-    const misplaced = options.forbidden.filter(key => key in raw)
-    if (misplaced.length > 0)
-      return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
-    const decoded = yield* Schema.decodeUnknownEffect(options.schema)(raw, { onExcessProperty: 'error', errors: 'all' }).pipe(
-      Effect.mapError(error =>
-        invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
-      ),
-    )
+}) {
+  const raw = options.raw
+  const misplaced = options.forbidden.filter(key => key in raw)
+  if (misplaced.length > 0)
+    return yield* invalidConfig({ file: options.file, problem: `${misplaced.join(', ')} cannot be set by a project`, hint: options.hint })
+  const decoded = yield* Schema.decodeUnknownEffect(options.schema)(raw, { onExcessProperty: 'error', errors: 'all' }).pipe(
+    Effect.mapError(error =>
+      invalidConfig({ file: options.file, problem: error.message, hint: 'Fix or remove the reported keys; the runtime README lists every setting.' }),
+    ),
+  )
 
-    return decoded
-  })
+  return decoded
+})
 
 /**
  * Where this process keeps its installation data and which project it acts on. The home is `NOTRECODE_HOME`, else

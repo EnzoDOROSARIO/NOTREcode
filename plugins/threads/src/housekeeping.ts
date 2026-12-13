@@ -47,34 +47,33 @@ const unreadableHolds: ArchiveHold = {
 }
 
 /** Why a settled thread is kept out of a sweep (`kept: null` when nothing keeps it), with the holds plugins reported. */
-const keepReason = (input: {
+const keepReason = Effect.fn('keep reason')(function* (input: {
   readonly thread: Thread
   readonly store: ThreadsStore
   readonly keep: (thread: string) => Effect.Effect<boolean, never, Kernel>
   readonly respectHolds: boolean
-}): Effect.Effect<{ readonly kept: KeptReason | null; readonly holds: ReadonlyArray<ArchiveHold> }, ThreadsStorageFailure, Kernel> =>
-  Effect.gen(function* () {
-    const none: ReadonlyArray<ArchiveHold> = []
-    if (yield* input.store.hasQueued(input.thread.id)) return { kept: 'queued' as const, holds: none }
-    if (yield* input.keep(input.thread.id)) return { kept: 'setting' as const, holds: none }
-    const kernel = yield* Kernel
-    const holds = input.respectHolds
-      ? yield* kernel.invoke(threadsArchiveHolds, { thread: input.thread.id }).pipe(
-          Effect.map(found => found.holds),
-          Effect.catchCause(cause =>
-            Effect.as(Effect.logWarning('threads: reading the archive holds of a thread failed; keeping it this sweep', cause), [unreadableHolds]),
-          ),
-        )
-      : none
-    if (holds.length > 0) return { kept: 'held' as const, holds }
-    // Only asked when something answers it: a bare threads plugin runs without the runs plugin.
-    if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return { kept: null, holds: none }
-    const runs = yield* kernel
-      .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
-      .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
+}): Effect.fn.Return<{ readonly kept: KeptReason | null; readonly holds: ReadonlyArray<ArchiveHold> }, ThreadsStorageFailure, Kernel> {
+  const none: ReadonlyArray<ArchiveHold> = []
+  if (yield* input.store.hasQueued(input.thread.id)) return { kept: 'queued' as const, holds: none }
+  if (yield* input.keep(input.thread.id)) return { kept: 'setting' as const, holds: none }
+  const kernel = yield* Kernel
+  const holds = input.respectHolds
+    ? yield* kernel.invoke(threadsArchiveHolds, { thread: input.thread.id }).pipe(
+        Effect.map(found => found.holds),
+        Effect.catchCause(cause =>
+          Effect.as(Effect.logWarning('threads: reading the archive holds of a thread failed; keeping it this sweep', cause), [unreadableHolds]),
+        ),
+      )
+    : none
+  if (holds.length > 0) return { kept: 'held' as const, holds }
+  // Only asked when something answers it: a bare threads plugin runs without the runs plugin.
+  if (Option.isNone(yield* Effect.option(kernel.operation('runs.list')))) return { kept: null, holds: none }
+  const runs = yield* kernel
+    .invokeEncoded('runs.list', { threadId: input.thread.id, states: [...liveRunStates] })
+    .pipe(Effect.catchCause(cause => Effect.as(Effect.logWarning('threads: reading the live runs of a thread failed; keeping it this sweep', cause), [])))
 
-    return { kept: Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null, holds: none }
-  })
+  return { kept: Array.isArray(runs) && runs.length > 0 ? ('run' as const) : null, holds: none }
+})
 
 const keptText = {
   queued: 'it has queued messages',

@@ -233,30 +233,29 @@ const ofPeerError = (peer: MaintenancePeer, operation: MaintenancePeerOperation,
 const peerOperationOf = (operation: MaintenancePeerOperation): string =>
   operation === 'harness.updatePlan' ? 'harness.federatedPlan' : operation === 'harness.update' ? 'harness.federatedUpdate' : 'harness.grants'
 
-const call = (
+const call = Effect.fn('ai-accounts call')(function* (
   kernel: Kernel['Service'],
   locate: PairedUrl,
   request: { readonly peer: MaintenancePeer; readonly operation: MaintenancePeerOperation; readonly input: unknown },
-): Effect.Effect<unknown, MaintenanceChannelFailure> =>
-  Effect.gen(function* () {
-    const peer = request.peer
-    const paired = yield* locate(peer)
-    if (Option.isNone(paired))
-      return yield* failure(
-        peer,
-        'unreachable',
-        `${peer.peerId} is enrolled without an address, and no pairing says where it answers, so nothing was sent to it.`,
-        `Pair it again (\`notre pair\`, then \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`notre serve\` listens on.`,
-      )
-    const input = yield* Schema.decodeUnknownEffect(Schema.Json)(request.input).pipe(
-      Effect.mapError(() =>
-        refused(peer, request.operation, 'it takes JSON', `Nothing was sent to ${peer.peerId}. Report this: the fleet builds its own payloads.`),
-      ),
+): Effect.fn.Return<unknown, MaintenanceChannelFailure> {
+  const peer = request.peer
+  const paired = yield* locate(peer)
+  if (Option.isNone(paired))
+    return yield* failure(
+      peer,
+      'unreachable',
+      `${peer.peerId} is enrolled without an address, and no pairing says where it answers, so nothing was sent to it.`,
+      `Pair it again (\`notre pair\`, then \`notre harness peer-enroll --peer-id ${peer.peerId} --kind ${peer.kind} --principal ${peer.principal} --machine-id ${peer.machineId} --yes\`), or enroll the address its \`notre serve\` listens on.`,
     )
-    return yield* kernel
-      .invokeEncoded('peers.ask', { url: paired.value, operation: peerOperationOf(request.operation), input })
-      .pipe(Effect.mapError(error => ofPeerError(peer, request.operation, error)))
-  })
+  const input = yield* Schema.decodeUnknownEffect(Schema.Json)(request.input).pipe(
+    Effect.mapError(() =>
+      refused(peer, request.operation, 'it takes JSON', `Nothing was sent to ${peer.peerId}. Report this: the fleet builds its own payloads.`),
+    ),
+  )
+  return yield* kernel
+    .invokeEncoded('peers.ask', { url: paired.value, operation: peerOperationOf(request.operation), input })
+    .pipe(Effect.mapError(error => ofPeerError(peer, request.operation, error)))
+})
 
 const makeFederatedPeers = (kernel: Kernel['Service'], locate: PairedUrl): MaintenancePeersShape => ({
   invoke: request => call(kernel, locate, request),

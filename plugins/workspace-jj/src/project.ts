@@ -38,14 +38,13 @@ const isDirectory = (deps: ProjectDeps, target: string) =>
   )
 
 /** A repository root has `.jj` (Jujutsu owns it, even when colocated) or `.git` (a directory, or a file in a worktree). */
-const repoVcs = (deps: ProjectDeps, directory: string): Effect.Effect<Vcs | undefined> =>
-  Effect.gen(function* () {
-    const { fs, path } = deps
-    if (yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))) return 'jj'
-    if (yield* fs.exists(path.join(directory, '.git')).pipe(Effect.orElseSucceed(() => false))) return 'git'
+const repoVcs = Effect.fn('repo vcs')(function* (deps: ProjectDeps, directory: string): Effect.fn.Return<Vcs | undefined> {
+  const { fs, path } = deps
+  if (yield* fs.exists(path.join(directory, '.jj')).pipe(Effect.orElseSucceed(() => false))) return 'jj'
+  if (yield* fs.exists(path.join(directory, '.git')).pipe(Effect.orElseSucceed(() => false))) return 'git'
 
-    return undefined
-  })
+  return undefined
+})
 
 /**
  * The nearest ancestor that is a repository root, or undefined. A project path inside a repository is a single-repo
@@ -119,37 +118,38 @@ const CodeWorkspace = Schema.Struct({ folders: Schema.Array(CodeWorkspaceFolder)
 /** VS Code accepts JSON with comments and a trailing comma; strip those, then decode with a Schema like any other file. */
 const DecodedCodeWorkspace = Schema.fromJsonString(CodeWorkspace)
 
-const parseCodeWorkspace = (deps: ProjectDeps, file: string): Effect.Effect<ReadonlyArray<CodeWorkspaceFolder>, WorkspaceProjectNotFound> =>
-  Effect.gen(function* () {
-    const { fs } = deps
-    const invalid = (problem: string) =>
-      new WorkspaceProjectNotFound({
-        project: file,
-        hint: `${problem}. Fix the .code-workspace file (its \`folders\` array lists repository paths), or pass the folder that holds the repositories.`,
-      })
-    const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(`it could not be read: ${error.message}`)))
-    const parsed = yield* Schema.decodeUnknownEffect(DecodedCodeWorkspace)(stripJsonComments(text)).pipe(
-      Effect.mapError(error => invalid(`it is not readable JSON: ${error.message}`)),
-    )
+const parseCodeWorkspace = Effect.fn('code workspace parse')(function* (
+  deps: ProjectDeps,
+  file: string,
+): Effect.fn.Return<ReadonlyArray<CodeWorkspaceFolder>, WorkspaceProjectNotFound> {
+  const { fs } = deps
+  const invalid = (problem: string) =>
+    new WorkspaceProjectNotFound({
+      project: file,
+      hint: `${problem}. Fix the .code-workspace file (its \`folders\` array lists repository paths), or pass the folder that holds the repositories.`,
+    })
+  const text = yield* fs.readFileString(file).pipe(Effect.mapError(error => invalid(`it could not be read: ${error.message}`)))
+  const parsed = yield* Schema.decodeUnknownEffect(DecodedCodeWorkspace)(stripJsonComments(text)).pipe(
+    Effect.mapError(error => invalid(`it is not readable JSON: ${error.message}`)),
+  )
 
-    return parsed.folders.flatMap(entry => (typeof entry === 'string' ? [{ path: entry, name: undefined }] : [{ path: entry.path, name: entry.name }]))
-  })
+  return parsed.folders.flatMap(entry => (typeof entry === 'string' ? [{ path: entry, name: undefined }] : [{ path: entry.path, name: entry.name }]))
+})
 
 /** Submodule paths recorded in `.gitmodules`; empty when the file is absent or has none. */
-const submodulePaths = (deps: ProjectDeps, repository: string): Effect.Effect<ReadonlyArray<string>> =>
-  Effect.gen(function* () {
-    const { fs, path } = deps
-    const file = path.join(repository, '.gitmodules')
-    if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return []
-    const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
+const submodulePaths = Effect.fn('submodule paths')(function* (deps: ProjectDeps, repository: string): Effect.fn.Return<ReadonlyArray<string>> {
+  const { fs, path } = deps
+  const file = path.join(repository, '.gitmodules')
+  if (!(yield* fs.exists(file).pipe(Effect.orElseSucceed(() => false)))) return []
+  const text = yield* fs.readFileString(file).pipe(Effect.orElseSucceed(() => ''))
 
-    return text
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line.startsWith('path ='))
-      .map(line => line.slice('path ='.length).trim())
-      .filter(entry => entry.length > 0)
-  })
+  return text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(line => line.startsWith('path ='))
+    .map(line => line.slice('path ='.length).trim())
+    .filter(entry => entry.length > 0)
+})
 
 const uniqueName = (taken: Set<string>, wanted: string): string => {
   const base = wanted.replace(/[^A-Za-z0-9._-]+/gu, '-').replace(/^-+|-+$/gu, '') || 'repo'
@@ -178,65 +178,67 @@ const nameFor = (path: Path.Path, repository: string): string => path.basename(r
  * Nothing is read from a repository's content beyond `.gitmodules` and the workspace file, so a single-repo project pays
  * one `exists` per path segment and no child process.
  */
-export const resolveProject = (deps: ProjectDeps, input: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> =>
-  Effect.gen(function* () {
-    const { fs, path } = deps
-    const target = path.resolve(input)
-    const notFound = (why: string) =>
-      new WorkspaceProjectNotFound({
-        project: target,
-        hint: `${why} Pass the folder of a repository, a folder of repositories, a .code-workspace file, or a git repository with submodules.`,
-      })
-    const info = yield* fs.stat(target).pipe(Effect.option)
-    if (info._tag === 'None') return yield* notFound(`${target} does not exist.`)
+export const resolveProject = Effect.fn('project resolve')(function* (
+  deps: ProjectDeps,
+  input: string,
+): Effect.fn.Return<ResolvedProject, WorkspaceProjectNotFound> {
+  const { fs, path } = deps
+  const target = path.resolve(input)
+  const notFound = (why: string) =>
+    new WorkspaceProjectNotFound({
+      project: target,
+      hint: `${why} Pass the folder of a repository, a folder of repositories, a .code-workspace file, or a git repository with submodules.`,
+    })
+  const info = yield* fs.stat(target).pipe(Effect.option)
+  if (info._tag === 'None') return yield* notFound(`${target} does not exist.`)
 
-    if (info.value.type === 'File') {
-      if (!target.endsWith('.code-workspace')) return yield* notFound(`${target} is a file, and only a .code-workspace file names a project.`)
-      return yield* fromCodeWorkspace(deps, target)
-    }
+  if (info.value.type === 'File') {
+    if (!target.endsWith('.code-workspace')) return yield* notFound(`${target} is a file, and only a .code-workspace file names a project.`)
+    return yield* fromCodeWorkspace(deps, target)
+  }
 
-    const own = yield* repoVcs(deps, target)
-    if (own === 'jj') return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, 'jj', target)], skipped: [] }
-    if (own === 'git') {
-      const submodules = yield* submodulePaths(deps, target)
-      if (submodules.length === 0) return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, 'git', target)], skipped: [] }
-      const taken = new Set<string>()
-      const superName = uniqueName(taken, nameFor(path, target))
-      const repos: Array<ResolvedRepo> = [
-        { name: superName, project: target, vcs: 'git', role: 'member', base: null },
-        ...submodules.flatMap<ResolvedRepo>(sub => {
-          const project = path.join(target, sub)
-          return [{ name: uniqueName(taken, sub.replaceAll('/', '-')), project, vcs: 'git', role: 'submodule', base: null, from: superName, relative: sub }]
-        }),
-      ]
-      return { root: target, kind: 'multi', source: 'submodules', repos, skipped: [] }
-    }
-
-    const enclosing = yield* enclosingRepo(deps, target)
-    if (enclosing !== undefined) {
-      // Today a path inside a repository creates its workspace from that path; keep it byte-for-byte.
-      return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, enclosing.vcs, target)], skipped: [] }
-    }
-
-    const entries = yield* fs.readDirectory(target).pipe(Effect.mapError(() => notFound(`${target} cannot be read as a folder.`)))
+  const own = yield* repoVcs(deps, target)
+  if (own === 'jj') return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, 'jj', target)], skipped: [] }
+  if (own === 'git') {
+    const submodules = yield* submodulePaths(deps, target)
+    if (submodules.length === 0) return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, 'git', target)], skipped: [] }
     const taken = new Set<string>()
-    const repos: Array<ResolvedRepo> = []
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- names are deduplicated in the order the entries are read
-    for (const entry of entries.filter(entry => !entry.startsWith('.') && entry !== 'node_modules').sort()) {
-      const child = path.join(target, entry)
-      if (!(yield* isDirectory(deps, child))) continue
-      const vcs = yield* repoVcs(deps, child)
-      if (vcs === undefined) continue
-      repos.push({ name: uniqueName(taken, entry), project: child, vcs, role: 'member', base: null })
-    }
-    if (repos.length > 0) return { root: target, kind: 'multi', source: 'folder', repos, skipped: [] }
+    const superName = uniqueName(taken, nameFor(path, target))
+    const repos: Array<ResolvedRepo> = [
+      { name: superName, project: target, vcs: 'git', role: 'member', base: null },
+      ...submodules.flatMap<ResolvedRepo>(sub => {
+        const project = path.join(target, sub)
+        return [{ name: uniqueName(taken, sub.replaceAll('/', '-')), project, vcs: 'git', role: 'submodule', base: null, from: superName, relative: sub }]
+      }),
+    ]
+    return { root: target, kind: 'multi', source: 'submodules', repos, skipped: [] }
+  }
 
-    const workspaces = entries.filter(entry => entry.endsWith('.code-workspace')).sort()
-    const only = workspaces.length === 1 ? workspaces[0] : undefined
-    if (only !== undefined) return yield* fromCodeWorkspace(deps, path.join(target, only))
+  const enclosing = yield* enclosingRepo(deps, target)
+  if (enclosing !== undefined) {
+    // Today a path inside a repository creates its workspace from that path; keep it byte-for-byte.
+    return { root: target, kind: 'single', source: 'repo', repos: [singleRepo(path, target, enclosing.vcs, target)], skipped: [] }
+  }
 
-    return yield* notFound(`${target} is not a repository, holds no repositories, and has no .code-workspace file.`)
-  })
+  const entries = yield* fs.readDirectory(target).pipe(Effect.mapError(() => notFound(`${target} cannot be read as a folder.`)))
+  const taken = new Set<string>()
+  const repos: Array<ResolvedRepo> = []
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- names are deduplicated in the order the entries are read
+  for (const entry of entries.filter(entry => !entry.startsWith('.') && entry !== 'node_modules').sort()) {
+    const child = path.join(target, entry)
+    if (!(yield* isDirectory(deps, child))) continue
+    const vcs = yield* repoVcs(deps, child)
+    if (vcs === undefined) continue
+    repos.push({ name: uniqueName(taken, entry), project: child, vcs, role: 'member', base: null })
+  }
+  if (repos.length > 0) return { root: target, kind: 'multi', source: 'folder', repos, skipped: [] }
+
+  const workspaces = entries.filter(entry => entry.endsWith('.code-workspace')).sort()
+  const only = workspaces.length === 1 ? workspaces[0] : undefined
+  if (only !== undefined) return yield* fromCodeWorkspace(deps, path.join(target, only))
+
+  return yield* notFound(`${target} is not a repository, holds no repositories, and has no .code-workspace file.`)
+})
 
 const singleRepo = (path: Path.Path, project: string, vcs: Vcs, root: string): ResolvedRepo => ({
   name: nameFor(path, root),
@@ -247,37 +249,39 @@ const singleRepo = (path: Path.Path, project: string, vcs: Vcs, root: string): R
 })
 
 /** A `.code-workspace` project: each folder that is a repository joins the set; the others are reported as skipped. */
-const fromCodeWorkspace = (deps: ProjectDeps, file: string): Effect.Effect<ResolvedProject, WorkspaceProjectNotFound> =>
-  Effect.gen(function* () {
-    const { path } = deps
-    const folders = yield* parseCodeWorkspace(deps, file)
-    const root = path.dirname(file)
-    const taken = new Set<string>()
-    const repos: Array<ResolvedRepo> = []
-    const skipped: Array<string> = []
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- names are deduplicated in the order the folders are declared
-    for (const folder of folders) {
-      const project = path.resolve(root, folder.path)
-      if (!(yield* isDirectory(deps, project))) {
-        skipped.push(folder.path)
-        continue
-      }
-      const vcs = yield* repoVcs(deps, project)
-      if (vcs === undefined) {
-        skipped.push(folder.path)
-        continue
-      }
-      repos.push({ name: uniqueName(taken, folder.name ?? nameFor(path, project)), project, vcs, role: 'member', base: null })
+const fromCodeWorkspace = Effect.fn('from code workspace')(function* (
+  deps: ProjectDeps,
+  file: string,
+): Effect.fn.Return<ResolvedProject, WorkspaceProjectNotFound> {
+  const { path } = deps
+  const folders = yield* parseCodeWorkspace(deps, file)
+  const root = path.dirname(file)
+  const taken = new Set<string>()
+  const repos: Array<ResolvedRepo> = []
+  const skipped: Array<string> = []
+  // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- names are deduplicated in the order the folders are declared
+  for (const folder of folders) {
+    const project = path.resolve(root, folder.path)
+    if (!(yield* isDirectory(deps, project))) {
+      skipped.push(folder.path)
+      continue
     }
-    if (repos.length === 0)
-      return yield* new WorkspaceProjectNotFound({
-        project: file,
-        hint: 'None of its `folders` is a repository. Point each folder at a jj or git repository root, or pass the folder that holds the repositories.',
-      })
+    const vcs = yield* repoVcs(deps, project)
+    if (vcs === undefined) {
+      skipped.push(folder.path)
+      continue
+    }
+    repos.push({ name: uniqueName(taken, folder.name ?? nameFor(path, project)), project, vcs, role: 'member', base: null })
+  }
+  if (repos.length === 0)
+    return yield* new WorkspaceProjectNotFound({
+      project: file,
+      hint: 'None of its `folders` is a repository. Point each folder at a jj or git repository root, or pass the folder that holds the repositories.',
+    })
 
-    // A .code-workspace file always names an explicit set, even with one folder: the workspace root holds the worktrees.
-    return { root, kind: 'multi', source: 'code-workspace', repos, skipped }
-  })
+  // A .code-workspace file always names an explicit set, even with one folder: the workspace root holds the worktrees.
+  return { root, kind: 'multi', source: 'code-workspace', repos, skipped }
+})
 
 /** The resolved project as the contract's value: `null` base means the configured base applies. */
 export const projectValue = (project: ResolvedProject): typeof Project.Type => ({

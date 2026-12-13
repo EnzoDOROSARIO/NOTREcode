@@ -40,27 +40,26 @@ const bareBuiltins = [
 // scripts (the same reach as packages/transport/test/no-node-imports.test.ts).
 const nodeSpecifier = new RegExp(`(?:\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)["'\`](node:[\\w/]+|(?:${bareBuiltins})["'\`])`, 'gu')
 
-const walk = (directory: string): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
-    const nested = yield* Effect.forEach(
-      names.filter(name => !skippedDirectories.has(name)),
-      name =>
-        Effect.gen(function* () {
-          const full = path.join(directory, name)
-          const info = yield* fs.stat(full).pipe(Effect.option)
-          if (info._tag === 'None') return []
-          if (info.value.type === 'Directory') return yield* walk(full)
+const walk = Effect.fn('conformance walk')(function* (directory: string): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const names = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
+  const nested = yield* Effect.forEach(
+    names.filter(name => !skippedDirectories.has(name)),
+    name =>
+      Effect.gen(function* () {
+        const full = path.join(directory, name)
+        const info = yield* fs.stat(full).pipe(Effect.option)
+        if (info._tag === 'None') return []
+        if (info.value.type === 'Directory') return yield* walk(full)
 
-          return sourceFile.test(name) ? [full] : []
-        }),
-      { concurrency: 8 },
-    )
+        return sourceFile.test(name) ? [full] : []
+      }),
+    { concurrency: 8 },
+  )
 
-    return nested.flat()
-  })
+  return nested.flat()
+})
 
 /**
  * No `node:*` import anywhere in the plugin's sources (AGENTS.md, Effect 5): Effect platform services keep it running

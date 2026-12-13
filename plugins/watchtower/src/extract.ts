@@ -304,40 +304,39 @@ const advisoryQuestion = (feature: CatalogFeature, detection: Detection): Decisi
  * rule's status. Off, or when the judge fails (no judge configured, an abstention, a refusal, a spent budget), the
  * detections come back exactly as the rules produced them: the advisory never changes a status.
  */
-const advise = (input: {
+const advise = Effect.fn('watchtower advise')(function* (input: {
   readonly features: ReadonlyArray<CatalogFeature>
   readonly detections: ReadonlyMap<string, Detection>
   readonly mode: AdvisoryMode
   readonly judge: Judge
-}): Effect.Effect<ReadonlyMap<string, Detection>> =>
-  Effect.gen(function* () {
-    if (input.mode !== 'decide') return input.detections
-    const features = new Map(input.features.map(feature => [feature.id, feature]))
-    const weak = Array.from(input.detections).filter(([, detection]) => isWeak(detection))
-    // One judge turn per weak feature, in catalog order: a verdict is an expense, so it is never unbounded fan-out.
-    const answers = yield* Effect.forEach(
-      weak,
-      ([id, detection]) =>
-        Effect.gen(function* () {
-          const feature = features.get(id)
-          if (feature === undefined) return undefined
-          const answer = yield* Effect.option(input.judge(advisoryQuestion(feature, detection)))
+}): Effect.fn.Return<ReadonlyMap<string, Detection>> {
+  if (input.mode !== 'decide') return input.detections
+  const features = new Map(input.features.map(feature => [feature.id, feature]))
+  const weak = Array.from(input.detections).filter(([, detection]) => isWeak(detection))
+  // One judge turn per weak feature, in catalog order: a verdict is an expense, so it is never unbounded fan-out.
+  const answers = yield* Effect.forEach(
+    weak,
+    ([id, detection]) =>
+      Effect.gen(function* () {
+        const feature = features.get(id)
+        if (feature === undefined) return undefined
+        const answer = yield* Effect.option(input.judge(advisoryQuestion(feature, detection)))
 
-          if (Option.isNone(answer)) return undefined
-          const advice: Advice = {
-            status: answer.value.verdict === 'pass' ? 'yes' : 'no',
-            reason: answer.value.reason,
-            decidedBy: answer.value.decidedBy,
-          }
-          return [id, { ...detection, advice }] as const
-        }),
-      { concurrency: 1 },
-    )
+        if (Option.isNone(answer)) return undefined
+        const advice: Advice = {
+          status: answer.value.verdict === 'pass' ? 'yes' : 'no',
+          reason: answer.value.reason,
+          decidedBy: answer.value.decidedBy,
+        }
+        return [id, { ...detection, advice }] as const
+      }),
+    { concurrency: 1 },
+  )
 
-    const advised = new Map(input.detections)
-    for (const answer of answers) if (answer !== undefined) advised.set(answer[0], answer[1])
-    return advised
-  })
+  const advised = new Map(input.detections)
+  for (const answer of answers) if (answer !== undefined) advised.set(answer[0], answer[1])
+  return advised
+})
 
 /**
  * The judge `advisory: 'decide'` calls: `decide.ask` by id, so watchtower never imports `@notrecode/decide`. A fault

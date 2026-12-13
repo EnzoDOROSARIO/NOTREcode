@@ -109,16 +109,17 @@ const Ratchet = Schema.Struct({
  * Every module of the CLI, named relative to `apps/cli/src` (`commands/runs.ts`, `repl-loop.ts`), but the generated tables
  * (`*.gen.ts`): a loader table names every plugin by design, and the integrator regenerates it.
  */
-const commandSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const directory = path.join(root, 'apps/cli/src')
-    const names = (yield* fs.glob('**/*.ts', { root: directory })).filter(name => !name.endsWith('.gen.ts') && !name.endsWith('.d.ts')).toSorted()
-    return yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: name, text })), {
-      concurrency: 'inherit',
-    })
+const commandSources = Effect.fn('command sources')(function* (
+  root: string,
+): Effect.fn.Return<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const directory = path.join(root, 'apps/cli/src')
+  const names = (yield* fs.glob('**/*.ts', { root: directory })).filter(name => !name.endsWith('.gen.ts') && !name.endsWith('.d.ts')).toSorted()
+  return yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: name, text })), {
+    concurrency: 'inherit',
   })
+})
 
 /** The package name of every plugin of the workspace: what a CLI module may not import outside the core. */
 const pluginNames = (root: string) => Effect.map(PluginWorkspace.packages(root), packages => new Set(packages.map(entry => entry.name)))

@@ -138,27 +138,26 @@ const wildcardRefusal = () =>
   )
 
 /** The URL a browser will use, normalized to its origin, with the warning its scheme earned. */
-const resolveOrigin = (
+const resolveOrigin = Effect.fn('origin resolve')(function* (
   origin: string,
   allowInsecureOrigins: ReadonlyArray<string>,
-): Effect.Effect<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> =>
-  Effect.gen(function* () {
-    const url = yield* Effect.try({
-      try: () => new URL(origin),
-      catch: cause =>
-        failure(
-          `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
-          'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
-        ),
-    })
-    const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
-    if (url.protocol !== 'http:' && url.protocol !== 'https:')
-      return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
-    if (url.protocol === 'https:') return accepted([])
-    if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
-    if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
-    return yield* plainHttpRefusal(url)
+): Effect.fn.Return<{ readonly origin: string; readonly warnings: ReadonlyArray<string> }, WebFailure> {
+  const url = yield* Effect.try({
+    try: () => new URL(origin),
+    catch: cause =>
+      failure(
+        `the origin ${origin} is not a URL: ${cause instanceof Error ? cause.message : String(cause)}`,
+        'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.',
+      ),
   })
+  const accepted = (warnings: ReadonlyArray<string>) => ({ origin: url.origin, warnings })
+  if (url.protocol !== 'http:' && url.protocol !== 'https:')
+    return yield* failure(`the origin ${origin} is not an http(s) URL`, 'Pass an http(s) URL, like https://worker-a.tail1234.ts.net:3000.')
+  if (url.protocol === 'https:') return accepted([])
+  if (loopback(url.hostname) || tailnet(url.hostname)) return accepted([])
+  if (namedInsecureOrigin(url, allowInsecureOrigins)) return accepted([insecureWarning(url)])
+  return yield* plainHttpRefusal(url)
+})
 
 /** One rate-limit window: the timestamps inside it, newest last. */
 const withinWindow = (times: ReadonlyArray<number>, now: number, window: number): ReadonlyArray<number> => times.filter(time => now - time < window)

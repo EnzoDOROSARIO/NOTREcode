@@ -154,31 +154,30 @@ const decodeSome = <A>(option: Option.Option<A>, what: string): Effect.Effect<A,
 const asKind = (value: string) => (Schema.is(DropKind)(value) ? Effect.succeed(value) : Effect.fail(storage(`unknown drop kind ${value}`)))
 const asStatus = (value: string) => (Schema.is(DropStatus)(value) ? Effect.succeed(value) : Effect.fail(storage(`unknown drop status ${value}`)))
 
-const toStored = (raw: RawDrop): Effect.Effect<StoredDrop, DropFailure> =>
-  Effect.gen(function* () {
-    const envelope = raw.envelope === null ? null : yield* decodeSome(decodeEnvelope(raw.envelope), 'envelope')
+const toStored = Effect.fn('to stored')(function* (raw: RawDrop): Effect.fn.Return<StoredDrop, DropFailure> {
+  const envelope = raw.envelope === null ? null : yield* decodeSome(decodeEnvelope(raw.envelope), 'envelope')
 
-    return {
-      id: raw.id,
-      recipient: raw.recipient,
-      sender: raw.sender,
-      targetKind: raw.target_kind,
-      kind: yield* asKind(raw.kind),
-      name: raw.name,
-      size: raw.size,
-      risky: raw.risky === 1,
-      mediaType: raw.media_type,
-      thread: raw.thread,
-      note: raw.note,
-      status: yield* asStatus(raw.status),
-      viewOnce: raw.view_once === 1,
-      text: raw.text,
-      artifact: raw.artifact,
-      envelope,
-      createdAt: raw.created_at,
-      expiresAt: raw.expires_at,
-    }
-  })
+  return {
+    id: raw.id,
+    recipient: raw.recipient,
+    sender: raw.sender,
+    targetKind: raw.target_kind,
+    kind: yield* asKind(raw.kind),
+    name: raw.name,
+    size: raw.size,
+    risky: raw.risky === 1,
+    mediaType: raw.media_type,
+    thread: raw.thread,
+    note: raw.note,
+    status: yield* asStatus(raw.status),
+    viewOnce: raw.view_once === 1,
+    text: raw.text,
+    artifact: raw.artifact,
+    envelope,
+    createdAt: raw.created_at,
+    expiresAt: raw.expires_at,
+  }
+})
 
 /** The public metadata view: no payload column crosses this function. */
 export const viewOf = (stored: StoredDrop): Drop => ({

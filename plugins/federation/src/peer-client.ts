@@ -36,15 +36,17 @@ interface PeerSigner {
  * the key `identities.ensure { name: <its id> }` created for it, and appears on the wire as that key's did, so app-local
  * ids can act across installations without inventing a second identity system.
  */
-const resolveSigner = (deps: FederationDeps, participant: Participant): Effect.Effect<PeerSigner | undefined, FederationStorageFailure> =>
-  Effect.gen(function* () {
-    const own = yield* deps.store.identityByDid(participant.id)
-    if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
-    const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
+const resolveSigner = Effect.fn('signer resolve')(function* (
+  deps: FederationDeps,
+  participant: Participant,
+): Effect.fn.Return<PeerSigner | undefined, FederationStorageFailure> {
+  const own = yield* deps.store.identityByDid(participant.id)
+  if (own !== undefined) return { key: own, wire: ParticipantWire.toWire(participant, deps.identity.did) }
+  const named = yield* deps.store.identityNamed(`participant:${participant.id}`)
 
-    if (named === undefined) return undefined
-    return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
-  })
+  if (named === undefined) return undefined
+  return { key: named, wire: ParticipantWire.toWire({ ...participant, id: named.did }, deps.identity.did) }
+})
 
 const unreachable = (url: string) => (cause: { readonly message: string }) =>
   new HostUnreachable({
@@ -97,23 +99,25 @@ interface SignOptions {
 }
 
 /** Signs one request envelope; the input is redacted first, because it is about to leave this installation. */
-const signEnvelope = (deps: FederationDeps, options: SignOptions): Effect.Effect<SignedBody, OperationDenied | FederationStorageFailure> =>
-  Effect.gen(function* () {
-    const signer = yield* resolveSigner(deps, options.participant)
-    if (signer === undefined) return yield* noKey(options.operation, options.participant)
-    const base = {
-      operation: options.operation,
-      input: deps.redactor.json(options.input),
-      participant: signer.wire,
-      audience: options.audience,
-      correlationId: options.correlationId,
-      nonce: yield* deps.random.uuidV4(),
-      issuedAt: WallClock.currentTimeMillis(),
-    }
+const signEnvelope = Effect.fn('sign envelope')(function* (
+  deps: FederationDeps,
+  options: SignOptions,
+): Effect.fn.Return<SignedBody, OperationDenied | FederationStorageFailure> {
+  const signer = yield* resolveSigner(deps, options.participant)
+  if (signer === undefined) return yield* noKey(options.operation, options.participant)
+  const base = {
+    operation: options.operation,
+    input: deps.redactor.json(options.input),
+    participant: signer.wire,
+    audience: options.audience,
+    correlationId: options.correlationId,
+    nonce: yield* deps.random.uuidV4(),
+    issuedAt: WallClock.currentTimeMillis(),
+  }
 
-    const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
-    return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
-  })
+  const payload = RequestWire.encode(options.capability === undefined ? base : { ...base, capability: options.capability })
+  return { payload, signature: yield* signer.key.sign(payload), protocol: FederationProtocol.supported }
+})
 
 /** A signed request as it goes out: the envelope, its signature, and the versions the sender speaks. */
 interface SignedBody {

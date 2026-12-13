@@ -91,64 +91,61 @@ const failureOf = (options: { readonly response: Response; readonly body: string
 }
 
 /** `POST /web/request`: one pending request; the id it returns is the only way to poll it, and it stays in this tab. */
-const requestAccess = (name: string): Effect.Effect<typeof AccessCreated.Type, LoginFailed> =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise({
-      try: () =>
-        fetch('/web/request', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(name.trim() === '' ? {} : { name: name.trim().slice(0, 40) }),
-        }),
-      catch: error =>
-        new LoginFailed({
-          message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `notre serve` process is still running, then reload the page.',
-        }),
-    })
-    const body = yield* Effect.tryPromise({
-      try: () => response.text(),
-      catch: error =>
-        new LoginFailed({ message: `the request answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
-    })
-    if (!response.ok)
-      return yield* Effect.fail(
-        failureOf({
-          response,
-          body,
-          hint: 'Run `notre web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
-        }),
-      )
-    const decoded = decodeCreated(body)
-    if (Option.isNone(decoded))
-      return yield* Effect.fail(new LoginFailed({ message: 'the server answered a request this page cannot read', hint: freshLinkHint }))
-
-    return decoded.value
+const requestAccess = Effect.fn('access request')(function* (name: string): Effect.fn.Return<typeof AccessCreated.Type, LoginFailed> {
+  const response = yield* Effect.tryPromise({
+    try: () =>
+      fetch('/web/request', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(name.trim() === '' ? {} : { name: name.trim().slice(0, 40) }),
+      }),
+    catch: error =>
+      new LoginFailed({
+        message: `could not reach this server: ${reasonOf(error)}`,
+        hint: 'Check that the `notre serve` process is still running, then reload the page.',
+      }),
   })
+  const body = yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: error =>
+      new LoginFailed({ message: `the request answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
+  })
+  if (!response.ok)
+    return yield* Effect.fail(
+      failureOf({
+        response,
+        body,
+        hint: 'Run `notre web login` for a link instead, or wait for the owner to clear a pending request and ask again.',
+      }),
+    )
+  const decoded = decodeCreated(body)
+  if (Option.isNone(decoded))
+    return yield* Effect.fail(new LoginFailed({ message: 'the server answered a request this page cannot read', hint: freshLinkHint }))
+
+  return decoded.value
+})
 
 /** `POST /web/request/status`: the owner's answer, and the one session token when approved. */
-const pollAccess = (requestId: string): Effect.Effect<AccessStatus, LoginFailed> =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise({
-      try: () => fetch('/web/request/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId }) }),
-      catch: error =>
-        new LoginFailed({
-          message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `notre serve` process is still running, then reload the page.',
-        }),
-    })
-    const body = yield* Effect.tryPromise({
-      try: () => response.text(),
-      catch: error =>
-        new LoginFailed({ message: `the status answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
-    })
-    if (!response.ok) return yield* Effect.fail(failureOf({ response, body, hint: freshLinkHint }))
-    const decoded = decodeStatus(body)
-    if (Option.isNone(decoded))
-      return yield* Effect.fail(new LoginFailed({ message: 'the server answered a status this page cannot read', hint: freshLinkHint }))
-
-    return decoded.value
+const pollAccess = Effect.fn('access poll')(function* (requestId: string): Effect.fn.Return<AccessStatus, LoginFailed> {
+  const response = yield* Effect.tryPromise({
+    try: () => fetch('/web/request/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ requestId }) }),
+    catch: error =>
+      new LoginFailed({
+        message: `could not reach this server: ${reasonOf(error)}`,
+        hint: 'Check that the `notre serve` process is still running, then reload the page.',
+      }),
   })
+  const body = yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: error =>
+      new LoginFailed({ message: `the status answer could not be read (HTTP ${String(response.status)}): ${reasonOf(error)}`, hint: freshLinkHint }),
+  })
+  if (!response.ok) return yield* Effect.fail(failureOf({ response, body, hint: freshLinkHint }))
+  const decoded = decodeStatus(body)
+  if (Option.isNone(decoded)) return yield* Effect.fail(new LoginFailed({ message: 'the server answered a status this page cannot read', hint: freshLinkHint }))
+
+  return decoded.value
+})
 
 /** The request this tab keeps, if it is still inside its five minutes; an expired one is forgotten. */
 const keptRequest = (): Option.Option<KeptRequest> => {
@@ -184,38 +181,37 @@ const freshLinkHint = 'Run `notre web login` for a fresh link: a link works once
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : 'the server did not answer')
 
 /** The server's answer: the session token and who it acts as. */
-const signIn = (code: string): Effect.Effect<StoredSession, LoginFailed> =>
-  Effect.gen(function* () {
-    const response = yield* Effect.tryPromise({
-      try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) }),
-      catch: error =>
-        new LoginFailed({
-          message: `could not reach this server: ${reasonOf(error)}`,
-          hint: 'Check that the `notre serve` process is still running, then reload the page.',
-        }),
-    })
-    const body = yield* Effect.tryPromise({
-      try: () => response.text(),
-      catch: error => new LoginFailed({ message: `the sign-in answer could not be read (HTTP ${response.status}): ${reasonOf(error)}`, hint: freshLinkHint }),
-    })
-    if (!response.ok) {
-      const server = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(body)
-      return yield* Option.match(server, {
-        onNone: () => Effect.fail(new LoginFailed({ message: `sign-in failed (HTTP ${response.status})`, hint: freshLinkHint })),
-        onSome: value => Effect.fail(new LoginFailed({ message: value.error, hint: value.hint ?? freshLinkHint })),
-      })
-    }
-    const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(body)
-    if (Option.isNone(decoded))
-      return yield* Effect.fail(new LoginFailed({ message: 'the server answered a session this page cannot read', hint: freshLinkHint }))
-    const session: StoredSession =
-      decoded.value.sessionId === undefined
-        ? { token: decoded.value.token, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
-        : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
-    yield* Effect.sync(() => save(session))
-
-    return session
+const signIn = Effect.fn('sign in')(function* (code: string): Effect.fn.Return<StoredSession, LoginFailed> {
+  const response = yield* Effect.tryPromise({
+    try: () => fetch('/web/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.trim() }) }),
+    catch: error =>
+      new LoginFailed({
+        message: `could not reach this server: ${reasonOf(error)}`,
+        hint: 'Check that the `notre serve` process is still running, then reload the page.',
+      }),
   })
+  const body = yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: error => new LoginFailed({ message: `the sign-in answer could not be read (HTTP ${response.status}): ${reasonOf(error)}`, hint: freshLinkHint }),
+  })
+  if (!response.ok) {
+    const server = Schema.decodeUnknownOption(Schema.fromJsonString(Refusal))(body)
+    return yield* Option.match(server, {
+      onNone: () => Effect.fail(new LoginFailed({ message: `sign-in failed (HTTP ${response.status})`, hint: freshLinkHint })),
+      onSome: value => Effect.fail(new LoginFailed({ message: value.error, hint: value.hint ?? freshLinkHint })),
+    })
+  }
+  const decoded = Schema.decodeUnknownOption(Schema.fromJsonString(Redeemed))(body)
+  if (Option.isNone(decoded))
+    return yield* Effect.fail(new LoginFailed({ message: 'the server answered a session this page cannot read', hint: freshLinkHint }))
+  const session: StoredSession =
+    decoded.value.sessionId === undefined
+      ? { token: decoded.value.token, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
+      : { token: decoded.value.token, sessionId: decoded.value.sessionId, participant: decoded.value.participant, expiresAt: decoded.value.expiresAt }
+  yield* Effect.sync(() => save(session))
+
+  return session
+})
 
 /**
  * The page's credential when this server signs nobody in (`web-auth` off on loopback): `GET /web/local` answers it to the

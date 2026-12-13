@@ -83,37 +83,36 @@ const listed = <A>(
  * Reads the project's shared repository key: `jj git remote list` first, `git remote -v` when jj is missing or the directory
  * is not a jj repository, then the same normalisation teammates use. Spawns through Effect's `ChildProcess`, never a shell.
  */
-export const readRepoKey = (options: {
+export const readRepoKey = Effect.fn('repo key read')(function* (options: {
   readonly project: string
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner['Service']
-}): Effect.Effect<string, TeamFailure> =>
-  Effect.gen(function* () {
-    const attempt = (command: string, args: ReadonlyArray<string>) =>
-      Effect.scoped(
-        Effect.gen(function* () {
-          const handle = yield* options.spawner.spawn(ChildProcess.make(command, args, { cwd: options.project, stdin: 'ignore', forceKillAfter: '1 second' }))
-          // Drain stdout before waiting on the exit code: a full pipe would block the child.
-          const stdout = yield* capture(handle.stdout)
-          const exitCode = yield* handle.exitCode
+}): Effect.fn.Return<string, TeamFailure> {
+  const attempt = (command: string, args: ReadonlyArray<string>) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* options.spawner.spawn(ChildProcess.make(command, args, { cwd: options.project, stdin: 'ignore', forceKillAfter: '1 second' }))
+        // Drain stdout before waiting on the exit code: a full pipe would block the child.
+        const stdout = yield* capture(handle.stdout)
+        const exitCode = yield* handle.exitCode
 
-          return { stdout, exitCode: Number(exitCode) }
-        }),
-      ).pipe(
-        // A missing executable and "not a jj repository" are the expected reasons to ask git next; when neither answers,
-        // the caller still gets no-remote with the project path and a recovery hint, never a silent empty key.
-        Effect.option,
-      )
-
-    let remote: Remote | undefined = pickRemote(
-      listed(yield* attempt('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'git', 'remote', 'list']), Remotes.jj),
+        return { stdout, exitCode: Number(exitCode) }
+      }),
+    ).pipe(
+      // A missing executable and "not a jj repository" are the expected reasons to ask git next; when neither answers,
+      // the caller still gets no-remote with the project path and a recovery hint, never a silent empty key.
+      Effect.option,
     )
-    if (remote === undefined) remote = pickRemote(listed(yield* attempt('git', ['remote', '-v']), Remotes.git))
-    if (remote === undefined) return yield* noRemote(options.project, 'no remote is listed')
-    const key = repoKey(remote.url)
-    if (key === undefined) return yield* noRemote(options.project, `remote ${remote.name} is ${remote.url}`)
 
-    return key
-  })
+  let remote: Remote | undefined = pickRemote(
+    listed(yield* attempt('jj', ['--no-pager', '--color=never', '--ignore-working-copy', 'git', 'remote', 'list']), Remotes.jj),
+  )
+  if (remote === undefined) remote = pickRemote(listed(yield* attempt('git', ['remote', '-v']), Remotes.git))
+  if (remote === undefined) return yield* noRemote(options.project, 'no remote is listed')
+  const key = repoKey(remote.url)
+  if (key === undefined) return yield* noRemote(options.project, `remote ${remote.name} is ${remote.url}`)
+
+  return key
+})
 
 /** A repository key as `team.list` shows it: `host/path`, with no scheme, no user and no leading slash. */
 const keyPattern = /^[^/:@\s]+\/\S+$/u

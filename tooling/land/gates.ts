@@ -462,22 +462,21 @@ const runVitestFailures = (run: TestRun) => (run.failedFiles.length === 0 ? [] :
  * A failure in the batch is a `FLAKY_UNDER_LOAD` when the file passes alone; anything that still fails alone is a red
  * land. `rerun` returns the failures the isolated run reported (empty: it passed).
  */
-const classifyReruns = <E, R>(input: {
+const classifyReruns = Effect.fn('classify reruns')(function* <E, R>(input: {
   readonly failedFiles: ReadonlyArray<string>
   readonly rerun: (file: string) => Effect.Effect<ReadonlyArray<string>, E, R>
-}) =>
-  Effect.gen(function* () {
-    const flaky: Array<string> = []
-    const stillFailing: Array<string> = []
-    for (const file of input.failedFiles) {
-      const failures = yield* input.rerun(file)
-      yield* Console.error(`land: ${file} failed in the batch; alone it ${failures.length === 0 ? 'passes' : 'still fails'}`)
-      if (failures.length === 0) flaky.push(file)
-      else stillFailing.push(...failures)
-    }
+}) {
+  const flaky: Array<string> = []
+  const stillFailing: Array<string> = []
+  for (const file of input.failedFiles) {
+    const failures = yield* input.rerun(file)
+    yield* Console.error(`land: ${file} failed in the batch; alone it ${failures.length === 0 ? 'passes' : 'still fails'}`)
+    if (failures.length === 0) flaky.push(file)
+    else stillFailing.push(...failures)
+  }
 
-    return { flaky, stillFailing }
-  })
+  return { flaky, stillFailing }
+})
 
 interface TestsInput {
   readonly cwd: string
@@ -570,25 +569,24 @@ const unreadableManifest = (file: string, reason: string) =>
  * A manifest this checkout does have and cannot read is a gate failure naming it: reading that as "no selector" would
  * change which tests a land runs, and say only `vitest related`.
  */
-const hasSelector = (cwd: string): Effect.Effect<boolean, GatesFailed, FileSystem.FileSystem | Path.Path> =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem
-    const path = yield* Path.Path
-    const file = path.join(cwd, 'package.json')
-    const text = yield* fs
-      .readFileString(file)
-      .pipe(
-        Effect.catchTag('PlatformError', error =>
-          error.reason._tag === 'NotFound' ? Effect.succeed(undefined) : Effect.fail(unreadableManifest(path.relative(cwd, file), error.message)),
-        ),
-      )
-    if (text === undefined) return false
-    const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SelectorManifest))(text).pipe(
-      Effect.mapError(error => unreadableManifest(path.relative(cwd, file), error.message)),
+const hasSelector = Effect.fn('has selector')(function* (cwd: string): Effect.fn.Return<boolean, GatesFailed, FileSystem.FileSystem | Path.Path> {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const file = path.join(cwd, 'package.json')
+  const text = yield* fs
+    .readFileString(file)
+    .pipe(
+      Effect.catchTag('PlatformError', error =>
+        error.reason._tag === 'NotFound' ? Effect.succeed(undefined) : Effect.fail(unreadableManifest(path.relative(cwd, file), error.message)),
+      ),
     )
+  if (text === undefined) return false
+  const manifest = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(SelectorManifest))(text).pipe(
+    Effect.mapError(error => unreadableManifest(path.relative(cwd, file), error.message)),
+  )
 
-    return manifest.scripts?.['test:select'] !== undefined
-  })
+  return manifest.scripts?.['test:select'] !== undefined
+})
 
 /**
  * The affected gate's plan. Three rules, in the order a lead needs them: a base that moved under the gates invalidates
@@ -597,21 +595,22 @@ const hasSelector = (cwd: string): Effect.Effect<boolean, GatesFailed, FileSyste
  * record can carry — a toolchain file, an added, deleted or renamed path, no record at all, a selector that cannot read
  * the checkout — runs every `unit` file and says why.
  */
-const planFor = (input: TestsInput): Effect.Effect<AffectedPlan, GatesFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> =>
-  Effect.gen(function* () {
-    if (input.recheck === true) return { kind: 'full', why: '— every unit file, because the base moved under the recorded map' } satisfies AffectedPlan
-    if (selectionOptedOut(input.env) || !(yield* hasSelector(input.cwd)))
-      return { kind: 'related', files: input.changedFiles, why: 'selected by vitest related' } satisfies AffectedPlan
-    const answer = yield* Effect.result(select({ directory: input.cwd, base: input.budgetRange.base }))
+const planFor = Effect.fn('plan for')(function* (
+  input: TestsInput,
+): Effect.fn.Return<AffectedPlan, GatesFailed, FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner> {
+  if (input.recheck === true) return { kind: 'full', why: '— every unit file, because the base moved under the recorded map' } satisfies AffectedPlan
+  if (selectionOptedOut(input.env) || !(yield* hasSelector(input.cwd)))
+    return { kind: 'related', files: input.changedFiles, why: 'selected by vitest related' } satisfies AffectedPlan
+  const answer = yield* Effect.result(select({ directory: input.cwd, base: input.budgetRange.base }))
 
-    if (Result.isFailure(answer))
-      return { kind: 'full', why: `— every unit file, because checks.select could not answer (${answer.failure.message})` } satisfies AffectedPlan
-    return affectedPlan({
-      selection: answer.success.selection,
-      alreadyRunning: [...input.files, ...input.selection.alwaysRun],
-      base: answer.success.base.slice(0, 12),
-    })
+  if (Result.isFailure(answer))
+    return { kind: 'full', why: `— every unit file, because checks.select could not answer (${answer.failure.message})` } satisfies AffectedPlan
+  return affectedPlan({
+    selection: answer.success.selection,
+    alreadyRunning: [...input.files, ...input.selection.alwaysRun],
+    base: answer.success.base.slice(0, 12),
   })
+})
 
 /**
  * The batch the lead asked for, plus the always-run tests, plus what the affected gate selects for what the stack

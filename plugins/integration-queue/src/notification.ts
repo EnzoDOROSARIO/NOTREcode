@@ -83,25 +83,26 @@ export interface ParkedIntegration {
  * One neutral event, published as the integration-queue producer: a center stores it if one is loaded, and nothing
  * happens when it is not, so the queue never depends on the inbox. The entry and the thread message stay the record.
  */
-export const publishParkedIntegration = (notice: ParkedIntegration): Effect.Effect<PublishReceipt, never, Kernel> =>
-  Effect.gen(function* () {
-    const dedupeKey = queueParkedDedupeKey(notice.entry)
-    return yield* NotificationKinds.publish({
-      kind: queueParkedKind,
-      payload: { entryId: notice.entry, status: notice.status },
-      audience: { _tag: 'Participant', participant: notice.participant.id },
-      eventId: dedupeKey.slice(0, 200),
-      dedupeKey,
-      subject: { kind: 'integration', id: notice.entry, thread: notice.thread },
-      title: notice.title.slice(0, 200),
-      body: notice.body.slice(0, 2_000),
-      occurredAt: yield* Clock.currentTimeMillis,
-    }).pipe(
-      withInvocation({
-        participant: integrationQueueProducer,
-        scope: { thread: notice.thread },
-        correlationId: `integration-notification:${notice.entry}`,
-      }),
-      Effect.provideService(CallerGrant, undefined),
-    )
-  })
+export const publishParkedIntegration = Effect.fn('parked integration publish')(function* (
+  notice: ParkedIntegration,
+): Effect.fn.Return<PublishReceipt, never, Kernel> {
+  const dedupeKey = queueParkedDedupeKey(notice.entry)
+  return yield* NotificationKinds.publish({
+    kind: queueParkedKind,
+    payload: { entryId: notice.entry, status: notice.status },
+    audience: { _tag: 'Participant', participant: notice.participant.id },
+    eventId: dedupeKey.slice(0, 200),
+    dedupeKey,
+    subject: { kind: 'integration', id: notice.entry, thread: notice.thread },
+    title: notice.title.slice(0, 200),
+    body: notice.body.slice(0, 2_000),
+    occurredAt: yield* Clock.currentTimeMillis,
+  }).pipe(
+    withInvocation({
+      participant: integrationQueueProducer,
+      scope: { thread: notice.thread },
+      correlationId: `integration-notification:${notice.entry}`,
+    }),
+    Effect.provideService(CallerGrant, undefined),
+  )
+})

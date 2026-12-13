@@ -40,38 +40,40 @@ export interface TuiRecordSink {
 }
 
 /** One record per write, or none once the capture stopped at a ceiling. */
-export const makeRecordWriter = (options: { readonly capture: Capture; readonly stepNanos?: number }): Effect.Effect<TuiRecordSink> =>
-  Effect.gen(function* () {
-    const written = yield* Ref.make(0)
-    const calls = yield* Ref.make(0)
-    const stopped = yield* Ref.make<Option.Option<string>>(Option.none())
+export const makeRecordWriter = Effect.fn('record writer make')(function* (options: {
+  readonly capture: Capture
+  readonly stepNanos?: number
+}): Effect.fn.Return<TuiRecordSink> {
+  const written = yield* Ref.make(0)
+  const calls = yield* Ref.make(0)
+  const stopped = yield* Ref.make<Option.Option<string>>(Option.none())
 
-    const stepNanos = options.stepNanos ?? 1_000_000
-    const write = (build: (position: { readonly seq: number; readonly offsetNanos: number }) => ReplayRecord): Effect.Effect<void> =>
-      Effect.gen(function* () {
-        if (Option.isSome(yield* Ref.get(stopped))) return
-        const seq = yield* Ref.get(written)
-        yield* Ref.set(written, seq + 1)
-        const outcome = yield* Effect.result(options.capture.write(build({ seq, offsetNanos: seq * stepNanos })))
-        if (outcome._tag === 'Failure') yield* Ref.set(stopped, Option.some(`${outcome.failure.limit}: ${outcome.failure.detail}`))
-      })
-    return {
-      writer: {
-        input: message => write(({ seq, offsetNanos }) => ({ kind: 'ui-input', seq, offsetNanos, source: 'ui', input: message })),
-        witness: tag => write(({ seq, offsetNanos }) => ({ kind: 'witness', seq, offsetNanos, source: 'ui', message: tag })),
-        call: (call, operation, input) => write(({ seq, offsetNanos }) => ({ kind: 'call', seq, offsetNanos, source: 'operation', call, operation, input })),
-        result: (call, output) => write(({ seq, offsetNanos }) => ({ kind: 'result', seq, offsetNanos, source: 'operation', call, output })),
-        fail: (call, error) => write(({ seq, offsetNanos }) => ({ kind: 'fail', seq, offsetNanos, source: 'operation', call, error })),
-        item: (call, item) => write(({ seq, offsetNanos }) => ({ kind: 'item', seq, offsetNanos, source: 'operation', call, item })),
-        end: (call, reason) => write(({ seq, offsetNanos }) => ({ kind: 'end', seq, offsetNanos, source: 'operation', call, reason })),
-        cancel: call => write(({ seq, offsetNanos }) => ({ kind: 'cancel', seq, offsetNanos, source: 'operation', call })),
-        render: frame => write(({ seq, offsetNanos }) => ({ kind: 'render', seq, offsetNanos, source: 'scheduler', frame })),
-      },
-      nextCall: Effect.map(
-        Ref.getAndUpdate(calls, current => current + 1),
-        index => `call:${index}`,
-      ),
-      stopped: Ref.get(stopped),
-      written: Ref.get(written),
-    }
-  })
+  const stepNanos = options.stepNanos ?? 1_000_000
+  const write = (build: (position: { readonly seq: number; readonly offsetNanos: number }) => ReplayRecord): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      if (Option.isSome(yield* Ref.get(stopped))) return
+      const seq = yield* Ref.get(written)
+      yield* Ref.set(written, seq + 1)
+      const outcome = yield* Effect.result(options.capture.write(build({ seq, offsetNanos: seq * stepNanos })))
+      if (outcome._tag === 'Failure') yield* Ref.set(stopped, Option.some(`${outcome.failure.limit}: ${outcome.failure.detail}`))
+    })
+  return {
+    writer: {
+      input: message => write(({ seq, offsetNanos }) => ({ kind: 'ui-input', seq, offsetNanos, source: 'ui', input: message })),
+      witness: tag => write(({ seq, offsetNanos }) => ({ kind: 'witness', seq, offsetNanos, source: 'ui', message: tag })),
+      call: (call, operation, input) => write(({ seq, offsetNanos }) => ({ kind: 'call', seq, offsetNanos, source: 'operation', call, operation, input })),
+      result: (call, output) => write(({ seq, offsetNanos }) => ({ kind: 'result', seq, offsetNanos, source: 'operation', call, output })),
+      fail: (call, error) => write(({ seq, offsetNanos }) => ({ kind: 'fail', seq, offsetNanos, source: 'operation', call, error })),
+      item: (call, item) => write(({ seq, offsetNanos }) => ({ kind: 'item', seq, offsetNanos, source: 'operation', call, item })),
+      end: (call, reason) => write(({ seq, offsetNanos }) => ({ kind: 'end', seq, offsetNanos, source: 'operation', call, reason })),
+      cancel: call => write(({ seq, offsetNanos }) => ({ kind: 'cancel', seq, offsetNanos, source: 'operation', call })),
+      render: frame => write(({ seq, offsetNanos }) => ({ kind: 'render', seq, offsetNanos, source: 'scheduler', frame })),
+    },
+    nextCall: Effect.map(
+      Ref.getAndUpdate(calls, current => current + 1),
+      index => `call:${index}`,
+    ),
+    stopped: Ref.get(stopped),
+    written: Ref.get(written),
+  }
+})

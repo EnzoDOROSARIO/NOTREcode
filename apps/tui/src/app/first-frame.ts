@@ -49,20 +49,19 @@ const targetKey = (target: string): Effect.Effect<string> =>
  * else `$HOME/.notrecode`). Reading it is one file read, which is the point: the frame it carries must not wait for a runtime,
  * a socket or a plugin.
  */
-const cacheFile = (options: {
+const cacheFile = Effect.fn('cache file')(function* (options: {
   readonly home: string | undefined
   readonly env: Readonly<Record<string, string | undefined>>
   readonly target: string | undefined
-}): Effect.Effect<string | undefined, never, Path.Path> =>
-  Effect.gen(function* () {
-    const path = yield* Path.Path
+}): Effect.fn.Return<string | undefined, never, Path.Path> {
+  const path = yield* Path.Path
 
-    const home = installationHomeOf({ env: options.env, path, home: options.home })
-    if (home === undefined) return undefined
-    const directory = path.join(home, 'tui')
-    if (options.target === undefined) return path.join(directory, 'first-frame.json')
-    return path.join(directory, `first-frame-${yield* targetKey(options.target)}.json`)
-  })
+  const home = installationHomeOf({ env: options.env, path, home: options.home })
+  if (home === undefined) return undefined
+  const directory = path.join(home, 'tui')
+  if (options.target === undefined) return path.join(directory, 'first-frame.json')
+  return path.join(directory, `first-frame-${yield* targetKey(options.target)}.json`)
+})
 
 /** The cache a previous session left, or `undefined` when there is none, it is unreadable, or it is another version. */
 const readFirstFrame = (options: {

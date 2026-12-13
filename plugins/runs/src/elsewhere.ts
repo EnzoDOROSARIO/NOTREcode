@@ -9,14 +9,13 @@ import { type ElsewhereProbeBudgets, scheduleElsewhereProbes, shareProbeJob } fr
  * not serve it, or a read it refuses this caller all cost one failed lookup and answer `null`. A status screen is
  * never worth failing the command for.
  */
-const read = <A>(id: string, input: Schema.Json, schema: Schema.Codec<A, Schema.Json, never, never>) =>
-  Effect.gen(function* () {
-    const kernel = yield* Kernel
-    return yield* kernel.invokeEncoded(id, input).pipe(
-      Effect.flatMap(output => Schema.decodeUnknownEffect(schema)(output)),
-      Effect.orElseSucceed(() => null),
-    )
-  })
+const read = Effect.fn('runs read')(function* <A>(id: string, input: Schema.Json, schema: Schema.Codec<A, Schema.Json, never, never>) {
+  const kernel = yield* Kernel
+  return yield* kernel.invokeEncoded(id, input).pipe(
+    Effect.flatMap(output => Schema.decodeUnknownEffect(schema)(output)),
+    Effect.orElseSucceed(() => null),
+  )
+})
 
 /** The `web-app.servers` entry as `config.get` answers it: the value, or `null` when nothing sets the setting. */
 const ServersSetting = Schema.Struct({

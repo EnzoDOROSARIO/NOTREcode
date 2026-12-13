@@ -96,7 +96,7 @@ const noUnitReceipt = (input: { readonly platform: string; readonly unit: Manage
  * drain and `run` runs one external command (the same runner `notre serve install` uses); both are passed in so the order
  * is observable and the step runs in a test without a live service manager.
  */
-const restartManagedService = <R = never>(options: {
+const restartManagedService = Effect.fn('restart managed service')(function* <R = never>(options: {
   readonly platform: string
   readonly userHome: string
   readonly xdgConfigHome: string | undefined
@@ -107,23 +107,22 @@ const restartManagedService = <R = never>(options: {
   readonly drain: Effect.Effect<void, never>
   /** One external command: its exit code and both streams. */
   readonly run: ServiceRunner<R>
-}): Effect.Effect<ServiceRestartReceipt, never, FileSystem.FileSystem | R> =>
-  Effect.gen(function* () {
-    const unit = yield* locate(options)
-    if (unit === null) return noUnitReceipt({ platform: options.platform, unit: managedUnit(options) })
-    const argv = restartCommand({ flavor: unit.flavor, uid: options.uid })
-    yield* options.drain
-    const result = yield* options.run(argv)
+}): Effect.fn.Return<ServiceRestartReceipt, never, FileSystem.FileSystem | R> {
+  const unit = yield* locate(options)
+  if (unit === null) return noUnitReceipt({ platform: options.platform, unit: managedUnit(options) })
+  const argv = restartCommand({ flavor: unit.flavor, uid: options.uid })
+  yield* options.drain
+  const result = yield* options.run(argv)
 
-    if (result.code !== 0)
-      return {
-        _tag: 'NotRestarted',
-        unit,
-        problem: `\`${argv.join(' ')}\` answered ${result.code}: ${result.output.trim()}`,
-        hint: refusedHint(unit),
-      }
-    return { _tag: 'Restarted', unit, command: argv.join(' ') }
-  })
+  if (result.code !== 0)
+    return {
+      _tag: 'NotRestarted',
+      unit,
+      problem: `\`${argv.join(' ')}\` answered ${result.code}: ${result.output.trim()}`,
+      hint: refusedHint(unit),
+    }
+  return { _tag: 'Restarted', unit, command: argv.join(' ') }
+})
 
 const flavorName = (flavor: ServiceFlavor): string => (flavor === 'systemd' ? 'systemd --user' : 'launchd agent')
 
@@ -144,21 +143,20 @@ const receiptLines = (receipt: ServiceRestartReceipt): ReadonlyArray<string> =>
  * The drain is the update's own (`Effect.void` here: the update command already finished, and `notre serve` drains on the
  * SIGTERM the restart sends it), so a fleet drain the caller owns can be added without touching this step.
  */
-const afterUpdate = <R = never>(options: {
+const afterUpdate = Effect.fn('after update')(function* <R = never>(options: {
   readonly platform: string
   readonly userHome: string
   readonly xdgConfigHome: string | undefined
   readonly file?: string
   readonly run: ServiceRunner<R>
-}): Effect.Effect<ReadonlyArray<string>, never, FileSystem.FileSystem | R> =>
-  Effect.gen(function* () {
-    const unit = yield* locate(options)
-    if (unit === null) return []
-    // A launchd domain is `gui/<uid>/…`: the OS user's id, read through the same runner, so a test sees every spawn.
-    const uid = unit.flavor === 'launchd' ? (yield* options.run(['id', '-u'])).output.trim() : ''
+}): Effect.fn.Return<ReadonlyArray<string>, never, FileSystem.FileSystem | R> {
+  const unit = yield* locate(options)
+  if (unit === null) return []
+  // A launchd domain is `gui/<uid>/…`: the OS user's id, read through the same runner, so a test sees every spawn.
+  const uid = unit.flavor === 'launchd' ? (yield* options.run(['id', '-u'])).output.trim() : ''
 
-    return receiptLines(yield* restartManagedService({ ...options, uid, drain: Effect.void }))
-  })
+  return receiptLines(yield* restartManagedService({ ...options, uid, drain: Effect.void }))
+})
 
 /** The step, its argv and its receipt as one namespace: what the update path calls and the test names. */
 export const serveRestart = { managedUnit, restartCommand, restartManagedService, receiptLines, afterUpdate } as const

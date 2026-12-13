@@ -409,401 +409,400 @@ type PlanCacheFactory = () => PlanCache<CompiledPlan | ResolutionError>
 type ServicesOf<P> = P extends Plugin<infer R> ? R : never
 
 // oxlint-disable-next-line typescript/no-explicit-any -- accepts plugins with any requirements; ServicesOf collects them
-export const makeKernel = <const P extends ReadonlyArray<Plugin<any>>>(
+export const makeKernel = Effect.fn('kernel make')(function* <const P extends ReadonlyArray<Plugin<any>>>(
   plugins: P,
   options?: KernelOptions,
-): Effect.Effect<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> =>
-  Effect.gen(function* () {
-    const planCacheCapacity = Math.max(1, Math.floor(options?.planCacheCapacity ?? defaultPlanCacheCapacity))
-    const makeCache = options?.planCachePolicy ?? makePlanCache
-    const scopes = scopeRanking(options?.scopes ?? coreScopeModel)
-    const issuer = options?.approvalIssuer ?? makeApprovalIssuer()
-    const ready = yield* Deferred.make<KernelShape>()
-    let live: KernelShape | undefined
-    // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
-    const handle = {
-      current: Effect.suspend(() =>
-        live === undefined
-          ? Effect.fail(
-              new KernelNotReady({
-                message:
-                  'the kernel is still building its first generation: fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup',
-                hint: 'Fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup.',
-              }),
-            )
-          : Effect.succeed(live),
-      ),
-    }
-    const settings: BuildSettings = {
-      services: yield* Effect.context<ServicesOf<P[number]>>(),
-      planCache: () => makeCache(planCacheCapacity),
-      scopes,
-      approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
-      arrangers: new Set(options?.arrangers ?? []),
-    }
-    // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
-    const reloadLock = yield* Semaphore.make(1)
-    let nextId = 1
-    const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
-      const id = nextId++
-      return buildGeneration(id, next, previous, {
-        ...settings,
-        services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
-      })
-    }
-    const first = yield* build(plugins, undefined, ready)
-    if (first.errors.length > 0) {
-      yield* closeGeneration(first.generation)
-      return yield* new GenerationRejected({
-        message: generationRejectedMessage(first.errors),
-        errors: first.errors,
-        hint: errorHints.rejected,
-      })
-    }
-    let current = first.generation
-    const retained = new Map<number, Generation>([[current.id, current]])
-    const infoRef = yield* SubscriptionRef.make(current.info)
-
-    const maybeClose = (generation: Generation) =>
-      generation.retired && generation.inflight === 0 && generation.pins === 0
-        ? Effect.suspend(() => {
-            retained.delete(generation.id)
-            return closeGeneration(generation)
-          })
-        : Effect.void
-
-    yield* Effect.addFinalizer(() => Effect.forEach([...retained.values()], closeGeneration, { discard: true }))
-
-    const resolve = (generation: Generation, operation: AnyOperation, invocation: Invocation, input: unknown): CompiledPlan | ResolutionError => {
-      const contributions = generation.contributions.get(operation.id) ?? emptyList
-      const pinned = generation !== current
-      const guards = pinned ? (current.contributions.get(operation.id) ?? emptyList).filter(item => item.spec.phase === 'admit') : undefined
-      // `explain` without an input has nothing to key on: it explains the plan unkeyed contributions give.
-      const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
-      const invariant = isInvariant(contributions) && (guards === undefined || isInvariant(guards))
-      const cache = invariant ? generation.invariant : generation.plans
-      const cacheKey = `${operation.id}#${pinned ? current.id : ''}#${invariant ? '' : invocationKey(scopes.levels, invocation, key)}`
-      const cached = cache.get(cacheKey)
-      if (cached) return cached
-      const compiled = compilePlan({
-        operation,
-        generation: generation.id,
-        contributions,
-        invocation,
-        key,
-        scopes,
-        approverOf: issuer.approverOf,
-        ...(options?.onObserverFailure ? { onObserverFailure: options.onObserverFailure } : {}),
-        ...(guards ? { guards } : {}),
-      })
-      cache.set(cacheKey, compiled)
-      return compiled
-    }
-
-    const unknownOperation = (operation: AnyOperation) =>
-      resolutionError({
-        operationId: operation.id,
-        kind: 'UnknownOperation',
-        involved: [],
-        message: `${operation.id} is not registered in this generation`,
-      })
-
-    /** The generation serving a pin: the current one if its identity matches, else the newest retained one that does. */
-    const generationFor = (pin: PinRef | undefined): Generation | PlanDrift => {
-      if (pin === undefined || current.info.identity === pin.identity) return current
-      const match = [...retained.values()].findLast(generation => generation.info.identity === pin.identity)
-      if (match) return match
-      const now = new Set(current.pluginKeys)
-      const then = new Set(pin.plugins)
-      const removed = pin.plugins.filter(key => !now.has(key))
-      return new PlanDrift({
-        expected: pin.identity,
-        actual: current.info.identity,
-        added: current.pluginKeys.filter(key => !then.has(key)),
-        removed,
-        hint: errorHints.drift(removed),
-      })
-    }
-
-    const track = (generation: Generation) =>
-      Effect.sync(() => {
-        generation.inflight++
-      })
-    const untrack = (generation: Generation) =>
-      Effect.suspend(() => {
-        generation.inflight--
-        return maybeClose(generation)
-      })
-
-    // Guard decisions go to the log the kernel was built with when the caller did not set one of its own, so calls
-    // made outside the runtime's fiber (tests, transports, background fibers) still record them.
-    const builtLog = Context.get(settings.services, DecisionLog)
-    const defaultLog = Context.get(Context.empty(), DecisionLog)
-    const withDecisionLog = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
-      builtLog === defaultLog
-        ? effect
-        : Effect.flatMap(Effect.service(DecisionLog), log => (log === defaultLog ? Effect.provideService(effect, DecisionLog, builtLog) : effect))
-
-    const lookupIn = (generation: Generation, operationId: string): Effect.Effect<AnyOperation, ResolutionError> => {
-      const operation = generation.operations.get(operationId)
-      return operation
-        ? Effect.succeed(operation)
-        : Effect.fail(resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
-    }
-    const lookup = (operationId: string) => Effect.suspend(() => lookupIn(current, operationId))
-
-    /**
-     * The operation an encoded call decodes with: a pinned call (explicit or ambient) uses the contract of the generation
-     * that serves its pin, so a stored input still decodes after a reload changed the operation's Schema.
-     */
-    const encodedOperation = (operationId: string, options: InvokeOptions | undefined) =>
-      Effect.flatMap(Effect.service(CurrentPin), (ambient): Effect.Effect<AnyOperation, ResolutionError | PlanDrift> => {
-        const pin = options?.pin ?? ambient
-        if (pin === undefined) return lookupIn(current, operationId)
-        const generation = generationFor(pin)
-        return generation instanceof PlanDrift ? Effect.fail(generation) : lookupIn(generation, operationId)
-      })
-
-    /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
-    const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
-      Effect.gen(function* () {
-        const activated = yield* Deferred.make<KernelShape>()
-        const built = yield* build(nextPlugins, current.info, activated)
-        const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
-        for (const plugin of failedSetups) {
-          built.errors.push(
-            resolutionError({
-              operationId: '*',
-              kind: 'SetupFailed',
-              involved: [plugin.id],
-              message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
+): Effect.fn.Return<KernelShape, GenerationRejected, Scope.Scope | ServicesOf<P[number]>> {
+  const planCacheCapacity = Math.max(1, Math.floor(options?.planCacheCapacity ?? defaultPlanCacheCapacity))
+  const makeCache = options?.planCachePolicy ?? makePlanCache
+  const scopes = scopeRanking(options?.scopes ?? coreScopeModel)
+  const issuer = options?.approvalIssuer ?? makeApprovalIssuer()
+  const ready = yield* Deferred.make<KernelShape>()
+  let live: KernelShape | undefined
+  // Setups capture the handle for fibers they fork; the kernel itself does not exist while generation 1 builds.
+  const handle = {
+    current: Effect.suspend(() =>
+      live === undefined
+        ? Effect.fail(
+            new KernelNotReady({
+              message:
+                'the kernel is still building its first generation: fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup',
+              hint: 'Fork a fiber that waits on KernelHandle.ready instead of calling the kernel during setup.',
             }),
           )
-        }
-        if (built.errors.length > 0) {
-          yield* closeGeneration(built.generation)
-          return yield* new GenerationRejected({
-            message: generationRejectedMessage(built.errors),
-            errors: built.errors,
-            hint: errorHints.rejected,
+        : Effect.succeed(live),
+    ),
+  }
+  const settings: BuildSettings = {
+    services: yield* Effect.context<ServicesOf<P[number]>>(),
+    planCache: () => makeCache(planCacheCapacity),
+    scopes,
+    approvals: { issuer, trusted: new Set(options?.approvalIssuers ?? []) },
+    arrangers: new Set(options?.arrangers ?? []),
+  }
+  // Reloads build one at a time, so `refresh` never swaps in a set that misses a concurrent reload's plugins.
+  const reloadLock = yield* Semaphore.make(1)
+  let nextId = 1
+  const build = (next: ReadonlyArray<Plugin<unknown>>, previous: GenerationInfo | undefined, activated: Deferred.Deferred<KernelShape>) => {
+    const id = nextId++
+    return buildGeneration(id, next, previous, {
+      ...settings,
+      services: Context.add(Context.add(settings.services, KernelHandle, { ...handle, ready: Deferred.await(activated) }), SetupGeneration, id),
+    })
+  }
+  const first = yield* build(plugins, undefined, ready)
+  if (first.errors.length > 0) {
+    yield* closeGeneration(first.generation)
+    return yield* new GenerationRejected({
+      message: generationRejectedMessage(first.errors),
+      errors: first.errors,
+      hint: errorHints.rejected,
+    })
+  }
+  let current = first.generation
+  const retained = new Map<number, Generation>([[current.id, current]])
+  const infoRef = yield* SubscriptionRef.make(current.info)
+
+  const maybeClose = (generation: Generation) =>
+    generation.retired && generation.inflight === 0 && generation.pins === 0
+      ? Effect.suspend(() => {
+          retained.delete(generation.id)
+          return closeGeneration(generation)
+        })
+      : Effect.void
+
+  yield* Effect.addFinalizer(() => Effect.forEach([...retained.values()], closeGeneration, { discard: true }))
+
+  const resolve = (generation: Generation, operation: AnyOperation, invocation: Invocation, input: unknown): CompiledPlan | ResolutionError => {
+    const contributions = generation.contributions.get(operation.id) ?? emptyList
+    const pinned = generation !== current
+    const guards = pinned ? (current.contributions.get(operation.id) ?? emptyList).filter(item => item.spec.phase === 'admit') : undefined
+    // `explain` without an input has nothing to key on: it explains the plan unkeyed contributions give.
+    const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
+    const invariant = isInvariant(contributions) && (guards === undefined || isInvariant(guards))
+    const cache = invariant ? generation.invariant : generation.plans
+    const cacheKey = `${operation.id}#${pinned ? current.id : ''}#${invariant ? '' : invocationKey(scopes.levels, invocation, key)}`
+    const cached = cache.get(cacheKey)
+    if (cached) return cached
+    const compiled = compilePlan({
+      operation,
+      generation: generation.id,
+      contributions,
+      invocation,
+      key,
+      scopes,
+      approverOf: issuer.approverOf,
+      ...(options?.onObserverFailure ? { onObserverFailure: options.onObserverFailure } : {}),
+      ...(guards ? { guards } : {}),
+    })
+    cache.set(cacheKey, compiled)
+    return compiled
+  }
+
+  const unknownOperation = (operation: AnyOperation) =>
+    resolutionError({
+      operationId: operation.id,
+      kind: 'UnknownOperation',
+      involved: [],
+      message: `${operation.id} is not registered in this generation`,
+    })
+
+  /** The generation serving a pin: the current one if its identity matches, else the newest retained one that does. */
+  const generationFor = (pin: PinRef | undefined): Generation | PlanDrift => {
+    if (pin === undefined || current.info.identity === pin.identity) return current
+    const match = [...retained.values()].findLast(generation => generation.info.identity === pin.identity)
+    if (match) return match
+    const now = new Set(current.pluginKeys)
+    const then = new Set(pin.plugins)
+    const removed = pin.plugins.filter(key => !now.has(key))
+    return new PlanDrift({
+      expected: pin.identity,
+      actual: current.info.identity,
+      added: current.pluginKeys.filter(key => !then.has(key)),
+      removed,
+      hint: errorHints.drift(removed),
+    })
+  }
+
+  const track = (generation: Generation) =>
+    Effect.sync(() => {
+      generation.inflight++
+    })
+  const untrack = (generation: Generation) =>
+    Effect.suspend(() => {
+      generation.inflight--
+      return maybeClose(generation)
+    })
+
+  // Guard decisions go to the log the kernel was built with when the caller did not set one of its own, so calls
+  // made outside the runtime's fiber (tests, transports, background fibers) still record them.
+  const builtLog = Context.get(settings.services, DecisionLog)
+  const defaultLog = Context.get(Context.empty(), DecisionLog)
+  const withDecisionLog = <A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+    builtLog === defaultLog
+      ? effect
+      : Effect.flatMap(Effect.service(DecisionLog), log => (log === defaultLog ? Effect.provideService(effect, DecisionLog, builtLog) : effect))
+
+  const lookupIn = (generation: Generation, operationId: string): Effect.Effect<AnyOperation, ResolutionError> => {
+    const operation = generation.operations.get(operationId)
+    return operation
+      ? Effect.succeed(operation)
+      : Effect.fail(resolutionError({ operationId, kind: 'UnknownOperation', involved: [], message: `${operationId} is not registered in this generation` }))
+  }
+  const lookup = (operationId: string) => Effect.suspend(() => lookupIn(current, operationId))
+
+  /**
+   * The operation an encoded call decodes with: a pinned call (explicit or ambient) uses the contract of the generation
+   * that serves its pin, so a stored input still decodes after a reload changed the operation's Schema.
+   */
+  const encodedOperation = (operationId: string, options: InvokeOptions | undefined) =>
+    Effect.flatMap(Effect.service(CurrentPin), (ambient): Effect.Effect<AnyOperation, ResolutionError | PlanDrift> => {
+      const pin = options?.pin ?? ambient
+      if (pin === undefined) return lookupIn(current, operationId)
+      const generation = generationFor(pin)
+      return generation instanceof PlanDrift ? Effect.fail(generation) : lookupIn(generation, operationId)
+    })
+
+  /** Make-before-break: builds and validates the next generation, then swaps; the old one closes once drained. */
+  const swap = (nextPlugins: ReadonlyArray<Plugin<unknown>>, options: ReloadOptions | undefined) =>
+    Effect.gen(function* () {
+      const activated = yield* Deferred.make<KernelShape>()
+      const built = yield* build(nextPlugins, current.info, activated)
+      const failedSetups = options?.strict ? nextPlugins.filter(plugin => !built.generation.info.plugins.some(loaded => loaded.id === plugin.id)) : []
+      for (const plugin of failedSetups) {
+        built.errors.push(
+          resolutionError({
+            operationId: '*',
+            kind: 'SetupFailed',
+            involved: [plugin.id],
+            message: built.generation.info.diagnostics.find(line => line.includes(plugin.id)) ?? `${plugin.id} failed to set up`,
+          }),
+        )
+      }
+      if (built.errors.length > 0) {
+        yield* closeGeneration(built.generation)
+        return yield* new GenerationRejected({
+          message: generationRejectedMessage(built.errors),
+          errors: built.errors,
+          hint: errorHints.rejected,
+        })
+      }
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
+      const previous = current
+      current = built.generation
+      retained.set(current.id, current)
+      previous.retired = true
+      yield* SubscriptionRef.set(infoRef, current.info)
+      yield* Deferred.succeed(activated, kernel)
+      yield* maybeClose(previous)
+
+      return current.info
+    })
+
+  /**
+   * The plan `operation` would get if `arrangement` replaced every arrangement of the current generation, compiled from
+   * what the plugins registered and validated like a generation build, without swapping or caching anything.
+   */
+  const previewArranged = (operation: AnyOperation, invocation: Invocation, input: ErasedValue, arrangement: ArrangementSpec) => {
+    const raw = new Map([[operation.id, current.raw.get(operation.id) ?? emptyList]])
+    const arranged = applyArrangements(raw, [arrangement])
+    const errors = validate(current.operations, arranged.contributions, scopes)
+    const first = errors[0]
+    if (first !== undefined) return Effect.fail(first)
+    const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
+    const plan = compilePlan({
+      operation,
+      generation: current.id,
+      contributions: arranged.contributions.get(operation.id) ?? emptyList,
+      invocation,
+      key,
+      scopes,
+      approverOf: issuer.approverOf,
+    })
+    if (plan instanceof ResolutionError) return Effect.fail(plan)
+    return Effect.succeed({ ...plan.explanation, skipped: [...plan.explanation.skipped, ...(arranged.disabled.get(operation.id) ?? [])] })
+  }
+
+  /**
+   * A streamed element as a transport sends it: the encoded output and its resume cursor. The cursor comes from the
+   * typed value before encoding, so a transport never decodes an element it just encoded to find it.
+   */
+  const streamEncodedElements: EncodedStream = (operationId, input, options) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const operation = yield* encodedOperation(operationId, options)
+        if (!isStreamingOperation(operation)) {
+          return yield* resolutionError({
+            operationId,
+            kind: 'UnknownOperation',
+            involved: [],
+            message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
           })
         }
-        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: `current` is reassigned below
-        const previous = current
-        current = built.generation
-        retained.set(current.id, current)
-        previous.retired = true
-        yield* SubscriptionRef.set(infoRef, current.info)
-        yield* Deferred.succeed(activated, kernel)
-        yield* maybeClose(previous)
+        const decoded = yield* EncodedBoundary.decodeInput(operation, input)
 
-        return current.info
+        const resume = operation.resume
+        return kernel.stream(operation, decoded, options).pipe(
+          Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
+          Stream.mapEffect(output =>
+            Effect.map(EncodedBoundary.encodeOutput(operation, output), encoded => ({
+              output: encoded,
+              cursor: resume === undefined ? undefined : resume.cursor(output),
+            })),
+          ),
+        )
+      }),
+    )
+
+  const idempotency = makeIdempotency()
+  const kernel: KernelShape = {
+    invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
+      const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
+        if (plan instanceof ResolutionError) return Effect.fail(plan)
+        const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
+        const provided = run.pipe(Effect.provideService(Kernel, kernel))
+        return Effect.suspend(() => {
+          if (options?.currentGeneration !== undefined && (pin !== undefined || current.id !== options.currentGeneration))
+            return Effect.fail(
+              new PlanDrift({
+                expected: String(options.currentGeneration),
+                actual: String(current.id),
+                added: [],
+                removed: [],
+                hint: 'Refresh and retry against the current operation generation without a pin.',
+              }),
+            )
+          generation.inflight++
+          // A pinned run's nested calls inherit the pin, so a whole durable step stays on one behavior.
+          return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(withDecisionLog, Effect.ensuring(untrack(generation)))
+        })
+      }
+      // One context read gives both the ambient pin and the caller; this is the per-call cost of the kernel.
+      const dispatched = Effect.flatMap(Effect.context<never>(), context => {
+        const pin = options?.pin ?? Context.get(context, CurrentPin)
+        if (pin === undefined) {
+          const plan = current.invariant.get(`${operation.id}##`)
+          if (plan) return execute(current, plan, undefined)
+        }
+        const generation = generationFor(pin)
+        if (generation instanceof PlanDrift) return Effect.fail(generation)
+        if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
+        return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin)
       })
-
-    /**
-     * The plan `operation` would get if `arrangement` replaced every arrangement of the current generation, compiled from
-     * what the plugins registered and validated like a generation build, without swapping or caching anything.
-     */
-    const previewArranged = (operation: AnyOperation, invocation: Invocation, input: ErasedValue, arrangement: ArrangementSpec) => {
-      const raw = new Map([[operation.id, current.raw.get(operation.id) ?? emptyList]])
-      const arranged = applyArrangements(raw, [arrangement])
-      const errors = validate(current.operations, arranged.contributions, scopes)
-      const first = errors[0]
-      if (first !== undefined) return Effect.fail(first)
-      const key = operation.matchKey === undefined || input === undefined ? undefined : operation.matchKey(input)
-      const plan = compilePlan({
-        operation,
-        generation: current.id,
-        contributions: arranged.contributions.get(operation.id) ?? emptyList,
-        invocation,
-        key,
-        scopes,
-        approverOf: issuer.approverOf,
+      const key = operation.idempotencyKey?.(input)
+      if (key === undefined) return dispatched
+      return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
+        const caller = invocation.participant
+        return idempotency.once(JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]), dispatched)
       })
-      if (plan instanceof ResolutionError) return Effect.fail(plan)
-      return Effect.succeed({ ...plan.explanation, skipped: [...plan.explanation.skipped, ...(arranged.disabled.get(operation.id) ?? [])] })
-    }
+    },
 
-    /**
-     * A streamed element as a transport sends it: the encoded output and its resume cursor. The cursor comes from the
-     * typed value before encoding, so a transport never decodes an element it just encoded to find it.
-     */
-    const streamEncodedElements: EncodedStream = (operationId, input, options) =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          const operation = yield* encodedOperation(operationId, options)
-          if (!isStreamingOperation(operation)) {
-            return yield* resolutionError({
-              operationId,
-              kind: 'UnknownOperation',
-              involved: [],
-              message: `${operationId} is a ${operation.kind}; use invokeEncoded`,
-            })
-          }
-          const decoded = yield* EncodedBoundary.decodeInput(operation, input)
-
+    stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: PinRef }) => {
+      const once = (pin: PinRef | undefined, input: I): Stream.Stream<O, E | InvokeError> =>
+        Stream.unwrap(
+          Effect.flatMap(Effect.context<never>(), (context): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
+            const generation = generationFor(pin)
+            if (generation instanceof PlanDrift) return Effect.fail(generation)
+            if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
+            const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
+            if (plan instanceof ResolutionError) return Effect.fail(plan)
+            const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
+            const provided = stream.pipe(Stream.provideService(Kernel, kernel))
+            const pinned = pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)
+            // A generation's own background fibers (forked by its setups) end when it closes: their streams must not hold
+            // it open, or a follower started in every setup keeps every retired generation alive.
+            if (Context.get(context, SetupGeneration) === generation.id) return Effect.succeed(pinned)
+            return Effect.as(track(generation), pinned.pipe(Stream.ensuring(untrack(generation))))
+          }),
+        )
+      return Stream.unwrap(
+        Effect.map(Effect.service(CurrentPin), ambient => {
+          const pin = options?.pin ?? ambient
+          if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin, input)
           const resume = operation.resume
-          return kernel.stream(operation, decoded, options).pipe(
-            Stream.catch(error => Stream.fromEffect(Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail))),
-            Stream.mapEffect(output =>
-              Effect.map(EncodedBoundary.encodeOutput(operation, output), encoded => ({
-                output: encoded,
-                cursor: resume === undefined ? undefined : resume.cursor(output),
-              })),
+          let last: string | undefined
+          // A generation change interrupts the inner stream; an inner stream that ends on its own ends the whole
+          // subscription, so finite subscriptions (log follows) still complete.
+          const ended = Symbol('ended')
+          return SubscriptionRef.changes(infoRef).pipe(
+            Stream.switchMap(() =>
+              Stream.concat(
+                once(undefined, resume === undefined || last === undefined ? input : resume.from(input, last)),
+                Stream.succeed<typeof ended>(ended),
+              ),
+            ),
+            Stream.takeWhile((item): item is O => item !== ended),
+            Stream.tap(output =>
+              Effect.sync(() => {
+                if (resume) last = resume.cursor(output) ?? last
+              }),
             ),
           )
         }),
       )
+    },
 
-    const idempotency = makeIdempotency()
-    const kernel: KernelShape = {
-      invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: I, options?: InvokeOptions): Effect.Effect<O, E | InvokeError> => {
-        const execute = (generation: Generation, plan: CompiledPlan | ResolutionError, pin: PinRef | undefined): Effect.Effect<O, E | InvokeError> => {
-          if (plan instanceof ResolutionError) return Effect.fail(plan)
-          const run: Effect.Effect<O, E | InvokeError, Kernel> = erase(plan.run(input))
-          const provided = run.pipe(Effect.provideService(Kernel, kernel))
-          return Effect.suspend(() => {
-            if (options?.currentGeneration !== undefined && (pin !== undefined || current.id !== options.currentGeneration))
-              return Effect.fail(
-                new PlanDrift({
-                  expected: String(options.currentGeneration),
-                  actual: String(current.id),
-                  added: [],
-                  removed: [],
-                  hint: 'Refresh and retry against the current operation generation without a pin.',
-                }),
-              )
-            generation.inflight++
-            // A pinned run's nested calls inherit the pin, so a whole durable step stays on one behavior.
-            return (pin === undefined ? provided : Effect.provideService(provided, CurrentPin, pin)).pipe(withDecisionLog, Effect.ensuring(untrack(generation)))
+    invokeEncoded: (operationId, input, options) =>
+      Effect.gen(function* () {
+        const operation = yield* encodedOperation(operationId, options)
+        if (!isUnaryOperation(operation)) {
+          return yield* resolutionError({
+            operationId,
+            kind: 'UnknownOperation',
+            involved: [],
+            message: `${operationId} is a ${operation.kind}; use streamEncoded`,
           })
         }
-        // One context read gives both the ambient pin and the caller; this is the per-call cost of the kernel.
-        const dispatched = Effect.flatMap(Effect.context<never>(), context => {
-          const pin = options?.pin ?? Context.get(context, CurrentPin)
-          if (pin === undefined) {
-            const plan = current.invariant.get(`${operation.id}##`)
-            if (plan) return execute(current, plan, undefined)
-          }
-          const generation = generationFor(pin)
-          if (generation instanceof PlanDrift) return Effect.fail(generation)
-          if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
-          return execute(generation, resolve(generation, operation, Context.get(context, CurrentInvocation), input), pin)
-        })
-        const key = operation.idempotencyKey?.(input)
-        if (key === undefined) return dispatched
-        return Effect.flatMap(Effect.service(CurrentInvocation), invocation => {
-          const caller = invocation.participant
-          return idempotency.once(JSON.stringify([caller.installation ?? '', caller.id, operation.id, key]), dispatched)
-        })
-      },
-
-      stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: I, options?: { readonly pin?: PinRef }) => {
-        const once = (pin: PinRef | undefined, input: I): Stream.Stream<O, E | InvokeError> =>
-          Stream.unwrap(
-            Effect.flatMap(Effect.context<never>(), (context): Effect.Effect<Stream.Stream<O, E | InvokeError>, PlanDrift | ResolutionError> => {
-              const generation = generationFor(pin)
-              if (generation instanceof PlanDrift) return Effect.fail(generation)
-              if (!generation.operations.has(operation.id)) return Effect.fail(unknownOperation(operation))
-              const plan = resolve(generation, operation, Context.get(context, CurrentInvocation), input)
-              if (plan instanceof ResolutionError) return Effect.fail(plan)
-              const stream: Stream.Stream<O, E | InvokeError, Kernel> = erase(plan.run(input))
-              const provided = stream.pipe(Stream.provideService(Kernel, kernel))
-              const pinned = pin === undefined ? provided : Stream.provideService(provided, CurrentPin, pin)
-              // A generation's own background fibers (forked by its setups) end when it closes: their streams must not hold
-              // it open, or a follower started in every setup keeps every retired generation alive.
-              if (Context.get(context, SetupGeneration) === generation.id) return Effect.succeed(pinned)
-              return Effect.as(track(generation), pinned.pipe(Stream.ensuring(untrack(generation))))
-            }),
-          )
-        return Stream.unwrap(
-          Effect.map(Effect.service(CurrentPin), ambient => {
-            const pin = options?.pin ?? ambient
-            if (pin !== undefined || operation.onGenerationChange !== 'restart') return once(pin, input)
-            const resume = operation.resume
-            let last: string | undefined
-            // A generation change interrupts the inner stream; an inner stream that ends on its own ends the whole
-            // subscription, so finite subscriptions (log follows) still complete.
-            const ended = Symbol('ended')
-            return SubscriptionRef.changes(infoRef).pipe(
-              Stream.switchMap(() =>
-                Stream.concat(
-                  once(undefined, resume === undefined || last === undefined ? input : resume.from(input, last)),
-                  Stream.succeed<typeof ended>(ended),
-                ),
-              ),
-              Stream.takeWhile((item): item is O => item !== ended),
-              Stream.tap(output =>
-                Effect.sync(() => {
-                  if (resume) last = resume.cursor(output) ?? last
-                }),
-              ),
-            )
-          }),
-        )
-      },
-
-      invokeEncoded: (operationId, input, options) =>
-        Effect.gen(function* () {
-          const operation = yield* encodedOperation(operationId, options)
-          if (!isUnaryOperation(operation)) {
-            return yield* resolutionError({
-              operationId,
-              kind: 'UnknownOperation',
-              involved: [],
-              message: `${operationId} is a ${operation.kind}; use streamEncoded`,
-            })
-          }
-          const decoded = yield* EncodedBoundary.decodeInput(operation, input)
-          const output = yield* kernel
-            .invoke(operation, decoded, options)
-            .pipe(Effect.catch(error => Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail)))
-          return yield* EncodedBoundary.encodeOutput(operation, output)
-        }),
-
-      streamEncodedElements,
-      streamEncoded: (operationId, input, options) => streamEncodedElements(operationId, input, options).pipe(Stream.map(element => element.output)),
-
-      explain: (operation, invocation, input, options) =>
-        Effect.flatMap(Effect.service(CurrentInvocation), ambient => {
-          const caller = invocation ?? ambient
-          if (options?.arrangement !== undefined) return previewArranged(operation, caller, input, options.arrangement)
-          const plan = resolve(current, operation, caller, input)
-          if (plan instanceof ResolutionError) return Effect.fail(plan)
-          const off = current.disabled.get(operation.id)
-          return Effect.succeed(off === undefined ? plan.explanation : { ...plan.explanation, skipped: [...plan.explanation.skipped, ...off] })
-        }),
-
-      operations: Effect.sync(() => [...current.operations.values()]),
-      operation: operationId => lookup(operationId),
-      generation: Effect.sync(() => current.info),
-      planCache: Effect.sync(() => current.plans.stats()),
-      generations: SubscriptionRef.changes(infoRef),
-
-      reload: (nextPlugins, options) => reloadLock.withPermit(swap(nextPlugins, options)),
-
-      refresh: options => reloadLock.withPermit(Effect.suspend(() => swap(current.plugins, options))),
-
-      pin: Effect.sync(() => {
-        // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: release must target this generation even after a reload
-        const generation = current
-        generation.pins++
-        return {
-          generation: generation.id,
-          identity: generation.info.identity,
-          plugins: generation.pluginKeys,
-          release: Effect.suspend(() => {
-            generation.pins--
-            return maybeClose(generation)
-          }),
-        }
+        const decoded = yield* EncodedBoundary.decodeInput(operation, input)
+        const output = yield* kernel
+          .invoke(operation, decoded, options)
+          .pipe(Effect.catch(error => Effect.flatMap(EncodedBoundary.toWire(operation, error), Effect.fail)))
+        return yield* EncodedBoundary.encodeOutput(operation, output)
       }),
-    }
-    live = kernel
-    yield* Deferred.succeed(ready, kernel)
 
-    return kernel
-  })
+    streamEncodedElements,
+    streamEncoded: (operationId, input, options) => streamEncodedElements(operationId, input, options).pipe(Stream.map(element => element.output)),
+
+    explain: (operation, invocation, input, options) =>
+      Effect.flatMap(Effect.service(CurrentInvocation), ambient => {
+        const caller = invocation ?? ambient
+        if (options?.arrangement !== undefined) return previewArranged(operation, caller, input, options.arrangement)
+        const plan = resolve(current, operation, caller, input)
+        if (plan instanceof ResolutionError) return Effect.fail(plan)
+        const off = current.disabled.get(operation.id)
+        return Effect.succeed(off === undefined ? plan.explanation : { ...plan.explanation, skipped: [...plan.explanation.skipped, ...off] })
+      }),
+
+    operations: Effect.sync(() => [...current.operations.values()]),
+    operation: operationId => lookup(operationId),
+    generation: Effect.sync(() => current.info),
+    planCache: Effect.sync(() => current.plans.stats()),
+    generations: SubscriptionRef.changes(infoRef),
+
+    reload: (nextPlugins, options) => reloadLock.withPermit(swap(nextPlugins, options)),
+
+    refresh: options => reloadLock.withPermit(Effect.suspend(() => swap(current.plugins, options))),
+
+    pin: Effect.sync(() => {
+      // oxlint-disable-next-line antislop/no-passthrough-variable -- snapshot: release must target this generation even after a reload
+      const generation = current
+      generation.pins++
+      return {
+        generation: generation.id,
+        identity: generation.info.identity,
+        plugins: generation.pluginKeys,
+        release: Effect.suspend(() => {
+          generation.pins--
+          return maybeClose(generation)
+        }),
+      }
+    }),
+  }
+  live = kernel
+  yield* Deferred.succeed(ready, kernel)
+
+  return kernel
+})
 
 // oxlint-disable-next-line typescript/no-explicit-any -- see makeKernel
 export const layer = <const P extends ReadonlyArray<Plugin<any>>>(

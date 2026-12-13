@@ -14,30 +14,29 @@ export { Paint } from './render/paint.ts'
  * `false` means this argv draws no frame: `--help`, an unknown flag, or `--url` without a token. The caller then keeps
  * its own answer (usage, or a refusal naming the flag) instead of a frame it would have to take back.
  */
-export const firstPaint = (options: {
+export const firstPaint = Effect.fn('first paint')(function* (options: {
   readonly argv: ReadonlyArray<string>
   readonly env: Readonly<Record<string, string | undefined>>
-}): Effect.Effect<false | { readonly mouse: boolean }, never, FileSystem.FileSystem | Path.Path | Terminal.Terminal> =>
-  Effect.gen(function* () {
-    const parsed = parseArguments(options.argv, options.env)
-    if (parsed._tag !== 'Run') return false
-    const path = yield* Path.Path
-    const read = yield* Effect.option(readFileSettings({ home: installationHomeOf({ env: options.env, path, home: parsed.options.home }) }))
-    const mouse = mouseEnabled({
-      flag: parsed.options.mouse,
-      setting: read.pipe(
-        Option.map(found => found.settings.tui?.mouse),
-        Option.getOrUndefined,
-      ),
-      env: options.env,
-    })
-    yield* FirstFrame.paint({
-      home: parsed.options.home,
-      env: options.env,
-      color: parsed.options.color,
-      mouse,
-      target: parsed.options.url,
-    })
-
-    return { mouse }
+}): Effect.fn.Return<false | { readonly mouse: boolean }, never, FileSystem.FileSystem | Path.Path | Terminal.Terminal> {
+  const parsed = parseArguments(options.argv, options.env)
+  if (parsed._tag !== 'Run') return false
+  const path = yield* Path.Path
+  const read = yield* Effect.option(readFileSettings({ home: installationHomeOf({ env: options.env, path, home: parsed.options.home }) }))
+  const mouse = mouseEnabled({
+    flag: parsed.options.mouse,
+    setting: read.pipe(
+      Option.map(found => found.settings.tui?.mouse),
+      Option.getOrUndefined,
+    ),
+    env: options.env,
   })
+  yield* FirstFrame.paint({
+    home: parsed.options.home,
+    env: options.env,
+    color: parsed.options.color,
+    mouse,
+    target: parsed.options.url,
+  })
+
+  return { mouse }
+})

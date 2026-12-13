@@ -57,18 +57,17 @@ const nextFrame = (): Effect.Effect<void> =>
  * The page has applied a dispatch once its Model changed and the browser painted the new tree. A dispatch that changes
  * nothing (closing a closed palette) settles after thirty frames, half a second.
  */
-const applied = <Model>(options: { readonly model: () => Model; readonly before: Model }) =>
-  Effect.gen(function* () {
-    let changed = false
-    for (let frame = 0; frame < 30 && !changed; frame++) {
-      yield* nextFrame()
-      changed = options.model() !== options.before
-    }
-    if (changed) {
-      yield* nextFrame()
-      yield* nextFrame()
-    }
-  })
+const applied = Effect.fn('webmcp applied')(function* <Model>(options: { readonly model: () => Model; readonly before: Model }) {
+  let changed = false
+  for (let frame = 0; frame < 30 && !changed; frame++) {
+    yield* nextFrame()
+    changed = options.model() !== options.before
+  }
+  if (changed) {
+    yield* nextFrame()
+    yield* nextFrame()
+  }
+})
 
 const diagnosticContext = Effect.gen(function* () {
   if (globalThis.localStorage?.getItem(polyfillKey) !== 'mcp-b') return undefined

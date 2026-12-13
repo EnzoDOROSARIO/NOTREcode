@@ -138,15 +138,16 @@ const daemonRequest = Effect.fn('daemon request')(function* (options: SharedServ
  * tell an attached terminal from an idle project. A request that names no project reaches the daemon-level routes above
  * and nothing else.
  */
-export const makeSharedServerRouter = (options: SharedServerRouterOptions): SharedServerApp =>
-  Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const requested = projectOf(request.url)
-    if (requested === undefined) return yield* daemonRequest({ ...options, request })
-    const resolved = yield* Effect.exit(canonicalProject(requested))
-    if (Exit.isFailure(resolved)) return refusal(resolved.cause)
-    const acquired = yield* Effect.exit(options.runtimes.acquire(resolved.value))
-    if (Exit.isFailure(acquired)) return refusal(acquired.cause)
-    const handle = acquired.value
-    return yield* handle.app.pipe(Effect.ensuring(options.runtimes.release(handle)))
-  })
+export const makeSharedServerRouter: (options: SharedServerRouterOptions) => SharedServerApp = Effect.fn('shared server request route')(function* (
+  options: SharedServerRouterOptions,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const requested = projectOf(request.url)
+  if (requested === undefined) return yield* daemonRequest({ ...options, request })
+  const resolved = yield* Effect.exit(canonicalProject(requested))
+  if (Exit.isFailure(resolved)) return refusal(resolved.cause)
+  const acquired = yield* Effect.exit(options.runtimes.acquire(resolved.value))
+  if (Exit.isFailure(acquired)) return refusal(acquired.cause)
+  const handle = acquired.value
+  return yield* handle.app.pipe(Effect.ensuring(options.runtimes.release(handle)))
+})
