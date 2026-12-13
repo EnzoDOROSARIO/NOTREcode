@@ -2,7 +2,7 @@
  * What address the preview panel loads, decided without the network: the probe (`processes.probe`) and the panel's
  * address bar read a typed address the same way, and the panel knows from the page alone when a frame cannot work.
  *
- * Two failure modes of DSH's Browser tab are decided here (`~/dev/dshfiles/plugins/@dshfiles/preview`, `remote-reach.ts`):
+ * Two failure modes of DSH's Browser tab are decided here (`<dshfiles>/plugins/@dshfiles/preview`, `remote-reach.ts`):
  * a `localhost` address opened from a page reached over the network loads the viewer's machine, and an `http` dev server
  * framed in an `https` page is blocked as mixed content and looks like a dead page.
  */

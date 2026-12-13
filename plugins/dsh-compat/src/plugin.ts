@@ -1,5 +1,6 @@
 import { Host } from '@notrecode/host'
 import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
@@ -24,7 +25,7 @@ import { buildReport } from './report.ts'
 export interface DshCompatOptions {
   /** The notrecode home: imported plugins are generated under `<home>/dsh-compat/<plugin id>/` before plugins.install copies them. */
   readonly home: string
-  /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default `~/dev/dshfiles/plugins/@dshfiles`. */
+  /** Where `@dshfiles/<name>` packages live, for dsh.profile. Default: `$DSHFILES_HOME/plugins/@dshfiles`, else the checkout's own place. */
   readonly pluginsRoot?: string
   /** Mark the operations as tools (`tools.exposed` must be loaded: the mcp built-in). */
   readonly expose?: boolean
@@ -86,7 +87,17 @@ export const dshCompatPlugin = (options: DshCompatOptions) =>
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         )
       const importsDirectory = path.join(options.home, 'dsh-compat')
-      const pluginsRoot = options.pluginsRoot ?? path.join(path.dirname(options.home), 'dev', 'dshfiles', 'plugins', '@dshfiles')
+      // The checkout goes through one resolver: `DSHFILES_HOME` names another one, and no plugin spells the folder itself.
+      const checkout = InstallationDirectories.harnessesOf({
+        env: yield* InstallationDirectories.environment,
+        platform: host.platform,
+        path,
+      }).dshfiles
+      const pluginsRoot =
+        options.pluginsRoot ??
+        (checkout === undefined
+          ? path.join(path.dirname(options.home), 'dev', 'dshfiles', 'plugins', '@dshfiles')
+          : path.join(checkout, 'plugins', '@dshfiles'))
 
       /** Reads the package, takes its settings from the profile row, applies it once confined, and reports. */
       const inspect = (input: {

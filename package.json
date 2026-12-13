@@ -66,6 +66,7 @@
     "@effect/vitest": "catalog:",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@playwright/test": "catalog:",
     "@types/node": "catalog:",

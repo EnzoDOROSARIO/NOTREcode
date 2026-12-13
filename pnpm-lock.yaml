@@ -302,6 +302,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:packages/runtime-contracts
       '@notrecode/transport':
         specifier: workspace:*
         version: link:packages/transport
@@ -4884,6 +4887,9 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -7776,6 +7782,9 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
+      '@notrecode/host':
+        specifier: workspace:*
+        version: link:../../packages/host
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel

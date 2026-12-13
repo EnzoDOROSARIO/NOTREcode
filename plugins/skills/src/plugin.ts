@@ -35,6 +35,8 @@ export interface SkillsOptions {
   readonly expose?: boolean
   /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
   readonly harnessHome?: string | undefined
+  /** The OS whose layout those homes follow. Default: this runtime's `Host`; a test passes it. */
+  readonly platform?: string | undefined
   /** A person's `/<skill>` message loads that skill into the thread's turns (`slash.ts`). Default true. */
   readonly slash?: boolean
 }
@@ -56,7 +58,7 @@ const makeSkills = (options: SkillsOptions) =>
       ...(options.project ?? []).map(root => ({ root, origin: 'project' as const })),
     ]
 
-    const harness = yield* makeHarnessSkills({ harnessHome: options.harnessHome, installed: options.installed })
+    const harness = yield* makeHarnessSkills({ harnessHome: options.harnessHome, platform: options.platform, installed: options.installed })
 
     const filesOf = (folder: string) =>
       Effect.gen(function* () {

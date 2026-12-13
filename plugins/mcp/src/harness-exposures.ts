@@ -161,7 +161,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       lines: [{ each: 'holds', lines: ['{by}: {reason} → {hint}'], empty: 'nothing holds this thread; auto-archive may archive it once idle.' }],
     },
   },
-  // The folders threads run in (`notre projects add ~/dev/app`, then `notre threads new --project ~/dev/app`).
+  // The folders threads run in (`notre projects add <home>/dev/app`, then `notre threads new --project <home>/dev/app`).
   {
     _tag: 'Tool',
     operation: 'projects.list',

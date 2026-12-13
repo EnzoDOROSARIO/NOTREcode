@@ -48,8 +48,8 @@ const scratch = Effect.gen(function* () {
   return { harness, installed }
 })
 
-const kernelOn = (dirs: { readonly harness: string; readonly installed: string }) =>
-  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, expose: false })])
+const kernelOn = (dirs: { readonly harness: string; readonly installed: string }, platform = 'linux') =>
+  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, platform, expose: false })])
 
 /** The single summary an import returns, without reading a possibly missing index. */
 const one = <A>(values: ReadonlyArray<A>, what: string) => {
@@ -60,6 +60,34 @@ const one = <A>(values: ReadonlyArray<A>, what: string) => {
 }
 
 describe('skills import', () => {
+  it.live(
+    'reads OpenCode skills from the platform config directory, not only a unix dotfolder',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const path = yield* Path.Path
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-skills-darwin-' })
+        const harness = path.join(root, 'harness')
+        const installed = path.join(root, 'skills')
+        yield* fs.makeDirectory(installed, { recursive: true })
+        // What OpenCode writes on macOS, and what a unix-only default would look for instead.
+        yield* fs.makeDirectory(path.join(harness, 'Library', 'Application Support', 'opencode', 'skills', 'mac-tidy'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(harness, 'Library', 'Application Support', 'opencode', 'skills', 'mac-tidy', 'SKILL.md'),
+          skillMd('Tidy a Mac checkout.'),
+        )
+        yield* fs.makeDirectory(path.join(harness, '.config', 'opencode', 'skills', 'unix-tidy'), { recursive: true })
+        yield* fs.writeFileString(path.join(harness, '.config', 'opencode', 'skills', 'unix-tidy', 'SKILL.md'), skillMd('Tidy a unix checkout.'))
+
+        const listed = yield* (yield* kernelOn({ harness, installed }, 'darwin')).invoke(skillsImportable, { source: 'opencode' })
+        assert.deepStrictEqual(
+          listed.map(skill => skill.name),
+          ['mac-tidy'],
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    10_000,
+  )
+
   it.live(
     'lists the skills every other harness keeps, with the status an import would have',
     () =>

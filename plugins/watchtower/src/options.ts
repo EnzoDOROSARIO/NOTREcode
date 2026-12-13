@@ -62,7 +62,8 @@ export const defaultSources: ReadonlyArray<Source> = [
     name: 'dshfiles',
     cohort: harnesses,
     repo: 'https://github.com/astahmer/dshfiles.git',
-    localPath: '~/dev/dshfiles',
+    // No `localPath`: a checkout lives wherever a person keeps theirs (`sources[].localPath` names it), and watchtower's
+    // own clone in its home is read when none is named.
     // `docs/` holds competitor research whose headings name other projects' features; the plugin list is the evidence.
     docs: ['README.md', 'DESIGN.md'],
     packageDirs: ['plugins', 'tooling'],

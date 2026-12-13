@@ -301,7 +301,12 @@ describe('settings plan', () => {
 
 /** A fake home and project with every harness's files, and a kernel with threads, policies, config and the import. */
 const withKernel = <A, E>(
-  options: { readonly mcp?: boolean; readonly config?: boolean; readonly brokenClaudeJson?: boolean },
+  options: {
+    readonly mcp?: boolean
+    readonly config?: boolean
+    readonly brokenClaudeJson?: boolean
+    readonly platform?: string | undefined
+  },
   use: (input: { readonly kernel: KernelShape; readonly home: string; readonly project: string }) => Effect.Effect<A, E>,
 ) =>
   Effect.gen(function* () {
@@ -312,7 +317,7 @@ const withKernel = <A, E>(
     const project = path.join(root, 'project')
     yield* fs.makeDirectory(home, { recursive: true })
     yield* fs.makeDirectory(project, { recursive: true })
-    const fixture = yield* writeSettingsHome({ home, project })
+    const fixture = yield* writeSettingsHome({ home, project, platform: options.platform })
     if (options.brokenClaudeJson === true) yield* writeBrokenClaudeJson({ home })
     // One layer, alive for the kernel's setup and every call: closing the connection after setup would break the policies.
     return yield* Effect.gen(function* () {
@@ -330,7 +335,8 @@ const withKernel = <A, E>(
           threadsPlugin,
           policiesPlugin(),
           ...(options.config === false ? [] : [configPlugin({ builtins: [] })]),
-          settingsImportPlugin({ home }),
+          // The fixtures lay every harness out the unix way, whatever machine runs them.
+          settingsImportPlugin({ home, platform: options.platform ?? 'linux' }),
           ...(options.mcp === true ? [mcpPlugin({ connectTimeout: '300 millis' })] : []),
         ])
         return yield* use({ kernel, home, project: fixture.project }).pipe(withInvocation(alice))
@@ -345,6 +351,22 @@ const statusOf = (output: { readonly items: ReadonlyArray<{ readonly id: string;
 
 describe('settings import', () => {
   // Real file system and three plugin setups per boot; the plan's default 2 s is not enough on a loaded machine.
+  it.live(
+    'reads OpenCode settings from the platform config directory, not only a unix dotfolder',
+    () =>
+      withKernel({ config: false, platform: 'darwin' }, ({ kernel, home }) =>
+        Effect.gen(function* () {
+          const opencode = yield* preview(kernel, { source: 'opencode' })
+          // The fixture is under Application Support, so the files rows name it and a read row proves it was found there.
+          assert.deepInclude(
+            opencode.files.map(file => ({ path: file.path, status: file.status })),
+            { path: `${home}/Library/Application Support/opencode/opencode.jsonc`, status: 'read' },
+          )
+        }),
+      ),
+    10_000,
+  )
+
   it.live(
     'previews every source with per-item statuses and no secret value (mcp and config absent)',
     () =>

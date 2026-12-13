@@ -130,4 +130,15 @@ describe("another harness's own home", () => {
       assert.strictEqual(InstallationDirectories.harnessesOf({ env: {}, platform: 'linux', path }).dsh, undefined)
     }),
   )
+
+  it.effect('reads the dshfiles checkout from DSHFILES_HOME, because a person keeps theirs wherever they like', () =>
+    onPath(path => {
+      const unix = { HOME: '/home/ana' }
+      assert.strictEqual(InstallationDirectories.harnessesOf({ env: unix, platform: 'linux', path }).dshfiles, path.join('/home/ana/dev/dshfiles'))
+      assert.strictEqual(
+        InstallationDirectories.harnessesOf({ env: { ...unix, DSHFILES_HOME: '/srv/dshfiles' }, platform: 'linux', path }).dshfiles,
+        '/srv/dshfiles',
+      )
+    }),
+  )
 })

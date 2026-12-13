@@ -1,5 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
+import { Host } from '@notrecode/host'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { Cause, Clock, Config, Console, Effect, Exit, FileSystem, Option, Path, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FleetConfig, FleetConfigInvalid, type Fleet } from './config.ts'
@@ -41,7 +43,8 @@ per member — PUSHED <workspace> <tip>, NOT_PUSHED <workspace> <step>, CONFLICT
 it would land and touches neither the queue nor the repository. --land, --head and --conflicts override the argv drain
 reads the verdicts from; they run in --repo (default: the current directory).
 
-The config comes from --config, then NOTRECODE_FLEET_CONFIG, then ~/.config/notrecode-fleet/fleet.json. Exit codes: 1
+The config comes from --config, then NOTRECODE_FLEET_CONFIG, then the platform config directory's
+notrecode-fleet/fleet.json ($XDG_CONFIG_HOME, %APPDATA% or ~/.config). Exit codes: 1
 unexpected, 2 usage, 3 config, 4 queue. Landing is not this tool: run \`node --run land -- <workspace> <tests…>\` for each
 queue line it prints, and let your scheduler own the cadence.`
 
@@ -109,8 +112,10 @@ const configFile = (args: ReadonlyArray<string>) =>
     const fromEnv = yield* Config.String('NOTRECODE_FLEET_CONFIG').pipe(Config.withDefault(''))
     if (fromEnv !== '') return fromEnv
     const home = yield* Config.String('HOME').pipe(Config.withDefault(''))
-    if (home === '') {
-      yield* Effect.fail(
+    // The platform's config directory, the same one every other default in this installation resolves.
+    const configDirectory = home === '' ? undefined : InstallationDirectories.platformOf({ env: { HOME: home }, platform: (yield* Host).platform, path }).config
+    if (configDirectory === undefined) {
+      return yield* Effect.fail(
         new FleetUsage({
           message: 'HOME is unset, so there is no default fleet config path.',
           hint: 'Pass --config <file> or set NOTRECODE_FLEET_CONFIG.',
@@ -119,7 +124,7 @@ const configFile = (args: ReadonlyArray<string>) =>
       )
     }
 
-    return path.join(home, '.config', 'notrecode-fleet', 'fleet.json')
+    return path.join(configDirectory, 'notrecode-fleet', 'fleet.json')
   })
 
 const loadFleet = (args: ReadonlyArray<string>) =>

@@ -70,6 +70,7 @@ const directoryVariables: ReadonlyArray<string> = [
   'COPILOT_HOME',
   'VIBE_HOME',
   'COMMAND_CODE_HOME',
+  'DSHFILES_HOME',
 ]
 
 /**
@@ -145,6 +146,9 @@ export class InstallationDirectories {
       copilot: variableOf(input.env, ['COPILOT_HOME']) ?? inHome(at, '.copilot'),
       vibe: variableOf(input.env, ['VIBE_HOME']) ?? inHome(at, '.vibe'),
       commandcode: variableOf(input.env, ['COMMAND_CODE_HOME']) ?? inHome(at, '.commandcode'),
+      // A source checkout of dshfiles, not an installed harness: `DSHFILES_HOME` names another one, and the default is
+      // where `add-reference-repository` puts a reference repository.
+      dshfiles: variableOf(input.env, ['DSHFILES_HOME']) ?? inHome(at, 'dev', 'dshfiles'),
     }
   }
 }

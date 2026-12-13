@@ -30,17 +30,27 @@ const write = (file: string, content: string) =>
 
 const json = (value: Schema.Json) => `${JSON.stringify(value, null, 2)}\n`
 
-/** Every harness's files under one fake home (and a project directory for the per-project settings). */
-export const writeSettingsHome = (input: { readonly home: string; readonly project: string }) =>
+/**
+ * Every harness's files under one fake home (and a project directory for the per-project settings). `platform` picks the
+ * config layout OpenCode's files go under, so a test can lay out the macOS one the way that system does.
+ */
+export const writeSettingsHome = (input: { readonly home: string; readonly project: string; readonly platform?: string | undefined }) =>
   Effect.gen(function* () {
     const path = yield* Path.Path
+    // An explicit harness home has no XDG variables behind it, so the platform alone decides the config directory.
+    const configDirectory =
+      input.platform === 'darwin'
+        ? path.join(input.home, 'Library', 'Application Support')
+        : input.platform === 'win32'
+          ? path.join(input.home, 'AppData', 'Roaming')
+          : path.join(input.home, '.config')
     const paths = {
       claudeJson: path.join(input.home, '.claude.json'),
       claudeSettings: path.join(input.home, '.claude', 'settings.json'),
       projectMcp: path.join(input.project, '.mcp.json'),
       projectClaudeSettings: path.join(input.project, '.claude', 'settings.json'),
       codexConfig: path.join(input.home, '.codex', 'config.toml'),
-      opencodeJson: path.join(input.home, '.config', 'opencode', 'opencode.jsonc'),
+      opencodeJson: path.join(configDirectory, 'opencode', 'opencode.jsonc'),
       piSettings: path.join(input.home, '.pi', 'agent', 'settings.json'),
     }
     const files: ReadonlyArray<readonly [string, string]> = [

@@ -71,7 +71,7 @@ const read = Effect.fn('dsh package read')(function* (directory: string) {
   const path = yield* Path.Path
   const root = yield* fs
     .realPath(path.resolve(directory))
-    .pipe(Effect.mapError(() => failed(`${directory} does not exist`, 'Pass a DSH plugin package directory, e.g. ~/dev/dshfiles/plugins/@dshfiles/policies.')))
+    .pipe(Effect.mapError(() => failed(`${directory} does not exist`, 'Pass a DSH plugin package directory, e.g. <dshfiles>/plugins/@dshfiles/policies.')))
   const manifestText = yield* fs
     .readFileString(path.join(root, 'package.json'))
     .pipe(Effect.mapError(() => failed(`${root} has no package.json`, 'Pass the package directory itself (the one holding package.json and dist/).')))

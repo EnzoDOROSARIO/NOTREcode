@@ -86,6 +86,16 @@ describe('watchtower sources', () => {
     }
   })
 
+  it('reads no default from a personal layout', () => {
+    for (const source of defaultSources) {
+      const localPath = source.localPath ?? ''
+      // A reference copy has one convention (`~/.references/<id>`); a person's own checkout, `~/dev/…` or `~/fleet/…`, is
+      // named through `sources`, never baked into the shared catalog.
+      for (const personal of ['~/dev/', '~/fleet/', '~/src/'])
+        assert.notInclude(localPath, personal, `${source.id}: a personal checkout is configured, not assumed`)
+    }
+  })
+
   it('keeps the default catalog a valid Source array with no duplicate id', () => {
     const ids = defaultSources.map(source => source.id)
     assert.deepStrictEqual(ids, Array.from(new Set(ids)), 'each id names one column')

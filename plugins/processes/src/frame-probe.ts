@@ -8,7 +8,7 @@ import { PreviewAddress } from './preview-address.ts'
  * Whether the preview panel may frame an address (`processes.probe`). An iframe never learns why a cross-origin page
  * stayed out: the browser draws its own grey page and `load` still fires, so a page that refuses framing looks like a
  * stopped dev server. DSH's Browser tab ran into exactly that and answered it with a probe cached for 60 s that the
- * first click could still miss (`~/dev/dshfiles/plugins/@dshfiles/preview`, `embed-policy.ts`). Here the panel asks
+ * first click could still miss (`<dshfiles>/plugins/@dshfiles/preview`, `embed-policy.ts`). Here the panel asks
  * before every address it loads, and the answer reads the page's own origin, so a `frame-ancestors` list that names it
  * is honoured instead of refused.
  */

@@ -63,7 +63,7 @@ export const dshInspect = defineOperation({
   id: 'dsh.inspect',
   kind: 'query',
   description:
-    'Load one DSH/Cordis plugin package (a directory with package.json and dist/, e.g. ~/dev/dshfiles/plugins/@dshfiles/policies) unmodified in a confined process and report what maps onto notrecode (tools → operations, settings → config Schema, tool guards → admit, events → events.publish) and what is skipped and why. Changes nothing. `profile` names a DSH profile directory whose row for this package supplies the settings.',
+    'Load one DSH/Cordis plugin package (a directory with package.json and dist/, e.g. <dshfiles>/plugins/@dshfiles/policies) unmodified in a confined process and report what maps onto notrecode (tools → operations, settings → config Schema, tool guards → admit, events → events.publish) and what is skipped and why. Changes nothing. `profile` names a DSH profile directory whose row for this package supplies the settings.',
   input: Schema.Struct({
     path: Schema.NonEmptyString,
     profile: Schema.optionalKey(Schema.NonEmptyString),
@@ -173,7 +173,7 @@ export const dshProfile = defineOperation({
     'Read a DSH profile directory (cordis.yml plus its cordis.patch.yml rows), compose it the way DSH does, and map each Loader row onto notrecode: a DSH plugin package to import (with the dsh.import command), a native DSH plugin with its notrecode built-in equivalent, or skipped. Shows setting keys, never values. Changes nothing.',
   input: Schema.Struct({
     profile: Schema.NonEmptyString,
-    /** Where `@dshfiles/<name>` packages live (default: the dshfiles checkout, ~/dev/dshfiles/plugins/@dshfiles). */
+    /** Where `@dshfiles/<name>` packages live (default: `$DSHFILES_HOME/plugins/@dshfiles`, else the reference checkout's own place). */
     pluginsRoot: Schema.optionalKey(Schema.NonEmptyString),
   }),
   output: Schema.Struct({ profile: Schema.String, rows: Schema.Array(ProfileRow), patches: Schema.Array(SkippedRow) }),

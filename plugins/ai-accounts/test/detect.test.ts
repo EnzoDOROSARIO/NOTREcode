@@ -79,7 +79,9 @@ describe('accounts.detect and accounts.adopt', () => {
         const fs = yield* FileSystem.FileSystem
         assert.isTrue(yield* fs.exists(`${home}/.claude`))
         assert.notInclude(JSON.stringify([detected, result, after, claude, opencode]), sentinel, 'no token file is ever read')
-      }).pipe(withEnv({ HOME: home }), Effect.provide(NodeServices.layer))
+        // The fixture lays OpenCode out unix-style, so the test names the data directory: on macOS's own layout the
+        // resolver would look under Application Support instead, which is what the resolver's own test proves.
+      }).pipe(withEnv({ HOME: home, XDG_DATA_HOME: `${home}/.local/share` }), Effect.provide(NodeServices.layer))
     }),
   )
 
@@ -107,7 +109,7 @@ describe('accounts.detect and accounts.adopt', () => {
           [`${home}/.local/share/gh/extensions/gh-copilot`],
         )
         assert.isTrue((yield* kernel.invoke(accountsDetect, {})).settled, 'an unadoptable login never keeps setup pending')
-      }).pipe(withEnv({ HOME: home, CLAUDE_CONFIG_DIR: `${home}/work-claude` }), Effect.provide(NodeServices.layer))
+      }).pipe(withEnv({ HOME: home, CLAUDE_CONFIG_DIR: `${home}/work-claude`, XDG_DATA_HOME: `${home}/.local/share` }), Effect.provide(NodeServices.layer))
     }),
   )
 

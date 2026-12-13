@@ -13,6 +13,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/language-host": "workspace:*",
     "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "effect": "catalog:",
     "yaml": "catalog:"

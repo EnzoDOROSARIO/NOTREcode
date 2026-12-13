@@ -1,4 +1,6 @@
 import { Config, Effect, type FileSystem, Option, type Path } from 'effect'
+import { Host } from '@notrecode/host'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import type { Account, AccountKind, AuthStatus, DetectedLogin } from './contracts.ts'
 import { drivers, type ProfileEnvironment } from './drivers.ts'
 
@@ -10,20 +12,30 @@ export type DefaultProfiles = Readonly<Record<CliKind, string>>
 const optionalVariable = (name: string) => Effect.map(Config.option(Config.String(name)), Option.getOrUndefined)
 
 /**
- * The default profile directories, from `HOME` and the variables each CLI reads (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
- * `XDG_DATA_HOME`, `COPILOT_HOME`, `VIBE_HOME`). Paths only: nothing is read.
+ * The default profile directories, from the variables each CLI reads (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`,
+ * `VIBE_HOME`, the XDG data directory) and the one resolver for what is left. OpenCode's storage is a platform data
+ * directory, not a dotfolder, so it follows the OS layout. Paths only: nothing is read.
  */
 const defaultProfiles = (path: Path.Path) =>
   Effect.gen(function* () {
     const home = yield* Config.String('HOME')
-    const dataHome = (yield* optionalVariable('XDG_DATA_HOME')) ?? path.join(home, '.local', 'share')
+    const env = {
+      HOME: home,
+      CLAUDE_CONFIG_DIR: yield* optionalVariable('CLAUDE_CONFIG_DIR'),
+      CODEX_HOME: yield* optionalVariable('CODEX_HOME'),
+      COPILOT_HOME: yield* optionalVariable('COPILOT_HOME'),
+      VIBE_HOME: yield* optionalVariable('VIBE_HOME'),
+      XDG_DATA_HOME: yield* optionalVariable('XDG_DATA_HOME'),
+    }
+    const homes = InstallationDirectories.harnessesOf({ env, platform: (yield* Host).platform, path })
+    const at = (value: string | undefined, fallback: string) => value ?? path.join(home, fallback)
 
     return {
-      claude: (yield* optionalVariable('CLAUDE_CONFIG_DIR')) ?? path.join(home, '.claude'),
-      codex: (yield* optionalVariable('CODEX_HOME')) ?? path.join(home, '.codex'),
-      opencode: path.join(dataHome, 'opencode'),
-      copilot: (yield* optionalVariable('COPILOT_HOME')) ?? path.join(home, '.copilot'),
-      vibe: (yield* optionalVariable('VIBE_HOME')) ?? path.join(home, '.vibe'),
+      claude: at(homes.claude, '.claude'),
+      codex: at(homes.codex, '.codex'),
+      opencode: at(homes.opencode, path.join('.local', 'share', 'opencode')),
+      copilot: at(homes.copilot, '.copilot'),
+      vibe: at(homes.vibe, '.vibe'),
     } satisfies DefaultProfiles
   })
 

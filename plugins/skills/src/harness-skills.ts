@@ -1,17 +1,21 @@
-import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Host } from '@notrecode/host'
+import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import { type HarnessSkillSource, type ImportableSkill, maxSkillFileBytes, maxSkillFiles, SkillFiles, SkillName, SkillsStorageFailure } from './contracts.ts'
 import { Frontmatter } from './frontmatter.ts'
 
 /**
  * The skills other harnesses keep, read for `skills.importable` and `skills.import`: Claude Code (`~/.claude/skills` and
- * the `synced/<uuid>/<name>` copies some tools keep beside them), Codex (`$CODEX_HOME/skills`), opencode
- * (`$XDG_CONFIG_HOME/opencode/skills` and `skill`) and pi (`~/.pi/agent/skills`). A folder is a skill only with a
- * `SKILL.md`, so a `.trash` folder or a backup never shows up.
+ * the `synced/<uuid>/<name>` copies some tools keep beside them), Codex (`$CODEX_HOME/skills`), opencode (its own folder
+ * under the platform config directory, `skills` and `skill`) and pi (`~/.pi/agent/skills`). A folder is a skill only with a
+ * `SKILL.md`, so a `.trash` folder or a backup never shows up. Every home comes from the one resolver.
  */
 
 interface HarnessSkillsOptions {
-  /** The other harnesses' home (`~/.claude`, `~/.codex`, `~/.config/opencode`, `~/.pi`): tests pass a temp folder. Default `HOME`. */
+  /** The other harnesses' home, as a whole user home: tests pass a temp folder. Default: the real environment. */
   readonly harnessHome?: string | undefined
+  /** The OS whose layout applies (`darwin`, `linux`, `win32`). Default: this runtime's `Host`; a test passes it. */
+  readonly platform?: string | undefined
   /** Where skills are installed (`<home>/skills`), so a listing can say `new`, `installed` or `differs`. */
   readonly installed: string
 }
@@ -48,29 +52,20 @@ export const makeHarnessSkills = (options: HarnessSkillsOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const envOf = (name: string) =>
-      Effect.gen(function* () {
-        return Option.getOrUndefined(yield* Config.option(Config.String(name)))
-      })
-    const home = options.harnessHome ?? (yield* envOf('HOME'))
-    // An explicit harness home owns its layout: CODEX_HOME and XDG_CONFIG_HOME describe the real user's home.
-    const codexEnv = options.harnessHome === undefined ? yield* envOf('CODEX_HOME') : undefined
-    const configEnv = options.harnessHome === undefined ? yield* envOf('XDG_CONFIG_HOME') : undefined
-    const codexHome =
-      options.harnessHome !== undefined ? path.join(options.harnessHome, '.codex') : (codexEnv ?? (home === undefined ? undefined : path.join(home, '.codex')))
-    const configHome =
-      options.harnessHome !== undefined
-        ? path.join(options.harnessHome, '.config')
-        : (configEnv ?? (home === undefined ? undefined : path.join(home, '.config')))
+    // An explicit harness home is a whole user home: the environment's XDG and Codex variables describe the real one.
+    const env = options.harnessHome === undefined ? yield* InstallationDirectories.environment : { HOME: options.harnessHome }
+    const platform = options.platform ?? (yield* Host).platform
+    const homes = InstallationDirectories.harnessesOf({ env, platform, path })
+    const configHome = InstallationDirectories.platformOf({ env, platform, path }).config
 
     const roots: Array<{ readonly source: HarnessSkillSource; readonly dir: string; readonly groups: boolean }> = []
-    if (home !== undefined) {
-      const claude = path.join(home, '.claude', 'skills')
+    if (homes.claude !== undefined) {
+      const claude = path.join(homes.claude, 'skills')
       roots.push({ source: 'claude', dir: claude, groups: false })
       roots.push({ source: 'claude', dir: path.join(claude, 'synced'), groups: true })
-      roots.push({ source: 'pi', dir: path.join(home, '.pi', 'agent', 'skills'), groups: false })
     }
-    if (codexHome !== undefined) roots.push({ source: 'codex', dir: path.join(codexHome, 'skills'), groups: false })
+    if (homes.pi !== undefined) roots.push({ source: 'pi', dir: path.join(homes.pi, 'agent', 'skills'), groups: false })
+    if (homes.codex !== undefined) roots.push({ source: 'codex', dir: path.join(homes.codex, 'skills'), groups: false })
     if (configHome !== undefined) {
       roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skills'), groups: false })
       roots.push({ source: 'opencode', dir: path.join(configHome, 'opencode', 'skill'), groups: false })

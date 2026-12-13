@@ -140,7 +140,7 @@ export const cloneContributions = (deps: CloneDependencies) => {
         return yield* new CloneFailed({
           source: input.source,
           message: `${input.destination} names no new folder`,
-          hint: 'End the destination with the folder to create, like ~/dev/my-app.',
+          hint: 'End the destination with the folder to create, like <home>/dev/my-app.',
         })
       // The parent is read the way the picker reads it: `~` expanded, checked to exist, refused outside a remote caller's projects.
       const parent = yield* kernel.invoke(projectsBrowse, { path: `${deps.path.dirname(typed)}/` })
