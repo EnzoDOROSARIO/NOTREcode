@@ -462,9 +462,36 @@ known_reds() { # known_reds <ids> → $G/reds.main (ids red on origin/main); wha
 
 RERUN_ALONE=${LAND_RERUN_ALONE:-}
 rerun_where() { sed -n 's/^RERAN //p' "$G/$1.rerunwhere" 2>/dev/null | tail -1; }
+# A known flake costs no rerun (2026-12-13, owner cut 9): the flake log already recorded this exact test id failing in a
+# gate and passing alone, so a line that did not touch that test file meets the same test again without paying the 30-120 s
+# rerun inside its gate (82 rerun events in three days; 14 refusals carried flaky>0). It is still written to flakes.txt
+# again, naming today's line, so it keeps being fixed or quarantined; only an id whose file the LINE changed, or a row
+# older than LAND_FLAKE_DAYS (7), still reruns. LAND_KNOWN_FLAKES=off restores the rerun-always behaviour.
+FLAKE_DAYS=${LAND_FLAKE_DAYS:-7}
+known_flaky() { # known_flaky <gate>: move the new reds already in flakes.txt (inside the window, file untouched) to flaky
+  local n=$1 id file cut
+  [ "${LAND_KNOWN_FLAKES:-1}" = off ] && return 0
+  [ -f "$FLAKES" ] || return 0
+  cut=$(date -v-"${FLAKE_DAYS}"d '+%F' 2>/dev/null || date -d "${FLAKE_DAYS} days ago" '+%F' 2>/dev/null) || return 0
+  # `<date> <time> line=<branches> <file> > <test>`: the id is everything after the branches field.
+  sed -n -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} line=[^ ]* /\1 /p' "$FLAKES" \
+    | awk -v cut="$cut" '$1 >= cut { sub(/^[^ ]+ /, ""); print }' | sort -u >"$G/$n.known"
+  [ -s "$G/$n.known" ] || return 0
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    file=${id%% *}
+    # The line's own test file was edited: what flakes there is this line's, not the recorded one's.
+    case " $TESTS " in *" $file "*) continue ;; esac
+    grep -qxF "$id" "$G/$n.new" || continue
+    printf '%s\n' "$id" >>"$G/$n.flaky"
+    grep -vxF "$id" "$G/$n.new" >"$G/$n.new.next" || true
+    mv "$G/$n.new.next" "$G/$n.new"
+  done <"$G/$n.known"
+}
 
 triage() { # triage <gate> (tests|system), after it failed: reds on main do not count; the rest reruns alone once — a pass
-  # there is a flake (recorded, verdict says so), a second failure refuses. Nothing new left → the gate passes.
+  # there is a flake (recorded, verdict says so), a second failure refuses. A new red flakes.txt already names for an
+  # untouched test file is a flake without the rerun (known_flaky). Nothing new left → the gate passes.
   local n=$1 files rr old new flaky
   failing_ids "$G/$n.log" >"$G/$n.failing"
   [ -s "$G/$n.failing" ] || return 0  # vitest died without naming a test: stays a failure
@@ -472,7 +499,11 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
   local answered; answered=$(grep -c . "$G/main-record.txt" 2>/dev/null || echo 0)
   [ "$answered" = 0 ] || TESTNOTE="$TESTNOTE; $n: $answered file(s) triaged from main-check's record ($(grep -c '^red ' "$G/main-record.txt" 2>/dev/null || echo 0) red on main)"
   grep -vxF -f "$G/reds.main" "$G/$n.failing" >"$G/$n.new"
-  : >"$G/$n.flaky"
+  : >"$G/$n.flaky"; : >"$G/$n.known"
+  known_flaky "$n"
+  if [ -s "$G/$n.flaky" ]; then
+    TESTNOTE="$TESTNOTE; $n: $(wc -l <"$G/$n.flaky" | tr -d ' ') known flake(s) in flakes.txt, no rerun"
+  fi
   if [ -s "$G/$n.new" ]; then
     files=$(sed 's/ > .*//' "$G/$n.new" | sort -u | tr '\n' ' ')
     echo "RERUN_ALONE $n $files"
@@ -490,14 +521,17 @@ triage() { # triage <gate> (tests|system), after it failed: reds on main do not 
     # A rerun that failed without naming a test proves nothing passed: every new failure stands.
     [ "$rr" != 0 ] && ! [ -s "$G/$n.rerun" ] && cp "$G/$n.new" "$G/$n.still"
     grep -vxF -f "$G/$n.still" "$G/$n.new" >"$G/$n.flaky"
-    while IFS= read -r id; do printf '%s line=%s %s\n' "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")" "$id" >>"$FLAKES"; done <"$G/$n.flaky"
     mv "$G/$n.still" "$G/$n.new"
   fi
+  # Every flake is rewritten with today's line, whether the rerun proved it or flakes.txt already knew it: the entry keeps
+  # its owner and its date, so a flake nobody fixes still ages out of the window (and the unit suite still fails on an
+  # entry older than 14 days).
+  while IFS= read -r id; do [ -n "$id" ] && printf '%s line=%s %s\n' "$(date '+%F %T')" "$(IFS=,; echo "${MEMBERS[*]}")" "$id" >>"$FLAKES"; done <"$G/$n.flaky"
   old=$(grep -cxF -f "$G/reds.main" "$G/$n.failing"); new=$(wc -l <"$G/$n.new" | tr -d ' '); flaky=$(wc -l <"$G/$n.flaky" | tr -d ' ')
   if [ "$new" = 0 ] && { [ "$old" = 0 ] || [ "${LAND_STRICT_REDS:-0}" != 1 ]; }; then
     echo 0 >"$G/$n.rc"
     [ "$old" != 0 ] && TESTNOTE="$TESTNOTE; $n: $old already red on main"
-    [ "$flaky" != 0 ] && TESTNOTE="$TESTNOTE; $n: FLAKY $flaky passed alone on $(rerun_where "$n") ($(head -1 "$G/$n.flaky" | cut -c1-120)), recorded in flakes.txt"
+    [ "$flaky" != 0 ] && TESTNOTE="$TESTNOTE; $n: FLAKY $flaky $([ -f "$G/$n.rerunwhere" ] && echo "passed alone on $(rerun_where "$n")" || echo 'known in flakes.txt, not rerun') ($(head -1 "$G/$n.flaky" | cut -c1-120)), recorded in flakes.txt"
   fi
   return 0
 }
