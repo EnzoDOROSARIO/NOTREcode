@@ -19,7 +19,7 @@ the same for the CLI core split file); their open items are rows here.
 | 1 | The runtime gives every plugin entry back (`src/builtin.ts` per plugin) | `OPEN`, not started |
 | 2 | Raw HTML/JS UI → Effect UI islands; no docklayout dependency; web test kit adoption | `OPEN`, not started |
 | 3 | Web leaf moves into their plugins | `OPEN`, not started |
-| 4 | The thread panel and the chat stack | `OPEN`, not started |
+| 4 | The thread panel and the chat stack | `OPEN`: 4a–4g first halves landing as one line (2026-12-13); required follow-ups 4c-seams, 4e-host, 4f-run-control, 4f-panel, 4g-setup below |
 | 5 | TUI and CLI features to their plugins | `OPEN`, not started |
 | 6 | The profile drives every surface; exposure audiences per operation | `OPEN`, not started |
 
@@ -242,6 +242,27 @@ into `plugins/<id>/test/`. Sizes: 3a S, 3d S, 3e S, 3f M, 3g L, 3b L, 3c L, 3h M
 6. 4f threads takes its panel: `shell/thread/*` (7 517), `timeline.ts`, `find-in-thread.ts`, thread list state, default
    layout as profile data, lent modules via `web.lends`; split by region (header, timeline, composer, run-control).
 7. 4g boot routes as `PageRoute`: login (web-auth), `#pair` (relay), `?setup` (plugin-manager), `?gallery` (design).
+
+Required follow-ups of the first wave-4 line (2026-12-13, owner rule: everything a feature owns ends up in its plugin;
+what stayed in an app is temporary, not a design choice). Each is `MUST`, starts once waves 0B/1 and the first 4 line
+are on main, and shrinks the G1/G2 rows it names:
+
+| Chunk | Moves | Seam it needs (new seams go in `@notrecode/cli-plugin` or `@notrecode/web-plugin`) |
+| --- | --- | --- |
+| 4c-seams `MUST` | the model chip (`shell-view.ts`, `shell/model-picker-item.ts`, the `'models.picker'` G2 literal) → a models `SlotItem` in `thread.composer.end` opening its own popover; `page.picker.effort` → a models `PageCommand` (`page.models.effort`, run `models.route.set`), then delete `KeepPickerRoute`, `PickerEffort` and the `picker.effort` action; `page.picker.applied` / `page.picker.newthreads` deleted once 4f-panel re-reads `models.route.get` on a change signal; `page.picker.agent`'s default-role check → agent-loop (`agents.ofThread` / the agent select); the picker's Settings fix lookup follows the page registry live | a web-plugin `settingsFix(need)` stream over the page registry |
+| 4e-host `MUST` | `apps/tui/src/replay/{player,recorder,viewer,frames,archive-connection,connection,divergence,writer,messages}.ts` → `plugins/replay/src/tui/`; `apps/tui/src/replay/cast.ts` deleted with its test (no product caller) or moved with `frames.ts`; `apps/web/src/web/replay/{page,replay-page,player,transport,scene}.ts` → `plugins/replay/src/web/` and the `?replay` branch of `web/entry.ts:242` deleted. `apps/cli/src/tui-replay-host.ts` stays: it is the CLI's implementation of `TuiReplayHost` | 0.T: a TUI-loop host contract in `@notrecode/cli-plugin/tui` that exposes the loop as data (`step`, `view`, the model codec, the painter, the input decoder); 0.W: `PageRoute {param:'replay'}` mounted from the plugin's `ui-metadata.ts`, a thread-view host (`ThreadViewPart`, `Recording`, the timeline and `Scrubber` lent through `web.lends` after 4f-panel) and a kernel-client seam for `transport.ts` in `@notrecode/web-plugin` |
+| 4f-run-control `MUST` | `apps/web/src/web/shell/thread/run-control-part.ts`, `views/run-control-component.ts`, `views/run-control-facts.ts`, `views/waiting-question.ts`; repoint `shell/thread/thread-panel-part.ts`, `shell-actions.ts`, `views/composer-component.ts` and the tests `apps/web/test/{run-control,run-control-phone,guest-thread,composer}.effect.test.ts`, `errors.test.ts`, `thread-child-parts.test.ts`, `thread-panel-part.test.ts`. Home: `runs` (approvals) and `agent-loop` (questions), per the audit (`findings/plugins-11.md` #14, `plugins-01.md` #5), not `threads` | panel channels (`effect-ui/panel-channel.ts` `makePanelChannels`, also used by `composerChannels` / `composerAnswers`), kept streams (`kept-streams.ts` `makeKeptStreams`), id scope (`id-scope.ts` `scopedId`: one module instance, or a `scope` input the panel passes), the page-command request (`ui-control/palette-command.ts` `pageCommandId`), the composer-requests queue (`views/composer-requests.ts`: one package home, or an outbox message) — each into `@notrecode/web-plugin` |
+| 4f-panel `MUST` | the rest of `shell/thread/*` (`thread-panel-part.ts`, `thread-view-part.ts`, `views/timeline-component.ts`, `views/timeline-facts.ts`) → `plugins/threads/src/ui`, the default layout as profile data | `pageRegistry`, panel channels and mention labels reachable from a plugin (`@notrecode/web-plugin`); lent modules via `web.lends` |
+| 4g-setup `MUST` | `?setup` boot path (`entry.ts` `mountShell` → `setup-page.ts`, `BootFlags.setup`) → `./page/setup` of plugin-manager, after onboarding (`views/onboarding-component.ts`) moves to `plugins/plugin-manager/src/ui/onboarding.ts` (3c) | a `Connected` kind of `PageRoute` (`open({ container, address, resources })`) |
+
+G1 rows the first line grew on purpose (the shell now imports the moved modules from their plugin's subpath, often
+lazily) and that the follow-ups above must bring back down: `apps/web/src/web/entry.ts` (2, `@notrecode/webmcp/web/page-agent`),
+`shell/shell-view.ts` (`@notrecode/webmcp/web/pairing-strip`, `@notrecode/presence/web/follow-frame` ×2,
+`@notrecode/threads/header-measures`), `shell/shell-subscriptions.ts` and `shell/shell-update.ts`
+(`@notrecode/presence/web/follow`), `shell/thread/thread-panel-part.ts` and `thread-view-part.ts`, `shell-actions.ts`,
+`views/timeline-component.ts`, `views/timeline-facts.ts` (`@notrecode/threads/{timeline,find-in-thread,header-measures}`).
+G3 `packages/runtime → @notrecode/replay-plugin` and G9 (`apps/cli` and `apps/tui` +1 each for the replay plugin) go
+with wave 1 (the gen tables out of the runtime) and 0.C (the CLI assembled from the distribution).
 
 ### Wave 5 — TUI and CLI features to their plugins
 
