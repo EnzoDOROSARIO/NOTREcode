@@ -1,7 +1,7 @@
 import { type Component, Mount, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { Effect, Schema } from 'effect'
+import { Array, Effect, Schema } from 'effect'
 import { classes, truncate } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
@@ -150,7 +150,7 @@ const rail = (facts: TabFacts): boolean => facts.place === 'left' || facts.place
  * a phone's header has no room for its button beside the title (`thread-panel-part.ts`), so the ⋯ carries it.
  */
 export const sectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> =>
-  allSectionsOf(facts, header).filter(section => section.length > 0)
+  allSectionsOf(facts, header).filter(Array.isReadonlyArrayNonEmpty)
 
 const allSectionsOf = (facts: TabFacts, header: boolean): ReadonlyArray<ReadonlyArray<Entry>> => [
   [
