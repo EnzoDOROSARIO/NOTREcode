@@ -1003,8 +1003,8 @@
           "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1020,8 +1020,8 @@
           "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1075,8 +1075,8 @@
           "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1092,8 +1092,8 @@
           "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -1119,8 +1119,8 @@
           "apps/web/artifacts/generated/settings-history-phone.png",
           "apps/web/artifacts/generated/settings-portable-desktop.png",
           "apps/web/artifacts/generated/settings-portable-phone.png",
-          "apps/web/artifacts/generated/settings-profile-desktop.png",
-          "apps/web/artifacts/generated/settings-profile-phone.png"
+          "apps/web/artifacts/generated/settings-profile-desktop.webp",
+          "apps/web/artifacts/generated/settings-profile-phone.webp"
         ],
         "from": [
           "settings:history",
@@ -2880,10 +2880,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2900,10 +2900,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2920,10 +2920,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2940,10 +2940,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2960,10 +2960,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -2988,10 +2988,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
@@ -3008,10 +3008,10 @@
           "apps/web/artifacts/generated/panel-access-requests-phone.png",
           "apps/web/artifacts/generated/panel-pair-phone-desktop.png",
           "apps/web/artifacts/generated/panel-pair-phone-phone.png",
-          "apps/web/artifacts/generated/settings-session-desktop.png",
-          "apps/web/artifacts/generated/settings-session-phone.png",
-          "apps/web/artifacts/generated/settings-sessions-desktop.png",
-          "apps/web/artifacts/generated/settings-sessions-phone.png"
+          "apps/web/artifacts/generated/settings-session-desktop.webp",
+          "apps/web/artifacts/generated/settings-session-phone.webp",
+          "apps/web/artifacts/generated/settings-sessions-desktop.webp",
+          "apps/web/artifacts/generated/settings-sessions-phone.webp"
         ],
         "from": [
           "panel:access-requests",
