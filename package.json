@@ -16,7 +16,7 @@
     "typecheck": "node tooling/typecheck/main.ts",
     "typecheck:all": "node tooling/typecheck/main.ts --all",
     "typecheck:tsc": "tsc --noEmit -p tsconfig.json",
-    "lint": "node tooling/lint-ratchet/main.ts && node --run lint:cycles && node --run lint:unused && node --run lint:boundaries && node tooling/toolchain-pin/main.ts && node --run plans:check",
+    "lint": "node tooling/lint-all/main.ts",
     "lint:boundaries": "vitest run --project unit tooling/plugin-boundaries/test",
     "lint:changed": "node tooling/lint-changed/main.ts",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
