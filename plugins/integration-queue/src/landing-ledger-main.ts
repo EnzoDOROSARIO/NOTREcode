@@ -2,8 +2,9 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Array, Clock, Config, Console, Effect, FileSystem, Option, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { makeLandingGuard } from './landing-guard.ts'
+import { GuardRules, makeLandingGuard } from './landing-guard.ts'
 import { makeLandingHosts } from './landing-hosts.ts'
+import { makeLandingLanes } from './landing-lanes.ts'
 import { makeLandingPush } from './landing-push.ts'
 import { LedgerFormat, makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStatus } from './landing-status.ts'
@@ -21,6 +22,9 @@ import { makeLandingStatus } from './landing-status.ts'
  *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
  *   guard infra --seq N --branch B --why W [--host H] --main SHA
  *   guard excuse --seq N --branch B --detail D --main SHA --files-cmd CMD
+ *   batch --main SHA --landers "H..." [--lander H] [--exclude FILE --files-host H] [--batch 8] [--scan 16]
+ *         [--heavy-changed 150] [--heavy-selected 1000] [--full-re RE] [--files-ttl 600] [--ssh-map "h=alias..."]
+ *                                       the next batch (S8a): `full <why>` or `selected`, then `<seq>:<branch>` lines
  *   probe --host H --config C --cmd CMD --ssh ALIAS --local 0|1 [--force 1] [--ttl 600] [--conf F] [--require-push 1]
  *                                       whether a lander can land (S5): the reason, exit 1; nothing, exit 0; cached in
  *                                       <dir>/probe/<host> and <host>.env as the shell's probe_lander
@@ -196,6 +200,61 @@ const program = Effect.gen(function* () {
     }
     const all = args.includes('--all')
     yield* Console.log(args.includes('--json') ? yield* status.json(all) : yield* status.text(all))
+    return
+  }
+
+  if (command === 'batch') {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+    const aliases = new Map(
+      Array.flatMap((flag(args, 'ssh-map') ?? '').split(' '), pair => {
+        const at = pair.indexOf('=')
+        return at <= 0 ? [] : [[pair.slice(0, at), pair.slice(at + 1)] as const]
+      }),
+    )
+    const lanes = yield* makeLandingLanes({
+      directory,
+      landers: (flag(args, 'landers') ?? '').split(' ').filter(host => host !== ''),
+      settings: {
+        batch: numberFlag(args, 'batch', 8),
+        scan: numberFlag(args, 'scan', 16),
+        heavyChanged: numberFlag(args, 'heavy-changed', 150),
+        heavySelected: numberFlag(args, 'heavy-selected', 1000),
+        fullPattern: flag(args, 'full-re') ?? '^$',
+        filesTtlSeconds: numberFlag(args, 'files-ttl', 600),
+      },
+      transport: {
+        run: (host, script) =>
+          Effect.gen(function* () {
+            const alias = aliases.get(host) ?? host
+            const handle = yield* spawner.spawn(
+              ChildProcess.make(
+                'ssh',
+                ['-n', '-o', 'ConnectTimeout=8', '-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=5', '-o', 'ServerAliveCountMax=3', alias, script],
+                {
+                  stdin: 'ignore',
+                  stderr: 'ignore',
+                },
+              ),
+            )
+            const text = yield* Stream.mkString(Stream.decodeText(handle.stdout))
+
+            return (yield* handle.exitCode) === 0 ? Option.some(text.trim()) : Option.none<string>()
+          }).pipe(
+            Effect.scoped,
+            Effect.orElseSucceed(() => Option.none<string>()),
+          ),
+      },
+    })
+    const main = flag(args, 'main') ?? ''
+    const queued = Array.flatMap(LedgerFormat.latest(yield* ledger.rows), row =>
+      row.state === 'queued' && !GuardRules.held(row, main) ? [`${String(row.seq)}:${row.branch}`] : [],
+    )
+    const optional = (name: string) => {
+      const value = flag(args, name) ?? ''
+      return value === '' ? Option.none<string>() : Option.some(value)
+    }
+    const text = yield* lanes.next({ queued, lander: optional('lander'), exclude: optional('exclude'), filesHost: optional('files-host') })
+    if (text !== '') yield* Console.log(text.replace(/\n$/u, ''))
     return
   }
 

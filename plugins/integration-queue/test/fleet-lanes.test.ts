@@ -1,0 +1,109 @@
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { assert, describe, it } from '@effect/vitest'
+import { Effect, FileSystem, Option, Path, type Scope } from 'effect'
+import { LaneRules, makeLandingLanes } from '../src/landing-lanes.ts'
+import { LedgerFormat } from '../src/landing-ledger.ts'
+
+/**
+ * Dispatch, batch composition (integration-queue-step2 S8a): the batch `next_batch_filtered` prints, from a scratch
+ * queue folder and a fake lander clone.
+ */
+const settings = { batch: 8, scan: 16, heavyChanged: 150, heavySelected: 1000, fullPattern: '^package\\.json$', filesTtlSeconds: 600 }
+
+const fixture = (answers: { related?: ReadonlyArray<string>; full?: string; files?: Record<string, string>; landers?: ReadonlyArray<string> }) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-fleet-lanes-' })
+    yield* fs.makeDirectory(path.join(directory, 'probe'))
+    yield* fs.writeFileString(path.join(directory, 'probe', 'host-a'), '1|ok\n')
+    yield* fs.writeFileString(path.join(directory, 'probe', 'host-a.env'), 'LANDER_CLONE=/clone\n')
+    yield* fs.writeFileString(path.join(directory, 'probe', 'local'), '1|ok\n')
+    const asked: Array<string> = []
+    const lanes = yield* makeLandingLanes({
+      directory,
+      landers: answers.landers ?? ['host-a'],
+      settings,
+      transport: {
+        run: (host, command) =>
+          Effect.sync(() => {
+            asked.push(host)
+            if (command.includes('merge-base'))
+              return Option.some((answers.related ?? []).some(pair => pair.split(' ').every(b => command.includes(`origin/'${b}'`))) ? 'related' : '')
+            if (command.includes('for b in')) return Option.some(answers.full ?? '')
+            const branch = /origin\/main\.\.\.origin\/'([^']+)'/u.exec(command)?.[1] ?? ''
+            return Option.fromNullishOr(answers.files?.[branch])
+          }),
+      },
+    })
+    const write = (file: string, text: string) => fs.writeFileString(path.join(directory, file), text)
+
+    return { lanes, write, asked, directory, path }
+  })
+
+const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+  effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer))
+
+const none = Option.none<string>()
+
+describe('fleet lanes', () => {
+  it('ends the prefix at a heavy line and gates a heavy head alone', () => {
+    const heavy = new Map([['c', 'toolchain files']])
+    assert.strictEqual(LaneRules.batch(['1:a', '2:b', '3:c', '4:d'], heavy), 'selected\n1:a\n2:b\n')
+    assert.strictEqual(LaneRules.batch(['3:c', '4:d'], heavy), 'full toolchain files\n3:c\n')
+    assert.strictEqual(LaneRules.batch([], heavy), '')
+    assert.deepStrictEqual(LaneRules.fullLane('a 3 0\nb 200 0\nc 1 1\n', 150), [
+      ['b', '200 changed files'],
+      ['c', 'toolchain files'],
+    ])
+    const records = '{"lines":["a"],"mode":"selected","selectedFiles":1200}\n{"lines":["b","x"],"mode":"full"}\n'
+    assert.deepStrictEqual(LaneRules.recorded(records, 'a', 1000), Option.some('an earlier gate selected 1200 files'))
+    assert.deepStrictEqual(LaneRules.recorded(records, 'b', 1000), Option.some('an earlier gate ran the whole project'))
+    assert.isTrue(Option.isNone(LaneRules.recorded(records, 'x2', 1000)))
+    const rows = LedgerFormat.rows('5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n')
+    assert.strictEqual(LaneRules.timeouts(rows, 5), 1)
+  })
+
+  it.effect('skips a running or related line and stops before one that timed out', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes, write } = yield* fixture({ related: ['c b'], full: 'a 2 0\nd 1 0\ne 1 0\n' })
+        yield* write('lane1', 'host-a\t100\t2:b\n')
+        yield* write('ledger.tsv', '5\t2026-12-13 10:00:00\td\thost-failed\tgate over its 900 s budget\n')
+        const text = yield* lanes.next({ queued: ['1:a', '2:b', '3:c', '5:d', '6:e'], lander: none, exclude: none, filesHost: none })
+        assert.strictEqual(text, 'selected\n1:a\n')
+        const head = yield* lanes.next({ queued: ['5:d', '6:e'], lander: none, exclude: none, filesHost: none })
+        assert.strictEqual(head, 'full timed out before\n5:d\n')
+        const toolchain = yield* fixture({ full: 'f 1 1\n' })
+        assert.strictEqual(yield* toolchain.lanes.next({ queued: ['7:f', '8:g'], lander: none, exclude: none, filesHost: none }), 'full toolchain files\n7:f\n')
+      }),
+    ),
+  )
+
+  it.effect('the second lane skips a line that shares a file with the running batch, or whose files it cannot read', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes, write, path, directory } = yield* fixture({ files: { a: 'x.ts', b: 'y.ts' } })
+        yield* write('lane1.files', 'x.ts\n')
+        const text = yield* lanes.next({
+          queued: ['1:a', '2:b', '3:c'],
+          lander: none,
+          exclude: Option.some(path.join(directory, 'lane1.files')),
+          filesHost: Option.some('host-a'),
+        })
+        assert.strictEqual(text, 'selected\n2:b\n')
+      }),
+    ),
+  )
+
+  it.effect('never asks the local last-resort host and returns nothing for an empty queue', () =>
+    run(
+      Effect.gen(function* () {
+        const { lanes, asked } = yield* fixture({ landers: ['local', 'host-a'], full: '' })
+        assert.strictEqual(yield* lanes.next({ queued: ['1:a'], lander: none, exclude: none, filesHost: none }), 'selected\n1:a\n')
+        assert.isFalse(asked.includes('local'))
+        assert.strictEqual(yield* lanes.next({ queued: [], lander: none, exclude: none, filesHost: none }), '')
+      }),
+    ),
+  )
+})
