@@ -196,6 +196,7 @@ export const dshLocations = Effect.gen(function* () {
   const path = yield* Path.Path
   const host = yield* Host
   const env = yield* InstallationDirectories.environment
+
   const homes = InstallationDirectories.harnessesOf({ env, platform: host.platform, path })
   const usable = (value: string | undefined) => (value === undefined || !path.isAbsolute(value) ? undefined : value)
   const dshHome = usable(homes.dsh)

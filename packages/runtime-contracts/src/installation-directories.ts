@@ -90,6 +90,7 @@ export class InstallationDirectories {
         Effect.map(Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none())), value => [name, Option.getOrUndefined(value)] as const),
       { concurrency: 'unbounded' },
     )
+
     return Object.fromEntries(pairs)
   })
 

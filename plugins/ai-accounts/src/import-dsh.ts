@@ -543,6 +543,7 @@ const dshHomeOf = Effect.fn('dsh accounts home')(function* (given: string | unde
   const dshHome = InstallationDirectories.harnessesOf({ env, platform: host.platform, path }).dsh
   if (dshHome === undefined || !path.isAbsolute(dshHome))
     return yield* failed('the DSH home could not be worked out', 'Pass --from <dir> (or set DSH_HOME) to name the DSH home whose accounts you mean.')
+
   return dshHome
 })
 

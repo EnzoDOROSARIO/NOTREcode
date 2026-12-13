@@ -66,6 +66,7 @@ const defaultGlobalRoots = Effect.fn('installation config roots')(function* (inp
 }) {
   const host = yield* Host
   const env = input.home === undefined ? yield* InstallationDirectories.environment : { HOME: input.home }
+
   const root = InstallationDirectories.configOf({ env, platform: input.platform ?? host.platform, path: input.path })
   return root === undefined ? [] : [root]
 })
