@@ -1,15 +1,14 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
-import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { CompositionForge } from '../../../tooling/composition/forge.ts'
+import { PluginIndexBuild } from '../../../tooling/composition/plugin-index-build.ts'
 import { contributedLoaders } from '../src/contributed-loaders.gen.ts'
 
 /**
- * `dist/forge.json` is the manifest the shipped build writes beside its bundle (plans/work/composition.md chunk 4). This
- * reads the one a real `apps/cli/build.ts` wrote, so a build that stops writing it, writes it for another bundle, or ships
- * a command with no closure fails here rather than in a release.
+ * `dist/plugin-index.json` is the release half of the plugin index the shipped build writes beside its bundle
+ * (plans/work/composition-from-profiles.md §2.2). This reads the one a real `apps/cli/build.ts` wrote, so a build that
+ * loses a built-in entry's chunk or ships a command with no closure fails here rather than in a release.
  */
 const root = new URL('../../../', import.meta.url)
 
@@ -27,39 +26,42 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
     }),
   )
 
-describe('the forge manifest the CLI build writes', () => {
+describe('the plugin index the CLI build writes', () => {
   it.live(
-    'describes the bundle beside it: the entry, every chunk by hash, and a known closure for every command',
+    'names a chunk beside the bundle for every built-in entry it embeds, and a known closure for every command',
     () =>
       Effect.scoped(
         Effect.gen(function* () {
           const fs = yield* FileSystem.FileSystem
           const path = yield* Path.Path
-          const digest = yield* Digest.Digest
           const project = yield* path.fromFileUrl(root)
-          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-forge-manifest-' })
+          const scratch = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-release-index-' })
           const dist = path.join(scratch, 'dist')
           const built = yield* run('node', [path.join(project, 'apps/cli/build.ts'), '--out-dir', dist, '--no-binaries', '--no-web'], { cwd: project })
           assert.strictEqual(built.exitCode, 0, `the CLI build failed:\n${built.stdout}\n${built.stderr}`)
 
-          const forge = Schema.decodeUnknownSync(Schema.fromJsonString(CompositionForge.Manifest))(yield* fs.readFileString(path.join(dist, 'forge.json')))
-          const entry = yield* fs.readFile(path.join(dist, 'notre.mjs'))
-          assert.strictEqual(forge.entry.file, 'notre.mjs')
-          assert.strictEqual(forge.entry.bytes, entry.length)
-          assert.strictEqual(forge.entry.sha256, yield* digest.digestHex(Digest.sha256, entry))
-          for (const chunk of forge.chunks) assert.isTrue(yield* fs.exists(path.join(dist, chunk.file)), `${chunk.file} is in forge.json but not in dist/`)
+          const index = Schema.decodeUnknownSync(Schema.fromJsonString(PluginIndexBuild.ReleaseIndex))(
+            yield* fs.readFileString(path.join(dist, 'plugin-index.json')),
+          )
+          assert.includeMembers(
+            index.entries.map(entry => entry.package),
+            ['@notrecode/threads', '@notrecode/processes', '@notrecode/tools-core'],
+          )
+          for (const entry of index.entries) {
+            assert.isNotNull(entry.chunk, `${entry.package} has no chunk`)
+            if (entry.chunk !== null) assert.isTrue(yield* fs.exists(path.join(dist, entry.chunk)), `${entry.chunk} is in plugin-index.json but not in dist/`)
+          }
 
           assert.deepStrictEqual(
-            forge.commands.map(row => row.command),
+            index.commands.map(row => row.command),
             [...contributedLoaders.keys()],
           )
-          const unknown = forge.commands.filter(row => row.closure.status === 'unknown')
+          const unknown = index.commands.filter(row => row.closure.status === 'unknown')
           assert.deepStrictEqual(unknown, [], 'every shipped command resolves to a chunk')
           // A command's closure always carries its own package: the plugin that declared it.
-          for (const row of forge.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
-          assert.strictEqual(forge.distribution.profile, 'standard')
+          for (const row of index.commands) if (row.closure.status === 'known') assert.include(row.closure.packages, row.package, `notre ${row.command}`)
         }),
-      ).pipe(Effect.provide([NodeServices.layer, Digest.layerWebCrypto])),
+      ).pipe(Effect.provide(NodeServices.layer)),
     // One real rolldown build of the CLI (about 2 s on an M4, more on a loaded CI runner).
     60_000,
   )

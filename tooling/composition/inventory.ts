@@ -5,7 +5,7 @@ import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { build } from 'rolldown'
 import { bundleExternals } from '../build-externals.ts'
 import { classifyDependencies, type DependencyClass, dependencyRow, dependencyVerdicts } from './dependencies.ts'
-import { CompositionForge } from './forge.ts'
+import { PluginIndexBuild } from './plugin-index-build.ts'
 import { type ClassifiedImport, CompositionImports, type ImportKind } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
@@ -120,7 +120,7 @@ const graphOf = Effect.fn('graph of')(function* (root: string) {
   const byName = new Map(chunks.map(chunk => [chunk.fileName, chunk]))
   const sizeOf = (chunk: (typeof chunks)[number]) => new TextEncoder().encode(chunk.code).length
   // The entry plus whatever it imports statically: the modules a bare `notre` evaluates before any command is loaded.
-  const eagerChunks = CompositionForge.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
+  const eagerChunks = PluginIndexBuild.staticClosure({ chunks: byName, start: [chunks.find(chunk => chunk.isEntry)?.fileName ?? chunks[0]?.fileName ?? ''] })
   const owners = new Map<string, Owner>()
   for (const chunk of chunks)
     for (const [module, info] of Object.entries(chunk.modules)) {

@@ -5,7 +5,7 @@ at least on par with today". Input: a blind three-seat review (Claude Opus 5.5, 
 the repository as a third-party "Harness X" and scored composability 5 / 6 / 5. This plan verifies every claim against
 `main@origin` (`vsqqklou`, 2026-12-06) and turns the confirmed ones into slices.
 
-It extends the composition plan (distribution manifest, loader tables, `dist/forge.json`, libSQL pilot) and
+It extends the composition plan (distribution manifest, loader tables, the release plugin index, libSQL pilot) and
 the CLI core split (thin core, first-party packs, install never at boot, C0–C7). It does not repeat
 their decisions: a slice here either finishes a step those plans left open or covers the web and runtime halves they do
 not. Siblings from the same review: [themes-v2](themes-v2.md), [portability](portability.md),
@@ -64,7 +64,7 @@ of slice P0.
 | ---- | ----------- | ------ | ---------- |
 | Cold CLI start | Node 82 ms, Bun 55 ms (Apple M1 Pro, 2026-11-25) | [plans/03](../03-harness.md#performance-budgets) | budget < 200 ms |
 | Warm CLI start | Bun 35.5 ms, Node 71.1 ms (M1 Pro, load 80, 2026-11-30) | plans/03 | budget < 50 ms |
-| `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | [apps/cli/bench/forge-graph.md](../../apps/cli/bench/forge-graph.md) | ±10 % (load 10–18) |
+| `--version` / `--help` / `threads list --json` | 60.3 / 322.6 / 816.8 ms; peak RSS 73 / 117 / 167 MB (cachyos, 2026-12-06) | forge-graph run (deleted with the forge, composition A16) | ±10 % (load 10–18) |
 | `notre tui` first frame / bare `notre` prompt | 177 / 205 ms (emi, 2026-11-30) | plans/03 | budget < 200 ms |
 | Idle REPL phys_footprint | Node 62 MB, Bun 60 MB | plans/03 | budget Node < 80, Bun < 115 MB |
 | `notre threads list` peak phys_footprint | Node 68.2 MB (over its 65 MB budget), Bun 82.4 MB | plans/03 | must not grow |

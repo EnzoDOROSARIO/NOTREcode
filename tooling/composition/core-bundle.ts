@@ -2,12 +2,12 @@ import { Effect, Schema } from 'effect'
 import { build, type OutputChunk, type Plugin } from 'rolldown'
 import { cliMinify } from '../../apps/cli/build-options.ts'
 import { bundleExternals } from '../build-externals.ts'
-import { CompositionForge } from './forge.ts'
+import { PluginIndexBuild } from './plugin-index-build.ts'
 import { CompositionImports } from './imports.ts'
 import { CompositionWorkspace } from './workspace.ts'
 
 /**
- * The CLI bundle as `apps/cli/build.ts` makes it, with every plugin package outside `keep` left external: the forged
+ * The CLI bundle as `apps/cli/build.ts` makes it, with every plugin package outside `keep` left external: the
  * "core-only" distribution of plans/work/cli-core-split.md (C0b measures it, C1 boots it). An external package is not in
  * the output, so from a directory with no `node_modules` it is exactly a plugin that is not installed: an import of it
  * fails when, and only when, it is reached.
@@ -65,7 +65,7 @@ export const buildCoreBundle = Effect.fn('composition core-bundle build')(functi
           define: { 'globalThis.NOTRE_BUILD_ID': '"core-bundle"', 'globalThis.NOTRE_SOURCE_COMMIT': 'undefined', 'globalThis.NOTRE_SOURCE_TIME': 'undefined' },
         },
         external: [...bundleExternals, ...(pattern === undefined ? [] : [pattern])],
-        plugins: [CompositionForge.resolutions().plugin, ...(options.plugins ?? [])],
+        plugins: [PluginIndexBuild.resolutions().plugin, ...(options.plugins ?? [])],
         logLevel: 'silent',
         output: {
           dir: options.outDir,

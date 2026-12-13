@@ -11,8 +11,7 @@ import { SecureRandom } from 'effect/crypto'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { build } from 'rolldown'
 import { bundleExternals } from '../../tooling/build-externals.ts'
-import { distributionFile, readDistribution } from '../../tooling/composition/distribution.ts'
-import { CompositionForge } from '../../tooling/composition/forge.ts'
+import { PluginIndexBuild } from '../../tooling/composition/plugin-index-build.ts'
 import { CompositionWorkspace } from '../../tooling/composition/workspace.ts'
 import { cliMinify } from './build-options.ts'
 import { distributionEntriesPlugin, readDistributionEntries } from './distribution-entries.ts'
@@ -126,7 +125,7 @@ const buildCli = Effect.fn('cli build')(function* () {
   yield* Console.log(`plugin index\t${distributionEntries.length} built-in entry packages`)
 
   // Dynamic imports stay lazy only when they are real chunks; the entry is one file and each command keeps its own.
-  const commandResolutions = CompositionForge.resolutions()
+  const commandResolutions = PluginIndexBuild.resolutions()
   const output = yield* Effect.promise(() =>
     build({
       input: entry,
@@ -149,34 +148,34 @@ const buildCli = Effect.fn('cli build')(function* () {
   const bundle = yield* fs.stat(path.join(stage, 'notre.mjs'))
   yield* Console.log(`dist/notre.mjs\t${(Number(bundle.size) / 1024).toFixed(0)} KiB\tbuild ${buildId}`)
 
-  // The forge manifest (plans/work/composition.md chunk 4): the distribution this bundle was generated from, the lazy
-  // graph it shipped and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
-  const forgeFailed = (error: { readonly message: string }) =>
-    new BuildFailed({ message: error.message, hint: 'Run node --run regen, then rebuild: the forge reads the generated tables.' })
-  const distribution = yield* readDistribution({ root: repo }).pipe(Effect.mapError(forgeFailed))
-  const loaderTable = yield* fs.readFileString(path.join(repo, CompositionForge.loaderTableFile))
-  const commands = yield* CompositionForge.checkCommands({ rows: CompositionForge.commandsOf(loaderTable), registered: [...contributedLoaders.keys()] }).pipe(
-    Effect.mapError(forgeFailed),
+  // The release half of the plugin index (plans/work/composition-from-profiles.md §2.2): the chunk each embedded entry
+  // landed in and each command's chunk closure, read from rolldown's own output beside the bundle it describes.
+  const indexFailed = (error: { readonly message: string }) =>
+    new BuildFailed({ message: error.message, hint: 'Run node --run regen, then rebuild: the plugin index reads the generated tables.' })
+  const loaderTable = yield* fs.readFileString(path.join(repo, PluginIndexBuild.loaderTableFile))
+  const commands = yield* PluginIndexBuild.checkCommands({ rows: PluginIndexBuild.commandsOf(loaderTable), registered: [...contributedLoaders.keys()] }).pipe(
+    Effect.mapError(indexFailed),
   )
-  const forge = yield* CompositionForge.manifest({
+  const releaseIndex = PluginIndexBuild.releaseIndex({
     root: repo,
-    distribution: {
-      file: distributionFile,
-      text: yield* fs.readFileString(path.join(repo, distributionFile)),
-      packages: [...distribution.packages],
-      profile: distribution.profile,
-    },
     plugins: yield* CompositionWorkspace.packages(repo).pipe(
-      Effect.mapError(() => forgeFailed({ message: 'could not read the plugin packages under plugins/' })),
+      Effect.mapError(() => indexFailed({ message: 'could not read the plugin packages under plugins/' })),
     ),
     chunks: output.output.flatMap(file => (file.type === 'chunk' ? [file] : [])),
+    entries: distributionEntries,
     commands,
     resolved: commandResolutions.resolved,
-  }).pipe(Effect.provide(Digest.layerWebCrypto))
-  yield* fs.writeFileString(path.join(stage, 'forge.json'), `${JSON.stringify(forge, null, 2)}\n`)
-  const unknown = forge.commands.filter(row => row.closure.status === 'unknown').length
+  })
+  const homeless = releaseIndex.entries.filter(entry => entry.chunk === null).map(entry => entry.package)
+  if (homeless.length > 0)
+    return yield* new BuildFailed({
+      message: `no chunk carries the built-in entry of ${homeless.join(', ')}`,
+      hint: 'Check that apps/cli/distribution-entries.ts still replaces packages/runtime/src/distribution-bundle.ts in this build.',
+    })
+  yield* fs.writeFileString(path.join(stage, 'plugin-index.json'), `${JSON.stringify(releaseIndex, null, 2)}\n`)
+  const unknown = releaseIndex.commands.filter(row => row.closure.status === 'unknown').length
   yield* Console.log(
-    `dist/forge.json\t${forge.fingerprint.slice(0, 12)}\t${forge.chunks.length} chunks, ${forge.commands.length} commands (${unknown} unknown closure${unknown === 1 ? '' : 's'})`,
+    `dist/plugin-index.json\t${releaseIndex.entries.length} entries, ${releaseIndex.commands.length} commands (${unknown} unknown closure${unknown === 1 ? '' : 's'})`,
   )
 
   // An isolated plugin child runs `node <runner>`: a bundle has no source tree to point at, so it ships the two files that
