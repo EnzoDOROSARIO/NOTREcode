@@ -4,6 +4,10 @@ The composition runtime everything else is built on. It knows operations, contri
 
 An **operation** is a typed contract (`id`, kind, Effect Schema input/output/error). A **contribution** extends one of its six phases. A **plan** is the compiled pipeline for one operation in one invocation; a **generation** is an immutable snapshot of loaded plugins, operations, contributions and plans. Plans are cached by generation and invocation key, so an operation nobody extends compiles to its implementation and a scoped or matched one resolves once per key (keyed plans live in a bounded LRU).
 
+## Entry points
+
+`@notrecode/kernel` (the root) is the plugin-author entry: a plugin in `$NOTRECODE_HOME/plugins`, the guide and the scaffold import it, and the plugin host shims it. It forwards every module below, so first-party code imports the module it uses from its own subpath instead (`@notrecode/kernel/operation`, `/contribution`, `/errors`, `/kernel-service`, … one per `src/*.ts` in `package.json`): `notrecode/no-kernel-root-import` reports a root import in `apps`, `packages`, `plugins` and `tooling`, and the composition guard G15 counts the unit test files each module reaches.
+
 ## What it provides
 
 | Area              | Exports                                                                                                                                                                                                                                       |

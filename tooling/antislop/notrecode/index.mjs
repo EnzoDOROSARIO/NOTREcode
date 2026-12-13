@@ -17,6 +17,8 @@
  * Fixtures: tooling/antislop/notrecode/fixtures/{bad,good}; check with `pnpm run lint:repo-rules`.
  */
 
+import barrelAllowList from './no-barrel.allow.json' with { type: 'json' }
+
 const normalizePath = value => String(value).replaceAll('\\', '/')
 
 const memberName = node => {
@@ -438,9 +440,87 @@ const importedNameOf = specifier => (specifier.imported.type === 'Identifier' ? 
 /** Byte order of the entry source text: the same key a reviewer reads, and the one an autofix can move without decoding it. */
 const pinnedKey = (sourceCode, entry) => sourceCode.getText().slice(entry.start, entry.end).replaceAll(/\s+/gu, ' ').trim()
 
+/**
+ * `notrecode/no-barrel`: a module that forwards values from two or more modules, or a whole module with `export *`, makes
+ * every importer load all of them: the kernel root's 23 re-exports put 1,779 unit test files on every kernel module
+ * (lead-tools/fanout/report.md, 2026-12-13). Type-only forwards load nothing and stay free. The frozen offenders and
+ * their reasons live in `no-barrel.allow.json`, which only shrinks (`tooling/antislop/test/no-barrel.test.ts`).
+ */
+const barrelScopePattern = /\/(?:packages|plugins)\/[^/]+\/src\//u
+const isBarrelScope = perFile(context => {
+  const filename = normalizePath(context.getFilename())
+  if (filename.includes(fixturesPath)) return true
+  return barrelScopePattern.test(filename) && !testFilePattern.test(filename)
+})
+const allowedBarrel = filename => Object.keys(barrelAllowList.offenders).some(path => filename.endsWith(`/${path}`))
+
+/** First-party code that must not import the kernel root: product and test code of every workspace package. */
+const kernelRootScopePattern = /\/(?:packages|plugins|apps|tooling)\/[^/]+\//u
+
 const plugin = {
   meta: { name: 'notrecode' },
   rules: {
+    'no-barrel': {
+      meta: { schema: [{ type: 'object', properties: { frozen: { type: 'boolean' } }, additionalProperties: false }] },
+      create(context) {
+        if (!isBarrelScope(context)) return {}
+        const filename = normalizePath(context.getFilename())
+        // `{ frozen: false }` judges the frozen files too: the shrink-only test proves each one still offends.
+        if (context.options?.[0]?.frozen !== false && allowedBarrel(filename)) return {}
+        const forwarded = []
+        const add = (node, source) => forwarded.push({ node, source })
+        return {
+          ExportAllDeclaration(node) {
+            if (node.exportKind === 'type') return
+            add(node, node.source.value)
+            context.report({
+              node,
+              message: `\`export * from '${node.source.value}'\` forwards a whole module: every importer of this file loads it. Import from that module (or its package subpath) where it is used (no-barrel).`,
+            })
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source === null || node.source === undefined || node.exportKind === 'type') return
+            if (node.specifiers.every(specifier => specifier.exportKind === 'type')) return
+            add(node, node.source.value)
+          },
+          'Program:exit'() {
+            const sources = new Set(forwarded.map(entry => entry.source))
+            if (sources.size < 2) return
+            context.report({
+              node: forwarded[1].node,
+              message: `This file forwards values from ${sources.size} modules (a barrel): every importer loads all of them. Give each module its own package subpath in \`exports\` and import it there (no-barrel).`,
+            })
+          },
+        }
+      },
+    },
+    'no-kernel-root-import': {
+      create(context) {
+        const filename = normalizePath(context.getFilename())
+        if (!kernelRootScopePattern.test(filename) && !filename.includes(fixturesPath)) return {}
+        const check = (node, source) => {
+          if (source !== '@notrecode/kernel') return
+          context.report({
+            node,
+            message: 'Import the kernel module you use from its subpath (`@notrecode/kernel/operation`, `/contribution`, …): the root is the plugin-author entry and loads every kernel module (no-kernel-root-import).',
+          })
+        }
+        return {
+          ImportDeclaration(node) {
+            check(node, node.source.value)
+          },
+          ExportNamedDeclaration(node) {
+            check(node, node.source?.value)
+          },
+          ExportAllDeclaration(node) {
+            check(node, node.source.value)
+          },
+          ImportExpression(node) {
+            check(node, node.source.type === 'Literal' ? node.source.value : undefined)
+          },
+        }
+      },
+    },
     'no-wall-clock-in-tests': {
       create(context) {
         if (!/(?:^|\/)test\//u.test(normalizePath(context.getFilename()))) return {}

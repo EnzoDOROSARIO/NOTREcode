@@ -62,6 +62,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'packages/transport/test/no-node-imports.test.ts',
   'plugins/ui-kit/test/coverage.test.ts',
   'tooling/agents-md/test/*.test.ts',
+  // The frozen barrels of notrecode/no-barrel still offend, each with its reason (2026-12-13, fan-in).
+  'tooling/antislop/test/no-barrel.test.ts',
   'tooling/capture-freshness/test/*.test.ts',
   // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',

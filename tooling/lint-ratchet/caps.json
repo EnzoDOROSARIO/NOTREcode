@@ -12,5 +12,6 @@
   "notrecode(dispatch-unions-exhaustively)": 150,
   "notrecode(no-effect-gen-arrow)": 890,
   "notrecode(no-inline-schema-decode)": 69,
+  "notrecode(no-kernel-root-import)": 1739,
   "notrecode(no-wall-clock-in-tests)": 87
 }
