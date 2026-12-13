@@ -1,6 +1,7 @@
 import { ContentHash } from '@notrecode/kernel/hash'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { commandEntryIds } from '../capabilities.ts'
 import { projectPath } from '../project.ts'
 
 /**
@@ -130,6 +131,8 @@ const builtinPluginState = Effect.fn('builtin plugin state')(function* (options:
   // A recorded switch is the whole answer: on means a missing command is a load failure, off is this build's entry
   // turned off, which no reinstall fixes.
   if (options.settings.enabled !== undefined) return options.settings.enabled ? ('enabled' as const) : ('builtin-off' as const)
+  // A command switches this entry on for itself and nothing is recorded: the boot decides, not this table.
+  if (commandEntryIds.has(options.id)) return 'absent' as const
   const placement = (yield* builtinPlacements).find(each => each.id === options.id)
   if (placement === undefined) return 'absent' as const
   const config = options.settings.config

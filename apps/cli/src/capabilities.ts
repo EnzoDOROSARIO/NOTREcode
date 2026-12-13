@@ -23,3 +23,10 @@ export type Capability = (typeof capabilities)[number]
 /** The built-in entries one capability switches. */
 export const entriesOf = (capability: Capability): ReadonlyArray<string> =>
   capability === 'processes' ? ['processes', 'processes-supervisor', 'terminal'] : [capability]
+
+/**
+ * The entries a command switches on for itself (`withCliRuntime`): the distribution ships them off, so whether one is on
+ * is that boot's question, not the pre-boot table's (`notre memory note`, `notre sessions enable`). Code mode and the agent
+ * runtimes are not here: no command turns them on.
+ */
+export const commandEntryIds: ReadonlySet<string> = new Set(capabilities.flatMap(entriesOf))
