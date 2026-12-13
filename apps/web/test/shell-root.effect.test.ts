@@ -173,7 +173,6 @@ describe('the shell as an Effect UI root', () => {
       PluginUi.registerContributions({
         registry,
         entries: yield* kernel.invoke(uiContributions, {}),
-        builtins: {},
         invoke: kernel.invoke,
         effectUi: { load: loadPluginModuleEffectUi },
       })

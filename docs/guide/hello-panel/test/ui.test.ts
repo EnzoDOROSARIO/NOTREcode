@@ -49,7 +49,6 @@ describe('the guide’s scratchpad plugin on the plugin UI API', () => {
           PluginUi.registerContributions({
             registry,
             entries,
-            builtins: {},
             invoke: (operation, input) => kernel.invoke(operation, input),
             effectUi: { load: loadPluginModuleEffectUi },
           })

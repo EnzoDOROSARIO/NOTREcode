@@ -1248,9 +1248,7 @@ describe('Settings › Config on Effect UI', () => {
       PluginUi.registerContributions({
         registry,
         entries,
-        builtins: Object.fromEntries(
-          entries.flatMap(entry => (entry._tag === 'SettingControl' ? [[entry.id, () => Promise.resolve(fixtureControl(entry.id))] as const] : [])),
-        ),
+        island: entry => Promise.resolve(fixtureControl(entry.id)),
         invoke: () => Effect.die('unused'),
       })
 
@@ -1317,7 +1315,7 @@ describe('Settings › Config on Effect UI', () => {
           id: 'fixture.model-control',
           kind: 'model',
           replace: settingControls.pickerId('model'),
-          source: { _tag: 'Builtin', id: 'fixture.model-control' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {
@@ -1349,7 +1347,7 @@ describe('Settings › Config on Effect UI', () => {
           plugin: 'fixture',
           id: 'fixture.theme-control',
           kind: 'theme',
-          source: { _tag: 'Builtin', id: 'fixture.theme-control' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {
@@ -1386,21 +1384,21 @@ describe('Settings › Config on Effect UI', () => {
           kind: 'color',
           requires: ['colors.list'],
           fallback: 'color-text',
-          source: { _tag: 'Builtin', id: 'fixture.color-picker' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
         {
           _tag: 'SettingControl',
           plugin: 'fixture',
           id: 'fixture.color-text',
           kind: 'color-text',
-          source: { _tag: 'Builtin', id: 'fixture.color-text' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
         {
           _tag: 'SettingControl',
           plugin: 'fixture',
           id: 'fixture.color-hex',
           kind: 'color-hex',
-          source: { _tag: 'Builtin', id: 'fixture.color-hex' },
+          source: { _tag: 'Island', module: 'fixture' },
         },
       ])
       return Effect.gen(function* () {

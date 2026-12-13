@@ -32,7 +32,6 @@ const loadsOf = (item: SlotItem | PanelKind): string => {
   const source = item.source
   if (source._tag === 'Island') return `island ${source.module}`
   if (source._tag === 'Command') return `command ${source.command}`
-  if (source._tag === 'Builtin') return `builtin ${source.id}`
   return `${source._tag.toLowerCase()} ${source.path}`
 }
 

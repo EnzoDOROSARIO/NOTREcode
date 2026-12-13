@@ -79,16 +79,18 @@ export const threadRegionExtra = (input: { readonly name: ThreadRegionName; read
  */
 export const composerPopoverSlot = 'thread.composer.popover'
 
-type ThreadSlotItem = Extract<UiContribution, { readonly _tag: 'SlotItem' }>
+/**
+ * One core item: the panel's own content in a region, as a slot item with no source (the panel draws it by id), so a
+ * plugin item orders against it or replaces it.
+ */
+type ThreadSlotItem = Omit<Extract<UiContribution, { readonly _tag: 'SlotItem' }>, 'source'>
 
-/** One core item: the panel's own content in a region, declared as data so the TUI, the palette and an agent read it. */
 const coreItem = (slot: ThreadRegionName, id: string, rank: number): ThreadSlotItem => ({
   _tag: 'SlotItem',
   plugin: 'core',
   slot,
   id,
   rank,
-  source: { _tag: 'Builtin', id: `${slot}/${id}` },
 })
 
 /**

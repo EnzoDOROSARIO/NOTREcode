@@ -3,7 +3,6 @@ import { UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { Effect, Schema } from 'effect'
@@ -204,17 +203,13 @@ describe('the thread panel’s regions as slots', () => {
 })
 
 describe('the thread panel’s region items as data', () => {
-  it('lists each built-in item as a UiContribution with a Builtin source, in the panel’s own order', () => {
+  it('lists each core item as a sourceless slot item the panel draws by id, in the panel’s own order', () => {
     assert.deepStrictEqual(Object.values(ThreadRegions).toSorted(), names.toSorted(), 'the panel names every region it draws and no other')
-    const decoded = Schema.decodeUnknownSync(Schema.Array(UiContribution))(threadCoreItems)
-    const slots = decoded.flatMap(entry => {
-      if (entry._tag !== 'SlotItem') {
-        assert.fail('a core thread item is a SlotItem')
-        return []
-      }
+    const slots = threadCoreItems.map(entry => {
+      assert.strictEqual(entry._tag, 'SlotItem')
       assert.strictEqual(entry.plugin, 'core')
-      assert.deepStrictEqual(entry.source, { _tag: 'Builtin', id: `${entry.slot}/${entry.id}` })
-      return [{ slot: entry.slot, id: entry.id, rank: entry.rank }]
+      assert.notProperty(entry, 'source', 'the panel draws a core item itself: it loads nothing')
+      return { slot: entry.slot, id: entry.id, rank: entry.rank }
     })
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()

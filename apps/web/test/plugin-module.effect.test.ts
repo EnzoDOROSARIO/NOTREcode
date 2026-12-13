@@ -68,7 +68,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
 
       const island = yield* Effect.promise(() => registry.load('graph.view'))
       assert.isDefined(island, 'the module loads as a body the layout keeps')
@@ -126,7 +126,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
       const island = yield* Effect.promise(() => registry.load('slot:timeline.turn.footer/graph.footer'))
       assert.isDefined(island, 'the slot module answered with an island')
       if (island === undefined) return
@@ -167,7 +167,7 @@ describe('plugin UI API', () => {
       const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: kernel.invoke, effectUi })
+      PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
       const refusal = yield* Effect.promise(() =>
         registry.load('graph.old').then(
           () => undefined,

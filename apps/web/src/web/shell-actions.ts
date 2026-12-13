@@ -4,7 +4,8 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { GroupAction, LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Mentions } from '@notrecode/runtime-contracts/mention-tokens'
 import type { PageCommand, PanelPlacement } from '@notrecode/runtime-contracts/ui'
-import { JsonSchema, Option, Result, Schema, SchemaRepresentation } from 'effect'
+import type { UiSnapshot } from '@notrecode/ui-control'
+import { Array, JsonSchema, Option, Result, Schema, SchemaRepresentation, type Types } from 'effect'
 import type { IslandEntry } from './effect-ui/islands.ts'
 import { islands } from './effect-ui/islands.ts'
 import { ShortcutsMessage } from './shell/chrome-parts.ts'
@@ -32,6 +33,7 @@ import { PromptRecall, RecallStep } from './views/composer-recall.ts'
 import { QueueChange } from './views/queue-change.ts'
 import { MentionTemplating } from './views/mention-templates.ts'
 import { RailFolderIcons } from './shell/rail-folder-icons.ts'
+import { earlierRow, WebItems, WebOverlays, WebPaths, WebWhen } from './ui-control/snapshot.ts'
 
 /**
  * The shell's UI actions, declared once: the command palette lists them (its resting rows, the theme and profile rows
@@ -89,6 +91,16 @@ interface FindOpening {
   kinds?: ReadonlyArray<FindKind>
 }
 
+/** What a command's `when` reads: the frame a driver reads, never the shell's model. */
+type FrameCheck = (snapshot: UiSnapshot) => boolean
+
+/** A key that runs an action with `{}`, only while the frame shows `when` (absent: always). */
+interface ActionKey {
+  /** The key in the shell's grammar: `Mod+K`, `Escape`, `,`. */
+  readonly keys: string
+  readonly when?: FrameCheck
+}
+
 export interface ShellAction {
   /** The stable id: the tool is `page.<name>`, the palette row `action:<name>`. */
   readonly name: string
@@ -98,6 +110,17 @@ export interface ShellAction {
   readonly readOnly: boolean
   readonly destructive: boolean
   readonly webmcpLocal: boolean
+  /** The state paths the command moves (`WebPaths`): a controller checks the next frame moved along them. */
+  readonly affects: ReadonlyArray<string>
+  /** What the frame must show for the command to apply. Absent means always. */
+  readonly when?: FrameCheck
+  /** The keys bound to it that depend on the frame; the ones that always run are `key-bindings.ts`'s. */
+  readonly keys: ReadonlyArray<ActionKey>
+  /**
+   * Why the palette lists no row for it: it is the palette itself, the drop or × the user does in place, or a row's own
+   * action. `test/shell-actions.test.ts` fails when an action neither lists a row nor says why.
+   */
+  readonly paletteless?: string
   /** Decodes `input`, then returns the Messages to dispatch, or why the input or the page refuses the action. */
   readonly run: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
   readonly palette: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<Schema.Json>>
@@ -107,11 +130,6 @@ export interface ShellAction {
    * closes. It paints and saves nothing (`page.theme.choose` previews a theme on this page alone).
    */
   readonly preview?: (call: ActionCall & { readonly input: unknown }) => ReadonlyArray<ShellMessage> | string
-  /**
-   * A plugin's `PageCommand` carries its command spec with it (the state it changes, whether it needs a focused thread);
-   * the shell's own actions have theirs in `ui-control/commands.ts`.
-   */
-  readonly contributed?: { readonly affects: ReadonlyArray<string>; readonly needsThread: boolean }
   /** Rows read from a query (`PageCommand.rows`): the palette reads them while open, for a query that names them. */
   readonly rows?: QueriedRows
 }
@@ -132,12 +150,16 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
   readonly readOnly?: boolean
   readonly destructive?: boolean
   readonly webmcpLocal?: boolean
+  readonly affects: ReadonlyArray<string>
+  readonly when?: FrameCheck | undefined
+  readonly keys?: ReadonlyArray<ActionKey>
+  readonly paletteless?: string
   readonly run: (call: ActionCall & { readonly input: S['Type'] }) => ReadonlyArray<ShellMessage> | string
   readonly palette?: (query: PaletteQuery) => ReadonlyArray<PaletteEntry<S['Type'] & Schema.Json>>
   readonly preview?: (call: ActionCall & { readonly input: S['Type'] | undefined }) => ReadonlyArray<ShellMessage> | string
 }): ShellAction => {
   const decode = Schema.decodeUnknownResult(options.input)
-  const built: ShellAction = {
+  const declared: ShellAction = {
     name: options.name,
     title: options.title,
     description: options.description,
@@ -145,9 +167,14 @@ const action = <S extends Schema.Top & Schema.ConstraintDecoder<unknown>>(option
     readOnly: options.readOnly ?? false,
     destructive: options.destructive ?? false,
     webmcpLocal: options.webmcpLocal ?? false,
+    affects: options.affects,
+    keys: options.keys ?? [],
     run: call => Result.match(decode(call.input), { onFailure: error => error.message, onSuccess: input => options.run({ ...call, input }) }),
     palette: options.palette ?? (() => []),
   }
+  const built: Types.Mutable<ShellAction> = { ...declared }
+  if (options.when !== undefined) built.when = options.when
+  if (options.paletteless !== undefined) built.paletteless = options.paletteless
   const preview = options.preview
   // Only the actions whose rows show what they would run carry one; no row input is the end of a preview, not a preview.
   if (preview === undefined) return built
@@ -225,18 +252,27 @@ const AttachedFile = Schema.Struct({
 
 const bytesOf = (base64: string) => Uint8Array.from(atob(base64), character => character.charCodeAt(0))
 
-/** An image's right-click menu (`views/image-menu-component.ts`): one page command per entry. */
+/**
+ * An image's right-click menu (`views/image-menu-component.ts`): one page command per entry. A picture onto the
+ * clipboard, a download, a window on the server's screen: none moves the frame's lists.
+ */
 const imageVerbs = {
   copy: {
+    affects: ['clipboard'],
+    paletteless: 'it needs an image: a right click on the image opens its menu, whose Copy image runs it',
     title: 'Copy an image',
     description:
       "Copies the focused thread's image `uri` (a sent `artifact:` attachment, or an image a message names) onto the clipboard as a picture, as its menu's Copy image does. Nothing is sent.",
   },
   download: {
+    affects: ['download'],
+    paletteless: 'it needs an image: a right click on the image opens its menu, whose Download runs it',
     title: 'Download an image',
     description: "Saves the focused thread's image `uri` through the browser's download, under its own name, as its menu's Download does. Nothing is sent.",
   },
   reveal: {
+    affects: ['files'],
+    paletteless: 'it needs a stored image: a right click on the image opens its menu, whose Show in Finder runs it',
     title: 'Show an image in Finder',
     description:
       "Shows the focused thread's stored image `uri` (`artifact:`) in the file manager of the machine notrecode runs on (`artifacts.reveal`), as its menu's Show in Finder does. Only on that machine; runs only when the user asked.",
@@ -437,8 +473,8 @@ const threadListKind = 'threads'
  * order `threads.list` answers (a page without the list). Off the list, down starts at the top and up at the bottom.
  */
 const steppedThread = (call: ActionCall, step: 1 | -1): ReadonlyArray<ShellMessage> | string => {
-  const order = call.model.threadOrder.length > 0 ? call.model.threadOrder : call.model.threadTitles.map(thread => thread.threadId)
-  if (order.length === 0) return 'No thread to go to yet: start one with page.thread.new.'
+  const order = Array.isReadonlyArrayNonEmpty(call.model.threadOrder) ? call.model.threadOrder : call.model.threadTitles.map(thread => thread.threadId)
+  if (Array.isReadonlyArrayEmpty(order)) return 'No thread to go to yet: start one with page.thread.new.'
   const at = order.indexOf(focusedThreadId(call.model))
   const target = at === -1 ? order.at(step === 1 ? 0 : -1) : order[at + step]
   if (target === undefined) return []
@@ -601,6 +637,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
     entry.place === 'panel'
       ? action({
           name: `island.${entry.id}`,
+          affects: ['layout.panels'],
           title: `Open ${entry.label}`,
           description: `Opens the ${entry.label} panel: its own view, which splits, moves and docks like any other tab.`,
           input: noInput,
@@ -609,6 +646,7 @@ export const islandActions = (entries: ReadonlyArray<IslandEntry>): ReadonlyArra
         })
       : action({
           name: `island.${entry.id}`,
+          affects: [WebPaths.overlays],
           title: `Settings: ${entry.label}`,
           description: `Opens Settings on its ${entry.label} section.`,
           input: noInput,
@@ -649,6 +687,7 @@ const claimedRows = (): ReadonlySet<string> =>
  */
 export const panelOpenAction = action({
   name: 'panel.open',
+  affects: ['layout.panels'],
   webmcpLocal: true,
   title: 'Open a panel',
   description:
@@ -694,6 +733,9 @@ export const panelOpenAction = action({
  */
 const panelPlaceReset = action({
   name: 'panel.place.reset',
+  // Reset to default place: the next open of that kind goes where its view declares again (this device's memory only).
+  affects: ['layout.panels'],
+  paletteless: "it needs a kind: a panel action's places chevron lists Reset to default place",
   webmcpLocal: true,
   title: 'Reset a panel to its default place',
   description:
@@ -713,6 +755,8 @@ const panelPlaceReset = action({
  */
 const panelActionAction = action({
   name: 'panel.action',
+  // A view's declared action runs its page command: a panel opens, a form opens in the palette, or an operation runs.
+  affects: ['layout.panels', WebPaths.overlays, 'kernel'],
   title: "Run a panel's action",
   description:
     "Runs one action a panel kind declares (`kind` and `action`, its `PanelKind.actions` id) as its button in the panel's title row or sidebar bar does: the action's page command with its input.",
@@ -843,7 +887,8 @@ const affectedBy = { OpenPanel: 'layout.panels', Operation: 'kernel', Copy: 'cli
 /**
  * A plugin's `PageCommand` as a shell action: `page.<plugin>.<name>` with its own input Schema, authority, palette rows
  * and run, so the palette lists it, a WebMCP tool exists for an `any` command, and the controller runs it as it runs the
- * shell's own. A command whose JSON Schema the page cannot read is left out rather than offered with no contract.
+ * shell's own: the state its run moves, and a focused thread when it acts on one. A command whose JSON Schema the page
+ * cannot read is left out rather than offered with no contract.
  */
 const contributedAction = (command: PageCommand): ShellAction | undefined =>
   Result.match(
@@ -851,30 +896,29 @@ const contributedAction = (command: PageCommand): ShellAction | undefined =>
     {
       onFailure: () => undefined,
       onSuccess: (input): ShellAction => {
-        const built: ShellAction = {
-          ...action({
-            name: command.id.slice('page.'.length),
-            title: command.title,
-            description: command.description,
-            input,
-            readOnly: command.readOnly ?? false,
-            destructive: command.destructive ?? false,
-            webmcpLocal: command.authority === 'any',
-            run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
-            palette: query =>
-              actsOnThread(command) && query.threadId === ''
-                ? []
-                : (command.palette ?? []).map((row, index) => ({
-                    key: String(index),
-                    label: row.label,
-                    keywords: row.keywords ?? '',
-                    input: row.input,
-                    onQuery: row.onQuery ?? false,
-                    contextual: actsOnThread(command),
-                  })),
-          }),
-          contributed: { affects: [affectedBy[command.run._tag]], needsThread: actsOnThread(command) },
-        }
+        const built = action({
+          name: command.id.slice('page.'.length),
+          title: command.title,
+          description: command.description,
+          input,
+          readOnly: command.readOnly ?? false,
+          destructive: command.destructive ?? false,
+          webmcpLocal: command.authority === 'any',
+          affects: [affectedBy[command.run._tag]],
+          when: actsOnThread(command) ? WebWhen.focused : undefined,
+          run: call => (isJsonObject(call.input) ? runContributed(call, command, call.input) : `${command.title} takes an object as its input.`),
+          palette: query =>
+            actsOnThread(command) && query.threadId === ''
+              ? []
+              : (command.palette ?? []).map((row, index) => ({
+                  key: String(index),
+                  label: row.label,
+                  keywords: row.keywords ?? '',
+                  input: row.input,
+                  onQuery: row.onQuery ?? false,
+                  contextual: actsOnThread(command),
+                })),
+        })
         return command.rows === undefined ? built : { ...built, rows: queriedRows(command, command.rows) }
       },
     },
@@ -894,6 +938,7 @@ const contributedOf = (command: PageCommand): ShellAction | undefined => {
 export const shellActions: ReadonlyArray<ShellAction> = [
   action({
     name: 'thread.new',
+    affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'New thread',
     description:
@@ -941,6 +986,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.new',
+    affects: [WebPaths.place, WebPaths.tabs],
+    paletteless: "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
     webmcpLocal: true,
     title: 'New tab',
     description:
@@ -966,6 +1013,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.open',
+    affects: [WebPaths.overlays],
+    when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Open the agent and model picker',
     description: "Opens the picker of the focused thread's agent and model; the choice itself is the user's.",
@@ -975,6 +1024,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.popover',
+    // A plugin's popover above the message box: the new-thread page's composer hangs one too.
+    affects: [WebPaths.overlays],
+    paletteless: "it needs a popover item: the composer's / and + rows that hang one (MCP servers) run it, and the item's own close",
     webmcpLocal: true,
     title: 'Open a popover above the message box',
     description:
@@ -984,6 +1036,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.agent',
+    affects: [WebPaths.items(WebItems.agent)],
+    when: WebWhen.focused,
+    paletteless: "it needs an agent: the composer's agent select, right of +, lists the agent profiles",
     title: 'Run the thread as another agent',
     description:
       "Makes the focused thread's next turns run as the agent profile `agent` names (`notre agents list`), with its instructions and policy, on the model route the thread's model picker chose; the thread keeps it. Run only when the user asked.",
@@ -992,6 +1047,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.applied',
+    affects: [WebPaths.overlays, WebPaths.items(WebItems.effort)],
+    when: WebWhen.focused,
+    paletteless: 'the models picker runs it once it kept a pick: a row, an account chip or an effort in the picker',
     title: "Show the models picker's pick",
     description:
       "Shows on the focused thread's model chip the agent, model, account and effort the models picker kept (it writes the thread's route itself with `models.route.set`; a new thread takes it with its first message). `close: false` keeps the picker open.",
@@ -1007,6 +1065,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.newthreads',
+    affects: ['kernel'],
+    paletteless: 'the models picker runs it once Use for new threads saved what new threads start on',
     title: 'Follow what new threads start on',
     description:
       'The models picker saved what threads with no pick of their own start on: the model this browser kept for new threads gives way to it, and the page reads it again.',
@@ -1015,6 +1075,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'picker.effort',
+    affects: [WebPaths.items(WebItems.effort)],
+    when: WebWhen.focused,
     title: 'Set the reasoning effort',
     description:
       "Sets how long the focused thread's model may think on its next turns: low, medium, high, or default (the provider decides). Run only when the user asked.",
@@ -1032,6 +1094,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.open',
+    affects: [WebPaths.overlays],
     webmcpLocal: true,
     title: 'Open settings',
     description: 'Opens the Settings dialog on its current tab and reads its sections again.',
@@ -1041,6 +1104,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'app.install',
+    // The rail foot's launchers (`shell.rail-foot`): the browser's install prompt, the WebMCP strip.
+    affects: ['install'],
+    paletteless: 'the browser offers an install only now and then: the rail’s Install button shows while it does',
     title: 'Install NOTREcode as an app',
     description:
       "Asks the browser to install the page as an app, as the rail's Install button does; the person answers the browser's prompt. Run only when the user asked.",
@@ -1050,6 +1116,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.pair',
+    affects: [WebPaths.items(WebItems.webmcp)],
     title: 'Pair this tab with WebMCP',
     description:
       "Shows this tab's WebMCP pairing, as the rail's Pair WebMCP button does: an agent holding its pairing id drives the page through the page tools. Run only when the user asked.",
@@ -1059,6 +1126,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'approval.approve',
+    affects: [WebPaths.items(WebItems.approvals)],
+    when: WebWhen.listed(WebItems.approvals),
     title: 'Approve the pending tool call',
     description: "Approves the tool call the focused thread's run waits on, as its Approve button does. Run only when the user asked.",
     input: noInput,
@@ -1084,6 +1153,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'approval.remember',
+    affects: [WebPaths.items(WebItems.approvals)],
+    when: WebWhen.listed(WebItems.approvals),
     title: 'Allow the pending tool for this thread',
     description:
       "Approves the tool call the focused thread's run waits on and lets the same tool run unasked in this thread for the rest of your turns, as its Allow for this thread button does. Run only when the user asked.",
@@ -1113,6 +1184,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'approval.reject',
+    affects: [WebPaths.items(WebItems.approvals)],
+    when: WebWhen.listed(WebItems.approvals),
     title: 'Reject the pending tool call',
     description:
       "Rejects the tool call the focused thread's run waits on, as its Reject button does; the run goes on without it. Run only when the user asked.",
@@ -1128,6 +1201,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.type',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'the palette has no text of its own; the message box is where typing happens',
     webmcpLocal: true,
     title: 'Type into the message box',
     description: "Writes `text` into the focused thread's message box (after what is there with `append: true`), as typing does; nothing is sent.",
@@ -1141,6 +1217,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.reuse',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Reuse your last message',
     description:
@@ -1158,6 +1236,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.recall',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: '↑ in the empty message box recalls; the palette lists Reuse your last message',
     webmcpLocal: true,
     title: 'Recall an earlier message',
     description:
@@ -1179,6 +1260,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.folder',
+    // The new-thread page's folder chip: its `folder` row.
+    affects: [WebPaths.items(WebItems.folder)],
+    paletteless: "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
     webmcpLocal: true,
     title: 'Choose the folder',
     description:
@@ -1193,6 +1277,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.folder.pick',
+    affects: [WebPaths.overlays],
+    when: WebWhen.focused,
+    paletteless: "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
     webmcpLocal: true,
     title: 'Open the folder picker for this thread',
     description:
@@ -1207,6 +1294,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.folder',
+    // A plain chat's folder (threads.setProject): the thread's own folder chip reads the thread again.
+    affects: ['thread.folder'],
+    when: WebWhen.focused,
+    paletteless: "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
     webmcpLocal: true,
     title: 'Pick a folder for this thread',
     description:
@@ -1221,6 +1312,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.where',
+    affects: [WebPaths.items(WebItems.where)],
     webmcpLocal: true,
     title: 'Choose where the new thread works',
     description:
@@ -1252,6 +1344,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.host',
+    affects: [WebPaths.items(WebItems.host), WebPaths.items(WebItems.folder)],
+    paletteless: "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
     webmcpLocal: true,
     title: 'Choose the machine the new thread runs on',
     description:
@@ -1266,6 +1360,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.clone',
+    // Clone a repository… and Add a machine…: the page's `adding` row while the form is open.
+    affects: [WebPaths.items(WebItems.adding)],
     webmcpLocal: true,
     title: 'Clone a repository',
     description:
@@ -1284,6 +1380,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.machine.add',
+    affects: [WebPaths.items(WebItems.adding)],
     webmcpLocal: true,
     title: 'Add a machine',
     description:
@@ -1304,6 +1401,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.send',
+    affects: [WebPaths.composer, WebPaths.attachments, WebPaths.items(WebItems.runs)],
     title: 'Send the message',
     description:
       "Sends the focused thread's message box (set to `text` first when given) with its attached files, as Send or Enter does: on the new-thread page it creates the thread, during a turn it steers that turn, under an Answering chip it answers the question. Run only when the user asked.",
@@ -1323,6 +1421,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.answering.close',
+    affects: [WebPaths.items(WebItems.answering)],
+    when: WebWhen.listed(WebItems.answering),
+    paletteless: 'the Answering chip above the message box has its own × button',
     title: 'Write a message instead',
     description: "Closes the focused thread's Answering chip: Send writes a message, not the waiting question's answer. Run only when the user asked.",
     input: Schema.Struct({}),
@@ -1337,6 +1438,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.sendnow',
+    // "Send now" interrupts the running turn and sends the draft: it needs a run to interrupt and text to send.
+    affects: [WebPaths.composer, WebPaths.attachments, WebPaths.items(WebItems.runs)],
+    when: WebWhen.both(WebWhen.listed(WebItems.runs), snapshot => snapshot.composerLength > 0),
+    paletteless: 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
     title: 'Interrupt the turn and send now',
     description:
       "Sends the focused thread's message box at once: it interrupts the running turn and posts the draft to it (⌘/Ctrl+Enter, the lightning button beside the seat). Run only when the user asked.",
@@ -1355,6 +1460,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.queue',
+    // Queueing waits for the running turn to complete: it needs a run and text to queue.
+    affects: [WebPaths.composer],
+    when: WebWhen.both(WebWhen.listed(WebItems.runs), snapshot => snapshot.composerLength > 0),
     title: 'Queue the message for after this turn',
     description:
       "Queues the focused thread's message box to be sent as the next turn once the running turn completes (Alt+Enter, the clock button beside the seat); it waits unposted in the dock's queue. Run only when the user asked.",
@@ -1375,6 +1483,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.pickfiles',
+    affects: [WebPaths.attachments],
+    when: WebWhen.focused,
     title: 'Attach files',
     description: "Opens the browser's file chooser for the focused thread's message box, as Attach files does; the files are the user's choice.",
     input: noInput,
@@ -1386,6 +1496,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.attach',
+    affects: [WebPaths.attachments],
+    when: WebWhen.focused,
+    paletteless: 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
     title: 'Attach files with their content',
     description:
       "Attaches files to the focused thread's message box, as dropping them does: each has a `name` and either `text` or `base64` content, and a `mediaType` (default text/plain, or application/octet-stream for base64). The same limits apply (16 files, 20 MB each). Nothing is sent.",
@@ -1405,6 +1518,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'composer.removeattachment',
+    affects: [WebPaths.attachments],
+    when: WebWhen.listed(WebItems.attachments),
+    paletteless: 'each attached file has its own × button in the tray',
     webmcpLocal: true,
     title: 'Remove an attached file',
     description: "Removes the attached file at `index` (0 is the first in the tray) from the focused thread's message box, as its × button does.",
@@ -1419,6 +1535,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.tool.toggle',
+    // A tool row's head: it opens on the focused thread, and the frame lists the open ones (`items.tools`).
+    affects: [WebPaths.items(WebItems.tools)],
+    when: WebWhen.focused,
+    paletteless: 'each tool row’s head is the toggle',
     webmcpLocal: true,
     title: 'Open or close a tool call',
     description:
@@ -1431,6 +1551,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.calls.toggle',
+    affects: [WebPaths.items(WebItems.tools)],
+    when: WebWhen.focused,
+    paletteless: 'each group of tool calls has its own head',
     webmcpLocal: true,
     title: 'Open or close a group of tool calls',
     description:
@@ -1443,6 +1566,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.tool.reveal',
+    affects: [WebPaths.items(WebItems.tools)],
+    when: WebWhen.focused,
+    paletteless: 'each line of an open group of tool calls is the reveal',
     webmcpLocal: true,
     title: 'Show a tool call in the thread',
     description:
@@ -1455,6 +1581,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.turn.reveal',
+    affects: [WebPaths.place],
+    when: WebWhen.focused,
+    paletteless: 'it needs a run id: the subagent link runs it',
     webmcpLocal: true,
     title: "Show a turn's footer in the thread",
     description: "Scrolls the footer of the focused thread's turn `runId` (its subagent list, say) into view and washes it.",
@@ -1466,6 +1595,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.message.reveal',
+    affects: [WebPaths.place],
+    when: WebWhen.focused,
+    paletteless: 'it needs a message id or a place: the Media viewer’s Jump to message and the breadcrumb’s parent run it',
     webmcpLocal: true,
     title: 'Show a message in the thread',
     description:
@@ -1486,6 +1618,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.message.lines',
+    // A long message's "Show all N lines": the frame lists the unfolded ones with the open tool rows (`items.tools`).
+    affects: [WebPaths.items(WebItems.tools)],
+    when: WebWhen.focused,
+    paletteless: 'each long message has its own button',
     webmcpLocal: true,
     title: 'Show all of a long message',
     description: 'Unfolds the long message `messageId`, or folds it again, as its "Show all N lines" and "Show less" do.',
@@ -1497,6 +1633,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.image.open',
+    // The gallery's open image is one `items.gallery` row: opening, stepping and closing move it.
+    affects: [WebPaths.items(WebItems.gallery)],
+    when: WebWhen.focused,
+    paletteless: 'each sent image’s thumbnail opens it',
     webmcpLocal: true,
     title: 'Open an image in the gallery',
     description:
@@ -1509,6 +1649,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.image.step',
+    affects: [WebPaths.items(WebItems.gallery)],
+    when: WebWhen.listed(WebItems.gallery),
+    paletteless: 'the gallery has its own previous and next buttons, and ← and →',
     webmcpLocal: true,
     title: 'Show the next or previous image',
     description: "Moves the open gallery to the thread's next image (`delta: 1`) or previous one (`delta: -1`), as → and ← do. Nothing is sent.",
@@ -1522,6 +1665,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.image.close',
+    affects: [WebPaths.items(WebItems.gallery)],
+    when: WebWhen.listed(WebItems.gallery),
+    paletteless: 'the gallery has its own Close button, and Escape',
     webmcpLocal: true,
     title: 'Close the image gallery',
     description: 'Closes the focused thread’s image gallery, as Close, Escape or a press outside it do.',
@@ -1534,6 +1680,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   ...(['copy', 'download', 'reveal'] as const).map(verb =>
     action({
       name: `thread.image.${verb}`,
+      affects: imageVerbs[verb].affects,
+      when: WebWhen.focused,
+      paletteless: imageVerbs[verb].paletteless,
       // Show in Finder opens a window on the server's screen: a person's choice, never an agent's.
       webmcpLocal: verb !== 'reveal',
       title: imageVerbs[verb].title,
@@ -1547,6 +1696,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   ),
   action({
     name: 'thread.replay',
+    // Replay mode: opening needs a thread; the rest move the open replay's `replay` row (its playhead and play state).
+    affects: [WebPaths.items(WebItems.replay), WebPaths.composer],
+    when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Replay this thread',
     description:
@@ -1563,6 +1715,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.find',
+    // Find in thread: its bar and fields live in the focused thread view; it needs an open thread to search.
+    affects: ['thread.find'],
+    when: WebWhen.focused,
     webmcpLocal: true,
     title: 'Find in thread',
     description:
@@ -1581,6 +1736,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.seek',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'it needs a marker id: the scrubber’s rail and its ticks run it',
     webmcpLocal: true,
     title: 'Move the replay to a marker',
     description:
@@ -1596,6 +1754,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   ).map(([verb, by, title, description]) =>
     action({
       name: `replay.${verb}`,
+      affects: [WebPaths.items(WebItems.replay)],
+      when: WebWhen.listed(WebItems.replay),
+      // NLE and YouTube frame-step keys: `,` and `.` step the open replay.
+      keys: [{ keys: verb === 'next' ? '.' : ',', when: WebWhen.listed(WebItems.replay) }],
       webmcpLocal: true,
       title,
       description,
@@ -1606,6 +1768,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   ),
   action({
     name: 'replay.close',
+    affects: [WebPaths.items(WebItems.replay), WebPaths.composer],
+    when: WebWhen.listed(WebItems.replay),
+    // Escape goes back to live once no overlay is open.
+    keys: [{ keys: 'Escape', when: WebWhen.both(WebWhen.listed(WebItems.replay), snapshot => snapshot.overlays.length === 0) }],
     webmcpLocal: true,
     title: 'Back to live',
     description: "Leaves the focused thread's Replay mode: the live thread and its message box come back, as Escape and Back to live do.",
@@ -1615,6 +1781,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.play',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'the scrubber has its own Play and Pause button',
     webmcpLocal: true,
     title: 'Play or pause the replay',
     description: 'Plays the open replay marker by marker at its speed (`playing: true`), or pauses it.',
@@ -1623,6 +1792,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.rejoin',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'the scrubber shows its own Rejoin button while you left the presenter’s playhead',
     webmcpLocal: true,
     title: 'Rejoin the presenter',
     description: 'Following someone who replays the thread, moves this replay back to their playhead after a local seek, and follows it again.',
@@ -1631,6 +1803,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.filter',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'the scrubber has its own Who and File pickers',
     webmcpLocal: true,
     title: 'Filter the replay',
     description:
@@ -1640,6 +1815,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.zoom',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'the scrubber has its own −, Fit and + buttons',
     webmcpLocal: true,
     title: 'Zoom the replay',
     description: "Shows the part of the replay's rail from `from` to `to` (shares of the whole, 0 to 1); `{ from: 0, to: 1 }` fits it all.",
@@ -1652,6 +1830,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'replay.skipidle',
+    affects: [WebPaths.items(WebItems.replay)],
+    when: WebWhen.listed(WebItems.replay),
+    paletteless: 'the scrubber has its own Skip idle switch',
     webmcpLocal: true,
     title: 'Skip idle time in the replay',
     description: "Collapses the replay's gaps longer than two minutes with nothing running into short bands (`on: true`), or draws the rail in real time.",
@@ -1660,6 +1841,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'timeline.earlier',
+    affects: [WebPaths.items(WebItems.timeline)],
+    when: WebWhen.shows(WebItems.timeline, earlierRow),
+    paletteless: 'the timeline reads older pages as the reader nears its top',
     webmcpLocal: true,
     title: 'Load earlier messages',
     description: 'Loads the messages before the ones the focused thread holds, as scrolling near its top does; nothing is sent.',
@@ -1671,6 +1855,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'dialog.answer',
+    // The page dialog's answers: only while it shows a question; settling it closes the overlay.
+    affects: [WebPaths.overlays],
+    when: WebWhen.open(WebOverlays.dialog),
+    paletteless: 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',
     title: 'Answer dialog',
     description:
       'Answers the question the page dialog asks now with one of its choices, or `cancel`, as a person pressing it. Only a person runs it; an agent uses page.dialog.choose.',
@@ -1679,6 +1867,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'dialog.choose',
+    affects: [WebPaths.overlays],
+    when: WebWhen.open(WebOverlays.dialog),
+    paletteless: 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
     title: 'Choose in dialog',
     description:
       'Answers the page dialog for an agent, when the question lets anyone answer it; a question only a person may settle is refused with code `authority`. Run only when the user asked.',
@@ -1688,6 +1879,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.turns.filter',
+    affects: [WebPaths.items(WebItems.turnScope), WebPaths.items(WebItems.timeline)],
+    when: WebWhen.listed(WebItems.turnScope),
     title: 'Filter thread turns',
     description: 'Shows only user messages or scopes the focused thread’s turn rail to questions, errors or file edits. Choose all to reset.',
     input: Schema.Struct({ scope: TurnScope }),
@@ -1712,6 +1905,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.width',
+    affects: [WebPaths.items(WebItems.column)],
+    when: WebWhen.focused,
     title: 'Set the conversation width',
     description: "Sets the focused thread's conversation column to `width` px (480 to 2400), as dragging its edge does, or back to the default with `default`.",
     input: Schema.Struct({ width: Schema.Union([Schema.Literal('default'), Schema.Int.check(Schema.isBetween({ minimum: 480, maximum: 2400 }))]) }),
@@ -1746,6 +1941,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.queue',
+    // A queued message's row: the dock's queue part reads the queue again, and an edit fills the message box.
+    affects: ['thread.queue', WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
     title: 'Change a queued message',
     description:
       "Changes one of the focused thread's queued messages (`id` from agent.queue.list), as its row in the queue above the composer does: `Move` to `index` (0 runs first), `Remove`, `SendNow` (steer the running turn with it), `RunNext` (first in line while a turn runs, sent at once otherwise), `Edit` (taken out of the queue and put back in the message box), `Retry` (a failed one sent now) or `SendAgain` (an uncertain one, sent after the person confirms it in the page dialog). Run only when the user asked.",
@@ -1761,6 +1960,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'run.interrupt',
+    affects: [WebPaths.items(WebItems.runs)],
+    when: WebWhen.listed(WebItems.runs),
     title: 'Interrupt the turn',
     description: "Stops the focused thread's running turn, as Stop does. Run only when the user asked.",
     input: noInput,
@@ -1774,6 +1975,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'run.retry',
+    affects: [WebPaths.items(WebItems.runs)],
+    when: WebWhen.focused,
     title: 'Retry the failed turn',
     description:
       "Runs the focused thread's failed turn again, as Retry on its failure line does: steps that finished are kept, the one that failed runs again. Spends model tokens: run only when the user asked.",
@@ -1793,6 +1996,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'run.resume',
+    affects: [WebPaths.items(WebItems.runs)],
+    when: WebWhen.focused,
+    paletteless: 'Retry now sits on the waiting turn’s own line, beside its countdown',
     title: 'Retry the waiting turn now',
     description:
       "Ends the wait of the focused thread's turn at once, as Retry now on its rate-limit line does: the model step that a rate limit, an overload or a quota stopped runs again now instead of when the countdown ends. Spends model tokens: run only when the user asked.",
@@ -1813,6 +2019,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   {
     ...action({
       name: 'theme.choose',
+      affects: ['theme'],
       title: 'Choose the theme',
       description:
         "Paints the page light, dark or following the system, and/or with a theme by id: a built-in one (default, warm, contrast) or one a plugin contributes (`ui.contributions` lists each `Theme`: neutral, dracula, koi-pond…); `motion` lets its decoration move and `fps` caps its frame rate. Saved as the installation's web.theme. Run only when the user asked.",
@@ -1838,6 +2045,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   },
   action({
     name: 'plugins.disable',
+    affects: [WebPaths.overlays],
+    paletteless: "it needs a plugin id: Settings › Plugins lists each plugin's switch, and Inspect's card names the plugin",
     title: 'Turn a plugin off from Settings',
     description:
       'Opens Settings on Plugins for one plugin, where its switch turns it off: when other plugins need it, the impact dialog says what goes with it and asks first; the page then names what changed and offers Undo. Runs only when the user asked.',
@@ -1857,6 +2066,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.section',
+    affects: [WebPaths.overlays],
     webmcpLocal: true,
     title: 'Open a Settings section',
     description:
@@ -1900,6 +2110,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.tab',
+    affects: [WebPaths.overlays, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Open settings as a tab',
     description:
@@ -1910,6 +2121,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'settings.expand',
+    // Settings' Expand button: the dialog must be open, and the frame says whether it already fills the window.
+    affects: ['settings.expanded'],
+    when: WebWhen.open(WebOverlays.settings),
+    paletteless: 'the Settings dialog has its own Expand button',
     webmcpLocal: true,
     title: 'Expand Settings',
     description:
@@ -1923,6 +2138,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'zen.toggle',
+    affects: ['layout.zen'],
     webmcpLocal: true,
     title: 'Zen mode',
     description: 'Shows the focused thread alone, without sidebars or other panels; run it again (or Escape) to restore the layout as it was.',
@@ -1934,6 +2150,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   {
     ...action({
       name: 'layout.preset.apply',
+      // Named layouts: switching and resetting replace the arrangement; saving changes the stored layouts and the shown name.
+      affects: ['layout.panels'],
+      paletteless: 'its rows are the saved layouts (`Layout: <name>`), read from docklayout.presets.list once a word typed names layouts',
       webmcpLocal: true,
       title: 'Switch to a saved layout',
       description:
@@ -1961,6 +2180,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   },
   action({
     name: 'layout.preset.save',
+    affects: ['kernel'],
+    paletteless: 'it needs a name: `Save layout as “…”` appears once one is typed after "save layout"',
     webmcpLocal: true,
     title: 'Save the layout under a name',
     description:
@@ -1975,6 +2196,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'layout.preset.revert',
+    affects: ['layout.panels'],
     webmcpLocal: true,
     title: 'Revert the layout to saved',
     description:
@@ -1985,6 +2207,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'layout.preset.rename',
+    affects: ['kernel'],
+    paletteless: "it needs a name: the layout chip's Rename… in the status bar runs it",
     webmcpLocal: true,
     title: 'Rename the layout shown',
     description: 'Renames the named layout shown. Does nothing while no named layout is shown. Runs only when the user asked.',
@@ -1993,6 +2217,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'layout.preset.remove',
+    affects: ['kernel'],
+    paletteless: "the layout chip's Delete in the status bar runs it, for the layout shown",
     webmcpLocal: true,
     destructive: true,
     title: 'Delete the layout shown',
@@ -2003,6 +2229,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'layout.reset',
+    affects: ['layout.panels'],
     webmcpLocal: true,
     destructive: true,
     title: 'Reset the layout',
@@ -2014,6 +2241,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'presence.follow',
+    // Follow mode (M2): it moves the focused tab's thread and scroll, never the layout (D2).
+    affects: [WebPaths.place, 'follow'],
+    paletteless: 'it needs a participant: an avatar in the thread header, or a row of its people list, runs it',
     webmcpLocal: true,
     title: 'Follow someone',
     description:
@@ -2030,6 +2260,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'presence.unfollow',
+    affects: ['follow'],
+    paletteless: 'the follow frame’s Stop runs it, as do Escape, a second press on the avatar and any own key, wheel or press',
     webmcpLocal: true,
     title: 'Stop following',
     description: 'Ends follow mode, as the frame’s Stop, Escape or a second press on the followed avatar does: the focused thread tab stays where it is.',
@@ -2038,6 +2270,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.open',
+    affects: [WebPaths.place, WebPaths.tabs],
+    paletteless: 'the palette lists threads.search hits, each running page.thread.open',
     webmcpLocal: true,
     title: 'Open a thread',
     description:
@@ -2066,6 +2300,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.menu',
+    // A tab's own menu and what it runs (`shell/tab-menu.ts`): each acts on a tab of the layout.
+    affects: ['layout.menu'],
+    paletteless: 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
     webmcpLocal: true,
     title: "Open a tab's menu",
     description:
@@ -2075,6 +2312,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.pin',
+    affects: ['layout.panels'],
     webmcpLocal: true,
     title: 'Pin or unpin a tab',
     description:
@@ -2085,6 +2323,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.close',
+    affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
     title: 'Close a tab',
     description: 'Closes one tab, pinned or not, as its close button does. A thread is not archived: it only leaves the layout.',
@@ -2094,6 +2333,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.closeothers',
+    affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
     title: 'Close other tabs',
     description: "Closes every tab of a tab's group but that one and the pinned ones, and shows it. Threads are not archived.",
@@ -2103,6 +2343,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.closeright',
+    affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
     title: 'Close tabs to the right',
     description: 'Closes the tabs after a tab in its strip, except the pinned ones. Threads are not archived.',
@@ -2112,6 +2353,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.rename',
+    affects: ['layout.editing'],
     webmcpLocal: true,
     title: "Edit a tab's title",
     description:
@@ -2135,6 +2377,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'tab.layout',
+    affects: ['layout.panels'],
     webmcpLocal: true,
     title: "Move or split a tab's group",
     description:
@@ -2150,6 +2393,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.organize',
+    // The rail's folders and hidden views (`layout.docks.<side>`), its + and folder popovers (`layout.menu`).
+    affects: [WebPaths.tabs, 'layout.panels'],
     webmcpLocal: true,
     title: 'Organize the rail',
     description:
@@ -2160,6 +2405,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.add',
+    affects: ['layout.menu'],
+    paletteless: "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
     webmcpLocal: true,
     title: "Open the rail's add list",
     description:
@@ -2169,6 +2416,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.open',
+    affects: ['layout.menu'],
+    paletteless: "it needs a folder id: a click on the folder's tile opens it",
     webmcpLocal: true,
     title: 'Open a rail folder',
     description:
@@ -2178,6 +2427,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.create',
+    affects: ['layout.docks'],
     webmcpLocal: true,
     title: 'Create a rail folder',
     description:
@@ -2197,6 +2447,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.rename',
+    affects: ['layout.docks'],
+    paletteless: "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
     webmcpLocal: true,
     title: 'Rename a rail folder',
     description: "Renames a rail folder, as its name field does; an empty name goes back to its first view's. Run only when the user asked.",
@@ -2205,6 +2457,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.icon',
+    affects: ['layout.docks'],
+    paletteless: "it needs a folder id: the icon row of the folder's open popover picks it",
     webmcpLocal: true,
     title: 'Pick a rail folder\u2019s icon',
     description:
@@ -2227,6 +2481,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.delete',
+    affects: ['layout.docks'],
+    paletteless: "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
     webmcpLocal: true,
     title: 'Ungroup a rail folder',
     description: 'Removes a rail folder, as its Ungroup does; its views stay on the rail where the folder was. Run only when the user asked.',
@@ -2235,6 +2491,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.add',
+    affects: ['layout.docks', 'layout.panels'],
+    paletteless: 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
     webmcpLocal: true,
     title: 'Put a view in a rail folder',
     description:
@@ -2251,6 +2509,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.folder.remove',
+    affects: ['layout.docks', 'layout.panels'],
+    paletteless: "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
     webmcpLocal: true,
     title: 'Take a view out of its rail folder',
     description:
@@ -2260,6 +2520,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.reorder',
+    affects: ['layout.docks', 'layout.panels'],
+    paletteless: 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
     webmcpLocal: true,
     title: 'Move a rail item',
     description:
@@ -2269,6 +2531,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.section',
+    affects: ['layout.docks'],
+    paletteless: 'it needs an item and a section: dragging a rail icon or a foot launcher between the two runs it',
     webmcpLocal: true,
     title: 'Move a rail item between its top and its foot',
     description:
@@ -2285,6 +2549,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.hide',
+    affects: ['layout.docks'],
+    paletteless: "it needs a view: Organize rail's switch per view runs it, and a view off the strip is listed as Show <view>",
     webmcpLocal: true,
     title: 'Hide or show a rail view',
     description:
@@ -2305,6 +2571,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'sidebar.collapse',
+    affects: ['layout.docks'],
+    paletteless: "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
     webmcpLocal: true,
     title: 'Collapse or open a sidebar',
     description:
@@ -2319,6 +2587,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'rail.reset',
+    affects: ['layout.docks'],
     webmcpLocal: true,
     title: 'Reset the rail',
     description:
@@ -2333,6 +2602,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'status.menu',
+    // The status bar's items (`web.regions['statusbar.items']`) and its items menu.
+    affects: [WebPaths.overlays],
     webmcpLocal: true,
     title: "Open the status bar's items menu",
     description:
@@ -2345,6 +2616,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'status.move',
+    affects: ['kernel'],
+    paletteless: 'it needs two items: a drag between two status bar items runs it',
     webmcpLocal: true,
     title: 'Move a status bar item',
     description:
@@ -2354,6 +2627,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'status.hide',
+    affects: ['kernel'],
+    paletteless: "it needs an item: a row of the status bar's items menu (page.status.menu, listed) runs it",
     webmcpLocal: true,
     title: 'Hide or add a status bar item',
     description:
@@ -2363,6 +2638,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'context.toggle',
+    // The thread's context column on this device (`contextColumn`): shown or folded, and its folded cards.
+    affects: ['context.column'],
     webmcpLocal: true,
     title: 'Show or fold the context column',
     description:
@@ -2380,6 +2657,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'context.fold',
+    affects: ['context.column'],
+    paletteless: "it needs a card: a context card's title folds or opens it, and Show or fold the context column (page.context.toggle) is listed",
     webmcpLocal: true,
     title: 'Fold or open a context card',
     description:
@@ -2389,6 +2668,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.rename',
+    affects: [WebPaths.tabs],
+    paletteless: 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
     webmcpLocal: true,
     title: 'Rename a thread',
     description: "Renames a thread (`threads.rename`), as a thread tab's Edit title does; every tab and list showing it follows. Run only when the user asked.",
@@ -2397,6 +2678,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'panel.rename',
+    // The person's name for a kind (`web.panelNames`): the rail and the tabs draw it.
+    affects: [WebPaths.tabs, 'kernel'],
+    paletteless: 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
     webmcpLocal: true,
     title: 'Rename a panel',
     description:
@@ -2406,6 +2690,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.mark',
+    affects: ['items.threads'],
+    paletteless: 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
     webmcpLocal: true,
     title: "Change a thread's status",
     description:
@@ -2415,6 +2701,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.copy',
+    affects: ['clipboard'],
     webmcpLocal: true,
     title: "Copy a thread's ID or link",
     description: 'Puts a thread\'s ID (`what: "id"`) or its link on this page (`"link"`) on the clipboard, as a thread tab\'s Copy › does.',
@@ -2439,6 +2726,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.mention',
+    affects: [WebPaths.composer],
+    when: WebWhen.focused,
+    paletteless: 'it needs a thread id: a thread tab’s Mention thread runs it, and the message box completes `@thread:`',
     webmcpLocal: true,
     title: 'Mention a thread in the message box',
     description:
@@ -2455,6 +2745,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'history.back',
+    affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Go back',
     description: 'Goes back to the thread or view the page showed before, as the browser Back does (DSH’s ← in the sidebar head).',
@@ -2464,6 +2755,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'history.forward',
+    affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Go forward',
     description: 'Goes forward again after Go back, as the browser Forward does (DSH’s → in the sidebar head).',
@@ -2473,6 +2765,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.next',
+    affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Next thread',
     description:
@@ -2483,6 +2776,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'thread.previous',
+    affects: [WebPaths.place, WebPaths.tabs],
     webmcpLocal: true,
     title: 'Previous thread',
     description:
@@ -2493,6 +2787,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'threads.search.focus',
+    // The caret goes to the list's search: on a phone its Threads view comes to the front first.
+    affects: ['layout.panels'],
     webmcpLocal: true,
     title: 'Search threads',
     description: 'Shows the thread list (on a phone, its Threads view) and puts the caret in its search, as / does.',
@@ -2509,6 +2805,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'ui.locate',
+    // A plugin's UI item outlined where it lives (the plugin panel's Show): it moves no list, only the page's outline.
+    affects: ['outline'],
+    paletteless: 'it needs a slot and an item: the plugin panel’s Contributions › Show runs it for each UI item a plugin adds',
     webmcpLocal: true,
     readOnly: true,
     title: "Show where a plugin's UI item lives",
@@ -2521,6 +2820,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'palette.open',
+    affects: [WebPaths.overlays],
+    paletteless: 'the palette is open already',
     webmcpLocal: true,
     title: 'Open the command palette',
     description: 'Opens the command palette (⌘K), with `query` typed into it when given.',
@@ -2529,6 +2830,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'palette.forobject',
+    affects: [WebPaths.overlays],
+    paletteless: 'it needs a row: Mod+. on a focused thread, run, backlog card or plugin row runs it, and ⌘K there lists its first actions',
     webmcpLocal: true,
     title: 'Open the actions of one row',
     description:
@@ -2545,6 +2848,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'palette.tool',
+    affects: [WebPaths.overlays],
+    paletteless: 'the palette lists each exposed operation as its own row',
     title: "Open an operation's form in the palette",
     description:
       'Opens the palette on the generated form of one exposed operation, for the user to fill in and run. To run an operation yourself, call its own tool instead.',
@@ -2553,6 +2858,15 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'overlays.dismiss',
+    affects: [WebPaths.overlays],
+    when: snapshot => snapshot.overlays.length > 0,
+    // ⌘K closes the palette while it is the open overlay (it comes before the ⌘K that opens it), Escape the palette or
+    // the picker.
+    keys: [
+      { keys: 'Mod+K', when: WebWhen.open(WebOverlays.palette) },
+      { keys: 'Escape', when: WebWhen.open(WebOverlays.palette, WebOverlays.picker) },
+    ],
+    paletteless: 'Escape closes the palette',
     webmcpLocal: true,
     title: 'Close the palette or picker',
     description: 'Closes the open command palette or picker, as Escape does.',
@@ -2561,6 +2875,10 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'menu.toggle',
+    affects: [WebPaths.overlays],
+    // Escape closes the phone drawer, which it reaches from the button that opened it.
+    keys: [{ keys: 'Escape', when: WebWhen.open(WebOverlays.drawer) }],
+    paletteless: 'the app menu is a phone drawer the palette sits over',
     webmcpLocal: true,
     title: 'Show or hide the app menu',
     description:
@@ -2570,6 +2888,7 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'shortcuts.open',
+    affects: [WebPaths.overlays],
     webmcpLocal: true,
     title: 'Keyboard shortcuts',
     description: 'Opens the keyboard shortcuts sheet, as ? does: every key the shell answers, grouped by where it applies, with a filter.',
@@ -2579,6 +2898,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'connection.retry',
+    // The reconnect bar's Retry now (or Reload once the transport gave up): it moves the connection, not the frame.
+    affects: ['connection'],
+    paletteless: 'the connection card has its own Retry now, and shows only while the page is not connected',
     webmcpLocal: true,
     title: 'Reconnect now',
     description:
@@ -2588,6 +2910,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'connection.later',
+    affects: ['connection'],
+    paletteless: 'the update card has its own ×, and shows only while a reload waits',
     webmcpLocal: true,
     title: 'Reload later',
     description: 'Hides the reload card, as its × does; the page keeps its build until the person reloads.',
@@ -2596,6 +2920,9 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.hide',
+    // The WebMCP strip's own controls: the frame lists the strip's `hidden` and `menu` rows while a tab is paired.
+    affects: [WebPaths.items(WebItems.webmcp)],
+    paletteless: 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
     webmcpLocal: true,
     title: 'Hide the WebMCP strip',
     description: 'Folds the paired WebMCP strip into a chip: this tab stays paired, and page.webmcp.show brings the row back.',
@@ -2604,6 +2931,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.show',
+    affects: [WebPaths.items(WebItems.webmcp)],
+    paletteless: 'the chip’s own Show the pairing button brings the row back',
     webmcpLocal: true,
     title: 'Show the WebMCP strip',
     description: 'Brings the paired WebMCP strip back from its chip, as the chip’s “Show the pairing” button does.',
@@ -2612,6 +2941,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.menu',
+    affects: [WebPaths.items(WebItems.webmcp)],
+    paletteless: 'the chip opens and closes its own menu',
     webmcpLocal: true,
     title: 'Open or close the WebMCP chip’s menu',
     description:
@@ -2621,6 +2952,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.autopair.off',
+    affects: [WebPaths.items(WebItems.webmcp)],
+    paletteless: 'the status bar icon’s menu has its own Turn off auto-pair',
     title: 'Turn off WebMCP auto-pair',
     description:
       "Ends this tab's WebMCP pairing and sets webmcp.autoPair to false, as the status bar icon's Turn off auto-pair does. Run only when the user asked.",
@@ -2629,6 +2962,8 @@ export const shellActions: ReadonlyArray<ShellAction> = [
   }),
   action({
     name: 'webmcp.end',
+    affects: [WebPaths.items(WebItems.webmcp)],
+    paletteless: 'Revoke is the strip’s own button, one press behind the chip',
     title: 'Revoke the WebMCP pairing',
     description:
       "Ends this tab's WebMCP pairing, as the strip's Revoke button does: the page stops being a driver's tool surface. Run only when the user asked.",
@@ -2658,91 +2993,3 @@ export const pageActions = (): ReadonlyArray<ShellAction> => [
 
 /** What the actions' chunk hands the palette, the shell and the WebMCP glue: the actions as they stand when asked. */
 export type PageActions = typeof pageActions
-
-/**
- * The actions the palette does not list, and why: each is the palette itself, the drop or × the user does in place, or
- * the thread rows' own action. `test/shell-actions.test.ts` fails when an action is neither listed nor named here.
- */
-export const paletteless = {
-  'panel.place.reset': "it needs a kind: a panel action's places chevron lists Reset to default place",
-  'plugins.disable': "it needs a plugin id: Settings › Plugins lists each plugin's switch, and Inspect's card names the plugin",
-  'tab.new': "A strip's + names its group; the palette opens the launcher as Open New tab, and New thread as its own row.",
-  'thread.open': 'the palette lists threads.search hits, each running page.thread.open',
-  'composer.folder': "it needs a folder: the new-thread page's folder chip lists the projects and browses the server's folders",
-  'composer.host': "it needs a server name: the new-thread page's Runs on chip lists the paired servers",
-  'thread.folder.pick': "a refused tool's Pick a folder runs it; the folder chip itself opens the same picker",
-  'picker.agent': "it needs an agent: the composer's agent select, right of +, lists the agent profiles",
-  'picker.applied': 'the models picker runs it once it kept a pick: a row, an account chip or an effort in the picker',
-  'picker.newthreads': 'the models picker runs it once Use for new threads saved what new threads start on',
-  'composer.popover': "it needs a popover item: the composer's / and + rows that hang one (MCP servers) run it, and the item's own close",
-  'thread.folder': "it needs a folder: a plain chat's folder chip (Pick a folder) lists the projects and browses the server's folders",
-  'ui.locate': "it needs a slot and an item: the plugin panel's Contributions › Show runs it for each UI item a plugin adds",
-  'tab.menu': 'the menu is the tab’s own: a right click, Shift+F10 or the Menu key on the tab opens it',
-  'rail.add': "the rail's own + opens it; the palette lists Organize rail… and New sidebar folder",
-  'rail.folder.open': "it needs a folder id: a click on the folder's tile opens it",
-  'rail.folder.rename': "it needs a folder id: the folder's name field (its popover, Organize rail) renames it",
-  'rail.folder.icon': "it needs a folder id: the icon row of the folder's open popover picks it",
-  'rail.section': 'it needs an item and a section: dragging a rail icon or a foot launcher between the two runs it',
-  'rail.folder.delete': "it needs a folder id: the folder's Ungroup (its popover, Organize rail) runs it",
-  'rail.folder.add': 'it needs a view and a folder: a drop on a rail icon, or the folder picker in Organize rail, runs it',
-  'rail.folder.remove': "it needs a view: dragging it out of its folder, or Organize rail's folder picker, runs it",
-  'rail.reorder': 'it needs an item and a place: a drag on the rail or in Organize rail, or Alt+↑/↓ on a row, runs it',
-  'rail.hide': "it needs a view: Organize rail's switch per view runs it, and a view off the strip is listed as Show <view>",
-  'sidebar.collapse': "Ctrl+Alt+B (Ctrl+Alt+Shift+B on the right), a rail item's Collapse and a click on the shown rail icon run it",
-  'layout.preset.apply': 'its rows are the saved layouts (`Layout: <name>`), read from docklayout.presets.list once a word typed names layouts',
-  'layout.preset.save': 'it needs a name: `Save layout as “…”` appears once one is typed after "save layout"',
-  'layout.preset.rename': "it needs a name: the layout chip's Rename… in the status bar runs it",
-  'layout.preset.remove': "the layout chip's Delete in the status bar runs it, for the layout shown",
-  'presence.follow': 'it needs a participant: an avatar in the thread header, or a row of its people list, runs it',
-  'presence.unfollow': 'the follow frame’s Stop runs it, as do Escape, a second press on the avatar and any own key, wheel or press',
-  'thread.rename': 'a thread tab’s Edit title (page.tab.rename, listed) and the thread list’s Rename run it',
-  'panel.rename': 'a rail item’s or a tab’s Rename (page.tab.rename, listed) runs it',
-  'status.move': 'it needs two items: a drag between two status bar items runs it',
-  'status.hide': "it needs an item: a row of the status bar's items menu (page.status.menu, listed) runs it",
-  'context.fold': "it needs a card: a context card's title folds or opens it, and Show or fold the context column (page.context.toggle) is listed",
-  'thread.mark': 'it needs a thread id: a thread tab’s Change status › and the thread list’s row menu run it',
-  'thread.mention': 'it needs a thread id: a thread tab’s Mention thread runs it, and the message box completes `@thread:`',
-  'palette.open': 'the palette is open already',
-  'dialog.answer': 'a question in the page dialog holds the focus: its own buttons answer it, and the palette cannot open over it',
-  'dialog.choose': 'the agent’s way to answer the page dialog (WebMCP); a person answers with the dialog’s own buttons',
-  'palette.tool': 'the palette lists each exposed operation as its own row',
-  'palette.forobject': 'it needs a row: Mod+. on a focused thread, run, backlog card or plugin row runs it, and ⌘K there lists its first actions',
-  'overlays.dismiss': 'Escape closes the palette',
-  'menu.toggle': 'the app menu is a phone drawer the palette sits over',
-  'composer.type': 'the palette has no text of its own; the message box is where typing happens',
-  'composer.recall': '↑ in the empty message box recalls; the palette lists Reuse your last message',
-  'composer.attach': 'the palette has no file contents; it lists Attach files (page.composer.pickFiles)',
-  'composer.removeattachment': 'each attached file has its own × button in the tray',
-  'composer.sendnow': 'the message box has its own interrupt-and-send button, and ⌘/Ctrl+Enter',
-  'composer.answering.close': 'the Answering chip above the message box has its own × button',
-  'timeline.tool.toggle': 'each tool row’s head is the toggle',
-  'timeline.message.lines': 'each long message has its own button',
-  'timeline.calls.toggle': 'each group of tool calls has its own head',
-  'timeline.tool.reveal': 'each line of an open group of tool calls is the reveal',
-  'timeline.turn.reveal': 'it needs a run id: the subagent link runs it',
-  'timeline.message.reveal': 'it needs a message id or a place: the Media viewer’s Jump to message and the breadcrumb’s parent run it',
-  'timeline.earlier': 'the timeline reads older pages as the reader nears its top',
-  'run.resume': 'Retry now sits on the waiting turn’s own line, beside its countdown',
-  'replay.seek': 'it needs a marker id: the scrubber’s rail and its ticks run it',
-  'replay.play': 'the scrubber has its own Play and Pause button',
-  'replay.rejoin': 'the scrubber shows its own Rejoin button while you left the presenter’s playhead',
-  'replay.filter': 'the scrubber has its own Who and File pickers',
-  'replay.zoom': 'the scrubber has its own −, Fit and + buttons',
-  'replay.skipidle': 'the scrubber has its own Skip idle switch',
-  'thread.image.open': 'each sent image’s thumbnail opens it',
-  'thread.image.step': 'the gallery has its own previous and next buttons, and ← and →',
-  'thread.image.close': 'the gallery has its own Close button, and Escape',
-  'thread.image.copy': 'it needs an image: a right click on the image opens its menu, whose Copy image runs it',
-  'thread.image.download': 'it needs an image: a right click on the image opens its menu, whose Download runs it',
-  'thread.image.reveal': 'it needs a stored image: a right click on the image opens its menu, whose Show in Finder runs it',
-  'thread.queue': 'it needs a queued message’s id: each row of the queue above the composer runs it, by button, drag or Alt+↑/↓',
-  'settings.expand': 'the Settings dialog has its own Expand button',
-  'connection.retry': 'the connection card has its own Retry now, and shows only while the page is not connected',
-  'connection.later': 'the update card has its own ×, and shows only while a reload waits',
-  'webmcp.hide': 'the strip has its own Hide button, and a palette row would fold a row the person is already looking at',
-  'webmcp.show': 'the chip’s own Show the pairing button brings the row back',
-  'webmcp.menu': 'the chip opens and closes its own menu',
-  'webmcp.end': 'Revoke is the strip’s own button, one press behind the chip',
-  'webmcp.autopair.off': 'the status bar icon’s menu has its own Turn off auto-pair',
-  'app.install': 'the browser offers an install only now and then: the rail’s Install button shows while it does',
-}

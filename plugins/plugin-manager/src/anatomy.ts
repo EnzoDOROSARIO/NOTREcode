@@ -9,6 +9,8 @@ const uiKinds = {
   SlotItem: 'slot',
   SettingsSection: 'settings',
   ToolView: 'tool-view',
+  PageRoute: 'page-route',
+  ListProvider: 'list-provider',
   ComposerCommand: 'composer-command',
   MentionSource: 'mention',
   PaletteScope: 'palette-scope',

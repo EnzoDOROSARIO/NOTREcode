@@ -30,7 +30,6 @@ export const pluginModules = (options: {
   PluginUi.registerContributions({
     registry,
     entries: options.entries,
-    builtins: {},
     invoke: options.invoke,
     invokeById: options.invokeById,
     streamById: options.streamById,

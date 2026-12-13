@@ -134,7 +134,6 @@ describe('plugin UI sources on the Effect UI registry', () => {
     PluginUi.registerContributions({
       registry,
       entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.view', title: 'View', source: { _tag: 'Module', path: 'ui/view.js' } }],
-      builtins: {},
       invoke: () => Effect.die('the page never reads a module it cannot host'),
     })
     await expect(registry.load('graph.view')).rejects.toThrow('this page cannot host the module graph/ui/view.js: update the web app')
@@ -149,22 +148,28 @@ describe('plugin UI sources on the Effect UI registry', () => {
       title,
       source: { _tag: 'Module', path: 'ui/view.js' },
     })
-    const bell: UiContribution = { _tag: 'SlotItem', plugin: 'inbox', slot: 'rail.end', id: 'bell', title: 'Bell', source: { _tag: 'Builtin', id: 'b' } }
-    // Code the page already holds (a Builtin, an Island bundled with it): a new version on the server cannot change it.
+    const bell: UiContribution = {
+      _tag: 'SlotItem',
+      plugin: 'inbox',
+      slot: 'rail.end',
+      id: 'bell',
+      title: 'Bell',
+      source: { _tag: 'Island', module: '@notrecode/inbox/ui/bell' },
+    }
+    // Code the page already holds (an Island bundled with it): a new version on the server cannot change it.
     const chip: UiContribution = {
       _tag: 'SlotItem',
       plugin: 'graph',
       slot: 'thread.composer.popover',
       id: 'chip',
       title: 'Chip',
-      source: { _tag: 'Builtin', id: 'c' },
+      source: { _tag: 'Island', module: '@notrecode/graph/ui/chip' },
     }
     const sync = (entries: ReadonlyArray<UiContribution>, versions: ReadonlyArray<readonly [string, string]>, grants: ReadonlyArray<string> = []) =>
       PluginUi.syncContributions({
         registry,
         versions: versions.map(([id, version]) => ({ id, version })),
         entries,
-        builtins: {},
         invoke: () => Effect.die('unused'),
         grants: { graph: grants },
       })
@@ -230,7 +235,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
       panel('cameras.bundled', { _tag: 'Island', module: '@notrecode/cameras/ui/panel' }),
     ]
     const sync = (version: string) =>
-      PluginUi.syncContributions({ registry, versions: [{ id: 'cameras', version }], entries, builtins: {}, invoke: () => Effect.die('unused') })
+      PluginUi.syncContributions({ registry, versions: [{ id: 'cameras', version }], entries, invoke: () => Effect.die('unused') })
     sync('1.0.0+aaa')
     const prebuilt = registry.kind('cameras.panel')
     const bundled = registry.kind('cameras.bundled')
@@ -254,7 +259,6 @@ describe('plugin UI sources on the Effect UI registry', () => {
           source: { _tag: 'Island', module: '@me/cameras/ui/panel', path: 'ui/panel.js' },
         },
       ],
-      builtins: {},
       island: () => Promise.reject(new Error('the page table is not asked for a prebuilt island')),
       invoke: () => Effect.die('unused: the page refuses before it reads the file'),
     })
@@ -269,10 +273,10 @@ describe('plugin UI sources on the Effect UI registry', () => {
       id: 'secrets.reference',
       kind: 'secret-ref',
       title: 'Secret',
-      source: { _tag: 'Builtin', id: 'secret-control' },
+      source: { _tag: 'Island', module: '@notrecode/secrets/ui/control' },
     }
     expect(Schema.decodeUnknownSync(UiContribution)(control)).toEqual(control)
-    const dispose = PluginUi.registerContributions({ registry, entries: [control], builtins: {}, invoke: () => Effect.die('unused') })
+    const dispose = PluginUi.registerContributions({ registry, entries: [control], invoke: () => Effect.die('unused') })
     expect(registry.slotItems(settingControls.slot('secret-ref')).map(item => [item.plugin, item.id])).toEqual([['secrets', 'secrets.reference']])
     expect(registry.slotItems(settingControls.slot('path'))).toEqual([])
     dispose()
@@ -289,9 +293,9 @@ describe('plugin UI sources on the Effect UI registry', () => {
       replace: 'shell.id-picker:theme',
       rank: -1,
       requires: ['themes.list'],
-      source: { _tag: 'Builtin', id: 'theme-picker' },
+      source: { _tag: 'Island', module: '@notrecode/themes/ui/picker' },
     }
-    const dispose = PluginUi.registerContributions({ registry, entries: [control], builtins: {}, invoke: () => Effect.die('unused') })
+    const dispose = PluginUi.registerContributions({ registry, entries: [control], invoke: () => Effect.die('unused') })
     const [item] = registry.slotItems(settingControls.slot('theme'))
     expect(item?.replace).toBe('shell.id-picker:theme')
     expect(item?.rank).toBe(-1)
@@ -310,7 +314,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
       label: ['Watchtower · {count} new'],
       rank: 300,
     }
-    const dispose = PluginUi.registerContributions({ registry, entries: [status], builtins: {}, invoke: () => Effect.die('unused') })
+    const dispose = PluginUi.registerContributions({ registry, entries: [status], invoke: () => Effect.die('unused') })
     const [item] = registry.slotItems('statusbar.items')
     expect([item?.plugin, item?.id, item?.title, item?.rank]).toEqual(['watchtower', 'watchtower.new', 'Watchtower', 300])
     // Its body is the page's own generic chip: nothing of the plugin's loads.
@@ -319,18 +323,13 @@ describe('plugin UI sources on the Effect UI registry', () => {
     expect(registry.slotItems('statusbar.items')).toEqual([])
   })
 
-  it('refuses a built-in or an island the page does not have, naming the update', async () => {
+  it('refuses an island the page cannot host, naming the update', async () => {
     const registry = createRegistry<IslandParams>()
     PluginUi.registerContributions({
       registry,
-      entries: [
-        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.builtin', title: 'Builtin', source: { _tag: 'Builtin', id: 'missing' } },
-        { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } },
-      ],
-      builtins: {},
+      entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } }],
       invoke: () => Effect.die('unused'),
     })
-    await expect(registry.load('graph.builtin')).rejects.toThrow('the page has no built-in view missing; update the web app')
     await expect(registry.load('graph.island')).rejects.toThrow('this page cannot host island @notrecode/graph/ui/view; update the web app')
   })
 
@@ -369,7 +368,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
                 after: ['clock'],
                 before: ['zeta'],
                 rank: 2,
-                source: { _tag: 'Builtin', id: 'notes' },
+                source: { _tag: 'Island', module: '@notrecode/graph/ui/notes' },
               },
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.loader', title: 'Loader', source: { _tag: 'Module', path: 'ui/loader.js' } },
               { _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } },
@@ -389,10 +388,9 @@ describe('plugin UI sources on the Effect UI registry', () => {
         entries,
         invoke,
         effectUi,
-        builtins: { notes: () => Promise.resolve(notes) },
         island: entry => {
           islandsAsked.push(entry)
-          return Promise.resolve(island)
+          return Promise.resolve(entry.module === '@notrecode/graph/ui/notes' ? notes : island)
         },
         icons: name => (name === 'panel' ? 'mask-panel' : undefined),
       })
@@ -403,10 +401,14 @@ describe('plugin UI sources on the Effect UI registry', () => {
       const [status] = registry.slotItems('statusbar.items')
       expect(status).toMatchObject({ id: 'graph.status', plugin: 'graph', title: 'Status', after: ['clock'], before: ['zeta'], rank: 2 })
       expect(status).not.toHaveProperty('icon')
-      expect(yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'graph.status' })))).toBe(notes)
+      const statusLoaded = yield* Effect.promise(() => registry.load(slotItemKey({ slot: 'statusbar.items', id: 'graph.status' })))
+      expect(statusLoaded?.component).toBe(notes.component)
       const islandLoaded = yield* Effect.promise(() => registry.load('graph.island'))
       expect(islandLoaded?.component).toBe(island.component)
-      expect(islandsAsked).toEqual([{ id: 'graph.island', module: '@notrecode/graph/ui/view', panel: true }])
+      expect(islandsAsked).toEqual([
+        { id: 'graph.status', module: '@notrecode/graph/ui/notes', panel: false, slot: 'statusbar.items' },
+        { id: 'graph.island', module: '@notrecode/graph/ui/view', panel: true },
+      ])
 
       const layout = openEach([{ kind: 'graph.clicks' }, { kind: 'graph.loader' }])
       const element = yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
@@ -451,7 +453,6 @@ describe('plugin UI sources on the Effect UI registry', () => {
         entries,
         invoke,
         effectUi,
-        builtins: {},
         streamById: (operation, input) => {
           followed.push({ operation, input })
           return Stream.make({ count: 1 }, { count: 2 })
@@ -462,7 +463,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
       expect(followed).toEqual([{ operation: 'graph.ticks', input: { from: 1 } }])
 
       const refusing = createRegistry<IslandParams>()
-      PluginUi.registerContributions({ registry: refusing, entries, invoke, effectUi, builtins: {} })
+      PluginUi.registerContributions({ registry: refusing, entries, invoke, effectUi })
       const refused = yield* mounted({ registry: refusing, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) })
       yield* appeared(refused, '[data-follower]', 'StreamUnavailable: this page cannot follow graph.ticks')
     }).pipe(Effect.scoped, Effect.provide(services)),
@@ -492,7 +493,6 @@ describe('plugin UI sources on the Effect UI registry', () => {
       PluginUi.registerContributions({
         registry,
         entries: [{ _tag: 'PanelKind', plugin: 'graph', id: 'graph.island', title: 'Island', source: { _tag: 'Island', module: '@notrecode/graph/ui/view' } }],
-        builtins: {},
         invoke: () => Effect.die('unused'),
         island: () => Promise.resolve({ component: Reader.pipe(ui.Component.provide([layer])), events: Events, urlParams }),
         search: () =>
@@ -528,7 +528,6 @@ describe('a plugin frame on the Effect UI registry', () => {
       PluginUi.registerContributions({
         registry,
         entries: yield* kernel.invoke(uiContributions, {}),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
         grants: PluginUi.grantTable([{ id: 'graph', exposes: ['graph.*'], calls: ['docklayout.presets.list'] }]),
       })
@@ -610,7 +609,6 @@ describe('a plugin frame on the Effect UI registry', () => {
       PluginUi.registerContributions({
         registry,
         entries: yield* kernel.invoke(uiContributions, {}),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
       })
       const layout = openEach([{ kind: 'graph.board' }])
@@ -680,7 +678,6 @@ describe('a plugin frame on the Effect UI registry', () => {
       PluginUi.registerContributions({
         registry,
         entries: yield* kernel.invoke(uiContributions, {}),
-        builtins: {},
         invoke: (operation, input) => kernel.invoke(operation, input),
       })
       const element = yield* mounted({
@@ -740,7 +737,7 @@ describe('a plugin frame on the Effect UI registry', () => {
         })
       const draw = Effect.gen(function* () {
         const registry = createRegistry<IslandParams>()
-        PluginUi.registerContributions({ registry, entries, builtins: {}, invoke: (operation, input) => kernel.invoke(operation, input) })
+        PluginUi.registerContributions({ registry, entries, invoke: (operation, input) => kernel.invoke(operation, input) })
         return yield* frames(yield* mounted({ registry, defaultDocument: () => ({ version: documentVersion, layout, states: {} }) }))
       })
       const initOf = (frameWindow: Window) =>

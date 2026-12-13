@@ -14,8 +14,7 @@ import { type Body, type PanelKind, type Registry, type SlotItem, settingsSectio
 import { decodeFrameRequest, encodeFrameReply, type FrameReply, type FrameTheme } from './frame-protocol.ts'
 
 /**
- * How plugin UI reaches the layout (`plans/30-effect-ui.md` §6): a `Builtin`
- * resolves from the page's own lazy imports, a `Module` is read with `ui.module` and imported, an `Island` comes from
+ * How plugin UI reaches the layout (`plans/30-effect-ui.md` §6): a `Module` is read with `ui.module` and imported, an `Island` comes from
  * the page's generated loader, and a `Frame` is a sandboxed iframe that reaches the kernel only through `postMessage`.
  * Every one becomes a `Body` the layout draws as a child component; a slot item's `Command` loads nothing and stays data.
  */
@@ -516,13 +515,12 @@ const frameBody = (options: {
 }
 
 /**
- * Registers what `ui.contributions` listed: each entry's body loads on first show, from the page's builtins, a plugin
- * module, an island or a sandboxed frame. Returns a function that unregisters them all (a plugin was disabled).
+ * Registers what `ui.contributions` listed: each entry's body loads on first show, from a plugin module, an island or a
+ * sandboxed frame. Returns a function that unregisters them all (a plugin was disabled).
  */
 const registerContributions = <R>(options: {
   readonly registry: Registry<R | IslandParams>
   readonly entries: ReadonlyArray<UiContribution>
-  readonly builtins: Readonly<Record<string, () => Promise<Body<R | IslandParams>>>>
   /** The plugin components the page bundles (its generated loader), by module specifier. */
   readonly island?: (entry: {
     readonly id: string
@@ -562,10 +560,6 @@ const registerContributions = <R>(options: {
     Effect.runPromise(options.invoke(uiModule, { plugin, path }).pipe(Effect.map(file => file.source)))
   const loader = (entry: Extract<UiContribution, { readonly _tag: 'PanelKind' | 'SlotItem' }>, source: UiSource) => (): Promise<Body<R | IslandParams>> => {
     switch (source._tag) {
-      case 'Builtin': {
-        const builtin = options.builtins[source.id]
-        return builtin === undefined ? Promise.reject(new Error(`the page has no built-in view ${source.id}; update the web app`)) : builtin()
-      }
       case 'Island': {
         const host = options.island
         if (host === undefined) return Promise.reject(new Error(`this page cannot host island ${source.module}; update the web app`))
@@ -686,8 +680,8 @@ const registeredBy = new WeakMap<object, Map<string, () => void>>()
 
 /**
  * What besides the entry itself decides how its body loads: the plugin's version for code loaded from the plugin's folder
- * (a module, a frame, a prebuilt island), which a new version may change, and the grants a frame's calls are filtered by. A Builtin or an
- * Island is bundled with the page, so neither a version nor the grants moving for another reason (an MCP server added
+ * (a module, a frame, a prebuilt island), which a new version may change, and the grants a frame's calls are filtered by. A
+ * bundled Island ships with the page, so neither a version nor the grants moving for another reason (an MCP server added
  * gives mcp a new version and new operations) remounts it and loses its state.
  */
 const loadInputs = (input: { readonly entry: UiContribution; readonly version: string; readonly grants: ReadonlyArray<string> }) => {

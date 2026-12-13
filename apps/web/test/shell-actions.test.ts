@@ -11,7 +11,7 @@ import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
-import { paletteless, type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
+import { type PaletteQuery, shellActions } from '../src/web/shell-actions.ts'
 import { ThreadPanelMessage, ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { bootModel } from './fixtures/shell-root.ts'
 
@@ -354,8 +354,11 @@ describe('shell actions: one list for the palette and WebMCP', () => {
     ])
     const names = shellActions.map(action => action.name)
     assert.deepStrictEqual(new Set(names).size, names.length, 'names are unique')
-    for (const name of names) assert.isTrue(listed.has(name) !== name in paletteless, `${name}: list it in the palette or say why not in paletteless`)
-    for (const name of Object.keys(paletteless)) assert.include(names, name, `${name} in paletteless is not an action`)
+    for (const action of shellActions)
+      assert.isTrue(
+        listed.has(action.name) !== (action.paletteless !== undefined),
+        `${action.name}: list it in the palette or say why not in its \`paletteless\``,
+      )
   })
 
   it('offers local actions but keeps approvals and downstream writes in the human UI', () => {

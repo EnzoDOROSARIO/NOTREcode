@@ -105,13 +105,14 @@ describe('the palette and the keys through the page’s controller', () => {
   })
 
   it('answers each key with the command the catalog binds it to, and ⌘K closes the palette it opened', () => {
-    const declared = new Set(WebCommands.of(pageActions()).map(command => command.id))
+    const actions = pageActions()
+    const declared = new Set(WebCommands.of(actions).map(command => command.id))
     const closed = initial()
     const opened = { ...closed, palette: { ...closed.palette, open: true } }
-    for (const binding of WebCommands.keys) assert.isTrue(declared.has(binding.command), `${binding.keys} runs ${binding.command}`)
-    assert.equal(WebCommands.key(webUiSnapshot(closed, place, 1), 'Mod+K')?.command, WebCommands.id('palette.open'))
-    assert.equal(WebCommands.key(webUiSnapshot(opened, place, 1), 'Mod+K')?.command, WebCommands.id('overlays.dismiss'))
-    assert.equal(WebCommands.key(webUiSnapshot(closed, place, 1), 'Escape'), undefined)
+    for (const binding of WebCommands.keys(actions)) assert.isTrue(declared.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    assert.equal(WebCommands.key({ snapshot: webUiSnapshot(closed, place, 1), keys: 'Mod+K', actions })?.command, WebCommands.id('palette.open'))
+    assert.equal(WebCommands.key({ snapshot: webUiSnapshot(opened, place, 1), keys: 'Mod+K', actions })?.command, WebCommands.id('overlays.dismiss'))
+    assert.equal(WebCommands.key({ snapshot: webUiSnapshot(closed, place, 1), keys: 'Escape', actions }), undefined)
   })
 
   it('runs ⌘K and Escape through the controller, and gives the focus back to the control ⌘K was pressed in', () => {

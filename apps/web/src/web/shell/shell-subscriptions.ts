@@ -160,7 +160,7 @@ const longPress = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>
  * is open: the keys the page answers outside a field's own. The drawer's Escape is here too: the focus may still be on
  * the button that opened it. `/` outside a field goes to the thread search (Linear's), and Alt+↑/↓ to the previous or
  * next thread (Slack's, VS Code's). While the focused thread replays, `,` and `.` step its events and Escape goes back
- * to live (`WebCommands.keys` decides which, from the frame).
+ * to live (`WebCommands.keys(actions)` decides which, from the frame).
  */
 const keys = (
   open: { readonly palette: boolean; readonly picker: boolean; readonly sidebar: boolean; readonly replay: boolean; readonly following: boolean },
@@ -227,7 +227,7 @@ const keys = (
 
 /**
  * `G` then `N` / `G` then `S` anywhere outside a field: a sequence, folded by `key-sequence.ts` on the events' own
- * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys` binds `G N` to. Only
+ * timestamps, then answered as the key it is -- `PressedShortcut` runs whatever `WebCommands.keys(actions)` binds `G N` to. Only
  * the second key is the page's, so the first `G` stays a key the focused field or list may still want.
  */
 const sequences = (registry: ShellRegistry): Stream.Stream<ShellMessage> =>

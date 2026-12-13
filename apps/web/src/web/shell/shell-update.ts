@@ -743,7 +743,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   }
 
   /**
-   * ⌘K and Escape run the command `WebCommands.keys` binds them to on this frame, as a WebMCP driver would. `from` is the
+   * ⌘K and Escape run the command `WebCommands.keys(actions)` binds them to on this frame, as a WebMCP driver would. `from` is the
    * control that had the focus: a palette the key opened gives it back on close, as before the key was a command.
    */
   const pressedKey = (model: ShellModel, keys: string, from: string, row: RowObject | undefined): ShellStep => {
@@ -752,7 +752,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       return row === undefined ? step(model) : opened(model, runCommand(model, { id: pageCommandId('palette.forobject'), input: row }), from)
     const loaded = options.shellActions.loaded()
     if (loaded === undefined) return pressedEarly(model, keys, from)
-    const command = loaded.commands.keyCommand({ model, keys })
+    const command = loaded.commands.keyCommand({ model, keys, actions: loaded.actions() })
     if (command === undefined) return step(model)
     const ran = opened(model, ranCommand(model, command, loaded), from)
     // ⌘K on a focused row opens the palette as ever, with that row's first actions leading Everything.

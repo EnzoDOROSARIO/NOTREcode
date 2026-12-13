@@ -71,7 +71,6 @@ describe('plugin islands', () => {
       const dispose = PluginUi.registerContributions({
         registry,
         entries,
-        builtins: {},
         invoke: kernel.invoke,
         island: entry => pluginIsland({ entry, loaders, registry }),
       })

@@ -1,3 +1,4 @@
+import type { ListProvider } from '@notrecode/runtime-contracts/ui'
 import type { UiListItem, UiOverlay, UiSnapshot } from '@notrecode/ui-control'
 import { modelPickerItem } from '../shell/model-picker-item.ts'
 import { TurnScope } from '../shell/thread/turn-scope.ts'
@@ -134,6 +135,40 @@ export class WebOverlays {
   static readonly dialog = 'dialog'
 }
 
+/** The state paths a command's `affects` names: the controller checks the next frame moved along them. */
+export class WebPaths {
+  static readonly place = 'place'
+  static readonly overlays = 'overlays'
+  static readonly tabs = `items.${WebItems.tabs}`
+  static readonly attachments = `items.${WebItems.attachments}`
+  static readonly composer = 'composer.length'
+  /** One of the frame's lists: `items.<list>`. */
+  static readonly items = (list: string) => `items.${list}`
+}
+
+/** What a command's `when` reads off a frame, and nothing else: its lists, its focus and its overlays. */
+export class WebWhen {
+  /** One of the frame's lists has a row. */
+  static readonly listed = (list: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list)
+
+  /** The frame shows one row of a list, by its id. */
+  static readonly shows = (list: string, id: string) => (snapshot: UiSnapshot) => snapshot.items.some(item => item.list === list && item.id === id)
+
+  /** A thread tab holds the focus: the shell's `currentPanel`, never the new-thread page. */
+  static readonly focused = (snapshot: UiSnapshot) =>
+    snapshot.focus !== null && snapshot.items.some(item => item.list === WebItems.tabs && item.id === snapshot.focus)
+
+  /** One of these overlays is open. */
+  static readonly open =
+    (...overlays: ReadonlyArray<string>) =>
+    (snapshot: UiSnapshot) =>
+      snapshot.overlays.some(overlay => overlays.includes(overlay.id))
+
+  /** Both hold. */
+  static readonly both = (left: (snapshot: UiSnapshot) => boolean, right: (snapshot: UiSnapshot) => boolean) => (snapshot: UiSnapshot) =>
+    left(snapshot) && right(snapshot)
+}
+
 /** Which overlays are open now, in the order the page stacks them. A drawer is an overlay only where it is drawn. */
 const overlaysOf = (model: WebShellFace): ReadonlyArray<UiOverlay> => [
   // A question is on top of everything else while it waits for its answer.
@@ -154,8 +189,8 @@ const rows = (list: string, ids: ReadonlyArray<string>, selected?: string): Read
 const marked = (list: string, id: string, selected: boolean): UiListItem => ({ id, list, selected })
 
 /**
- * What the focused thread tab shows, as rows: the attached files and the gate
- * waiting on a person. `null` when no thread tab is focused -- the new-thread page's own rows still count.
+ * What the focused thread tab shows of the shell's own, as rows: the attached files, the running turn, the open tool rows,
+ * the earlier page, the column's width and the turn filter. A plugin's rows come from its list provider.
  */
 const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> => {
   if (tab === undefined) return []
@@ -165,8 +200,6 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
       WebItems.attachments,
       threadView.pending.map((_, index) => String(index)),
     ),
-    ...(threadView.gallery === '' ? [] : rows(WebItems.gallery, [threadView.gallery])),
-    ...(runControl.pendingApproval === null ? [] : rows(WebItems.approvals, [runControl.pendingApproval.key])),
     ...(threadView.busy && runControl.runId !== '' ? rows(WebItems.runs, [runControl.runId]) : []),
     ...(threadView.answering === '' ? [] : rows(WebItems.answering, ['answering'])),
     // The tool rows the reader opened: a driver reads a row's expanded state off `selected`, and toggles it by `callId`.
@@ -174,31 +207,88 @@ const threadRows = (tab: WebThreadTab | undefined): ReadonlyArray<UiListItem> =>
     // A page before the loaded ones is left to read (the timeline reads it as the reader nears the top, or on
     // page.timeline.earlier); the rows it draws are not addressable.
     ...(threadView.earlier === null ? [] : rows(WebItems.timeline, [earlierRow])),
-    ...(threadView.scrub === null ? [] : [marked(WebItems.replay, threadView.scrub.at, threadView.scrub.playing)]),
-    // Where the new thread will run: one row, `server` for the server's own folder.
-    ...(threadView.threadId === ''
-      ? [
-          marked(WebItems.folder, threadView.project === '' ? 'none' : threadView.project, true),
-          marked(WebItems.where, threadView.start.mode === 'workspace' ? `workspace:${threadView.start.base}` : 'folder', true),
-          marked(WebItems.host, threadView.start.host === '' ? 'local' : threadView.start.host, true),
-        ]
-      : []),
-    ...(threadView.adding === null ? [] : rows(WebItems.adding, [threadView.adding.flow])),
-    // The reasoning effort the next turn asks for: one row, `default` while the provider decides.
-    marked(WebItems.effort, threadView.effort === '' ? 'default' : threadView.effort, true),
-    marked(WebItems.agent, threadView.agent.id === '' ? 'default' : threadView.agent.id, true),
     // The column's width: one row named by its px, `default` until the handle moved.
     marked(WebItems.column, columnWidth === null ? 'default' : String(columnWidth), true),
     ...(threadView.threadId === '' ? [] : rows(WebItems.turnScope, TurnScope.literals, tab.turnScope)),
   ]
 }
 
+/** One row of a provider's list: the list is the provider's, so a provider cannot write into another's. */
+type ListRow = Omit<UiListItem, 'list'>
+
+/**
+ * A list a plugin's UI adds to the frame (golden rule 12), named by its `ListProvider` contribution: the rows it reads
+ * from the shell's face. A command that moves them says `items.<list>` in its `affects`.
+ */
+export interface WebListProvider extends Pick<ListProvider, 'plugin' | 'list'> {
+  readonly rows: (model: WebShellFace) => ReadonlyArray<ListRow>
+}
+
+/** A provider reading the focused thread tab: no rows while none is focused. */
+const onTab = (options: { readonly plugin: string; readonly list: string; readonly rows: (tab: WebThreadTab) => ReadonlyArray<ListRow> }): WebListProvider => ({
+  plugin: options.plugin,
+  list: options.list,
+  rows: model => {
+    const tab = model.threads[model.currentPanel]
+    return tab === undefined ? [] : options.rows(tab)
+  },
+})
+
+/** One selected row naming the current value: the picker's effort, the new thread's folder. */
+const current = (id: string): ReadonlyArray<ListRow> => [{ id, selected: true }]
+
+/** Rows of the new-thread page only: a thread that exists never moves its folder, place or machine. */
+const beforeThread = (read: (view: WebThreadTab['threadView']) => ReadonlyArray<ListRow>) => (tab: WebThreadTab) =>
+  tab.threadView.threadId === '' ? read(tab.threadView) : []
+
+/**
+ * The lists whose features still live in the shell, each under the plugin that owns the feature: each provider moves to
+ * its plugin with the view that draws its rows (plans/work/composition-from-profiles.md waves 3 and 4).
+ */
+const shellLists: ReadonlyArray<WebListProvider> = [
+  // The strip above the layout: `hidden` and `menu` are its state, and a command moves them without a click on it.
+  {
+    plugin: 'webmcp',
+    list: WebItems.webmcp,
+    rows: model =>
+      model.webmcpRequested
+        ? [
+            { id: 'hidden', selected: model.webmcpHidden },
+            { id: 'menu', selected: model.webmcpMenuOpen },
+          ]
+        : [],
+  },
+  onTab({
+    plugin: 'agent-loop',
+    list: WebItems.approvals,
+    rows: tab => (tab.runControl.pendingApproval === null ? [] : [{ id: tab.runControl.pendingApproval.key }]),
+  }),
+  onTab({ plugin: 'artifacts', list: WebItems.gallery, rows: tab => (tab.threadView.gallery === '' ? [] : [{ id: tab.threadView.gallery }]) }),
+  onTab({
+    plugin: 'threads',
+    list: WebItems.replay,
+    rows: tab => (tab.threadView.scrub === null ? [] : [{ id: tab.threadView.scrub.at, selected: tab.threadView.scrub.playing }]),
+  }),
+  // Where the new thread will run: its folder (`none` for a plain chat), its place and its machine.
+  onTab({ plugin: 'threads', list: WebItems.folder, rows: beforeThread(view => current(view.project === '' ? 'none' : view.project)) }),
+  onTab({
+    plugin: 'workspace-jj',
+    list: WebItems.where,
+    rows: beforeThread(view => current(view.start.mode === 'workspace' ? `workspace:${view.start.base}` : 'folder')),
+  }),
+  onTab({ plugin: 'paired-servers', list: WebItems.host, rows: beforeThread(view => current(view.start.host === '' ? 'local' : view.start.host)) }),
+  onTab({ plugin: 'paired-servers', list: WebItems.adding, rows: tab => (tab.threadView.adding === null ? [] : [{ id: tab.threadView.adding.flow }]) }),
+  // The reasoning effort the next turn asks for and the agent profile: one row each, `default` until one is picked.
+  onTab({ plugin: 'models', list: WebItems.effort, rows: tab => current(tab.threadView.effort === '' ? 'default' : tab.threadView.effort) }),
+  onTab({ plugin: 'agent-presets', list: WebItems.agent, rows: tab => current(tab.threadView.agent.id === '' ? 'default' : tab.threadView.agent.id) }),
+]
+
 /**
  * The page as a frame: its place, what is open, what holds the keyboard, the rows a driver addresses and how much the
  * composer holds. `revision` comes from the controller that publishes it -- a snapshot is a frame of one controller, so
  * this function never invents the number that identifies it.
  */
-export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: number): UiSnapshot => {
+export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: number, lists: ReadonlyArray<WebListProvider> = shellLists): UiSnapshot => {
   const tabIds = Object.keys(model.threads)
   const focused = model.threads[model.currentPanel]
   return {
@@ -208,8 +298,6 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
     overlays: overlaysOf(model),
     focus: model.currentPanel === '' ? null : model.currentPanel,
     items: [
-      // The strip above the layout: `hidden` and `menu` are its state, and a command moves them without a click on it.
-      ...(model.webmcpRequested ? [marked(WebItems.webmcp, 'hidden', model.webmcpHidden), marked(WebItems.webmcp, 'menu', model.webmcpMenuOpen)] : []),
       ...rows(WebItems.tabs, tabIds, model.currentPanel),
       ...threadRows(focused),
       // The dialog's Expand button: `selected` when it fills the window, so a driver reads the size and asks for the other.
@@ -217,6 +305,7 @@ export const webUiSnapshot = (model: WebShellFace, place: WebPlace, revision: nu
       ...(model.dialog === null
         ? []
         : [...rows(WebItems.dialog, [model.dialog.id]), ...rows(WebItems.dialogChoices, [...model.dialog.request.choices.map(choice => choice.id), 'cancel'])]),
+      ...lists.flatMap(provider => provider.rows(model).map(row => ({ ...row, list: provider.list }))),
     ],
     composerLength: focused?.threadView.draft.length ?? 0,
     // An island's state lands with its migration to Effect UI (`plans/30-effect-ui.md`): until then the frame names no

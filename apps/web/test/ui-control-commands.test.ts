@@ -4,7 +4,6 @@ import { Effect } from 'effect'
 import { islands, type IslandEntry } from '../src/web/effect-ui/islands.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { shellPageActions } from '../src/web/page-actions.ts'
-import { pageActions, paletteless } from '../src/web/shell-actions.ts'
 import { ThreadPanelPart } from '../src/web/shell/thread/thread-panel-part.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { WebCommands } from '../src/web/ui-control/commands.ts'
@@ -129,17 +128,27 @@ describe('the web command catalog', () => {
       const bound = WebCommands.binding(action.name, {}, islands)
       assert.isTrue(byId.has(bound.id), `${action.name} binds to ${bound.id}, which ${bound.id.startsWith('page.island.') ? 'does not exist' : 'is declared'}`)
     }
-    for (const binding of WebCommands.keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
+    const keys = WebCommands.keys(commands)
+    for (const binding of keys) assert.isTrue(byId.has(binding.command), `${binding.keys} runs ${binding.command}`)
     // The sheet's own row, bound where the shell can answer it before the sheet's chunk has loaded (QA web #2).
-    assert.strictEqual(WebCommands.keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
+    assert.strictEqual(keys.find(binding => binding.keys === '?')?.command, WebCommands.id('shortcuts.open'))
     // Every command is reachable: a palette row, a key, or a named reason it is reached another way.
     const boundIds = new Set([
       ...commands.map(action => WebCommands.binding(action.name, {}, islands)).map(bound => bound.id),
-      ...WebCommands.keys.map(binding => binding.command),
+      ...keys.map(binding => binding.command),
     ])
     const unbound = declared.filter(command => !boundIds.has(command.id)).map(command => command.id)
     assert.deepEqual(unbound, [], 'every command has a binding')
-    for (const name of Object.keys(paletteless)) assert.isTrue(byId.has(WebCommands.id(name)), `${name} is declared`)
+  })
+
+  it('reads a key the frame decides from the action that declares it, before the keys that always run', () => {
+    const keys = WebCommands.keys(commands)
+    const escape = keys.filter(binding => binding.keys === 'Escape').map(binding => binding.command)
+    assert.includeMembers(escape, [WebCommands.id('overlays.dismiss'), WebCommands.id('menu.toggle'), WebCommands.id('replay.close')])
+    const modK = keys.filter(binding => binding.keys === 'Mod+K').map(binding => binding.command)
+    assert.deepEqual(modK, [WebCommands.id('overlays.dismiss'), WebCommands.id('palette.open')], 'the closing ⌘K comes first')
+    assert.strictEqual(WebCommands.key({ snapshot: frame(), keys: 'Mod+K', actions: commands })?.command, WebCommands.id('palette.open'))
+    assert.isUndefined(WebCommands.key({ snapshot: frame(), keys: ',', actions: commands }), 'the replay keys answer only while a thread replays')
   })
 
   it('registers a page tool exactly for the commands an agent may run', () => {
@@ -301,10 +310,11 @@ describe('the web command catalog', () => {
     )
   })
 
-  it('refuses to load an action no command covers, with the edit that resolves it', () => {
-    const actions = pageActions()
-    // SAFETY: the catalog only reads `name`; a real action's other fields stand in so the declaration shape matches.
-    const stranger = [...actions, { ...actions[0], name: 'a.stranger' } as (typeof actions)[number]]
-    assert.throws(() => WebCommands.of(stranger), /the web action `a.stranger` has no command spec/u)
+  it('reads every command’s state paths from the action that declares it', () => {
+    for (const command of declared) assert.isAbove(command.affects.length, 0, `${command.id} names the state it moves`)
+    for (const action of commands) {
+      const command = byId.get(WebCommands.id(action.name))
+      if (command !== undefined) assert.deepEqual(command.affects, action.affects, action.name)
+    }
   })
 })

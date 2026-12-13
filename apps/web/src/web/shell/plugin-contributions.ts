@@ -49,7 +49,6 @@ export const makePluginContributions = (registry: ShellRegistry) => {
         registry,
         versions: generation.plugins,
         entries,
-        builtins: {},
         // The specifier lookup and the not-exposed wrapper load with the first island opened, not with the page.
         // The generated specifier table (`web/plugin-islands.gen.ts`) is a chunk of its own, fetched with the first plugin
         // island a page opens, through `ViewTables` so a newer build's table replaces it without a reload.

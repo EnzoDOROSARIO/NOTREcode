@@ -5,7 +5,6 @@ import { assert, describe, it } from '@effect/vitest'
 import { boardLauncher, boardPanel } from '@notrecode/backlog/ui-metadata'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { PluginUi } from '@notrecode/docklayout/sources'
-import { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { pairLauncher } from '@notrecode/webmcp/ui-metadata'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { IslandEvents } from '@notrecode/web-plugin'
@@ -210,7 +209,6 @@ describe('the shell’s regions as slots', () => {
       PluginUi.registerContributions({
         registry,
         entries: [pairLauncher, boardPanel, boardLauncher],
-        builtins: {},
         invoke: scene.client.invoke,
         icons: name => (isMask(name) ? iconMasks[name] : undefined),
       })
@@ -280,17 +278,13 @@ describe('the shell’s regions as slots', () => {
 })
 
 describe('the shell’s region items as data', () => {
-  it('lists each built-in item as a UiContribution with a Builtin source, in the shell’s own order', () => {
+  it('lists each core item as a sourceless slot item the region draws by id, in the shell’s own order', () => {
     assert.deepStrictEqual(Object.values(ShellRegions).toSorted(), names.toSorted(), 'the shell names every region it draws and no other')
-    const decoded = Schema.decodeUnknownSync(Schema.Array(UiContribution))(coreRegionItems)
-    const slots = decoded.flatMap(entry => {
-      if (entry._tag !== 'SlotItem') {
-        assert.fail('a core region item is a SlotItem')
-        return []
-      }
+    const slots = coreRegionItems.map(entry => {
+      assert.strictEqual(entry._tag, 'SlotItem')
       assert.strictEqual(entry.plugin, 'core')
-      assert.deepStrictEqual(entry.source, { _tag: 'Builtin', id: `${entry.slot}/${entry.id}` })
-      return [{ slot: entry.slot, id: entry.id, rank: entry.rank }]
+      assert.notProperty(entry, 'source', 'the shell draws a core item itself: it loads nothing')
+      return { slot: entry.slot, id: entry.id, rank: entry.rank }
     })
     const summary = (items: ReadonlyArray<{ readonly slot: string; readonly id: string; readonly rank?: number | undefined }>) =>
       items.map(item => `${item.slot} ${item.id} ${String(item.rank)}`).sort()

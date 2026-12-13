@@ -46,7 +46,7 @@ describe('next and previous thread, and the list search', () => {
   })
 
   it('binds the keys to the commands', () => {
-    const command = (keys: string) => WebCommands.keys.find(binding => binding.keys === keys)?.command
+    const command = (keys: string) => WebCommands.keys([]).find(binding => binding.keys === keys)?.command
     assert.strictEqual(command('Alt+ArrowDown'), 'page.thread.next')
     assert.strictEqual(command('Alt+ArrowUp'), 'page.thread.previous')
     assert.strictEqual(command('/'), 'page.threads.search.focus')

@@ -118,7 +118,7 @@ describe('SlotItem replace', () => {
     plugin: 'demo',
     slot: 'statusbar.items',
     id: 'merged',
-    source: { _tag: 'Builtin' as const, id: 'demo' },
+    source: { _tag: 'Island' as const, module: '@notrecode/demo/ui/merged' },
     replace,
   })
 

@@ -147,31 +147,31 @@ export const slotCatalog: ReadonlyArray<SlotCatalogEntry> = [
 
 export { settingControls } from './setting-controls.ts'
 
-/**
- * Where a contribution's code comes from. `Builtin`: a module the page already knows by id (first-party plugins
- * bundled with the shell). `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module` and
- * imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
- * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe
- * that talks only through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a
- * plugin's Effect UI component, loaded when drawn from its `./ui/*` package export (bundled) or its prebuilt `path`.
- */
 /** A panel param's name, as its body reads it from `IslandParams` and a link or `page.panel.open` passes it: `threadId`. */
 export const PanelParam = Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]{0,39}$/))
 
+const IslandSource = Schema.TaggedStruct('Island', {
+  module: Schema.NonEmptyString,
+  /**
+   * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
+   * `ui/` folder (`ui/panel.js`, built with `@notrecode/web/island-build`): the page reads it through `ui.module` and
+   * lends it its own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` instances.
+   */
+  path: Schema.optionalKey(Schema.NonEmptyString),
+  /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
+  style: Schema.optionalKey(Schema.NonEmptyString),
+})
+
+/**
+ * Where a contribution's code comes from. `Module`: a prebuilt ES module in the plugin's own folder, read with `ui.module`
+ * and imported in the page (trusted plugins); its default export answers `{ component, events }`, an Effect UI component
+ * (docs/guide/plugin-author.md §4b). `Frame`: a page from the plugin's folder in a sandboxed iframe that talks only
+ * through `postMessage` kernel calls filtered by the plugin's grants (isolated plugins). `Island`: a plugin's Effect UI
+ * component, loaded when drawn from its `./ui/*` package export (bundled) or its prebuilt `path`.
+ */
 const sources = [
-  Schema.TaggedStruct('Builtin', { id: Schema.NonEmptyString }),
   Schema.TaggedStruct('Module', { path: Schema.NonEmptyString }),
-  Schema.TaggedStruct('Island', {
-    module: Schema.NonEmptyString,
-    /**
-     * A plugin the page does not bundle (one installed or kept in its own repository) ships the island prebuilt in its
-     * `ui/` folder (`ui/panel.js`, built with `@notrecode/web/island-build`): the page reads it through `ui.module` and
-     * lends it its own `effect`, `@effect/ui`, `@notrecode/web-plugin` and `@notrecode/design` instances.
-     */
-    path: Schema.optionalKey(Schema.NonEmptyString),
-    /** The stylesheet built beside it (`ui/panel.css`): its atoms, added to the page when the island first loads. */
-    style: Schema.optionalKey(Schema.NonEmptyString),
-  }),
+  IslandSource,
   Schema.TaggedStruct('Frame', {
     path: Schema.NonEmptyString,
     /**
@@ -889,6 +889,34 @@ export const UiContribution = Schema.Union([
     approval: Schema.optionalKey(ToolApproval),
   }),
   /**
+   * A page a plugin draws in place of the shell for one address (`?replay=<file>`, `?setup`, `#pair`): the page resolves
+   * it before the shell mounts, so the shell names no plugin's boot mode. `beforeConnect`: drawn before the page has a
+   * connection (a login, a pairing), so the server lists it in the page's boot data rather than `ui.contributions`.
+   */
+  Schema.TaggedStruct('PageRoute', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    title: Schema.NonEmptyString,
+    on: Schema.Union([
+      Schema.TaggedStruct('Query', { param: PanelParam }),
+      Schema.TaggedStruct('Hash', { hash: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u)) }),
+    ]),
+    beforeConnect: Schema.optionalKey(Schema.Boolean),
+    source: IslandSource,
+  }),
+  /**
+   * A list of rows a plugin's UI adds to the page's `UiSnapshot` (golden rule 12): a driver addresses its rows by
+   * `items.<list>`, and a page command names that path in its `affects`. The plugin's web module fills the rows from the
+   * page's state; the declaration lets an agent and a test know the list and its owner while it is empty. `title` says
+   * what one row stands for (`Pending approval`).
+   */
+  Schema.TaggedStruct('ListProvider', {
+    plugin: Schema.NonEmptyString,
+    id: Schema.NonEmptyString,
+    list: Schema.String.check(Schema.isPattern(/^[a-z][a-zA-Z0-9]*(\.[a-z][a-zA-Z0-9]*)*$/u)),
+    title: Schema.NonEmptyString,
+  }),
+  /**
    * A command the composer's `/` and `+` menus offer (DSH's slash commands): `/<slash>` with its title and a line on what
    * it does, under its `section` (`thread`: about this thread, beside it; `commands`; `mcp`: MCP servers). It runs a page
    * command (`page.*`, as the palette runs one) or an operation whose input names the focused thread as `{threadId}`.
@@ -1031,6 +1059,7 @@ export const UiContribution = Schema.Union([
 ])
 export type UiContribution = typeof UiContribution.Type
 export type ToolView = Extract<UiContribution, { readonly _tag: 'ToolView' }>
+export type ListProvider = Extract<UiContribution, { readonly _tag: 'ListProvider' }>
 export type ComposerCommand = Extract<UiContribution, { readonly _tag: 'ComposerCommand' }>
 export type PageCommand = Extract<UiContribution, { readonly _tag: 'PageCommand' }>
 export type SettingsSection = Extract<UiContribution, { readonly _tag: 'SettingsSection' }>
