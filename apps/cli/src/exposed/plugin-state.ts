@@ -247,7 +247,11 @@ export const offOwnerOf = (
   words: ReadonlyArray<string>,
 ): Effect.Effect<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' } | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
-    const matched = (yield* placements).filter(placement => spells(placement.words, words))
+    const spelled = (yield* placements).filter(placement => spells(placement.words, words))
+    // The most specific placement owns the line (`code run` is codemode's, not the `code` group's), and two plugins that
+    // spell it equally share it (`workstream.*` is workstream's and workstream-github's): one of them on serves it.
+    const longest = Math.max(0, ...spelled.map(placement => placement.words.length))
+    const matched = spelled.filter(placement => placement.words.length === longest)
     const states = yield* Effect.forEach(
       [...new Set(matched.map(placement => placement.plugin))],
       plugin => Effect.map(pluginState(plugin), state => ({ plugin, state })),
@@ -261,9 +265,9 @@ export const offOwnerOf = (
       const dormant = matched.some(placement => placement.plugin === owner.plugin && placement.offWhenUnrecorded)
       return owner.state === 'absent' && dormant ? [{ plugin: owner.plugin, state: 'builtin-off' as const }] : []
     })
-    // No placement, every plugin it names is on, or more than one is off: nothing proves who owns the word, so the caller
+    // No placement, a plugin it names is on, or more than one is off: nothing proves who owns the word, so the caller
     // keeps the answer it already had rather than guessing one.
-    if (off.length !== 1) return undefined
+    if (off.length !== 1 || off.length !== states.length) return undefined
     return off[0]
   }).pipe(Effect.orElseSucceed(() => undefined))
 
