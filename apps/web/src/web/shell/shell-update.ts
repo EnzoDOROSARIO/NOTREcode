@@ -28,11 +28,12 @@ import { foldedCard, readContextColumn, RememberContextColumn } from './context-
 import { HistoryMenu } from './history-menu.ts'
 import { readBadges, RememberBadges } from './badge-cache.ts'
 import { KindCache } from './kind-cache.ts'
+import { readNewThreadModel, RememberNewThreadModel } from './new-thread-model.ts'
 import { readLastThreadPanel, RememberLastThreadPanel } from './last-thread.ts'
 import { railToOffer, readRailOffered, RememberRailOffered } from './rail-offers.ts'
 import { SettingsSectionsMessage, SettingsSectionsPart } from './settings-sections-part.ts'
 import { type ShellBodyRequirements, ShellLayout, shellKinds } from './shell-layout.ts'
-import { ShellMessage, type ShellModel } from './shell-model.ts'
+import { type AgentChoice, ShellMessage, type ShellModel } from './shell-model.ts'
 import { ShellRead } from './shell-read.ts'
 import { pageRegistry as registry } from './page-registry.ts'
 import { Regions } from './regions.ts'
@@ -150,6 +151,15 @@ const pickedEffort = Schema.decodeUnknownOption(ReasoningEffort)
 const roleKept = (role: string | null) => (role === null ? {} : { role })
 
 const roleSetting = 'agent-loop.defaultAgent'
+
+/**
+ * A pick becomes what this browser's next new thread starts on: the shell keeps it and stores it for the next page
+ * (`new-thread-model.ts`), without the role the composer's agent select chose, which stays the thread's own.
+ */
+const keptForNewThreads = (choice: AgentChoice) => {
+  const { role: _role, ...pick } = choice
+  return { newThreadModel: pick, command: RememberNewThreadModel.make({ pick }) }
+}
 
 export const shellCommands = Layer.mergeAll(
   ThreadPanelPart.layer,
@@ -448,7 +458,7 @@ const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): 
     case 'Created': {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
-      const choice = model.agentChoices[newThreadChoiceKey] ?? ShellLayout.agentOf(model.panels.layout.panels[key])
+      const choice = model.agentChoices[newThreadChoiceKey] ?? ShellLayout.agentOf(model.panels.layout.panels[key]) ?? model.newThreadModel ?? undefined
       if (choice === undefined) return { ...model, threadPanelRequest: request }
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
       return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
@@ -499,7 +509,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     const commands: Array<ShellCommand> = []
     for (const panel of panels) {
       const threadId = ShellLayout.threadOf(panel)
-      const choice = model.agentChoices[threadId] ?? (threadId === '' ? ShellLayout.agentOf(panel) : undefined)
+      const choice = model.agentChoices[threadId] ?? (threadId === '' ? (ShellLayout.agentOf(panel) ?? model.newThreadModel ?? undefined) : undefined)
       const thread = {
         threadId,
         title: ShellRead.panelTitle(model, panel) ?? '',
@@ -1053,10 +1063,17 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
         }
         const keep = thread === '' ? [] : [KeepPickerRoute.make({ thread, route })]
-        return step({ ...model, picker: pickerClosed(model.picker), threads, agentChoices: { ...model.agentChoices, [choiceKey]: choice } }, [
-          ...keep,
-          focusChip(model),
-        ])
+        const forNew = keptForNewThreads(choice)
+        return step(
+          {
+            ...model,
+            picker: pickerClosed(model.picker),
+            threads,
+            agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+            newThreadModel: forNew.newThreadModel,
+          },
+          [...keep, forNew.command, focusChip(model)],
+        )
       }
       // The composer's agent select (owner, d22 message 1099): the role sits beside the model route and never replaces it, nor the
       // other way round. An open thread stores it; a new thread drafts it for the thread its first message makes.
@@ -1082,8 +1099,9 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       }
       case 'PickerSaved':
         return step(model)
+      // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
       case 'InstallationRouteSaved':
-        return step(model, [ReadInstallationRoute.make({})])
+        return step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })])
       case 'ReceivedInstallationRoute':
         return step({ ...model, installationRoute: message.route })
       // The effort row keeps the picker open: the model is the next thing a person often changes.
@@ -1097,13 +1115,18 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const decoded = Schema.decodeUnknownOption(ThreadModelRoute)({ model: view.agent.model, account: view.route?.account ?? null, effort })
         const route = Option.getOrNull(decoded)
         const choice = { id: view.agent.id, model: view.agent.model, effort: effort ?? '', accountName: view.accountName, route, ...roleKept(view.role) }
+        const forNew = route === null ? undefined : keptForNewThreads(choice)
         return step(
           {
             ...model,
             threads: { ...model.threads, [model.currentPanel]: { ...item, threadView: { ...view, route, effort: choice.effort } } },
             agentChoices: { ...model.agentChoices, [choiceKey]: choice },
+            newThreadModel: forNew?.newThreadModel ?? model.newThreadModel,
           },
-          threadId === '' || route === null ? [] : [KeepPickerRoute.make({ thread: threadId, route })],
+          [
+            ...(threadId === '' || route === null ? [] : [KeepPickerRoute.make({ thread: threadId, route })]),
+            ...(forNew === undefined ? [] : [forNew.command]),
+          ],
         )
       }
       case 'OpenedPalette':
@@ -1432,6 +1455,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
       sidebarOpen: false,
       settingsTab: state.settings === '' ? 'general' : state.settings,
       agentChoices: {},
+      newThreadModel: readNewThreadModel(),
       palette: paletteInitial,
       paletteFocus: '',
       paletteRequest: null,
