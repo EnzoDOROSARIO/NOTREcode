@@ -43,10 +43,8 @@ const contextChoices = (window: number | null): ReadonlyArray<number> => (window
 const effective = (stored: StoredModelSettings): StoredModelSettings =>
   stored.inherit ? { ...defaultModelSettings, contextWindows: stored.contextWindows, defaultEffort: null } : stored
 
-/** Every model id the account offers, in display order: favourites, then the account's order, then the catalog's. */
-const orderedIds = (catalog: AccountCatalog, stored: StoredModelSettings): ReadonlyArray<string> => {
-  const settings = effective(stored)
-  const ids = [...new Set([...catalog.models.map(model => model.id), ...settings.custom])]
+/** `ids` in display order: favourites, then the account's order, then the order given. */
+const rankedIds = (ids: ReadonlyArray<string>, settings: StoredModelSettings): ReadonlyArray<string> => {
   const position = (id: string) => {
     const index = settings.order.indexOf(id)
     return index === -1 ? Number.POSITIVE_INFINITY : index
@@ -56,6 +54,12 @@ const orderedIds = (catalog: AccountCatalog, stored: StoredModelSettings): Reado
     .map((id, index) => ({ id, index }))
     .sort((left, right) => favourite(left.id) - favourite(right.id) || position(left.id) - position(right.id) || left.index - right.index)
     .map(entry => entry.id)
+}
+
+/** Every model id the account offers, in display order. */
+const orderedIds = (catalog: AccountCatalog, stored: StoredModelSettings): ReadonlyArray<string> => {
+  const settings = effective(stored)
+  return rankedIds([...new Set([...catalog.models.map(model => model.id), ...settings.custom])], settings)
 }
 
 /** The account's settings over its catalog, as `accounts.modelSettings` answers them. */
@@ -244,8 +248,18 @@ export const makeModelCuration = (deps: { readonly store: Store; readonly catalo
     return settingsView(account, catalog, next)
   })
 
-  /** The ids a picker should not offer for this account: hidden ones, while it uses its own settings. */
-  const hiddenOf = (account: string) => Effect.map(deps.store.modelSettings(account), stored => (stored.inherit ? [] : stored.hidden))
+  /**
+   * What a picker offers through this account out of the ids its CLI listed, in the Models tab's order: hidden ones left
+   * out, favourites first, then the account's own order (none of it while the account inherits).
+   */
+  const pickerChoicesOf = (account: string, ids: ReadonlyArray<string>) =>
+    Effect.map(deps.store.modelSettings(account), (stored): ReadonlyArray<{ readonly id: string; readonly favorite: boolean }> => {
+      const settings = effective(stored)
+      return rankedIds(
+        ids.filter(id => !settings.hidden.includes(id)),
+        settings,
+      ).map(id => ({ id, favorite: settings.favorites.includes(id) }))
+    })
 
-  return { read, update, hiddenOf }
+  return { read, update, pickerChoicesOf }
 }

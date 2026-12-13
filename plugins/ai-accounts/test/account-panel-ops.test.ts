@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
 import { deepseekProvider, modelsPlugin } from '@notrecode/models'
 import { modelsProviders } from '@notrecode/models/providers-contracts'
 import { Effect } from 'effect'
@@ -109,6 +110,23 @@ describe('AI accounts panel operations', () => {
       // Read back from the store: the same answer after the writes.
       const again = yield* kernel.invoke(accountsModelSettings, { account: 'codex-mine' })
       assert.deepStrictEqual(again, resumed)
+    }),
+  )
+
+  it.effect('the model picker’s catalog lists an account’s favourites first, then its own order, and leaves hidden ones out', () =>
+    Effect.gen(function* () {
+      const { kernel } = yield* curated()
+      yield* kernel.invoke(accountsAdd, { id: 'codex-alex', kind: 'codex' })
+      const ids = () => Effect.map(kernel.invoke(agentExternalModels, { agent: 'codex', read: true }), catalog => catalog.choices.map(choice => choice.id))
+      assert.deepStrictEqual(yield* ids(), codexModels, 'inheriting keeps the catalog’s order')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-5.5', favorite: true })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6-luna', 'gpt-6.1-terra'], 'a favourite leads the picker')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6.1-terra', move: 'up' })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6.1-terra', 'gpt-6-luna'], 'the account’s order follows the favourites')
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', model: 'gpt-6-luna', shown: false })
+      assert.deepStrictEqual(yield* ids(), ['gpt-5.5', 'gpt-6.1-terra'])
+      yield* kernel.invoke(accountsModelSettingsUpdate, { account: 'codex-alex', inherit: true })
+      assert.deepStrictEqual(yield* ids(), codexModels, 'inheriting pauses favourites and order too')
     }),
   )
 
