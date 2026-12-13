@@ -26,12 +26,12 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/activity-builtin.test.ts",
+          "file": "plugins/activity/test/builtin.test.ts",
           "test": "exposes the timeline and lists plugin generations"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/activity-builtin.test.ts",
+          "file": "plugins/activity/test/builtin.test.ts",
           "test": "reports the plugin kind failed with its recovery hint when the plugin host did not load, and hides no other kind"
         },
         {

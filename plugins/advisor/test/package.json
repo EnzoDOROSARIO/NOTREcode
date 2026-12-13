@@ -1,0 +1,20 @@
+{
+  "name": "@notrecode/advisor-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/budgets": "workspace:*",
+    "@notrecode/events-bus": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/kernel-test": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
+    "@notrecode/members": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/storage-sqlite": "workspace:*",
+    "effect": "catalog:"
+  }
+}

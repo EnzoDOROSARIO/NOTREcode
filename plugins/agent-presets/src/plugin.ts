@@ -31,10 +31,10 @@ import { AgentPresetsOptions } from './plugin-options.ts'
 import { PresetPolicy } from './policy.ts'
 
 /** The setting a thread's preset and the installation default are stored in, read through `config.resolve`. */
-export const presetSetting = 'agent-presets.preset'
+const presetSetting = 'agent-presets.preset'
 
 /** The setting that hides presets: the `agentPresets.disable|enable` operations write it, so it exports with the profile. */
-export const disabledSetting = 'agent-presets.disabled'
+const disabledSetting = 'agent-presets.disabled'
 
 /**
  * How long after a preset file's mtime its stamp may be trusted: an edit landing in the same mtime tick as the read

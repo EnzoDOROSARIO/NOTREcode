@@ -12,7 +12,6 @@
     "./ui/servers": "./src/ui/servers.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@notrecode/cli-plugin": "workspace:*",
@@ -21,13 +20,9 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@notrecode/tools-core": "workspace:*"
   },
   "notrecode": {
     "id": "mcp",

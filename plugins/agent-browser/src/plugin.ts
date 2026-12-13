@@ -1,5 +1,9 @@
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
+import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import {
   BrowserRefused,
@@ -27,11 +31,10 @@ import { browserPanelUi } from './ui-metadata.ts'
  * plan owes (OS sandbox, egress and portal grants). Turned on, it never falls back to the user's signed-in browser:
  * a browser it cannot start is a refusal that names the fix.
  *
- * The installation reaches it through the `agent-browser` runtime built-in
- * (`packages/runtime/src/agent-browser-builtin.ts`), which owns the switch a person flips (`notre plugins enable
- * agent-browser`), exposes these nine operations on every channel from one declaration and closes a thread's browser
- * when that thread is archived or purged. This module keeps its own `enabled` option for an embedder that loads it
- * directly.
+ * The installation reaches it through the `agent-browser` built-in entry (`src/builtin.ts`), which owns the switch a
+ * person flips (`notre plugins enable agent-browser`). The plugin exposes its nine operations on every channel from one
+ * declaration and closes a thread's browser when that thread is archived or purged. It keeps its own `enabled` option
+ * for an embedder that loads it directly.
  */
 export const BrowserOptions = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
@@ -39,6 +42,102 @@ export const BrowserOptions = Schema.Struct({
   profileRoot: Schema.optionalKey(Schema.String),
 })
 export type BrowserOptions = typeof BrowserOptions.Type
+
+/** A thread id positional that falls back to the thread of the agent turn the command runs in. */
+const threadArgument = { field: 'threadId', env: 'NOTRE_THREAD_ID' }
+
+/**
+ * The nine browser operations on every channel from one declaration: agent tool, MCP tool, generated `notre browser …`
+ * command with flags from the Schemas, and a web palette action. A snapshot prints the page title and its URL, so an
+ * agent reads what it is looking at before it clicks a ref.
+ */
+const browserExposures: ReadonlyArray<ToolExposure> = [
+  {
+    _tag: 'Tool',
+    operation: 'browser.navigate',
+    cli: { capabilities: [], path: ['browser', 'navigate'], positional: [threadArgument, 'url'] },
+    render: { _tag: 'Text', lines: ['opened {threadId}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.status',
+    cli: { capabilities: [], path: ['browser', 'status'], positional: [threadArgument] },
+    render: { _tag: 'Text', lines: ['browser open: {open}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.snapshot',
+    cli: { capabilities: [], path: ['browser', 'snapshot'], positional: [threadArgument] },
+    render: {
+      _tag: 'Text',
+      lines: ['{url}', { each: 'nodes', lines: ['{ref}  {role}  {name|head:80}'] }],
+    },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.click',
+    cli: { capabilities: [], path: ['browser', 'click'], positional: [threadArgument, 'ref'] },
+    render: { _tag: 'Text', lines: ['clicked {ref} in {threadId}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.fill',
+    cli: { capabilities: [], path: ['browser', 'fill'], positional: [threadArgument, 'ref', 'value'] },
+    render: { _tag: 'Text', lines: ['filled {ref} in {threadId}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.screenshot',
+    cli: { capabilities: [], path: ['browser', 'screenshot'], positional: [threadArgument] },
+    render: { _tag: 'Text', lines: ['{base64|head:40}… (PNG, base64)'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.console',
+    cli: { capabilities: [], path: ['browser', 'console'], positional: [threadArgument] },
+    render: { _tag: 'Text', lines: [{ each: 'entries', lines: ['{kind}  {text|firstLine|head:120}'], empty: 'the page logged nothing' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.network',
+    cli: { capabilities: [], path: ['browser', 'network'], positional: [threadArgument] },
+    render: { _tag: 'Text', lines: [{ each: 'entries', lines: ['{method}  {status}  {url|head:120}'], empty: 'the page requested nothing' }] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'browser.close',
+    cli: { capabilities: [], path: ['browser', 'close'], positional: [threadArgument] },
+    render: { _tag: 'Text', lines: ['closed the browser of {threadId}'] },
+  },
+]
+
+const closeOn = (threadId: string) =>
+  Effect.gen(function* () {
+    const kernel = yield* Kernel
+    // A thread with no browser has nothing to close, and an archived thread must still archive: a refusal is the answer.
+    yield* kernel.invokeEncoded('browser.close', { threadId }).pipe(Effect.ignore)
+  })
+
+/**
+ * What the plugin adds beside its operations, on or off: the exposure, and the thread's browser closing with the thread
+ * (archiving or purging it leaves no Chromium and no profile behind). Each binds to another plugin's operation, so each
+ * is skipped in a generation without that plugin.
+ */
+const channels = [
+  whenLoaded(exposeTools({ name: 'agent-browser', entries: browserExposures })),
+  whenLoaded(
+    contribute(threadsArchive).observe({
+      name: 'close-thread-browser',
+      tap: event => (event._tag === 'Succeeded' ? closeOn(event.output.id) : Effect.void),
+    }),
+  ),
+  whenLoaded(
+    contribute(threadsPurge).observe({
+      name: 'close-purged-thread-browsers',
+      tap: event => (event._tag === 'Succeeded' ? Effect.forEach(event.input.threads, closeOn, { discard: true }) : Effect.void),
+    }),
+  ),
+]
 
 const off = () =>
   Effect.fail(
@@ -77,6 +176,7 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
           contribute(browserClose).impl({ name: 'off', strength: 'default', run: off }),
           // Its panel either way: opened while the browser is off, it names the switch instead of showing nothing.
           browserPanelUi,
+          ...channels,
         ]
       const driver = yield* makeSidecarDriver({ profileRoot: settings.profileRoot })
       yield* Effect.addFinalizer(() => driver.closeAll)
@@ -139,6 +239,7 @@ export const browserPlugin = (options: BrowserOptions = {}) =>
                 : Verdict.ask(`navigating thread ${input.threadId} to ${input.url} leaves this machine; a person must approve`),
             ),
         }),
+        ...channels,
       ]
     }),
   })

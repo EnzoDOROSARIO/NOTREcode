@@ -41,7 +41,7 @@ advisor that speaks up while a turn is stuck instead of waiting to be asked.
 
 **Off by default** (`'off'`): it spends tokens on its own, so the installation asks for it
 (`notre config set plugins.builtin.advisor.config.autoConsult repeated-failure`). Both settings sit in the built-in entry
-([`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts)) next to `model`, so a profile
+([`src/builtin.ts`](src/builtin.ts)) next to `model`, so a profile
 and `notre config set` accept them.
 
 ## Design
@@ -57,7 +57,7 @@ Anyone with `steer` on the thread: its members, its owner, an installation admin
 
 ## Configuration
 
-`plugins.builtin.advisor.config` (built-in entry [`packages/runtime/src/advisor-builtin.ts`](../../packages/runtime/src/advisor-builtin.ts), **off by default**):
+`plugins.builtin.advisor.config` (built-in entry [`src/builtin.ts`](src/builtin.ts), **off by default**):
 
 | Field                  | Default | What                                                                                                             |
 | ---------------------- | ------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -74,7 +74,7 @@ notre config set plugins.builtin.advisor.config.model anthropic/claude-opus-4-5
 
 ## Tests
 
-`pnpm exec vitest run plugins/advisor/test`: the answer and its usage, the excerpt budget (newest kept, oldest dropped, tool results summarized), `AdvisorNotConfigured` without a provider call, `ThreadNotFound` unchanged, a budget denial before the provider runs, the single tool exposure with its CLI spelling, and the automatic consult (off asks nothing, one failure asks nothing, two failures of one tool ask once and inject `advisor: …`, a later step of the turn asks again nothing, two repeated tools cost one consult, a budget denial and a missing model inject nothing, and the question stays within 4000 characters). `packages/runtime/test/advisor-builtin.test.ts` proves the built-in is off in a default profile and exposes `advisor.ask` once enabled.
+`pnpm exec vitest run plugins/advisor/test`: the answer and its usage, the excerpt budget (newest kept, oldest dropped, tool results summarized), `AdvisorNotConfigured` without a provider call, `ThreadNotFound` unchanged, a budget denial before the provider runs, the single tool exposure with its CLI spelling, and the automatic consult (off asks nothing, one failure asks nothing, two failures of one tool ask once and inject `advisor: …`, a later step of the turn asks again nothing, two repeated tools cost one consult, a budget denial and a missing model inject nothing, and the question stays within 4000 characters). `plugins/advisor/test/builtin.test.ts` proves the built-in is off in a default profile and exposes `advisor.ask` once enabled.
 
 ## Open
 

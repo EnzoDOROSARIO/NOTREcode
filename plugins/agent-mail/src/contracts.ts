@@ -15,7 +15,7 @@ export type MailState = typeof MailState.Type
 export const RecipientKind = Schema.Literals(['agent', 'thread', 'run', 'remote', 'human'])
 export type RecipientKind = typeof RecipientKind.Type
 
-export const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
+const MailParticipant = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
 /**
  * Where a peer pushes the answer to a mail it received, and which of the sender's mails it answers: the sender's mailbox

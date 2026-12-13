@@ -1,16 +1,14 @@
-import type { AdvisorOptions } from '@notrecode/advisor'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
 import { Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import type { AdvisorOptions } from './plugin.ts'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
 const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
 
 /**
  * `AutoConsultMode`, as a runtime list for the settings registry: its keys and values are the plugin's own modes, so a
- * mode added there fails `typecheck` here. A built-in entry may not import the plugin's value (`test/builtin-imports.test.ts`:
- * the boot chunk would pay for the whole plugin whatever entry it enables).
+ * mode added there fails `typecheck` here. The entry imports no plugin value: the boot chunk would pay for the whole
+ * plugin whatever entry it enables.
  */
 const autoConsultModes = Object.values({ off: 'off', 'repeated-failure': 'repeated-failure' } as const satisfies {
   readonly [Mode in NonNullable<AdvisorOptions['autoConsult']>]: Mode
@@ -41,18 +39,27 @@ const AdvisorConfig = Schema.Struct({
       'How long one automatic consult may take (100–600000) before the step hears nothing. Default 30000. Only read when `autoConsult` is on. Off by default with it: the consult it bounds spends tokens.',
   }),
 })
+type AdvisorConfig = typeof AdvisorConfig.Type
 
 /**
- * Advisors (`advisor.ask`). Off by default: every answer spends tokens on a second model, so the installation opts in by
- * enabling it with a `model`. Nothing above is loaded until then, and no exposure group lists it: only a caller that
- * holds `steer` on the thread reaches it (`@tools` resolves it for UI tokens).
+ * The `advisor` built-in entry, as data (`advisor.ask`). Off by default: every answer spends tokens on a second model, so
+ * the installation opts in by enabling it with a `model`. Nothing is loaded until then, and no exposure group lists it:
+ * only a caller that holds `steer` on the thread reaches it (`@tools` resolves it for UI tokens).
  */
-export const advisorBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'advisor',
-    description: 'Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.',
-    enabledByDefault: false,
-    config: AdvisorConfig,
-    manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads'] }, capabilities: { operations: ['advisor.*'] } },
-    load: async config => [(await loadPlugin('@notrecode/advisor')).advisorPlugin(config)],
-  })
+export const advisorBuiltin = {
+  id: 'advisor',
+  description: 'Ask a second model for a review or an opinion on a thread: it reads a bounded excerpt and answers in text.',
+  enabledByDefault: false,
+  config: AdvisorConfig,
+  manifest: {
+    tags: ['agents'] as const,
+    area: 'models' as const,
+    requires: { plugins: ['threads'] },
+    capabilities: { operations: ['advisor.*'] },
+  },
+  // Imported lazily: a boot never evaluates the plugin until the entry is enabled.
+  load: async (config: AdvisorConfig) => {
+    const { advisorPlugin } = await import('./plugin.ts')
+    return [advisorPlugin(config)]
+  },
+}

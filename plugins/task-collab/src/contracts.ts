@@ -27,7 +27,7 @@ export type DoneWhen = typeof DoneWhen.Type
 export const TaskState = Schema.Literals(['open', 'verifying', 'completed', 'cancelled'])
 export type TaskState = typeof TaskState.Type
 
-export const Who = Schema.Struct({ id: Schema.String, kind: Schema.String })
+const Who = Schema.Struct({ id: Schema.String, kind: Schema.String })
 
 export const Task = Schema.Struct({
   /** The backlog item id (`b:<id>` without the prefix): a task is a published item. */

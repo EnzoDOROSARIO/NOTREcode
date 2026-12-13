@@ -34,8 +34,8 @@ export const ActivityEntry = Schema.Struct({
 export type ActivityEntry = typeof ActivityEntry.Type
 
 /** What `activity.list` says about one kind: listed, no owner, unreadable, or the caller may not read it. */
-export const KindState = Schema.Literals(['ok', 'unavailable', 'failed', 'withheld'])
-export type KindState = typeof KindState.Type
+const KindState = Schema.Literals(['ok', 'unavailable', 'failed', 'withheld'])
+type KindState = typeof KindState.Type
 
 /** What `activity.list` answers per configured kind, beside the entries: one kind never hides the others. */
 export const KindReport = Schema.Struct({
@@ -76,7 +76,7 @@ export const activityFailure = (error: unknown): ActivityFailure => {
  * forgetting to declare its read. Nested `kernel.invoke` does not re-check exposure, so without this `activity.list`
  * would launder an `@admin` read such as `server.history` to a `@default` caller.
  */
-export const activityKindReads = {
+const activityKindReads = {
   run: 'runs.list',
   decision: 'decisions.recent',
   trace: 'traces.list',

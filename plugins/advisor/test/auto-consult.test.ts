@@ -15,7 +15,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import type { Prompt } from 'effect/ai'
 import type { AutoConsultMode } from '../src/auto-consult.ts'
-import { type AdvisorOptions, advisorPlugin } from '../src/index.ts'
+import { type AdvisorOptions, advisorPlugin } from '../src/plugin.ts'
 
 /**
  * The advisor's two peers, restated as the shapes it reads. `plugins/advisor` loads beside the agent loop and the runs

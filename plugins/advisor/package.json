@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
@@ -15,14 +16,5 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "effect": "catalog:"
-  },
-  "devDependencies": {
-    "@effect/platform-node": "catalog:",
-    "@effect/vitest": "catalog:",
-    "@notrecode/budgets": "workspace:*",
-    "@notrecode/events-bus": "workspace:*",
-    "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/members": "workspace:*",
-    "@notrecode/storage-sqlite": "workspace:*"
   }
 }

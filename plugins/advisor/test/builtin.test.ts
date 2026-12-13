@@ -1,12 +1,36 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
-import { Effect, Layer } from 'effect'
-import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '../src/index.ts'
-import { environment, platform, scratch } from './harness.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '@notrecode/runtime'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** A fresh installation home and project directory; `NOTRECODE_HOME` is the only environment the runtime sees. */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-advisor-builtin-' })
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
+
+  return {
+    home,
+    project,
+    installationFile: path.join(home, 'config.json'),
+    writeJson: (file: string, value: Schema.Json) =>
+      Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value))),
+  }
+})
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+  options.use.pipe(
+    Effect.provide(
+      local(options.profile).pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))),
+      ),
+    ),
+  )
 
 const advisorEntries = (exposed: ReadonlyArray<Exposure>) =>
   exposed.flatMap(entry => (entry._tag === 'Tool' && entry.operation === 'advisor.ask' ? [entry] : []))
@@ -43,7 +67,7 @@ describe('the advisor built-in', () => {
             assert.deepInclude(entry?.cli, { path: ['advisor', 'ask'] })
           }),
         })
-      }).pipe(Effect.provide(platform)),
+      }).pipe(Effect.provide(NodeServices.layer)),
     // It boots the whole runtime (its plugins, storage and migrations) rather than calling the plugin alone.
     15_000,
   )

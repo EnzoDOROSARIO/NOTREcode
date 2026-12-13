@@ -13,7 +13,8 @@ import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Path, Ref, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify, taskCollabPlugin } from '../src/index.ts'
+import { tasksClaim, tasksContribute, tasksGet, tasksList, tasksPublish, tasksReceipts, tasksVerify } from '../src/contracts.ts'
+import { taskCollabPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 

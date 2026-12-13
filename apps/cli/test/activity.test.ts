@@ -120,7 +120,7 @@ const adapterSources = [
   'plugins/observability/src/activity.ts',
   'plugins/triggers/src/activity.ts',
   'plugins/server-clients/src/activity.ts',
-  'packages/runtime/src/activity-builtin.ts',
+  'plugins/activity/src/plugin-history.ts',
   'plugins/activity/src/plugin.ts',
   'plugins/activity/src/contracts.ts',
 ]

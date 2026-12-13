@@ -35,18 +35,15 @@ import { carrierIrohBuiltin } from './carrier-iroh-builtin.ts'
 import { carrierLanBuiltin } from './carrier-lan-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
-import { collabBuiltins } from './collab-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
 import { goalsBuiltin } from './goals-builtin.ts'
 import { decideBuiltin } from './decide-builtin.ts'
 import { plansBuiltin } from './plans-builtin.ts'
 import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
-import { agentBrowserBuiltin } from './agent-browser-builtin.ts'
 import { bestOfBuiltin } from './best-of-builtin.ts'
 import { workflowsBuiltin } from './workflows-builtin.ts'
 import { handoffBuiltin } from './handoff-builtin.ts'
-import { advisorBuiltin } from './advisor-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
@@ -83,8 +80,6 @@ import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { selfImproveBuiltin } from './self-improve-builtin.ts'
-import { agentPresetsBuiltin } from './agent-presets-builtin.ts'
-import { activityBuiltin } from './activity-builtin.ts'
 import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
@@ -780,8 +775,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   plansBuiltin(),
   // After threads: wraps agent.run so a turn without an agent goes to the thread's handoff owner.
   handoffBuiltin(),
-  // Off by default: every answer spends tokens on a second model; enabling it names the advisor model.
-  advisorBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
   carrierLanBuiltin(),
@@ -797,11 +790,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   bestOfBuiltin(),
   // On by default: a workflow runs only when someone asks for one, and nothing starts on its own.
   workflowsBuiltin(),
-  // Off by default: a thread browser is a process and machine time the installation chooses to spend, and the isolation
-  // the plan owes (OS sandbox, egress and portal grants) is not proven. It observes threads.archive and threads.purge.
-  agentBrowserBuiltin(),
-  // After triggers, threads and the backlog: agent messages wake turns; tasks claim backlog items.
-  ...collabBuiltins(),
   ...ContentRuntime.builtins(),
   webToolsBuiltin(),
   // After threads: it stores messages.send attachments in a prepare step.
@@ -921,12 +909,10 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   externalHooksBuiltin(),
   // Off by default: DSH/Cordis plugins loaded unmodified, each as an isolated stdio plugin through plugins.install.
   dshCompatBuiltin(),
-  // DSH plugins ported natively (policies and references off by default, agent-plan on), after the operations they guard or extend.
+  // References (off by default): stays here until PluginControl is a runtime-contracts service.
   ...DshPortsRuntime.builtins(),
   // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
   selfImproveBuiltin(),
-  // Agent presets: the agent loop asks agentPresets.resolve at turn start; a thread without a preset runs unchanged.
-  agentPresetsBuiltin(),
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
   // On by default: setup does no I/O and starts no child until work begins. One OS sleep inhibitor, reference-counted
   // over the operations that mean work is in flight here (runs.drive, fleet.run, fleet.exec, tests.run).
@@ -935,9 +921,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // After threads and agent-loop: its three operations create and read a child thread and run its turn.
   sideChatBuiltin(),
   leftoversBuiltin(),
-  // After every owner: activity.list fans out over the kinds runs, observability, triggers, server-clients and the
-  // plugin host contribute (the last one from this built-in, since the host has no package of its own).
-  activityBuiltin(),
   // The packages that carry their own entry, generated in `builtin-entries.gen.ts` from the distribution: declaring them
   // keeps a build that ships one of them honest, and the profile above decides which of them boot.
   ...Object.values(pluginBuiltinEntries).map(entry => entry()),

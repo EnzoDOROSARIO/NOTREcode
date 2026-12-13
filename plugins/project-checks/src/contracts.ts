@@ -8,7 +8,7 @@ import { Effect, Schema } from 'effect'
  * results card), MIT, astahmer/dshfiles; reimplemented on NOTREcode operations.
  */
 
-export const maxChecks = 32
+const maxChecks = 32
 
 const CheckId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,31}$/))
 
@@ -96,8 +96,8 @@ export type ProjectChecksOptions = typeof ProjectChecksOptions.Type
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 
-export const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
-export type CheckStatus = typeof CheckStatus.Type
+const CheckStatus = Schema.Literals(['passed', 'failed', 'timed-out', 'error'])
+type CheckStatus = typeof CheckStatus.Type
 
 /** Most diff lines one failure keeps. */
 export const maxDiffLines = 40
@@ -430,7 +430,7 @@ export const checksGet = defineOperation({
   error: ChecksError,
 })
 
-export const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
+const Freshness = Schema.Literals(['current', 'stale', 'unknown'])
 
 export const DoneVerdict = Schema.Struct({
   /** True when the newest receipt passed every required check and the workspace has not moved since (or cannot tell). */

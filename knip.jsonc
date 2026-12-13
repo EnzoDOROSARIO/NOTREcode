@@ -131,8 +131,9 @@
       "entry": ["bench/*.ts", "scripts/*.ts", "smoke*.ts", "test/smoke.ts", "ui/*.js", "test/fixtures/*.{ts,mjs}"],
     },
     "plugins/*/test": {
-      // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/.
-      "entry": ["smoke.ts"],
+      // `node plugins/<id>/test/smoke.ts`: opt-in checks against a real provider CLI, spawned by verification/; a test
+      // package's `fixtures/*.{ts,mjs}` are processes its tests spawn by path (fake MCP servers).
+      "entry": ["smoke.ts", "fixtures/*.{ts,mjs}"],
     },
     "plugins/integration-queue": {
       // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status

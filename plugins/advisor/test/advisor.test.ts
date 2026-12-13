@@ -16,7 +16,8 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { SqlClient } from 'effect/sql'
-import { advisorAsk, advisorPlugin, type AdvisorOptions } from '../src/index.ts'
+import { advisorAsk } from '../src/contracts.ts'
+import { advisorPlugin, type AdvisorOptions } from '../src/plugin.ts'
 
 const alice = human('alice', { correlationId: 'test' })
 const bob = human('bob', { correlationId: 'test-bob' })

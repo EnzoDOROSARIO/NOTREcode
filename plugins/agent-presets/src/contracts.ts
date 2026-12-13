@@ -45,8 +45,8 @@ export const ToolPolicy = Schema.Union([
 export type ToolPolicy = typeof ToolPolicy.Type
 
 /** `inherit` keeps the agent's approval mode; `ask` asks before every change. There is no looser value. */
-export const PresetApprovals = Schema.Literals(['inherit', 'ask'])
-export type PresetApprovals = typeof PresetApprovals.Type
+const PresetApprovals = Schema.Literals(['inherit', 'ask'])
+type PresetApprovals = typeof PresetApprovals.Type
 
 /**
  * Where a preset's notes live. `shared` (default): every note the memory plugin holds reaches the digest as before.
@@ -55,11 +55,11 @@ export type PresetApprovals = typeof PresetApprovals.Type
  */
 const PresetMemory = Schema.Literals(['shared', 'own'])
 
-export const PresetBudget = Schema.Struct({
+const PresetBudget = Schema.Struct({
   /** Model calls per turn; the lower of this and the agent's own `maxSteps` applies. */
   maxSteps: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))),
 })
-export type PresetBudget = typeof PresetBudget.Type
+type PresetBudget = typeof PresetBudget.Type
 
 /** A preset as data: what `.notrecode/agents/<id>.json`, `<home>/agents/<id>.json` and the plugin config hold. */
 export const AgentPreset = Schema.Struct({
@@ -129,7 +129,7 @@ const WriteTarget = Schema.Literals(['home', 'project'])
 const Errors = Schema.Union([PresetNotFound, PresetWriteFailed])
 
 /** What `remove` did, or (`confirmed: false`) what it would do: the copy it deletes and what shows instead. */
-export const AgentPresetRemoval = Schema.Struct({
+const AgentPresetRemoval = Schema.Struct({
   id: PresetId,
   confirmed: Schema.Boolean,
   /** The home or project file it deletes (or would), `null` when there is none to delete. */
@@ -139,7 +139,7 @@ export const AgentPresetRemoval = Schema.Struct({
 })
 
 /** What `disable` and `enable` did to the hidden list, and the preset's state afterwards. */
-export const AgentPresetVisibility = Schema.Struct({
+const AgentPresetVisibility = Schema.Struct({
   id: PresetId,
   /** Whether the list changed: disabling a disabled preset (or enabling an enabled one) is a no-op. */
   changed: Schema.Boolean,

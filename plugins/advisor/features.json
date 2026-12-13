@@ -16,7 +16,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "file": "plugins/advisor/test/builtin.test.ts",
           "test": "is off in a default profile and offers advisor.ask once the installation enables it"
         }
       ]
@@ -30,12 +30,12 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "file": "plugins/advisor/test/builtin.test.ts",
           "test": "is in no exposure group: a default client token, a UI token or an admin token cannot reach it"
         },
         {
           "kind": "unit",
-          "file": "packages/runtime/test/advisor-builtin.test.ts",
+          "file": "plugins/advisor/test/builtin.test.ts",
           "test": "is off in a default profile and offers advisor.ask once the installation enables it"
         }
       ]

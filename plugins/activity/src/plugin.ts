@@ -72,8 +72,8 @@ const hostOnly = (kind: string): KindBucket => ({
  * installation owner's own session (`CallerOwner`): it is the person at this machine over a transport, so the host-only
  * kinds stay readable there.
  *
- * This package depends on `@notrecode/kernel` and `effect` only: the exposure entries and the Activity panel are data in
- * `src/exposures.ts`, and the runtime built-in (`packages/runtime/src/activity-builtin.ts`) turns them into contributions.
+ * The exposure entries are data in `src/exposures.ts`; the built-in entry (`src/builtin.ts`) turns them into
+ * contributions.
  */
 export const activityPlugin = (options: ActivityOptions = {}) =>
   definePlugin({

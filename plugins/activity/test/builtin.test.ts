@@ -5,12 +5,36 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { toolsExposed } from '@notrecode/mcp/contracts'
 import { type HistoryEntry, pluginsHistory } from '@notrecode/plugin-host/contracts'
-import { Effect, Layer } from 'effect'
-import { adminOperations, clientOperations, exposureOf, guestOperations, local, type ProfileOptions, type Runtime } from '../src/index.ts'
-import { environment, platform, scratch } from './harness.ts'
+import * as NodeServices from '@effect/platform-node/NodeServices'
+import { adminOperations, clientOperations, exposureOf, guestOperations, local, type ProfileOptions, type Runtime } from '@notrecode/runtime'
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
+
+/** A fresh installation home and project directory; `NOTRECODE_HOME` is the only environment the runtime sees. */
+const scratch = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem
+  const path = yield* Path.Path
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-activity-builtin-' })
+  const home = path.join(root, 'home')
+  const project = path.join(root, 'project')
+  yield* fs.makeDirectory(project, { recursive: true })
+
+  return {
+    home,
+    project,
+    installationFile: path.join(home, 'config.json'),
+    writeJson: (file: string, value: Schema.Json) =>
+      Effect.andThen(fs.makeDirectory(path.dirname(file), { recursive: true }), fs.writeFileString(file, JSON.stringify(value))),
+  }
+})
 
 const session = <A, E>(options: { readonly home: string; readonly profile?: ProfileOptions; readonly use: Effect.Effect<A, E, Kernel | Runtime> }) =>
-  options.use.pipe(Effect.provide(local(options.profile).pipe(Layer.provide(environment({ NOTRECODE_HOME: options.home })))))
+  options.use.pipe(
+    Effect.provide(
+      local(options.profile).pipe(
+        Layer.provide(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env: { NOTRECODE_HOME: options.home } })))),
+      ),
+    ),
+  )
 
 /** One plugin generation the fixture host reports: a rejected file, which the timeline shows as a warning. */
 const historyRow: HistoryEntry = {
@@ -41,9 +65,8 @@ const readableKindFixture = definePlugin({
 })
 
 /**
- * The activity built-in's channels: the exposure the mcp seam gets, and the `plugin` kind the runtime contributes because
- * it owns the plugin host. The plugin package holds the operation and its rendering; the wiring lives in the runtime
- * because `@notrecode/activity` may only depend on the kernel and Effect.
+ * The activity built-in's channels, booted through the runtime: the exposure the mcp seam gets, and the `plugin` kind
+ * the entry contributes because the plugin host has no package to own it.
  */
 describe('the activity built-in', () => {
   it.live(
@@ -73,7 +96,7 @@ describe('the activity built-in', () => {
             assert.strictEqual(timeline.entries[0]?.detail, 'the file threw while loading')
           }),
         })
-      }).pipe(Effect.provide(platform)),
+      }).pipe(Effect.provide(NodeServices.layer)),
     // It boots the runtime (its plugins, storage and migrations) rather than calling the plugin alone.
     15_000,
   )
@@ -101,7 +124,7 @@ describe('the activity built-in', () => {
             assert.deepInclude(timeline.kinds[1], { kind: 'fix-other', state: 'ok', count: 0, message: null })
           }),
         })
-      }).pipe(Effect.provide(platform)),
+      }).pipe(Effect.provide(NodeServices.layer)),
     15_000,
   )
 })
