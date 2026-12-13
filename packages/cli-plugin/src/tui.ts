@@ -1,4 +1,4 @@
-import { Result, Schema } from 'effect'
+import { Option, Record, Result, Schema } from 'effect'
 
 /**
  * A whole TUI screen, declared by the plugin that owns the operations it works on. `@notrecode/cli-plugin/tui` is the
@@ -198,4 +198,117 @@ export class ScreenSpecs {
 
   /** An action's key as a footer or a hint prints it: Enter's key name is too long for one row. */
   static readonly keyLabel = (key: string): string => (key === 'return' ? '⏎' : key)
+}
+
+/**
+ * The slots a plugin fills in the TUI frame, from the same `ui.contributions` the web reads (golden rules 15 and 16):
+ * `tui.status.items` are the `StatusItem`s (`ui.statusItems`), `tui.thread.card` the open thread's `ContextCard` that
+ * needs the person now, with its actions, and `tui.composer.above` the other cards' one-line summaries, the phone
+ * strip's lines. Keys are the `PageCommand.keys` of the page commands whose run is an operation.
+ */
+export type TuiSlot = 'tui.status.items' | 'tui.thread.card' | 'tui.composer.above'
+
+const JsonObject = Schema.Record(Schema.String, Schema.Json)
+
+const DeclaredCommand = Schema.Struct({
+  _tag: Schema.Literal('PageCommand'),
+  plugin: Schema.String,
+  id: Schema.String,
+  title: Schema.String,
+  needsThread: Schema.optionalKey(Schema.Boolean),
+  keys: Schema.optionalKey(Schema.Array(Schema.String)),
+  run: Schema.Union([Schema.TaggedStruct('Operation', { operation: Schema.String, input: JsonObject }), Schema.Struct({ _tag: Schema.String })]),
+})
+
+/** A page command a terminal runs: its operation, the input template it fills, and the terminal keys bound to it. */
+export interface TuiCommand {
+  readonly plugin: string
+  readonly id: string
+  readonly title: string
+  readonly operation: string
+  readonly input: Readonly<globalThis.Record<string, Schema.Json>>
+  readonly needsThread: boolean
+  readonly keys: ReadonlyArray<string>
+}
+
+const decodeList = Schema.decodeUnknownOption(Schema.Array(Schema.Unknown))
+const isJsonObject = Schema.is(JsonObject)
+const decodeCommand = Schema.decodeUnknownOption(DeclaredCommand)
+
+/**
+ * A page command's key in the terminal's key ids (`ctrl`, `meta`, `shift`, in that order): `Mod+Shift+D` is
+ * `ctrl+shift+d`, `Alt+1` is `meta+1`. A go-to sequence (`G B`) has no terminal binding yet, so it is `null`.
+ */
+const keyOf = (chord: string): string | null => {
+  if (chord.includes(' ')) return null
+  const parts = chord.split('+')
+  const key = parts.at(-1)?.toLowerCase() ?? ''
+  const modifiers = [parts.includes('Mod') ? 'ctrl' : '', parts.includes('Alt') ? 'meta' : '', parts.includes('Shift') ? 'shift' : ''].filter(
+    modifier => modifier !== '',
+  )
+  return key === '' ? null : [...modifiers, key].join('+')
+}
+
+const commandOf = (declared: typeof DeclaredCommand.Type): ReadonlyArray<TuiCommand> =>
+  'operation' in declared.run
+    ? [
+        {
+          plugin: declared.plugin,
+          id: declared.id,
+          title: declared.title,
+          operation: declared.run.operation,
+          input: declared.run.input,
+          needsThread: declared.needsThread === true,
+          keys: (declared.keys ?? []).flatMap(chord => {
+            const key = keyOf(chord)
+            return key === null ? [] : [key]
+          }),
+        },
+      ]
+    : []
+
+/** The terminal-runnable page commands of a `ui.contributions` answer, in declared order; anything else is skipped. */
+const commands = (contributions: Schema.Json): ReadonlyArray<TuiCommand> =>
+  Option.match(decodeList(contributions), {
+    onNone: () => [],
+    onSome: items => items.flatMap(item => Option.match(decodeCommand(item), { onNone: () => [], onSome: commandOf })),
+  })
+
+/** The command `key` runs; none when no command claims it, or when two plugins do (neither wins by load order). */
+const bound = (list: ReadonlyArray<TuiCommand>, key: string): TuiCommand | undefined => {
+  const claims = list.filter(command => command.keys.includes(key))
+  return claims.length === 1 ? claims[0] : undefined
+}
+
+/** The command's operation input: `{threadId}` is the open thread, `{input.<field>}` that field of `given`; null while it needs a thread and none is open. */
+const input = (options: {
+  readonly command: TuiCommand
+  readonly threadId: string | null
+  readonly given: Readonly<globalThis.Record<string, Schema.Json>>
+}): globalThis.Record<string, Schema.Json> | null => {
+  if (options.threadId === null && options.command.needsThread) return null
+  const fill = (value: Schema.Json): Schema.Json | undefined => {
+    if (value === '{threadId}') return options.threadId ?? undefined
+    if (typeof value === 'string' && value.startsWith('{input.') && value.endsWith('}')) return options.given[value.slice('{input.'.length, -1)]
+    if (isJsonObject(value)) return fillObject(value)
+    return value
+  }
+  const fillObject = (object: Readonly<globalThis.Record<string, Schema.Json>>): globalThis.Record<string, Schema.Json> =>
+    Record.filterMap(object, value => {
+      const filled = fill(value)
+      return filled === undefined ? Result.fail(undefined) : Result.succeed(filled)
+    })
+  return fillObject(options.command.input)
+}
+
+/** The slot a card view draws in: the one that needs the person is the thread card, the rest fold into lines above the composer. */
+const slotOf = (card: { readonly needs: string | null }): TuiSlot => (card.needs === null ? 'tui.composer.above' : 'tui.thread.card')
+
+/** How the TUI reads its slots and keys out of `ui.contributions`. */
+export class TuiContributions {
+  static readonly commands = commands
+  static readonly keyOf = keyOf
+  static readonly bound = bound
+  static readonly input = input
+  static readonly slotOf = slotOf
 }

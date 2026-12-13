@@ -1,4 +1,6 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
+import type { TuiCommand } from '@notrecode/cli-plugin/tui'
+import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { BudgetStatus } from '@notrecode/budgets/contracts'
@@ -289,6 +291,10 @@ export interface Model {
   readonly composerCommands: ReadonlyArray<ContributedSlash>
   /** The answers plugins declare for a run waiting on their tool (`ApprovalView`), read with the tools. */
   readonly approvalViews: ReadonlyArray<ApprovalView>
+  /** The page commands plugins contribute whose run is an operation (`PageCommand`), read with the tools: their keys and the card actions run them. */
+  readonly tuiCommands: ReadonlyArray<TuiCommand>
+  /** The open thread's context cards with something to say (`ContextCard`): the thread card and the lines above the composer. */
+  readonly cards: { readonly thread: string; readonly views: ReadonlyArray<ContextCardView> } | null
   /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
   readonly starters: ReadonlyArray<StarterTask>
   readonly inbox: InboxCounts | null
@@ -360,6 +366,8 @@ const initialModel = (options: {
   tools: null,
   composerCommands: [],
   approvalViews: [],
+  tuiCommands: [],
+  cards: null,
   starters: [],
   inbox: null,
   inboxItems: [],
@@ -416,7 +424,9 @@ export type Msg =
       readonly tools: ReadonlyArray<ToolDescriptor>
       readonly composerCommands: ReadonlyArray<ContributedSlash>
       readonly approvalViews: ReadonlyArray<ApprovalView>
+      readonly tuiCommands: ReadonlyArray<TuiCommand>
     }
+  | { readonly _tag: 'CardsLoaded'; readonly thread: string; readonly cards: ReadonlyArray<ContextCardView> }
   /** The current project's starter tasks for the empty thread; empty when there is no project (or no plugin). */
   | { readonly _tag: 'StartersLoaded'; readonly tasks: ReadonlyArray<StarterTask> }
   /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */
@@ -526,6 +536,16 @@ export type Command =
   | { readonly _tag: 'LoadBudget'; readonly thread: string | null }
   /** Reads the plugins' status items (`ui.contributions`) and each one's query. */
   | { readonly _tag: 'LoadStatusItems' }
+  /** Reads the thread's context cards (`ui.contributions`) and each one's query. */
+  | { readonly _tag: 'LoadCards'; readonly thread: string }
+  /** Runs a contributed page command's operation (a key or a card action), then reads the thread's cards again. */
+  | {
+      readonly _tag: 'RunContributed'
+      readonly operation: string
+      readonly input: Readonly<Record<string, Schema.Json>>
+      readonly title: string
+      readonly thread: string | null
+    }
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }

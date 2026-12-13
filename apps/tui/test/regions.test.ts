@@ -1,4 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
+import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { coreItemOf, type TuiRegion, tuiRegions } from '../src/app/regions.ts'
 import { darkTheme } from '../src/app/theme.ts'
@@ -26,6 +27,26 @@ const draft = (width: number, height: number, change: Partial<Model> = {}): Mode
   ...change,
 })
 
+/** A card view as `ContextCards.view` answers it: `needs` set puts it in the thread card, else in the lines above the composer. */
+const card = (id: string, needs: string | null): ContextCardView => ({
+  id: `checks.${id}`,
+  plugin: 'checks',
+  title: id,
+  icon: null,
+  needs,
+  summary: `${id} summary`,
+  delta: null,
+  deltaTip: null,
+  deltaShort: null,
+  facts: [],
+  rows: [],
+  actions: [{ id: 'retry', title: 'Retry', icon: null, command: 'page.checks.retry', input: {}, primary: true, places: false, quiet: false }],
+  island: null,
+  strip: 'always',
+})
+
+const contributed = new Set<TuiRegion>(['tui.thread.card', 'tui.composer.above', 'tui.status'])
+
 /** Every state the frame can be in, at the two sizes a terminal is checked at (and the too-small threshold). */
 const states: ReadonlyArray<{ readonly id: string; readonly model: Model }> = [
   { id: 'empty thread', model: draft(80, 24) },
@@ -36,6 +57,10 @@ const states: ReadonlyArray<{ readonly id: string; readonly model: Model }> = [
   { id: 'palette overlay', model: draft(80, 24, { overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 } }) },
   { id: 'help overlay', model: draft(120, 40, { overlay: { _tag: 'Help', page: 'current', scroll: 0 } }) },
   { id: 'too small', model: draft(20, 5) },
+  {
+    id: 'thread with cards',
+    model: draft(120, 40, { selected: 't1', cards: { thread: 't1', views: [card('failing', '1 check failed'), card('quiet', null)] } }),
+  },
 ]
 
 const inside = (rect: Rect, x: number, y: number): boolean => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
@@ -58,7 +83,8 @@ describe('the frame names every region it paints', () => {
       assert.isAbove(frame.regions.length, 0, `${id}: a frame names its parts`)
       for (const region of frame.regions) {
         assert.include(tuiRegions, region.name, `${id}: ${region.name} is a named region`)
-        assert.strictEqual(region.item, coreItemOf(region.name), `${id}: ${region.name} holds its built-in item`)
+        assert.isAbove(region.items.length, 0, `${id}: ${region.name} names what fills it`)
+        if (!contributed.has(region.name)) assert.deepStrictEqual(region.items, [coreItemOf(region.name)], `${id}: ${region.name} holds its built-in item`)
         assert.isAtLeast(region.rect.width, 0, `${id}: ${region.name} has a width`)
         assert.isAtLeast(region.rect.height, 0, `${id}: ${region.name} has a height`)
       }

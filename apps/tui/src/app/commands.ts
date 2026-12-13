@@ -2,6 +2,8 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer, isAgentP
 import { agentContext } from '@notrecode/agent-loop/context'
 import { budgetsStatus } from '@notrecode/budgets/contracts'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { TuiContributions } from '@notrecode/cli-plugin/tui'
+import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { goalsComplete, goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
@@ -127,6 +129,13 @@ const decideInput = (command: Extract<Command, { _tag: 'DecideInbox' }>) => {
   return command.confirm === true ? { ...input, confirm: true as const } : input
 }
 
+/** The thread's context cards with something to say now; a server without the layout, or a failed card, reads as none. */
+const readCards = (connection: Connection, emit: Emit, thread: string) =>
+  Effect.flatMap(
+    ContextCards.read((operation, input) => connection.invokeEncoded(operation, input), { threadId: thread, since: null }),
+    cards => emit({ _tag: 'CardsLoaded', thread, cards }),
+  )
+
 /** What `ui.statusItems` answers, decoded once per answer with a Schema hoisted here. */
 const decodeStatusItems = Schema.decodeUnknownEffect(Schema.Array(StatusItemText))
 
@@ -248,8 +257,12 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         [
           connection.invoke(toolsList, {}),
           connection.invokeEncoded('ui.contributions', {}).pipe(
-            Effect.map(contributions => ({ composerCommands: ComposerCommands.read(contributions), approvalViews: ApprovalAnswers.read(contributions) })),
-            Effect.orElseSucceed(() => ({ composerCommands: [], approvalViews: [] })),
+            Effect.map(contributions => ({
+              composerCommands: ComposerCommands.read(contributions),
+              approvalViews: ApprovalAnswers.read(contributions),
+              tuiCommands: TuiContributions.commands(contributions),
+            })),
+            Effect.orElseSucceed(() => ({ composerCommands: [], approvalViews: [], tuiCommands: [] })),
           ),
         ],
         { concurrency: 'unbounded' },
@@ -317,6 +330,14 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         Effect.flatMap(decodeStatusItems),
         Effect.orElseSucceed(() => []),
         Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', items })),
+      )
+    case 'LoadCards':
+      return readCards(connection, emit, command.thread)
+    // A contributed key or card action: the plugin's data names the operation, and the cards are read again after it.
+    case 'RunContributed':
+      return Effect.andThen(
+        connection.invokeEncoded(command.operation, command.input),
+        Effect.andThen(emit({ _tag: 'Notice', text: command.title }), command.thread === null ? Effect.void : readCards(connection, emit, command.thread)),
       )
     case 'LoadBudget':
       return Effect.flatMap(connection.invoke(budgetsStatus, command.thread === null ? {} : { thread: command.thread }), statuses =>

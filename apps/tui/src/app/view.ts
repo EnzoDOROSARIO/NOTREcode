@@ -42,9 +42,9 @@ export interface Frame {
   readonly regions: ReadonlyArray<FrameRegion>
 }
 
-/** Records one region the frame just painted, under the item its built-in content is known by. */
-const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect): void => {
-  regions.push({ name, item: coreItemOf(name), rect })
+/** Records one region the frame just painted, under the items filling it: its built-in content unless contributions do. */
+const named = (regions: Array<FrameRegion>, name: TuiRegion, rect: Rect, items: ReadonlyArray<string> = [coreItemOf(name)]): void => {
+  regions.push({ name, items, rect })
 }
 
 /** The topmost target under a cell, or null. */
@@ -211,6 +211,33 @@ const drawStarters = (screen: Screen, rect: Rect, model: Model, theme: Theme, hi
     Canvas.put(screen, rect.x + 2, y, Text.truncate(`ctrl+${index + 1} ${task.title}`, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
     hits.push({ rect: { x: rect.x + 1, y, width: rect.width - 2, height: 1 }, target: { _tag: 'Starter', index } })
   })
+}
+
+/** The other cards of the open thread, one `title · summary` line each, right above the composer: the phone strip's lines. */
+const drawAboveCards = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+  Canvas.box(screen, rect, theme.border, 'context')
+  Layout.aboveCards(model).forEach((card, index) => {
+    const line = [card.title, card.summary, card.delta].filter(part => part !== null && part !== '').join(' · ')
+    Canvas.put(screen, rect.x + 2, rect.y + 1 + index, Text.truncate(line, Math.max(1, rect.width - 4)), theme.muted, rect.x + rect.width - 2)
+  })
+}
+
+/** The card that needs the person now: why, its first rows, and its actions on ctrl+1..4. */
+const drawThreadCard = (screen: Screen, rect: Rect, model: Model, theme: Theme) => {
+  const card = Layout.threadCard(model)
+  if (card === null) return
+  Canvas.box(screen, rect, theme.focusBorder, card.title)
+  const width = Math.max(1, rect.width - 4)
+  const maxX = rect.x + rect.width - 2
+  Canvas.put(screen, rect.x + 2, rect.y + 1, Text.truncate(card.needs ?? card.summary ?? '', width), theme.warn, maxX)
+  const rows = card.rows.slice(0, rect.height - 3 - (card.actions.length > 0 ? 1 : 0))
+  rows.forEach((row, index) => {
+    const line = [row.label, row.detail, row.value].filter(part => part !== null && part !== '').join(' · ')
+    Canvas.put(screen, rect.x + 2, rect.y + 2 + index, Text.truncate(line, width), theme.text, maxX)
+  })
+  if (card.actions.length === 0) return
+  const actions = card.actions.map((action, index) => `ctrl+${index + 1} ${action.title}`).join('  ')
+  Canvas.put(screen, rect.x + 2, rect.y + rect.height - 2, Text.truncate(actions, width), theme.accent, maxX)
 }
 
 const composerTitle = (model: Model): string => {
@@ -770,9 +797,15 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   }
   drawTimeline(screen, layout.timeline, model, theme, hits)
   named(regions, 'tui.timeline', layout.timeline)
-  if (layout.starters !== null) {
-    drawStarters(screen, layout.starters, model, theme, hits)
-    named(regions, 'tui.starters', layout.starters)
+  if (layout.card !== null) {
+    drawThreadCard(screen, layout.card, model, theme)
+    named(regions, 'tui.thread.card', layout.card, [Layout.threadCard(model)?.id ?? coreItemOf('tui.thread.card')])
+  }
+  if (layout.above !== null) {
+    const starters = Layout.starterTasks(model).length > 0
+    if (starters) drawStarters(screen, layout.above, model, theme, hits)
+    else drawAboveCards(screen, layout.above, model, theme)
+    named(regions, 'tui.composer.above', layout.above, starters ? ['core:starters'] : Layout.aboveCards(model).map(card => card.id))
   }
   const composerCursor = drawComposer(screen, layout.composer, model, theme, hits)
   named(regions, 'tui.composer', layout.composer)
@@ -781,7 +814,7 @@ export const view = (drawn: Model, theme: Theme): Frame => {
   const mentions = drawMentions(screen, layout.composer, model, theme, hits)
   if (mentions !== null) named(regions, 'tui.mentions', mentions)
   drawStatus(screen, layout.status, model, theme, hits)
-  named(regions, 'tui.status', layout.status)
+  named(regions, 'tui.status', layout.status, [coreItemOf('tui.status'), ...model.statusItems.map(item => item.id)])
   const overlay = drawOverlay(screen, model, theme, hits)
   if (overlay.rect !== null) named(regions, 'tui.overlay', overlay.rect)
   // An overlay owns the screen: the frame it sits on steps back instead of showing through around it.

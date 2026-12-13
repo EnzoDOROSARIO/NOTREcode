@@ -123,7 +123,7 @@ describe('starter tasks on the empty thread', () => {
     }
     const open = draft(80, 24, { selected: 't1', messages: [message] })
     assert.notInclude(screen(open).join('\n'), 'starter tasks')
-    assert.isNull(Layout.of(open).starters, 'no block in the layout either')
+    assert.isNull(Layout.of(open).above, 'no block in the layout either')
   })
 
   it('a missing starters.list hides the rows silently; any other failure keeps the banner', () => {

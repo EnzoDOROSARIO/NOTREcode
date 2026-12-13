@@ -3,6 +3,7 @@ import type { ApprovalButton } from '@notrecode/runtime-contracts/approval-butto
 import type { PendingApproval } from '@notrecode/runs/contracts'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
+import { type TuiCommand, TuiContributions } from '@notrecode/cli-plugin/tui'
 import { InboxActions, type InboxItem } from '@notrecode/inbox/contracts'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import { type FieldSpec, fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
@@ -187,6 +188,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     budget: null,
     goal: null,
     context: null,
+    cards: null,
   }
   if (id === null) return run(base, { _tag: 'LoadBudget', thread: null })
   const index = Lists.sidebarThreads(base).findIndex(thread => thread.id === id)
@@ -194,6 +196,7 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { ...base, sidebar: { ...base.sidebar, index: index === -1 ? base.sidebar.index : index } },
     { _tag: 'FindRun', thread: id },
     { _tag: 'LoadBudget', thread: id },
+    { _tag: 'LoadCards', thread: id },
     ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
     ...(model.unavailable.includes('goals') ? [] : [{ _tag: 'LoadGoal', thread: id } as const]),
@@ -1485,6 +1488,33 @@ const globalKey = (model: Model, key: KeyPress): Next | undefined => {
   }
 }
 
+/** Runs a contributed page command's operation, `given` filling its `{input.<field>}` values. */
+const runContributed = (model: Model, command: TuiCommand, given: Readonly<Record<string, Schema.Json>>): Next => {
+  const input = TuiContributions.input({ command, threadId: model.selected, given })
+  if (input === null) return stay({ ...model, notice: `${command.title} needs an open thread` })
+  return run(
+    { ...model, notice: `running ${command.title}` },
+    { _tag: 'RunContributed', operation: command.operation, input, title: command.title, thread: model.selected },
+  )
+}
+
+/**
+ * The keys plugins contribute, after the shell's own: ctrl+1..4 press the thread card's actions (while no starter row
+ * takes them), any other key the one page command whose `keys` claim it.
+ */
+const contributedKey = (model: Model, key: KeyPress): Next | undefined => {
+  const action = /^ctrl\+([1-4])$/u.exec(key.id)
+  const card = Layout.of(model).card === null ? null : Layout.threadCard(model)
+  if (action !== null && card !== null && Layout.starterTasks(model).length === 0) {
+    const pressed = card.actions[Number(action[1]) - 1]
+    const command = pressed === undefined ? undefined : model.tuiCommands.find(candidate => candidate.id === pressed.command)
+    if (pressed !== undefined && command === undefined) return stay({ ...model, notice: `${pressed.title} runs in the web page only` })
+    if (pressed !== undefined && command !== undefined) return runContributed(model, command, pressed.input)
+  }
+  const command = TuiContributions.bound(model.tuiCommands, key.id)
+  return command === undefined ? undefined : runContributed(model, command, {})
+}
+
 const updateKey = (model: Model, key: KeyPress): Next => {
   const cleared = model.notice === '' && model.pointerDrag === null ? model : { ...model, notice: '', pointerDrag: null }
   if (cleared.overlay._tag !== 'None') return updateOverlay(cleared, cleared.overlay, key)
@@ -1498,6 +1528,8 @@ const updateKey = (model: Model, key: KeyPress): Next => {
   if (PromptHistory.searching(cleared)) return updateHistorySearch(cleared, key)
   const global = globalKey(cleared, key)
   if (global !== undefined) return global
+  const contributed = contributedKey(cleared, key)
+  if (contributed !== undefined) return contributed
   switch (Layout.of(cleared).focus) {
     case 'sidebar':
       return updateSidebar(cleared, key)
@@ -1834,6 +1866,7 @@ const update = (model: Model, msg: Msg): Next => {
         if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
         if (model.goal !== null) commands.push({ _tag: 'LoadGoal', thread })
         if (model.review !== null) commands.push({ _tag: 'LoadReview', thread })
+        commands.push({ _tag: 'LoadCards', thread })
       }
       if (model.overlay._tag === 'Screen') {
         // A screen the registry already holds reads its operation again; only one whose module never loaded is loaded first.
@@ -1997,7 +2030,10 @@ const update = (model: Model, msg: Msg): Next => {
     case 'ModelsLoaded':
       return stay({ ...model, models: msg.models })
     case 'ToolsLoaded':
-      return stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews })
+      return stay({ ...model, tools: msg.tools, composerCommands: msg.composerCommands, approvalViews: msg.approvalViews, tuiCommands: msg.tuiCommands })
+    // Two reads can cross (thread opened, an action ran): only the open thread's cards are kept.
+    case 'CardsLoaded':
+      return stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards } } : model)
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
     case 'StartersLoaded':
       return stay({ ...model, starters: msg.tasks })
