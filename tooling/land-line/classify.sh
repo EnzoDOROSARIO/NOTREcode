@@ -11,7 +11,7 @@ f=${1:?usage: classify.sh <path>}
 budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 case " $budgets " in *" $f "*) echo main; exit 0 ;; esac
 case $f in
-  *.png | apps/web/artifacts/capture-stamps/*) echo main ;;
+  *.png | *.webp | apps/web/artifacts/capture-stamps/*) echo main ;;
   apps/cli/artifacts/render-parity/* | apps/tui/test/__screens__/*) echo line ;;
   .agents/skills/verify-notrecode/references/feature-map.md | tooling/ui-scenes/index.json | docs/research/README.md | *.gen.ts | *.gen.json | */generated/*) echo main-regen ;;
   apps/web/artifacts/capture-stamps.json) [ -d apps/web/artifacts/capture-stamps ] && echo unhandled || echo merge ;;
