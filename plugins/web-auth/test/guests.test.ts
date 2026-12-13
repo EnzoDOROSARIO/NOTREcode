@@ -79,7 +79,7 @@ const scenario = (title: string, body: (harness: Harness) => Effect.Effect<void,
       const filename = yield* databaseFile
       yield* TestClock.setTime(start)
       yield* Effect.gen(function* () {
-        const kernel = yield* makeKernelWithBus([webAuthPlugin()])
+        const kernel = yield* makeKernelWithBus([threadsPlugin, webAuthPlugin()])
         const sql = yield* SqlClient.SqlClient
         const capped = yield* WebSessions.fromSql({
           sql,

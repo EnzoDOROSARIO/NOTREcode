@@ -58,6 +58,7 @@ const ProjectPath = Schema.Trimmed.check(Schema.isNonEmpty()).annotate({
 export const projectsList = defineOperation({
   id: 'projects.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The folders threads run in: the ones a person added and every absolute folder an existing thread names, newest use first, with their open thread counts. Read-only.',
   input: Schema.Struct({}),
@@ -68,6 +69,7 @@ export const projectsList = defineOperation({
 export const projectsAdd = defineOperation({
   id: 'projects.add',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Add a folder on the server to the known projects, so new threads can start in it (`threads.create` with `project`). Adding one already known moves it to the top. Runs only when the user asked.',
   input: Schema.Struct({ path: ProjectPath }),
@@ -78,6 +80,7 @@ export const projectsAdd = defineOperation({
 export const projectsRemove = defineOperation({
   id: 'projects.remove',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Remove a folder from the known projects. Its threads, their messages and the folder itself are kept; `projects.add` brings it back. Runs only when the user asked.',
   input: Schema.Struct({ path: ProjectPath }),
@@ -104,6 +107,7 @@ export const projectsMove = defineOperation({
 export const projectsBrowse = defineOperation({
   id: 'projects.browse',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The folders under a typed path on the server, for picking a project: `~/dev/` lists that folder, `~/dev/notre` lists `~/dev` filtered to names containing `notre`, and a bare word searches the home folder. Hidden folders show only when the typed name starts with a dot. A local caller or the owner browses anywhere; a remote caller only inside the known projects. Read-only.',
   input: Schema.Struct({

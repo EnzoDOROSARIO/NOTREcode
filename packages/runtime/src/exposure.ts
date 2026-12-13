@@ -28,50 +28,6 @@ const listedDefault: ReadonlyArray<string> = [
   'toolchain.requirements',
   // Each tool's and package manager's `--version`, and the argv that would raise a tool below its floor: reads only.
   'toolchain.plan',
-  'threads.create',
-  'threads.get',
-  'threads.list',
-  'threads.watch',
-  'threads.rename',
-  // A plain chat's folder, set once it needs one: the same caller-owned write as renaming it.
-  'threads.setProject',
-  // A side chat about a thread: the panel and the timeline's "Ask in a side chat" read the thread's own side thread,
-  // post a question into it and copy one answer back as a note. All three are the caller's own threads.
-  'threads.side.open',
-  'threads.side.ask',
-  'threads.side.promote',
-  'threads.archive',
-  'threads.unarchive',
-  // The folders threads run in and the folder picker: a remote caller stays inside the known projects (threads plugin).
-  'projects.list',
-  'projects.browse',
-  'projects.add',
-  'projects.remove',
-  'messages.send',
-  'messages.list',
-  'messages.watch',
-  // The model a thread runs on and its changes: a read of the messages above, for the header, the status line and the CLI.
-  'threads.model',
-  // A thread's replay markers (turns, tool spans, edits, model switches, approvals): a read of the messages above, as
-  // the caller, for the thread's Replay mode.
-  'threads.replay',
-  'presence.list',
-  'presence.watch',
-  'presence.leave',
-  // The header chip follows a thread's watchers between heartbeats: the same read as presence.list, as a subscription.
-  'presence.changed',
-  // Where the caller is and whether it shares it: its own preference only, never another participant's.
-  'presence.visibility',
-  'presence.setVisibility',
-  // Following someone: where it is, only in threads the caller can read. Not a guest's: a guest has one thread.
-  'presence.whereabouts',
-  // Participant profiles: a client names every author, watcher and device it already lists, and edits only its own
-  // name, color and avatar. Editing another identity and listing every profile stay @admin.
-  'participants.get',
-  'participants.resolve',
-  'participants.set',
-  'participants.nickname',
-  'participants.avatar',
   // Attachment thumbnails and the artifact list: metadata, read handles and bytes on request.
   'artifacts.get',
   'artifacts.list',
@@ -199,22 +155,6 @@ const listedDefault: ReadonlyArray<string> = [
   'goals.resume',
   'goals.update',
   'goals.block',
-  // Annotations: the caller's own draft quotes on a thread (the timeline's Annotate, the Files panel's line comments, the
-  // composer's chip and list) and the passage a quote shows. Each acts only on the caller's drafts; the next message they send carries them.
-  'annotations.list',
-  'annotations.watch',
-  'annotations.add',
-  'annotations.update',
-  'annotations.remove',
-  'annotations.reveal',
-  // The Files panel's Send: the caller's own drafts as one message to a thread they pick (or a new one).
-  'annotations.send',
-  // People's comments on a thread's messages (multiplayer M7): the Comment button and its discussions. Comments never
-  // reach an agent's context; the members guard decides read and comment on each thread.
-  'comments.list',
-  'comments.watch',
-  'comments.add',
-  'comments.resolve',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
   // The thread's Review card (`ContextCard` of the reviews plugin) reads the one review waiting.
@@ -264,18 +204,6 @@ const listedDefault: ReadonlyArray<string> = [
   'discovery.list',
   'discovery.search',
   'discovery.revoke',
-  // Shared drafts (drafts built-in, off by default): the thread composer and the features that own a draft (annotations,
-  // members, spaces) open, follow and edit one; removal and compaction stay with the caller that asked.
-  'drafts.list',
-  'drafts.get',
-  'drafts.watch',
-  'drafts.create',
-  'drafts.update',
-  // The thread's shared composer draft and its carets: opening it creates it once, and a cursor is bus-only, never stored.
-  'drafts.open',
-  'drafts.cursor',
-  // One send per revision of that shared composer (multiplayer M9): the page claims the revision it sends.
-  'drafts.claim',
   // Whiteboards (whiteboard built-in, off by default): the panel lists, opens, draws and autosaves boards; moving one to
   // Recently deleted stays @admin.
   'whiteboard.list',
@@ -631,10 +559,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'sessions.dshList',
   'sessions.dshGet',
   'sessions.dshWatch',
-  'threads.import',
-  // An archived row's Purge deletes the thread, its messages, search entries and lineage links with no undo: a write
-  // nothing restores, so @admin like the other removals, never the @default archive/unarchive pair.
-  'threads.purge',
   // An MCP server is code this installation loads (like a pack install); removing a trigger ends work it would start.
   // Refreshing one reconnects it, which respawns a stdio server: the same decision as adding it. Removing one (Settings ›
   // MCP servers) unregisters its tools from the agent's registry.
@@ -764,11 +688,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'spaces.page.remove',
   // A whiteboard moved to Recently deleted (its scene is kept; `whiteboard.restore` is @default).
   'whiteboard.remove',
-  // Participant profiles: `setFor` edits another identity's name, color or avatar, and `list` names every participant
-  // this installation stores, including what peers announced (rule 11). `announce` is in no group: only the
-  // federation allowlist reaches it.
-  'participants.setFor',
-  'participants.list',
   // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
   // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
   'invites.audit',
@@ -851,17 +770,6 @@ const listedUi: ReadonlyArray<string> = [
   'delegation.activity',
   // A finished turn's footer lists the subagents that turn started (read).
   'delegation.turnChildren',
-  // The reader's place in a thread: the "Since you left" line reads it, the open thread moves it forward.
-  'threads.seen',
-  // The Questions panel across threads marks each row against its own thread's last read, in one read.
-  'threads.seenMany',
-  'threads.see',
-  // The thread list's row facts, one read per page.
-  'threads.facts',
-  // The row menu's Pin, Done and Snooze: the caller's own marks.
-  'threads.mark',
-  // The thread list's preset and section counts.
-  'threads.counts',
   // The thread's message queue: the dock lists it, the composer queues, a row moves, sends now or is removed.
   'agent.queue.list',
   'agent.queue.add',
@@ -909,11 +817,7 @@ const listedUi: ReadonlyArray<string> = [
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
   'tools.surface',
-  'threads.search',
   // The thread header's branch tree, the branch compare view and its handoff action.
-  'threads.tree',
-  'threads.diff',
-  'threads.fork',
   'threads.handoff',
   'handoff.list',
   // The Workspaces and Checkpoints panels (`effect-ui/islands.ts`): a thread workspace's patch, and one thread's rewind
@@ -966,10 +870,6 @@ const listedUi: ReadonlyArray<string> = [
   'ui.statusItems',
   'ui.contextCards',
   'ui.module',
-  // Inspect (off by default): why a region item is there, the mode it reads, and hiding one item through web.regions.
-  'ui.provenance',
-  'inspect.mode',
-  'inspect.hide',
   // The thread composer's `@` completion: the workspace paths a mention offers, ranked. Not a tool (`fs.glob` is the
   // agent's read, and this one skips the ledger and the pattern), and nothing it returns is outside the workspace root.
   'fs.mentions',
@@ -995,8 +895,6 @@ const listedUi: ReadonlyArray<string> = [
   'agentPresets.set',
   'turns.summary',
   'turns.timing',
-  // The catch-up row (plugins/catch-up, off by default): what happened in a thread since the caller's place (a read).
-  'catchUp.recap',
   // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
   'checks.get',
   // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.
@@ -1025,8 +923,6 @@ const listedUi: ReadonlyArray<string> = [
   // Adding, refreshing, reviewing, applying and dismissing stay @admin.
   'mcp.servers.list',
   'improve.proposals',
-  // The thread header's Holds part: why a thread is kept out of auto-archive, with the way to release each hold.
-  'threads.archiveHolds',
   // The thread's meter line: turns, steps, tokens, cache hit and cost in one read, and its Token usage popover's split.
   'usage.thread',
   // The meter line's Thread statistics popover: model time, tool time, time to first token, output speed.
@@ -1052,25 +948,8 @@ const listedGuest: ReadonlyArray<string> = [
   'operations.contracts',
   // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
   // a guest acts on the thread its invitation names, never on a new one.
-  'threads.get',
-  'threads.list',
-  'threads.watch',
   'threads.access',
-  'messages.list',
-  'messages.watch',
-  'messages.send',
-  // Who is in the thread, including the guest itself and the profile it may edit.
-  'presence.list',
-  'presence.watch',
-  'presence.leave',
   // The live watching chip (owner round 40): who joins, leaves or moves in the invited thread, as it happens.
-  'presence.changed',
-  'presence.visibility',
-  'presence.setVisibility',
-  'participants.get',
-  'participants.resolve',
-  'participants.set',
-  'participants.avatar',
   'artifacts.get',
   // The runs on that thread: reading one, following it, and the human review the invitation's rights allow.
   'runs.get',
@@ -1098,20 +977,6 @@ const listedGuest: ReadonlyArray<string> = [
   // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
   'portals.list',
   'portals.ticket',
-  // Co-editing the thread's composer draft (invite-collab §2.8). Listing, creating or removing drafts stays with a full
-  // client: a guest only ever opens and follows this thread's shared one.
-  'drafts.open',
-  'drafts.get',
-  'drafts.watch',
-  'drafts.update',
-  'drafts.cursor',
-  'drafts.claim',
-  // People's comments on that thread (multiplayer M7): a viewer reads them, a commenter or member also writes; the members
-  // guard decides each call on the invitation's grant.
-  'comments.list',
-  'comments.watch',
-  'comments.add',
-  'comments.resolve',
   // An invited participant can send within the invited thread, read its own drops and manage its own public key.
   'drop.send',
   'drop.list',

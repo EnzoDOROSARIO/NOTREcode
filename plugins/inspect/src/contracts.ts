@@ -61,6 +61,7 @@ export const dockRegion = 'dock.panels'
 export const uiProvenance = defineOperation({
   id: 'ui.provenance',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "Why a page region holds what it holds: for each plugin item of the slot (`thread.composer.dock`, `shell.statusbar`…) the contributing plugin with its version, surface hash and the config layer that turns it on, the contribution of `ui.contributions` that put it there (see `operations.explain { operation: 'ui.contributions' }`), and whether `web.regions` hides it or draws it first. `itemId` narrows to one item. Read-only.",
   input: Schema.Struct({
@@ -77,6 +78,7 @@ export class HideFailed extends Schema.TaggedError<HideFailed>()('HideFailed', {
 export const inspectHide = defineOperation({
   id: 'inspect.hide',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     'Hide one item of a page region, or show it again with `hidden: false`, by writing `web.regions` in the installation config: every open page follows. Runs only when the user asked.',
   input: Schema.Struct({
@@ -91,6 +93,7 @@ export const inspectHide = defineOperation({
 export const inspectMode = defineOperation({
   id: 'inspect.mode',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Whether inspect mode draws an outline around every region item (`inspect.outlines`). The page reads it again on every generation; `notre config set inspect.outlines true` turns it on. Read-only.',
   input: Schema.Struct({}),

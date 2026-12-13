@@ -45,6 +45,7 @@ const Question = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4_
 export const threadsSideOpen = defineOperation({
   id: 'threads.side.open',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Open the side chat about a thread: a child conversation that reads that thread’s transcript as context and never posts into it. A parent keeps one side chat, so opening again reuses it. Runs only when the user asked.',
   input: Schema.Struct({ thread: ParentThread }),
@@ -55,6 +56,7 @@ export const threadsSideOpen = defineOperation({
 export const threadsSideAsk = defineOperation({
   id: 'threads.side.ask',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Ask a question in a thread’s side chat: the question enters the side thread with the parent’s transcript as read-only context, and the side thread’s agent turn answers there. It never posts into the parent. Spends model tokens: runs only when the user asked.',
   input: Schema.Struct({
@@ -76,6 +78,7 @@ export const threadsSideAsk = defineOperation({
 export const threadsSidePromote = defineOperation({
   id: 'threads.side.promote',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Copy one or more answers from a thread’s side chat into that thread as one user-visible note, attributed to the caller, in the order given. Only answers of the thread’s own side chat can be promoted; one refused id promotes nothing. Runs only when the user asked.',
   input: Schema.Struct({

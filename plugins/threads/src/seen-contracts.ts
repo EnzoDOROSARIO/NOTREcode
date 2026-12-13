@@ -9,6 +9,7 @@ export type ThreadSeen = typeof ThreadSeen.Type
 export const threadsSeen = defineOperation({
   id: 'threads.seen',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Where the caller last read a thread: the newest message seq they saw and when (seq 0 when never). What a client\'s "since you left" divider reads. Read-only.',
   input: Schema.Struct({ thread: Schema.String.annotate({ description: 'Thread id, as `notre threads list` prints it.' }) }),
@@ -19,6 +20,7 @@ export const threadsSeen = defineOperation({
 export const threadsSeenMany = defineOperation({
   id: 'threads.seenMany',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "Where the caller last read each of up to 200 threads, in one read: the same answer as `threads.seen` per thread, in the order asked (seq 0 and no time for a thread never read or not found). What a list that marks each row against its own thread's last read reads. Read-only.",
   input: Schema.Struct({
@@ -31,6 +33,7 @@ export const threadsSeenMany = defineOperation({
 export const threadsSee = defineOperation({
   id: 'threads.see',
   kind: 'mutation',
+  exposure: ['ui'],
   description:
     "Records that the caller read a thread up to message `seq`; it only moves forward. It runs only when a client shows the thread's newest messages to its reader; it changes nothing another reader sees.",
   input: Schema.Struct({ thread: Schema.String, seq: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),

@@ -146,6 +146,7 @@ const PresenceError = Schema.Union([PresenceDenied, PresenceInputInvalid, Presen
 export const presenceWatch = defineOperation({
   id: 'presence.watch',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Heartbeat: mark the caller as watching a thread for `ttlMillis`, then return who watches it now. A client showing the thread sends it every `heartbeatMillis` of the answer. The caller is the authenticated participant, never a field. `session` tells two tabs or devices apart, `runId` names the agent run holding the thread. Readers of the thread only. Runs only when the user asked (opening the thread counts).',
   input: Schema.Struct({
@@ -170,6 +171,7 @@ export const presenceWatch = defineOperation({
 export const presenceList = defineOperation({
   id: 'presence.list',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description:
     "Who is watching a thread now, and whether it is attended (a person watches) or unattended: heartbeat leases from every process and peer, this process's open thread views (`messages.watch`) and active agent runs, each with how, since when, the age of its last heartbeat and whether it is stale. Expired leases are left out (and deleted). Readers of the thread only. Read-only for the caller.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef) }),
@@ -180,6 +182,7 @@ export const presenceList = defineOperation({
 export const presenceLeave = defineOperation({
   id: 'presence.leave',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     "Stop watching a thread now instead of waiting for the lease to expire: removes the caller's lease for `session` (default session when omitted). Runs only when the user asked or closed the thread. Readers of the thread only.",
   input: Schema.Struct({ thread: Schema.optionalKey(ThreadRef), session: Schema.optionalKey(Session) }),
@@ -190,6 +193,7 @@ export const presenceLeave = defineOperation({
 export const presenceChanged = defineOperation({
   id: 'presence.changed',
   kind: 'subscription',
+  exposure: ['default', 'guest'],
   description:
     'Follow who watches a thread: the current view first, then a new view each time a watcher joins, leaves, expires or moves (its focus changes). Ends with PresenceDenied when the caller loses read access. Readers of the thread only.',
   input: Schema.Struct({ thread: ThreadRef }),
@@ -205,6 +209,7 @@ const Visibility = Schema.Struct({
 export const presenceSetVisibility = defineOperation({
   id: 'presence.setVisibility',
   kind: 'mutation',
+  exposure: ['default', 'guest'],
   description:
     'Show or hide where the caller is in the threads it watches: with `where: false` everyone else still sees it watching, but not the panel, message or tool call it is on. Stored per participant on the server, so it holds across tabs and devices. Runs only when the user asked.',
   input: Visibility,
@@ -215,6 +220,7 @@ export const presenceSetVisibility = defineOperation({
 export const presenceVisibility = defineOperation({
   id: 'presence.visibility',
   kind: 'query',
+  exposure: ['default', 'guest'],
   description: 'Whether the caller shares where it is in a thread (sharing is the default). Read-only.',
   input: Schema.Struct({}),
   output: Visibility,
@@ -232,6 +238,7 @@ export type Whereabouts = typeof Whereabouts.Type
 export const presenceWhereabouts = defineOperation({
   id: 'presence.whereabouts',
   kind: 'subscription',
+  exposure: ['default'],
   description:
     'Follow where one participant is (a person, or `run:<id>` for an agent run, whose every tool call is a move to that call): its latest move first, then each new one, across the threads the caller can read. A move in a thread the caller cannot read is skipped and never named; a participant that hides where it is, or watches nothing, is nowhere (`thread: null`). Read-only.',
   input: Schema.Struct({

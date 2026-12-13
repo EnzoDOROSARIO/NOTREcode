@@ -41,6 +41,7 @@ export class CatchUpUnavailable extends Schema.TaggedError<CatchUpUnavailable>()
 export const catchUpRecap = defineOperation({
   id: 'catchUp.recap',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "What happened in a thread since the caller last read it: turns, tool calls, changed files, how the newest turn ended (done, failed, needs you), how many of its subagents still run and the first line of the last answer. Counted from the thread's messages, no model. `after` overrides the caller's place (`threads.seen`). Read-only.",
   input: Schema.Struct({
