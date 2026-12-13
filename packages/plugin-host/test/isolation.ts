@@ -138,7 +138,9 @@ export const isolatedWorkspace = (options: {
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const real = options.directory ?? path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const runtime = path.join(import.meta.dirname, '..', '.runtime')
+    yield* fs.makeDirectory(runtime, { recursive: true })
+    const real = options.directory ?? (yield* fs.makeTempDirectory({ directory: runtime }))
     yield* fs.makeDirectory(path.join(real, 'installed', 'content'), { recursive: true })
     const link = options.reachableThrough
     if (link !== undefined) yield* fs.symlink(real, link)

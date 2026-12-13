@@ -17,6 +17,7 @@ import { serverBind, serverDetach, serverSession } from '../src/shared-server/se
 import { type ServerFile, homeKey, slotPaths } from '../src/shared-server/slot.ts'
 import { scratch } from './harness.ts'
 import { dial, eventually, killDaemons, platform as basePlatform } from './shared-server.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** The shared platform, plus the HTTP client the fake servers below answer through. */
 const platform = Layer.mergeAll(basePlatform, FetchHttpClient.layer)
@@ -152,7 +153,7 @@ describe('the shared server a terminal attaches to', () => {
           build,
           envName: environmentKey,
           token: 'ab'.repeat(32),
-          server: { schema: 2, pid: globalThis.process?.pid ?? 1, url, build, builtAt: null, envKey: environmentKey, startedAt: Date.now() },
+          server: { schema: 2, pid: globalThis.process?.pid ?? 1, url, build, builtAt: null, envKey: environmentKey, startedAt: WallClock.currentTimeMillis() },
         })
         const buffered = yield* bufferedOutput
         const result = yield* sharedServer({ project: pa, mode: 'attach', env, daemonEnv: longIdle }).pipe(Effect.provide(buffered.layer))
@@ -234,7 +235,7 @@ describe('the shared server a terminal attaches to', () => {
               build: 'source-0011223344556677',
               builtAt: null,
               envKey: environmentKey,
-              startedAt: Date.now(),
+              startedAt: WallClock.currentTimeMillis(),
             },
           })
           const mine = Option.getOrThrow(yield* sharedServer({ project: pa, mode: 'auto', env, daemonEnv: longIdle }))

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path } from 'effect'
 import { type CliResult, recordOutput, runCliIn } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A plugin that asks to read a secret and write its data directory: installing it needs a grant. */
 const vaultFiles = {
@@ -33,7 +34,7 @@ describe('notre plugins grants', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the installed plugin resolves @notrecode/kernel and effect from this package's node_modules.
-        const root = path.join(import.meta.dirname, '..', '.runtime', `grants-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const root = path.join(import.meta.dirname, '..', '.runtime', `grants-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')

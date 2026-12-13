@@ -12,6 +12,7 @@ import { callerOf } from '../src/caller.ts'
 import { messageText } from '@notrecode/threads/cli/message-text'
 import { recordOutput, runCliIn, scratch } from './harness.ts'
 import { remoteParity } from './parity.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** In-process CLI run on the real Node platform; a scoped test for its temp directories, no error left untyped. */
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
@@ -173,7 +174,7 @@ describe('author names from participants.resolve', () => {
 const pluginHome = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const home = path.join(import.meta.dirname, '..', '.runtime', `names-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const home = path.join(import.meta.dirname, '..', '.runtime', `names-${WallClock.randomId()}`)
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
   yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
   const project = path.join(home, 'project')

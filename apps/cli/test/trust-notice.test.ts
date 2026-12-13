@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** Logs one INFO and one WARN when its generation is set up. */
 const loggy = `import { definePlugin } from '@notrecode/kernel/plugin'
@@ -27,7 +28,7 @@ describe('normal CLI output', () => {
         const path = yield* Path.Path
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const root = path.join(import.meta.dirname, '..', '.runtime', `trust-notice-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const root = path.join(import.meta.dirname, '..', '.runtime', `trust-notice-${WallClock.randomId()}`)
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))

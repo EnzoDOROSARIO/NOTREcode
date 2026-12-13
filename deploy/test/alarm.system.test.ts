@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { unstable_startWorker } from 'wrangler'
 import { bundleWorker } from '../src/build-worker.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A wake as the fixture's HTTP surface reports it: the request, its id, and the instant an alarm claimed it. */
 const Wake = Schema.Struct({
@@ -143,8 +144,8 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
           const { config, persist } = yield* fixture(directory)
           // The instants are workerd's alarm clock, so the test states them in wall-clock time. The far ones are never
           // reached (they only prove what is pending and where the alarm points).
-          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
-          const now = Date.now()
+          // A wake is due at an instant on the host's clock.
+          const now = WallClock.currentTimeMillis()
           const dueLater = now + 60_000
           const dueLast = now + 120_000
 
@@ -177,8 +178,8 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
               // the moment they are scheduled, not from the test start (the bundle and the first boot are not on the
               // clock), and the second leaves room for a restart on a slow host: it is still pending when the new workerd
               // has fired the first.
-              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
-              const scheduledAt = Date.now()
+              // A wake is due at an instant on the host's clock.
+              const scheduledAt = WallClock.currentTimeMillis()
               const first = yield* schedule(worker, { at: scheduledAt + 1_000, thread: 'thread-first', payload: { kind: 'reminder' } })
               const second = yield* schedule(worker, { at: scheduledAt + 8_000, thread: 'thread-second' })
 
@@ -228,8 +229,8 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
           const { config, persist } = yield* fixture(directory)
           // Both instants sit past workerd's own alarm clock for the length of this proof, so the claim below happens at
           // an instant this test supplies and no alarm of workerd's races the assertions.
-          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
-          const now = Date.now()
+          // A wake is due at an instant on the host's clock.
+          const now = WallClock.currentTimeMillis()
           const dueClaimed = now + 60_000
           const duePending = now + 90_000
 
@@ -285,8 +286,8 @@ describe('Cloudflare profile: a Durable Object alarm fires scheduled wakes', () 
           const { config, persist } = yield* fixture(directory)
           // Every instant is minutes past workerd's own alarm clock, so no alarm of workerd's fires during the proof and
           // each claim happens at an instant this test states.
-          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
-          const now = Date.now()
+          // A wake is due at an instant on the host's clock.
+          const now = WallClock.currentTimeMillis()
           const first = now + 60_000
           const middle = now + 120_000
           const last = now + 180_000

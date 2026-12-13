@@ -7,6 +7,7 @@ import * as Terminal from 'effect/Terminal'
 import { runTui } from '../src/runtime.ts'
 import { makeFrames, makeTestTerminal, scratchHome, type Seen } from './harness.ts'
 import { frameMatching } from './screen-frames.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The Browsers screen (the TUI half of the served UI's Settings › Sessions): `/browsers` lists the browser sessions
@@ -145,8 +146,8 @@ describe('the browsers screen', () => {
         const moved = later.sessions[0]
         assert.isDefined(moved, 'the session is still the one the screen listed')
         // The extension is measured from now, not from the old expiry: a day from this call, not from the sign-in.
-        assert.isAtLeast((moved?.expiresAt ?? 0) - Date.now(), day - 60_000, 'the session now ends a day from the extension')
-        assert.isAtMost((moved?.expiresAt ?? 0) - Date.now(), day + 60_000)
+        assert.isAtLeast((moved?.expiresAt ?? 0) - WallClock.currentTimeMillis(), day - 60_000, 'the session now ends a day from the extension')
+        assert.isAtMost((moved?.expiresAt ?? 0) - WallClock.currentTimeMillis(), day + 60_000)
         yield* snapshot('browsers-extended', extended)
         // The list behind the result is read again: the row carries the new expiry.
         yield* term.press('escape')

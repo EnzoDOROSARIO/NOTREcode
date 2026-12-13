@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, type Scratch, scratch, withScript } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -15,7 +16,7 @@ const externalRuntime = (dirs: Scratch) =>
     const path = yield* Path.Path
     const project = yield* path.fromFileUrl(root)
     // Inside @notrecode/agent-runtimes, so the plugin file's relative import and that package's dependencies resolve.
-    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `headless-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `headless-${WallClock.randomId()}`)
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
     yield* fs.makeDirectory(plugins, { recursive: true })
     const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')
@@ -38,7 +39,7 @@ const codexDefaultRuntime = (dirs: Scratch) =>
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const project = yield* path.fromFileUrl(root)
-    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `codex-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `codex-${WallClock.randomId()}`)
     yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
     yield* fs.makeDirectory(plugins, { recursive: true })
     const fakeAppServer = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'codex-app-server', 'fake-app-server.mjs')

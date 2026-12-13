@@ -13,6 +13,7 @@ import { bufferedOutput } from '../src/output.ts'
 import { generatedInput } from '../src/exposed/call.ts'
 import { fieldsOf } from '@notrecode/runtime-contracts/schema-fields'
 import { type CliResult, recordOutput, runCliIn, runMainIn, scratch, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const exposed = (operation: string, inputSchema: Schema.Json, extra: Partial<ExposedOperation> = {}): ExposedOperation => ({
   operation,
@@ -592,7 +593,7 @@ describe('a third-party plugin appears in notre with no CLI edit', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         // Inside the package, so the installed plugin resolves @notrecode/kernel, @notrecode/mcp and effect from its node_modules.
-        const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const root = path.join(import.meta.dirname, '..', '.runtime', `generated-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
         const home = path.join(root, 'home')
         const project = path.join(root, 'project')

@@ -9,6 +9,7 @@ import { exposedPlan } from '../src/exposed/plan.ts'
 import { bufferedOutput } from '../src/output.ts'
 import { withCliRuntime } from '../src/runtime.ts'
 import { recordOutput, runCliIn, scratch, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre activity` on a scratch installation that loads one plugin file: the timeline shows that plugin generation
@@ -64,7 +65,7 @@ describe('notre activity', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(path.join(home, 'plugins', 'timekeeper.plugin.ts'), plugin)

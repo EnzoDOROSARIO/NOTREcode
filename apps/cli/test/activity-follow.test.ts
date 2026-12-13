@@ -8,6 +8,7 @@ import { RenderSpec, renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Fiber, FileSystem, Path, Ref, Schema, type Scope } from 'effect'
 import { TestClock } from 'effect/testing'
 import { runCliIn, scratch, startCli } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * `notre activity -f` (plans/activity-log.md, lead decision 1): the timeline polled with a cursor (`at|id`), so the rows a
@@ -182,7 +183,7 @@ describe('notre activity -f: the CLI', () => {
         const path = yield* Path.Path
         const dirs = yield* scratch
         // Inside the package, so the plugin file's bare imports resolve from this package's node_modules.
-        const home = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const home = path.join(import.meta.dirname, '..', '.runtime', `${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(home, { recursive: true })))
         yield* fs.makeDirectory(path.join(home, 'plugins'), { recursive: true })
         yield* fs.writeFileString(path.join(home, 'plugins', 'timekeeper.plugin.ts'), plugin)

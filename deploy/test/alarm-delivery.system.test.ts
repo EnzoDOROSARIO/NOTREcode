@@ -3,6 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import { unstable_startWorker } from 'wrangler'
 import { bundleWorker } from '../src/build-worker.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A wake the fixture last handed over, in attempt order: accepted into `delivered`, refused into `refused`. */
 const Attempt = Schema.Struct({ id: Schema.String, thread: Schema.String, at: Schema.Number })
@@ -67,8 +68,8 @@ const tick = (worker: DevWorker) => Effect.flatMap(request(worker, 'POST', '/del
 const pastDue = (instant: number, attempts = 200) =>
   Effect.gen(function* () {
     for (let attempt = 0; attempt < attempts; attempt++) {
-      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- workerd compares a wake's instant to the host clock; no signal reaches this process
-      if (Date.now() > instant) return
+      // Workerd compares a wake's instant to the host clock; no signal reaches this process.
+      if (WallClock.currentTimeMillis() > instant) return
       // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the alarm ticks on that same host clock; the poll bound replaces a signal
       yield* Effect.sleep('25 millis')
     }
@@ -104,8 +105,8 @@ describe('Cloudflare profile: one failed wake delivery does not strand its sibli
           // A wake is due at an instant on the host's clock, so the test names those instants in wall-clock time. Two
           // milliseconds apart: both are due at the same alarm tick, and the scheduler orders equal claims oldest
           // instant first, so A is always handed over before B — the order the assertion reads.
-          // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a wake is due at an instant on the host's clock
-          const due = Date.now() + 1_000
+          // A wake is due at an instant on the host's clock.
+          const due = WallClock.currentTimeMillis() + 1_000
           const dueB = due + 2
           const refused = { at: due, thread: 'thread-a', payload: { refuse: true } }
           const sibling = { at: dueB, thread: 'thread-b', payload: { kind: 'digest' } }

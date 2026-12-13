@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, type Scope } from 'effect'
 import { runCliIn, scratch, withScript } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const root = new URL('../../../', import.meta.url)
 
@@ -204,7 +205,7 @@ describe.concurrent('chat', () => {
         const path = yield* Path.Path
         const project = yield* path.fromFileUrl(root)
         // The plugin file lives inside @notrecode/agent-runtimes, so its relative import (and that package's deps) resolve.
-        const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `chat-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+        const plugins = path.join(project, 'plugins', 'agent-runtimes', '.runtime', `chat-${WallClock.randomId()}`)
         yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(plugins, { recursive: true })))
         yield* fs.makeDirectory(plugins, { recursive: true })
         const fakeCli = path.join(project, 'plugins', 'agent-runtimes', 'test', 'fixtures', 'fake-cli.mjs')

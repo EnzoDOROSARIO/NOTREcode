@@ -80,7 +80,9 @@ export default definePlugin({
 export const workspace = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const runtime = path.join(import.meta.dirname, '..', '.runtime')
+  yield* fs.makeDirectory(runtime, { recursive: true })
+  const root = yield* fs.makeTempDirectory({ directory: runtime })
   const sources = [
     { name: 'installation', directory: path.join(root, 'installation') },
     { name: 'project', directory: path.join(root, 'project') },

@@ -2,6 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Path, Schema, type Scope } from 'effect'
 import { runCliIn, scratch, startCli } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
@@ -57,7 +58,7 @@ describe('a remote thread records a project on the server, never the caller’s 
         assert.strictEqual(Schema.decodeUnknownSync(Thread)(explicit.stdout).project, server.project)
 
         // A path that exists here but not on the server: the server refuses with the path and the next step.
-        const missing = `${server.root}/not-a-project-${String(Date.now())}`
+        const missing = `${server.root}/not-a-project-${WallClock.randomId()}`
         const refused = yield* notre(['threads', 'new', 'remote missing', '--project', missing, '--remote-url', url, '--json'])
         assert.isFalse(refused.success, 'a missing server path is refused')
         assert.include(refused.failure?.message ?? '', missing)

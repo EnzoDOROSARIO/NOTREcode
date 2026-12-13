@@ -5,6 +5,7 @@ import { fixedClock } from './clock.ts'
 import { capabilities, cliBuiltins } from '../src/profile.ts'
 import { notre, parityRecorder, remoteParity } from './parity.ts'
 import { runCliIn, scratch, type Scratch } from './harness.ts'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /**
  * The plugin-manager batch of the remote-cmds plan (B4): every `notre plugins …` / `notre packs …` command that used to
@@ -58,7 +59,7 @@ export default definePlugin({
 const packageScratch: Effect.Effect<Scratch, unknown, FileSystem.FileSystem | Path.Path | Scope.Scope> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
-  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-plugins-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '..', '.runtime', `remote-plugins-${WallClock.randomId()}`)
   yield* Effect.addFinalizer(() => Effect.ignore(fs.remove(root, { recursive: true })))
   const home = path.join(root, 'home')
   const project = path.join(root, 'project')

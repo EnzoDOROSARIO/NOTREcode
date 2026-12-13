@@ -107,7 +107,7 @@ const expiryOf = (page: Page) =>
   })
 
 /** The page's own clock, the one the server reads: the extension is measured from here, so the test compares numbers. */
-// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- reads the browser page clock the server measures from, not the test clock
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests, no-restricted-properties -- runs inside the page, where WallClock is not loaded; reads the browser page clock the server measures from, not the test clock
 const nowOf = (page: Page) => Effect.promise(() => page.evaluate(() => Date.now()))
 
 describe('web: Settings › Session', () => {
