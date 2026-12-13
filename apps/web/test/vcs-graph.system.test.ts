@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { runChild } from '@notrecode/kernel-test/child'
 import type { Page } from '@playwright/test'
 import { Effect, FileSystem, Path } from 'effect'
-import { centerGroup, fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
+import { fill, openSession, platform, pressKey, seeAttached, seeVisible, type Viewport } from './dev-session.ts'
 
 /**
  * The VCS graph on a plain git project (owner round 12: "it should just work with git & no jj"), on the real dev app at
@@ -118,9 +118,10 @@ describe('VCS graph on git', () => {
 
             const selector = yield* paletteWith(page, { query: 'Open VCS graph', value: 'action:panel.open:vcs-history' })
             yield* Effect.promise(() => page.locator(selector).first().click())
-            const scope = phone ? 'body' : centerGroup
-            // No thread is focused: the graph reads nothing until a repository is picked; the server's project is offered.
-            yield* seeVisible(page, `${scope} #vcs-history-panel [data-vcs-empty="no-thread"]`, 60_000)
+            // The kind has a tab in the left rail (vcs-history.system.test.ts): the palette opens that one, not a centre copy.
+            const scope = 'body'
+            // No thread is focused: the graph falls back to the server's own project (2204a914) and says so in its source chip.
+            yield* seeVisible(page, `${scope} #vcs-history-panel [data-vcs-source="server-project"] [data-select-field="vcs-history-root"]`, 60_000)
             yield* paths.shoot(page, `vcs-graph/${viewport.name}-00-no-thread.png`)
             yield* Effect.promise(() => page.locator(`${scope} #vcs-history-panel [data-select-field="vcs-history-root"]`).first().click())
             yield* Effect.promise(() => page.locator('[data-select-option="vcs-history-root"][data-value$="/app"]').first().click())
@@ -137,6 +138,8 @@ describe('VCS graph on git', () => {
               yield* Effect.promise(() => page.getByRole('menuitem', { name: 'Show landed revisions' }).click())
             } else yield* Effect.promise(() => panel.locator('[data-vcs-action="landed"]').click())
             yield* seeAttached(page, inPanel('[data-vcs-action="landed"][aria-pressed="true"]'))
+            // The toggle flips before the wider log arrives: the tag on a landed commit says it has.
+            yield* seeAttached(page, inPanel('[data-tag="v0.1"]'))
 
             assert.strictEqual(yield* text('[data-vcs-kind]'), 'git')
             assert.strictEqual(yield* count('[data-vcs-action="undo"]'), 0, 'git has no Undo, and it is not drawn dimmed')
