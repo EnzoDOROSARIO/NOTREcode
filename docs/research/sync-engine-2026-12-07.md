@@ -82,7 +82,7 @@ engine needs. Building a second loop beside them would break golden rule 15.
 
 Prior in-repo decision this research agrees with: Linear's own model is per-field LWW with a CRDT only for issue
 description text, and every field change is listed in the activity log
-([multiplayer.md](../../plans/work/multiplayer.md#L37), [Linear sync engine notes](https://www.fujimon.com/blog/linear-sync-engine)).
+([multiplayer.md](../../plans/work/multiplayer.md), [Linear sync engine notes](https://www.fujimon.com/blog/linear-sync-engine)).
 Field ownership plus a review path is the maocode version of that: LWW is too lossy for a status someone must see.
 
 ## 3. Reference engines
