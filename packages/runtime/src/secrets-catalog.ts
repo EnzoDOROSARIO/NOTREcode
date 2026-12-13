@@ -1,11 +1,8 @@
+import { ConfigStore, type ConfigStoreShape, type ConfigTarget, LiveConfig, PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { callerRootedAtOwner, contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, Verdict, whenLoaded } from '@notrecode/kernel'
 import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { RuntimeConfig } from './config.ts'
-import { ConfigStore, type ConfigStoreShape, type ConfigTarget } from './config-store.ts'
-import { LiveConfig } from './live-config.ts'
-import { PluginControl } from './plugin-control.ts'
 import { type SecretActivity, makeSecretActivity } from './secret-activity.ts'
 import {
   SecretCheckOnly,

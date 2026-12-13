@@ -1,7 +1,8 @@
+import { ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, TrustStore } from '@notrecode/runtime-contracts/services'
 import { contribute, definePlugin, KernelHandle, type KernelHandleShape, whenLoaded } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import { type BuiltinPlugin, ConfigStore, type ConfigStoreShape, LiveConfig, RuntimeConfig, Secrets, TrustStore } from '@notrecode/runtime'
+import { type BuiltinPlugin, Secrets } from '@notrecode/runtime'
 import { Config, ConfigProvider, Context, Effect, FileSystem, Layer, Option, Path, PubSub, Schema, Stream } from 'effect'
 import {
   configChanges,

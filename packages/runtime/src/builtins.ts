@@ -1,3 +1,12 @@
+import {
+  ConfigStore,
+  type FederationMount,
+  type LiveConfig,
+  PluginControl,
+  RuntimeConfig,
+  type TrustStore,
+  type WebAppMount,
+} from '@notrecode/runtime-contracts/services'
 import { AlertRecipients, Budget } from '@notrecode/budgets/contracts'
 import type { EventBus } from '@notrecode/events-bus'
 import { BootTrace, definePlugin, type Kernel, type Plugin } from '@notrecode/kernel'
@@ -9,21 +18,15 @@ import type { DecisionRing, UsageStore } from '@notrecode/observability'
 import { Effect, type FileSystem, type Path, Duration, Option, Record, Redacted, Result, Schema } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import type { SqlClient } from 'effect/sql'
-import { distributionProfile, invalidConfig, type NotrecodeConfig, participantKinds, RuntimeConfig } from './config.ts'
+import { distributionProfile, invalidConfig, type NotrecodeConfig, participantKinds } from './config.ts'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
 import { resolveSetting } from './config-resolve.ts'
-import { ConfigStore } from './config-store.ts'
-import type { LiveConfig } from './live-config.ts'
-import type { WebAppMount } from './web-mount.ts'
-import type { FederationMount } from './federation-mount.ts'
 import { McpConfig } from './mcp-endpoint.ts'
 import { type PluginManifest, requiredPlugins } from './manifest.ts'
 import { ServerClientsOptions } from '@notrecode/server-clients/settings'
 import type { ServerConnections } from '@notrecode/server-clients'
 import { drainObserversOnClose } from './observers.ts'
-import { PluginControl } from './plugin-control.ts'
 import { Secrets } from './secrets.ts'
-import type { TrustStore } from './trust.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { carrierIrohBuiltin } from './carrier-iroh-builtin.ts'
@@ -130,6 +133,13 @@ export interface BuiltinPlugin {
    * regions): a write that names no scope keeps them in the installation instead of the person's profile.
    */
   readonly machineSettings?: ReadonlyArray<string>
+}
+
+declare module '@notrecode/runtime-contracts/services' {
+  interface PluginControlShape {
+    /** Every built-in this runtime can load, enabled or not. */
+    readonly catalog: ReadonlyArray<BuiltinPlugin>
+  }
 }
 
 export { builtin } from './builtin.ts'

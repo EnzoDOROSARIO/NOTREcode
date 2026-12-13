@@ -1,50 +1,6 @@
-import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
-import { ConfigStoreFailure } from './schemas.ts'
+import { Deferred, Effect, FileSystem, Layer, Option, Path, PubSub, Ref, Schema, Stream } from 'effect'
+import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
-
-export type JsonObject = { readonly [key: string]: Schema.Json }
-
-/**
- * One layer of configuration: the installation, a project, a thread, or a named user profile kept in the home
- * (`project: null`) or committed in a project.
- */
-export type ConfigTarget =
-  | { readonly scope: 'installation' }
-  | { readonly scope: 'project'; readonly project: string }
-  | { readonly scope: 'thread'; readonly thread: string }
-  | { readonly scope: 'profile'; readonly name: string; readonly project: string | null }
-
-export { ConfigStoreFailure }
-
-/**
- * Where configuration documents live (golden rule 6). The runtime boots and reloads from it, and `@notrecode/config`
- * writes through it, so a SQLite table, a Durable Object's storage or a remote KV replaces the files with no runtime
- * change. Documents are raw JSON objects: the reader validates them, so a store never needs to know a Schema.
- */
-export interface ConfigStoreShape {
-  readonly read: (target: ConfigTarget) => Effect.Effect<Option.Option<JsonObject>, ConfigStoreFailure>
-  readonly write: (target: ConfigTarget, document: JsonObject) => Effect.Effect<void, ConfigStoreFailure>
-  /** A human-readable location: the file path, or the store's key. */
-  readonly location: (target: ConfigTarget) => string
-  /**
-   * Targets whose document may have changed: every write made through this store, plus outside edits a store can see
-   * (the file store watches the installation, project, home-profile and project-profile files). The runtime re-reads and
-   * applies on each element.
-   */
-  readonly changes: Stream.Stream<ConfigTarget>
-  /**
-   * Completes once this store's own watchers can buffer outside edits; `Effect.void` for a store that only reports the
-   * writes made through it. The runtime reads `changes` and then waits for this, so a configuration saved right after
-   * boot cannot land in a window where nothing watches: a missed edit applies at the next restart.
-   */
-  readonly armed: Effect.Effect<void>
-  /** The profile names stored in the home (`project: null`) or in a project, sorted. */
-  readonly listProfiles: (where: { readonly project: string | null }) => Effect.Effect<ReadonlyArray<string>, ConfigStoreFailure>
-  /** Deletes one document; a missing one is not an error. */
-  readonly remove: (target: ConfigTarget) => Effect.Effect<void, ConfigStoreFailure>
-}
-
-export class ConfigStore extends Context.Service<ConfigStore, ConfigStoreShape>()('notrecode/runtime/ConfigStore') {}
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))
 

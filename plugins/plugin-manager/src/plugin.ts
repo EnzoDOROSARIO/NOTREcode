@@ -1,7 +1,7 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { contribute, type Contribution, definePlugin } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp/contracts'
-import { PluginControl } from '@notrecode/runtime'
 import { KeyIdentities } from '@notrecode/federation/identity'
 import { Context, Duration, Effect, type FileSystem, Layer, Option, Path, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'

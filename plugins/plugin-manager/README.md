@@ -2,7 +2,7 @@
 
 Plugin management as operations (golden rule 4): add, install, configure, enable, disable, update, sync and remove plugins, apply packs, and walk through onboarding — from the CLI (`notre plugins …`, `notre packs …`, `notre setup`), the web UI (Settings > Plugins, the first-run checklist), an agent tool or an MCP tool, or by editing the files. Every path writes the same files and applies them the same way, and each one says what it wrote and which plugins the new generation added, removed or changed.
 
-It is a built-in (`plugin-manager`, on by default, imported lazily) and reaches the composition root only through `PluginControl` from `@notrecode/runtime`. Because it boots runtimes itself (conformance, packs), the runtime does not list it: hosts append `pluginManagerBuiltin` from `@notrecode/plugin-manager/builtin` (the CLI, the web app and the SDK do), and tests use `managerBuiltins` from `test/harness.ts`.
+It is a built-in (`plugin-manager`, on by default, imported lazily) and reaches the composition root only through `PluginControl` from `@notrecode/runtime-contracts/services`. Because it boots runtimes itself (conformance, packs), the runtime does not list it: hosts append `pluginManagerBuiltin` from `@notrecode/plugin-manager/builtin` (the CLI, the web app and the SDK do), and tests use `managerBuiltins` from `test/harness.ts`.
 
 ## Operations
 

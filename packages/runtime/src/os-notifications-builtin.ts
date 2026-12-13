@@ -1,7 +1,7 @@
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const OsNotificationsConfig = Schema.Struct({

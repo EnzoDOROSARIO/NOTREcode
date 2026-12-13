@@ -1,7 +1,8 @@
+import { TrustError } from '@notrecode/runtime-contracts/services'
 import { assert, beforeAll, describe, it } from '@effect/vitest'
 import { Kernel, withInvocation } from '@notrecode/kernel'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { local, type ProfileOptions, Runtime, runtimeInfo, TrustError, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
+import { local, type ProfileOptions, Runtime, runtimeInfo, trustGrant, trustRevoke, trustStatus } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
 /** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */

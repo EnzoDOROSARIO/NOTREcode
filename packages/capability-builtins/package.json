@@ -22,6 +22,7 @@
     "@notrecode/models": "workspace:*",
     "@notrecode/processes": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/sessions": "workspace:*",
     "@notrecode/terminal": "workspace:*",
     "@notrecode/tools-core": "workspace:*",

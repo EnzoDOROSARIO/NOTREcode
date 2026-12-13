@@ -1,8 +1,8 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel'
 import { Effect, Path, Schema } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
-import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const SkillsConfig = Schema.Struct({

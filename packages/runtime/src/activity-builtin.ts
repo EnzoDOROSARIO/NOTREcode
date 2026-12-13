@@ -1,8 +1,8 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { Effect, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** The kinds the settings registry shows. */

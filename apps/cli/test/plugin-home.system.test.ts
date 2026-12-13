@@ -28,7 +28,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
  */
 const pluginSource = `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp'
-import { PluginControl } from '@notrecode/runtime'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 
 const greet = defineOperation({

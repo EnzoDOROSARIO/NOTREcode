@@ -1,15 +1,5 @@
-import {
-  ConfigLayers,
-  type ConfigStoreShape,
-  type ConfigTarget,
-  distributionProfile,
-  type JsonObject,
-  type ProfileConfig,
-  ProfileName,
-  type ResolvedProfile,
-  UserProfileFile,
-  UserProfiles,
-} from '@notrecode/runtime'
+import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
+import { ConfigLayers, distributionProfile, type ProfileConfig, ProfileName, type ResolvedProfile, UserProfileFile, UserProfiles } from '@notrecode/runtime'
 import { Effect, Option, Schema } from 'effect'
 import { ConfigConfirmationRequired, ConfigImportInvalid, ConfigValueInvalid } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'

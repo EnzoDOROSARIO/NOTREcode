@@ -1,3 +1,4 @@
+import { WebAppMount } from '@notrecode/runtime-contracts/services'
 import { uiModule } from '@notrecode/runtime-contracts/ui'
 import type { KernelShape } from '@notrecode/kernel'
 import { CurrentInvocation, definePlugin, type Invocation } from '@notrecode/kernel'
@@ -5,7 +6,6 @@ import { WebAppOptions } from '@notrecode/web-app/settings'
 import { Effect, FileSystem, Option, Path, Redacted, Ref } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Secrets } from './secrets.ts'
-import { WebAppMount } from './web-mount.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const frameInvocation: Invocation = { participant: { id: 'web-frame', kind: 'service' }, scope: {}, correlationId: 'web-frame' }

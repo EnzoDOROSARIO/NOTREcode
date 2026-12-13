@@ -1,7 +1,8 @@
+import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, type ConfigTarget, type JsonObject } from '@notrecode/runtime-contracts/services'
 import { migrate } from '@notrecode/storage'
 import { Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { ConfigStore, ConfigStoreFailure, type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { ConfigStores } from './config-store.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 const JsonObjectFromString = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json))

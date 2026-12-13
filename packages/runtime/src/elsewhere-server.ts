@@ -1,9 +1,9 @@
+import type { ConfigStoreShape, JsonObject } from '@notrecode/runtime-contracts/services'
 import { Kernel, type KernelShape } from '@notrecode/kernel'
 import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereProbe, type ElsewhereProbeJob } from '@notrecode/runs/contracts'
 import { PairedServers, type WebServer } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import type { ConfigStoreShape, JsonObject } from './config-store.ts'
 import type { SecretsShape } from './secrets.ts'
 
 /**

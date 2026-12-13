@@ -1,9 +1,9 @@
+import { PluginControl, type PluginControlShape } from '@notrecode/runtime-contracts/services'
 import type { PluginSurface } from '@notrecode/runtime-contracts/plugin-surface'
 import { contribute, Kernel, type GenerationInfo } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path } from 'effect'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { ConfigFile } from './config-file.ts'
-import { PluginControl, type PluginControlShape } from './plugin-control.ts'
 import {
   PluginNotFound,
   pluginsDisable,

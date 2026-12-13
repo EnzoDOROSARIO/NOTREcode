@@ -1,10 +1,10 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { ChatBridgeConfig, unconfiguredHint } from '@notrecode/chat-bridge/config'
 import type { ChatAdapter } from '@notrecode/chat-bridge/contracts'
 import { Host } from '@notrecode/host'
 import { definePlugin } from '@notrecode/kernel'
 import { Effect, Option, Ref, Stream } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 import { Secrets } from './secrets.ts'
 

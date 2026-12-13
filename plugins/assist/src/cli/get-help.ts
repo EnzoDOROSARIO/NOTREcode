@@ -1,3 +1,4 @@
+import type { JsonObject } from '@notrecode/runtime-contracts/services'
 import {
   type CallerShape,
   Caller,
@@ -15,7 +16,7 @@ import { describeCarrierPath } from '@notrecode/relay/carrier'
 import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@notrecode/relay/client'
 import { RelayOptions } from '@notrecode/relay/config'
 import { type Device, devicesConfirm, devicesList, devicesPair, devicesRevoke, relayServe, relayStatus } from '@notrecode/relay/contracts'
-import { ConfigStores, type JsonObject, runtimePaths } from '@notrecode/runtime'
+import { ConfigStores, runtimePaths } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { connect } from '@notrecode/transport/client'
 import { Clock, ConfigProvider, Deferred, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schedule, Schema, Stdio, Stream } from 'effect'

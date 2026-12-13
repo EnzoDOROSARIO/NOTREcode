@@ -1,8 +1,8 @@
+import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel'
 import { PortalsOptions } from '@notrecode/portals/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /** A host no browser can open as an origin (`0.0.0.0` accepts every interface, but names none). */

@@ -1,12 +1,12 @@
+import { RuntimeConfig, WebAppMount } from '@notrecode/runtime-contracts/services'
 import { WebAuthOptions } from '@notrecode/web-auth/settings'
 import { definePlugin } from '@notrecode/kernel'
 import { Effect, Option, Ref } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { notreCommandFor, RuntimeConfig } from './config.ts'
+import { notreCommandFor } from './config.ts'
 import { exposureOf, guestExposure } from './exposure.ts'
 import { ownerAuthorityOf } from './owner-token.ts'
-import { WebAppMount } from './web-mount.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**

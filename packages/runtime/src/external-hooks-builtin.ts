@@ -1,9 +1,8 @@
+import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel'
 import { ExternalHooksSettings } from '@notrecode/external-hooks/contracts'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { RuntimeConfig } from './config.ts'
-import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**

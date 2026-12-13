@@ -1,3 +1,4 @@
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { AgentPlanOptions } from '@notrecode/agent-plan/contracts'
 import { definePlugin } from '@notrecode/kernel'
 import { PoliciesOptions } from '@notrecode/policies/contracts'
@@ -6,7 +7,6 @@ import { ReferencesOptions } from '@notrecode/references/contracts'
 import { Effect, Path } from 'effect'
 import type { BuiltinPlugin } from './builtins.ts'
 import { builtin } from './builtin.ts'
-import { PluginControl } from './plugin-control.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
 /**

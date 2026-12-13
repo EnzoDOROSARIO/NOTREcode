@@ -1364,6 +1364,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@notrecode/sessions':
         specifier: workspace:*
         version: link:../../plugins/sessions
@@ -2055,6 +2058,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
+      '@notrecode/plugin-host':
+        specifier: workspace:*
+        version: link:../plugin-host
+      '@notrecode/transport':
+        specifier: workspace:*
+        version: link:../transport
       effect:
         specifier: 'catalog:'
         version: 4.1.7

@@ -1,3 +1,4 @@
+import type { MountedApp, WebAppMountShape } from '@notrecode/runtime-contracts/services'
 import { Kernel, type KernelShape, type Participant } from '@notrecode/kernel'
 import {
   Authenticate,
@@ -26,10 +27,6 @@ import { httpStreamsRoute } from './http-streams-mount.ts'
 import { shareLinksRoute } from './share-links-mount.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { webhookRoute } from './webhook-mount.ts'
-import type { WebAppMountShape } from './web-mount.ts'
-
-/** A peer-facing HTTP app (federation) mounted beside the transport on the same server. */
-export type MountedApp = Effect.Effect<HttpServerResponse.HttpServerResponse, unknown, HttpServerRequest.HttpServerRequest | Scope.Scope>
 
 export interface MountedRoute {
   /** Requests whose path starts with this prefix go to `app`; everything else is the transport. */

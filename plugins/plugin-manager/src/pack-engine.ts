@@ -1,7 +1,8 @@
+import type { PluginControlShape } from '@notrecode/runtime-contracts/services'
 import { type GenerationInfo, Kernel, type OperationDef, type UnaryKind } from '@notrecode/kernel'
 import { mcpServersAdd, mcpServersConfig, mcpServersRemove } from '@notrecode/mcp/contracts'
 import { promptsList, promptsRemove, promptsSave } from '@notrecode/prompt-stash/contracts'
-import type { PluginControlShape, PluginManifest } from '@notrecode/runtime'
+import type { PluginManifest } from '@notrecode/runtime'
 import { skillsAdd, skillsGet, skillsList, skillsRemove } from '@notrecode/skills/contracts'
 import {
   triggersCreate,

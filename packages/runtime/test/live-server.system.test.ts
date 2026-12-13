@@ -1,8 +1,9 @@
+import { ConfigStore, LiveConfig } from '@notrecode/runtime-contracts/services'
 import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, Layer, Option, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import { ConfigStore, LiveConfig, Runtime, server } from '../src/index.ts'
+import { Runtime, server } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 const alice = 'alice-token-7c1e'

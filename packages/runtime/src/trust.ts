@@ -1,7 +1,17 @@
 import { type FileChangeStamp, FileStamp, sameFileStamp } from '@notrecode/host'
 import { CurrentInvocation, defineOperation } from '@notrecode/kernel'
-import { Cause, Clock, Config, Context, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
+import { Cause, Clock, Config, Deferred, Effect, FileSystem, Option, Path, type PlatformError, Ref, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
+import {
+  type TrustChange,
+  type TrustConfigFile,
+  TrustError,
+  type TrustInfo,
+  type TrustLoads,
+  type TrustPolicy,
+  TrustReport,
+  type TrustStoreShape,
+} from '@notrecode/runtime-contracts/services'
 import { isInstallationHome, PluginSourceName } from './config.ts'
 
 /**
@@ -11,89 +21,7 @@ import { isInstallationHome, PluginSourceName } from './config.ts'
  * fingerprint of those files, so a trusted project that changes asks again.
  */
 
-const trustLevels = ['trusted', 'untrusted', 'changed'] as const
-export const TrustLevel = Schema.Literals(trustLevels)
-export type TrustLevel = typeof TrustLevel.Type
-
-/** Why a project is trusted: a stored human grant, `trust.default: "trusted"`, `NOTRECODE_TRUST_ALL=1`, or nothing to load. */
-const trustSources = ['store', 'default', 'environment', 'nothing-to-load', 'none'] as const
-export const TrustSource = Schema.Literals(trustSources)
-export type TrustSource = typeof TrustSource.Type
-
-/** The project config file and the top-level keys it sets, so `trust.status` can say what would load. */
-export const TrustConfigFile = Schema.Struct({ path: Schema.String, keys: Schema.Array(Schema.String) })
-export type TrustConfigFile = typeof TrustConfigFile.Type
-
-/** A directory that would be a plugin source once the project is trusted. */
-export const TrustLoadDirectory = Schema.Struct({ name: Schema.String, directory: Schema.String, exists: Schema.Boolean })
-export type TrustLoadDirectory = typeof TrustLoadDirectory.Type
-
-/** What a trusted project would load. Paths are absolute; `.notrecode` files are relative to it. */
-export const TrustLoads = Schema.Struct({
-  config: Schema.NullOr(TrustConfigFile),
-  files: Schema.Array(Schema.String),
-  /** `.notrecode/` files above the per-file cap: fingerprinted by size, mtime and their first and last 64 KiB. */
-  large: Schema.Array(Schema.String),
-  plugins: Schema.Array(Schema.String),
-  directories: Schema.Array(TrustLoadDirectory),
-  /** Claude Code / Codex files in the project that declare hooks (`.claude/settings*.json`, `.codex/hooks.json`). */
-  hooks: Schema.Array(Schema.String),
-})
-export type TrustLoads = typeof TrustLoads.Type
-
-export const TrustReport = Schema.Struct({
-  /** Canonical (real) path: the trust store is keyed by it. */
-  project: Schema.String,
-  status: TrustLevel,
-  source: TrustSource,
-  /** Content hash of the project config, hooks and plugin file list. */
-  fingerprint: Schema.String,
-  /** The fingerprint a human granted, when there is a grant for this project. */
-  trustedFingerprint: Schema.NullOr(Schema.String),
-  reaskOnChange: Schema.Boolean,
-  loads: TrustLoads,
-  /** What to do about an untrusted or changed project; `null` when nothing needs doing. */
-  hint: Schema.NullOr(Schema.String),
-})
-export type TrustReport = typeof TrustReport.Type
-
-/** The trust slice of `runtime.info`. */
-export const TrustInfo = Schema.Struct({
-  project: Schema.String,
-  status: TrustLevel,
-  source: TrustSource,
-  fingerprint: Schema.String,
-  hint: Schema.NullOr(Schema.String),
-})
-export type TrustInfo = typeof TrustInfo.Type
-
-export class TrustError extends Schema.TaggedError<TrustError>()('TrustError', {
-  reason: Schema.String,
-  hint: Schema.String,
-}) {}
-
-/** What the runtime does when a grant or a revoke lands in the process: load or unload the project sources. */
-export interface TrustChange {
-  readonly report: TrustReport
-  readonly previous: TrustLevel | null
-}
-
 type TrustReaction = (change: TrustChange) => Effect.Effect<void>
-
-export interface TrustStoreShape {
-  /** `trusted | untrusted | changed` for a project path, with what would load. Read-only. */
-  readonly status: (project: string) => Effect.Effect<TrustReport, TrustError>
-  /** Records a human grant pinned to the current fingerprint. */
-  readonly grant: (input: { readonly project: string; readonly confirm: boolean }) => Effect.Effect<TrustReport, TrustError>
-  /** Forgets the grant for a project. */
-  readonly revoke: (input: { readonly project: string }) => Effect.Effect<TrustReport, TrustError>
-  /** Installed once by the runtime, so a grant applies to the plugin host without a restart. */
-  readonly setReaction: (reaction: TrustReaction) => Effect.Effect<void>
-  /** Replaces `trust.default` / `trust.reaskOnChange` when the installation config changes; the next `status` uses them. */
-  readonly setPolicy: (policy: TrustPolicy) => Effect.Effect<void>
-}
-
-export class TrustStore extends Context.Service<TrustStore, TrustStoreShape>()('notrecode/runtime/TrustStore') {}
 
 export const TrustStatusInput = Schema.Struct({
   /** The project directory; defaults to the runtime's project. */
@@ -141,12 +69,6 @@ export const trustRevoke = defineOperation({
   output: TrustReport,
   error: TrustError,
 })
-
-/** The installation settings that decide whether a project may load before a grant. */
-export interface TrustPolicy {
-  readonly default: 'ask' | 'trusted'
-  readonly reaskOnChange: boolean
-}
 
 const StoredGrant = Schema.Struct({ fingerprint: Schema.String, grantedAt: Schema.Number, grantedBy: Schema.String })
 

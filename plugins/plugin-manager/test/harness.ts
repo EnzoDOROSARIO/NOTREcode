@@ -158,7 +158,7 @@ export const writeGreeter = (options: {
     yield* fs.writeFileString(
       path.join(options.directory, 'src', 'greeter.ts'),
       `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
-import { PluginControl } from '@notrecode/runtime'
+import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({

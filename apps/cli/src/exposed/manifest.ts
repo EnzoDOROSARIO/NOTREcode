@@ -89,7 +89,7 @@ const runKinds = 'runs.kinds'
  */
 const bootPlansOf = (explained: ReadonlyMap<string, PlanExplanation>, unplanned: ReadonlySet<string>, seams: ReadonlySet<string>) =>
   Effect.gen(function* () {
-    const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime'))
+    const { PluginControl } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/services'))
     const control = yield* Effect.serviceOption(PluginControl)
     if (Option.isNone(control)) return undefined
     const active = yield* control.value.active

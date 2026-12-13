@@ -1,3 +1,4 @@
+import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { OnDemandPolicy } from '@notrecode/compute/contracts'
 import { DockerComputeOptions } from '@notrecode/compute-docker/options'
 import { MicrovmCloudOptions, MicrovmComputeOptions } from '@notrecode/compute-microvm/options'
@@ -10,9 +11,9 @@ import { localParticipant, type Participant } from '@notrecode/kernel'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
 import { SecretReference } from '@notrecode/runtime-contracts/secret-reference'
-import { Config, Context, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import distributionFile from '../distribution.json' with { type: 'json' }
-import { type ConfigStoreShape, ConfigStores, type ConfigTarget, type JsonObject } from './config-store.ts'
+import { ConfigStores } from './config-store.ts'
 import { type SharedProfileProblem, sharedProfileProblem } from './shared-profile.ts'
 import { type DistributionProfile, type ResolvedProfile, ProfileVersionUnsupported, UserProfiles } from './user-profiles.ts'
 
@@ -514,8 +515,10 @@ export const NotrecodeConfig = Schema.Struct({
 })
 export type NotrecodeConfig = typeof NotrecodeConfig.Type
 
-/** The effective configuration, for plugin setups and entry points. */
-export class RuntimeConfig extends Context.Service<RuntimeConfig, NotrecodeConfig>()('notrecode/runtime/RuntimeConfig') {}
+/** `RuntimeConfig` holds the whole configuration here: its contract names only the fields a plugin entry reads. */
+declare module '@notrecode/runtime-contracts/services' {
+  interface RuntimeConfigShape extends NotrecodeConfig {}
+}
 
 /** The profile service lives in the contracts so a plugin reads it without depending on this package. */
 export { RuntimeLocations, RuntimeProfile } from '@notrecode/runtime-contracts/profile'

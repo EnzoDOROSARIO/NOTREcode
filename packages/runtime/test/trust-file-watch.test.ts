@@ -1,8 +1,9 @@
+import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel'
 import { Effect, Exit, Fiber, FileSystem, Layer, Option, Path, Schema, Scope, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { LiveConfig, local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
+import { local, makeProjectTrust, type ProfileOptions, Runtime, runtimeInfo } from '../src/index.ts'
 import { environment, platform } from './harness.ts'
 
 /** The project lives inside this package so its plugin files resolve `@notrecode/kernel` from `node_modules`. */

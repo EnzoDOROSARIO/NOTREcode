@@ -49,7 +49,7 @@ const writeGreeter = (directory: string) =>
       path.join(directory, 'src', 'greeter.ts'),
       `import { Effect, Schema } from '${import.meta.resolve('effect')}'
 import { contribute, defineOperation, definePlugin } from '${import.meta.resolve('@notrecode/kernel')}'
-import { PluginControl } from '${import.meta.resolve('@notrecode/runtime')}'
+import { PluginControl } from '${import.meta.resolve('@notrecode/runtime-contracts/services')}'
 export const configSchema = Schema.Struct({
   greeting: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1))),
   loud: Schema.optionalKey(Schema.Boolean),

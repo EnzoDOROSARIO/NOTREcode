@@ -31,6 +31,7 @@
     "./secrets": "./src/secrets.ts",
     "./serve-restart": "./src/serve-restart.ts",
     "./servers": "./src/servers.ts",
+    "./services": "./src/services.ts",
     "./settings": "./src/settings.ts",
     "./settings-category": "./src/settings-category.ts",
     "./plugin-needs": "./src/plugin-needs.ts",
@@ -55,6 +56,8 @@
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/plugin-host": "workspace:*",
+    "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
   }
 }

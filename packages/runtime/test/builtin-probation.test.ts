@@ -1,9 +1,10 @@
+import { LiveConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, definePlugin, Kernel } from '@notrecode/kernel'
 import { threadsList } from '@notrecode/threads/contracts'
 import { Effect, Fiber, FileSystem, Layer, Schema, Stream } from 'effect'
 import { builtin, builtinPlugins } from '../src/builtins.ts'
-import { LiveConfig, local } from '../src/index.ts'
+import { local } from '../src/index.ts'
 import { pluginsEnable, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch } from './harness.ts'
 

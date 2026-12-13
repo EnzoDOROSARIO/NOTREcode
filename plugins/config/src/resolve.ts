@@ -2,7 +2,7 @@ import { InstallationConfigFile, ProfileConfig, ProjectConfigFile } from '@notre
 import { Effect, Schema } from 'effect'
 import { type ConfigScope, ConfigValueInvalid, type EffectiveSetting, type LayerValue, type ValueSource } from './contracts.ts'
 import type { SettingDefinition, SettingsRegistry } from './registry.ts'
-import type { JsonObject } from './store.ts'
+import type { JsonObject } from '@notrecode/runtime-contracts/services'
 
 export interface FileLayer {
   readonly document: JsonObject

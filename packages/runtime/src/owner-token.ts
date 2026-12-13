@@ -1,7 +1,8 @@
+import type { JsonObject } from '@notrecode/runtime-contracts/services'
 import { localParticipant, type Participant } from '@notrecode/kernel'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ConfiguredParticipant } from './config.ts'
-import { ConfigStores, type JsonObject } from './config-store.ts'
+import { ConfigStores } from './config-store.ts'
 import { HomeSecrets } from './secrets.ts'
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Json))

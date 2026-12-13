@@ -24,7 +24,6 @@ export {
 } from './manifest.ts'
 export { OnboardingEvaluation } from './onboarding-evaluation.ts'
 export { satisfiesRange } from './version-range.ts'
-export { type ActivePlugins, PluginApplyFailed, PluginControl, type PluginControlShape } from './plugin-control.ts'
 export {
   ApprovalMode,
   ApprovalModes,
@@ -54,7 +53,6 @@ export {
   ProfileSelectedBy,
   ProjectConfigFile,
   UserProfileFile,
-  RuntimeConfig,
   runtimePaths,
   ServerToken,
   TrustSettings,
@@ -82,44 +80,16 @@ export {
   uiExposure,
   uiOperations,
 } from './exposure.ts'
-export {
-  ConfigStore,
-  ConfigStoreFailure,
-  type ConfigStoreShape,
-  ConfigStores,
-  type ConfigTarget,
-  type FileConfigStoreOptions,
-  type JsonObject,
-} from './config-store.ts'
+export { ConfigStores, type FileConfigStoreOptions } from './config-store.ts'
 export { sqliteConfigStore } from './config-store-sqlite.ts'
 export { ConfigResolveFailed, configResolve, ResolvedSetting, ResolvedSource, resolveSetting } from './config-resolve.ts'
-export { type ConfigApplied, LiveConfig, LiveConfigRules, type LiveConfigShape, PendingRestart } from './live-config.ts'
+export { LiveConfigRules } from './live-config.ts'
 export { type RuntimeSetting, runtimeSettings, SettingApply } from './settings.ts'
-export type { MountedApp, MountedRoute, ServerControl, ServerHandoff } from './server.ts'
+export type { MountedRoute, ServerControl, ServerHandoff } from './server.ts'
 export { httpStreamsRoute } from './http-streams-mount.ts'
 export { localInvocation, withLocalParticipant, type LocalParticipantOptions } from './participant.ts'
 export { operationsContracts, operationsExplain, operationsList, PlanExplanationSchema, Profile, RuntimeInfo, runtimeInfo } from './runtime-plugin.ts'
-export {
-  makeProjectTrust,
-  type TrustChange,
-  TrustConfigFile,
-  TrustError,
-  TrustGrantInput,
-  trustGrant,
-  TrustInfo,
-  TrustLevel,
-  TrustLoadDirectory,
-  TrustLoads,
-  type TrustPolicy,
-  TrustReport,
-  trustRevoke,
-  TrustRevokeInput,
-  TrustSource,
-  trustStatus,
-  TrustStatusInput,
-  TrustStore,
-  type TrustStoreShape,
-} from './trust.ts'
+export { makeProjectTrust, TrustGrantInput, trustGrant, trustRevoke, TrustRevokeInput, trustStatus, TrustStatusInput } from './trust.ts'
 export { HomeSecrets, layerEnvSecrets, type LocatedSecret, SecretNotFound, Secrets, type SecretsShape } from './secrets.ts'
 export { Runtime, runtimeLayer, type ProfileOptions, type RuntimeShape } from './profiles.ts'
 

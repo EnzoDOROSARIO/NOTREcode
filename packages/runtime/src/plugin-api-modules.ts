@@ -36,4 +36,5 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/runtime-contracts/page-commands', load: () => import('@notrecode/runtime-contracts/page-commands') },
   { specifier: '@notrecode/runtime-contracts/redacted-string', load: () => import('@notrecode/runtime-contracts/redacted-string') },
   { specifier: '@notrecode/runtime-contracts/secrets', load: () => import('@notrecode/runtime-contracts/secrets') },
+  { specifier: '@notrecode/runtime-contracts/services', load: () => import('@notrecode/runtime-contracts/services') },
 ]

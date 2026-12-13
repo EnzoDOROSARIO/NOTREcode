@@ -1,8 +1,9 @@
+import { ConfigStore, LiveConfig, RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { assert, describe, it } from '@effect/vitest'
 import { contribute, defineOperation, definePlugin, Kernel } from '@notrecode/kernel'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Context, Effect, Fiber, FileSystem, Layer, Option, Path, Ref, Schema, Stream } from 'effect'
-import { ConfigStore, configResolve, LiveConfig, local, Runtime, RuntimeConfig, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
+import { configResolve, local, Runtime, runtimeInfo, runtimeSettings, sqliteConfigStore } from '../src/index.ts'
 import { environment, platform, scratch } from './harness.ts'
 
 /** A plugin whose setup records the `approvals.mode` its generation was built with. */

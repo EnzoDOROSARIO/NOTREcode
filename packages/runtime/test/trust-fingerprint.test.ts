@@ -1,10 +1,11 @@
+import { TrustError, TrustLevel } from '@notrecode/runtime-contracts/services'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { FileStamp, FileStamps } from '@notrecode/host'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import { makeProjectTrust, TrustError, TrustLevel } from '../src/index.ts'
+import { makeProjectTrust } from '../src/index.ts'
 import { environment } from './harness.ts'
 
 /** The trust walk is the only thing under test: no runtime, no plugin host, no SQLite. */
