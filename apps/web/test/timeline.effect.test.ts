@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
-import { describe, it } from '@effect/vitest'
+import { assert, describe, it } from '@effect/vitest'
 import { Menu, MenuEvents, PreviewCard, PreviewCardEvents } from '@effect/ui-kit'
 import { Effect } from 'effect'
 import type { Item } from '@notrecode/threads/timeline'
@@ -860,6 +860,93 @@ describe('a file an answer links to', () => {
 })
 
 /** A fenced block's bar draws the buttons plugins declare for its language (additions A6); with none it has Copy only. */
+/**
+ * Owner 2026-12-13: three agent turns in a row, each started by a background task's report or another agent's message,
+ * read as one continuous answer. Each such turn opens with a row naming what started it, and the row opens to what it
+ * said.
+ */
+describe('a turn a person did not start', () => {
+  const answer = (key: string, messageId: string, text: string): Item => ({
+    _tag: 'Prose',
+    key,
+    messageId,
+    author: 'agent',
+    authorName: undefined,
+    text,
+    live: false,
+    at: 0,
+    media: {},
+    unshown: {},
+    sizes: {},
+  })
+  const triggered = (options: {
+    readonly key: string
+    readonly runId: string
+    readonly label: string
+    readonly text: string
+    readonly open?: boolean
+  }): Item => ({
+    _tag: 'Trigger',
+    key: options.key,
+    runId: options.runId,
+    label: options.label,
+    text: options.text,
+    at: 0,
+    open: options.open ?? false,
+  })
+  const breadcrumb = triggered({
+    key: 'trigger:m3:0',
+    runId: 'wake-a',
+    label: 'Background task finished',
+    text: 'Breadcrumb follow-ups finished: landed as entry 813.',
+  })
+  const vcsPhone = triggered({
+    key: 'trigger:m4:0',
+    runId: 'wake-b',
+    label: 'Message from another agent',
+    text: 'vcs-phone: started. Going with (a) unless you say b.',
+  })
+  const items: ReadonlyArray<Item> = [
+    breadcrumb,
+    answer('m3:0', 'm3', 'The breadcrumb follow-ups landed.'),
+    vcsPhone,
+    answer('m4:0', 'm4', 'My call to vcs-phone: option (b).'),
+  ]
+  /** What the thread view publishes once the second row is opened: the same rows, that one open. */
+  const withVcsPhoneOpen: ReadonlyArray<Item> = items.map(item => (item._tag === 'Trigger' && item.key === 'trigger:m4:0' ? { ...item, open: true } : item))
+
+  it.effect('opens with one row naming what started it, before its answer, and opens to what it said', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-trigger', { items })
+      s.expect(Locator.attr('data-part', 'trigger')).toHaveCount(2)
+      assert.deepStrictEqual(
+        Locator.all(s.root, Locator.attr('data-part', 'trigger')).map(row => row.attrs?.['data-turn-run']),
+        ['wake-a', 'wake-b'],
+      )
+      // Drawn in the turn's order: each row names what started the turn that follows it, so the answers read apart.
+      assert.match(
+        Locator.textOf(s.get(Locator.attr('id', 'messages'))),
+        /Background task finished.*The breadcrumb follow-ups landed\..*Message from another agent.*option \(b\)/su,
+      )
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-a'), Locator.attr('data-part', 'trigger-head'))).toHaveText(/^Background task finished/u)
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-b'), Locator.attr('data-part', 'trigger-head'))).toHaveText(/^Message from another agent/u)
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-b'), Locator.attr('data-part', 'trigger-head'))).toHaveAttribute('aria-expanded', 'false')
+      s.expect(Locator.attr('data-part', 'trigger-body')).toBeAbsent()
+      s.click(Locator.inside(Locator.attr('data-turn-run', 'wake-b'), Locator.attr('data-part', 'trigger-head'))).emitted(
+        TimelineEvents.ToggledTool({ callId: 'trigger:m4:0' }),
+      )
+      s.subscription('facts', TimelineMessage.Received({ facts: facts({ items: withVcsPhoneOpen }) }))
+      s.expect(Locator.attr('data-part', 'trigger')).toHaveCount(2)
+      s.expect(Locator.attr('data-part', 'trigger-body')).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-b'), Locator.attr('data-part', 'trigger-body'))).toHaveText(
+        /Going with \(a\) unless you say b\./u,
+      )
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-a'), Locator.attr('data-part', 'trigger-body'))).toBeAbsent()
+      s.expect(Locator.inside(Locator.attr('data-turn-run', 'wake-b'), Locator.attr('data-part', 'trigger-head'))).toHaveAttribute('aria-expanded', 'true')
+    }),
+  )
+})
+
 describe('a fenced code block in an answer', () => {
   const prose: Item = {
     _tag: 'Prose',
