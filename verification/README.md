@@ -86,9 +86,10 @@ ssh -o BatchMode=yes you@worker-a '
 '
 ```
 
-Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), GNU userland,
-and OpenSSH with remote forwarding allowed. A Linux host already has GNU userland; a macOS worker needs GNU tar and
-`flock`, which the `nixfiles` `gnuUserland` module provides. For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
+Use Node 24.11 or later in the 24.x line, a pnpm 12 launcher (the workspace pins its actual pnpm version), `flock`,
+and OpenSSH with remote forwarding allowed. A Linux host has `flock` from util-linux; macOS ships none, so a macOS
+worker gets it from the `nixfiles` `testRemoteWorker` module (its own `tar`, `sort`, `mktemp` and `sha256sum` are
+enough). For a single machine, `NOTRECODE_TEST_REMOTE_SSH` names its
 SSH alias or `user@host` and `NOTRECODE_TEST_REMOTE_WORKER` the name it enrolls under; both are required, because the
 repository holds no machine of its own. Every worker needs the same Nix profile tools and its own SSH config entry,
 plus the browser and binaries the selected tests use. Only send trusted workspaces: tests run as the remote SSH user,

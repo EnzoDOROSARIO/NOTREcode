@@ -69,9 +69,10 @@ in this order, so a worker that fails one costs a message in the report and neve
 
 1. **A POSIX shell over ssh.** The bootstrap in `tooling/test-remote/main.ts` is one multi-line script handed to the
    account's shell, so sh, bash or zsh runs it; PowerShell and cmd do not.
-2. **GNU tools on the PATH the bootstrap exports** (`$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH`): `node`, `pnpm`,
+2. **These tools on the PATH the bootstrap exports** (`$HOME/.nix-profile/bin:$HOME/.local/bin:$PATH`): `node`, `pnpm`,
    `bash`, `tar`, `flock`, `sha256sum`, `mktemp`, `sort`. `tooling/test-remote/worker.sh` uses `--null -T -`, `flock 9`,
-   `sort -z` and `mktemp --`, so BSD `tar`, `sort` and `mktemp` are not enough.
+   `sort -z` and `mktemp --`; macOS 26's own `tar` (bsdtar 3.5), `sort`, `mktemp` and `sha256sum` handle them
+   (checked 2026-12-13), and only `flock` is missing there: the nixfiles `testRemoteWorker` module adds it.
 3. **Not the machine running the coordinator.** The worker dials a port tunneled by `-R 127.0.0.1:<port>:…`, which
    binds that port on the worker: on the coordinator's own host the listener is already there.
 4. **Room under the worker's cache.** The bootstrap unpacks each run under
@@ -95,7 +96,7 @@ Each failure, as the run and the probe reported it:
   ended in `Error: remote port forwarding failed for listen port 60483` (then 60398, 60451, 60485, 60488, 60511: one per
   attempt, deterministic), and the same port forwards fine when the coordinator is not listening on it: the reverse
   forward binds the port this Mac already holds. Its GNU tools needed `flock` and GNU `tar` linked into `~/.local/bin`
-  first — the nixfiles `gnuUserland` module provides them, this profile had not.
+  first (2026-11-29; since 2026-12-13 the nixfiles `testRemoteWorker` module provides `flock`, and BSD `tar` is enough).
 - `emi-fixe` — `ssh emi@emi-fixe 'uname -a'` answers `uname : Le terme «uname» n'est pas reconnu…` from PowerShell, so
   the bootstrap's first line (`set -eu`) never runs. `ssh emi@emi-fixe 'bash -lc …'` does reach WSL2
   (`Linux 6.18.58.1-microsoft-standard-WSL2`, 16 cores, node 24, pnpm, GNU tar, flock), which is a ready worker behind a
