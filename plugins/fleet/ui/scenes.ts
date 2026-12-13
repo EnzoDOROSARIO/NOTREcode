@@ -33,7 +33,7 @@ const host = (over: Partial<FleetHost> & Pick<FleetHost, 'id'>): FleetHost => ({
 })
 
 const roster: ReadonlyArray<FleetHost> = [
-  host({ id: 'cachyos', name: 'CachyOS tower', status: 'busy', outstanding: 3, threads: ['t-1'], weight: 4 }),
+  host({ id: 'linux-tower', name: 'Linux tower', status: 'busy', outstanding: 3, threads: ['t-1'], weight: 4 }),
   host({
     id: 'mac-mini',
     platform: 'darwin',
