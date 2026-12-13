@@ -320,7 +320,12 @@ export const makeShellView = (options: ShellViewOptions) => {
       // The thread's own panels at the header's end (owner 2026-12-07, VS Code's editor title actions): one icon per view a
       // plugin declares `threadLauncher`, opening it on this thread as `page.panel.open` does; lit while it is open.
       launchers: (): Content | null => {
-        const launchers = threadLaunchers({ kinds: registry.kinds(), panels: model.panels.layout.panels, threadId })
+        const launchers = threadLaunchers({
+          kinds: registry.kinds(),
+          panels: model.panels.layout.panels,
+          threadId,
+          focusedThreadId: model.threads[model.currentPanel]?.threadView.threadId ?? '',
+        })
         return launchers.length === 0
           ? null
           : h.span

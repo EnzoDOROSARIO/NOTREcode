@@ -20,6 +20,7 @@ import { ThemeMessage } from './shell/theme-part.ts'
 import { HoldsMessage } from './shell/thread/holds-part.ts'
 import { ReviewCardMessage as ReviewMessage } from './shell/thread/review-card-part.ts'
 import { RunControlMessage } from './shell/thread/run-control-part.ts'
+import { FollowsFocus } from './shell/thread/thread-launchers.ts'
 import { ThreadPanelMessage, type ThreadPanelModel } from './shell/thread/thread-panel-part.ts'
 import { ThreadViewMessage } from './shell/thread/thread-view-part.ts'
 import { TurnScope, turnScopeLabels } from './shell/thread/turn-scope.ts'
@@ -468,6 +469,8 @@ interface PanelOpening {
   readonly opensIn?: PanelPlacement | undefined
   /** The param that makes two panels of this kind distinct: an open naming it twice is one tab, not two. */
   readonly instanceKey?: string | undefined
+  /** A view of one thread offered in every thread's header; without a declared `threadId` param it follows focus. */
+  readonly threadLauncher?: boolean | undefined
 }
 
 /** A kind that shows one thread: it opens on the focused thread, so its palette row waits for one. */
@@ -517,6 +520,29 @@ const instanceToReuse = (model: ShellModel, kind: PanelOpening, params: JsonObje
 }
 
 /**
+ * The panel an open on the focused thread reuses for a view that follows focus (the VS Code explorer, not one more copy
+ * of it): the VCS graph's rail tab already shows the focused thread, so the thread header's icon, the Changes card and an
+ * agent naming that thread show it instead of adding a second VCS graph beside it. One pinned to that thread counts too.
+ * A place the person picked (`chosen`, the places chevron) only reuses a panel already there: the rail tab stays in the
+ * rail and the pick opens one where it asked. An open on another thread opens its own.
+ */
+const panelShowingFocusedThread = (model: ShellModel, kind: PanelOpening, params: JsonObject, chosen: PanelPlacement | undefined): Panel | undefined => {
+  if (!FollowsFocus.kind(kind)) return undefined
+  const threadId = params['threadId']
+  if (typeof threadId !== 'string' || threadId === '' || threadId !== focusedThreadId(model)) return undefined
+  const layout = model.panels.layout
+  const showing = Object.values(layout.panels).filter(panel => panel.kind === kind.id && (panel.params['threadId'] === threadId || FollowsFocus.panel(panel)))
+  const there = chosen === undefined ? showing : showing.filter(panel => PanelPlacesStore.placeOf(layout, panel.id) === chosen)
+  return there.find(panel => panel.id === model.currentPanel) ?? there.find(panel => panel.params['threadId'] === threadId) ?? there[0]
+}
+
+/** An open panel shown again with `params`, named by id (a panel keyed by nothing has no other name); it keeps its title. */
+const reopened = (panel: Panel, params: JsonObject): LayoutMessage => {
+  const opened = { kind: panel.kind, params, panel: panel.id }
+  return LayoutMessage.OpenedPanel(panel.title === undefined ? opened : { ...opened, title: panel.title })
+}
+
+/**
  * Opens a kind where this device last put it, else where it declares: a `threadId` it reads and the caller left out is the
  * focused thread's, and a place the person picked (`chosen`) is remembered for the kind (VS Code's view containers, the
  * places chevron's Reset to default place clearing it). The one path for the built-in islands, a plugin's `PanelKind` and
@@ -533,6 +559,13 @@ const openPanel = (call: ActionCall, kind: PanelOpening, given: JsonObject, chos
   // focuses that tab and its body mounts on what the opener added.
   const reused = instanceToReuse(call.model, kind, params)
   if (reused !== undefined) return [call.m.GotPanelsMessage({ message: LayoutMessage.OpenedPanel({ kind: kind.id, params: { ...reused.params, ...params } }) })]
+  // A follower keeps following: it takes what else the opener names (a revision) but not the thread.
+  const showing = panelShowingFocusedThread(call.model, kind, params, chosen)
+  if (showing !== undefined) {
+    const { threadId: _focused, ...named } = params
+    if (chosen !== undefined) PanelPlacesStore.remember({ kind: kind.id, place: chosen })
+    return [call.m.GotPanelsMessage({ message: reopened(showing, { ...showing.params, ...(FollowsFocus.panel(showing) ? named : params) }) })]
+  }
   // Where this device last put the kind, and where a move left it: the place the person picked wins, then the remembered
   // place, then where the kind sits now, then what the view declares. A wide view that declares the main area leaves a
   // sidebar's rail wherever it sits (shown 240 px wide it is unreadable). The places are this command's own device state,
