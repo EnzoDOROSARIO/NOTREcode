@@ -1,3 +1,4 @@
+import { ContentHash } from '@notrecode/kernel/hash'
 import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { buildPluginIndex, enabledPluginIds, PluginIndex, type PluginIndexProfile, type PluginIndexSource } from './plugin-index.ts'
 
@@ -15,19 +16,12 @@ const CachedIndex = Schema.Struct({
 
 const CachedIndexJson = Schema.fromJsonString(CachedIndex)
 
-/** FNV-1a over the profile name: a file name per profile without reaching for a crypto service on the boot path. */
-const profileHash = (name: string) =>
-  [...name]
-    .reduce((hash, character) => Math.imul(hash ^ (character.codePointAt(0) ?? 0), 0x01000193) >>> 0, 0x811c9dc5)
-    .toString(16)
-    .padStart(8, '0')
-
 const cacheFilePattern = /^plugin-index\.[0-9a-f]{8}\.json$/u
 
 export const pluginIndexFile = Effect.fn('plugin index file')(function* (options: { readonly home: string; readonly profile: string }) {
   const path = yield* Path.Path
 
-  return path.join(options.home, 'cache', `plugin-index.${profileHash(options.profile)}.json`)
+  return path.join(options.home, 'cache', `plugin-index.${ContentHash.short(options.profile)}.json`)
 })
 
 interface PluginIndexWhere {
