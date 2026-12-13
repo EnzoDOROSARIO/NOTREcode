@@ -61,7 +61,7 @@ export interface ImportClosureOptions {
   readonly list?: (directory: string) => Effect.Effect<ReadonlyArray<string>, unknown>
 }
 
-/** The files under `ui/` that `ui.module` serves (`@notrecode/docklayout/serve-ui`). */
+/** The files under `ui/` that `ui.module` serves (`@notrecode/runtime-contracts/ui-host`). */
 const servedUi = /\.(?:js|mjs|css|html)$/u
 
 interface Reached {

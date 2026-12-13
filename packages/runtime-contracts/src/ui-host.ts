@@ -1,0 +1,159 @@
+import { contribute } from '@notrecode/kernel/contribution'
+import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { Context, Effect, FileSystem, Layer, Option, Path } from 'effect'
+import * as Digest from 'effect/crypto/Digest'
+import { ContextCards } from './context-cards.ts'
+import { exposeTools } from './exposure.ts'
+import { StatusItems } from './status-items.ts'
+import { uiContextCards, uiContributions, uiModule, UiModuleUnavailable, uiStatusItems } from './ui.ts'
+import type { UiHostOptions } from './ui-host-builtin.ts'
+import { embeddedUi } from './ui-host-embedded.ts'
+
+/**
+ * The UI host: the base of `ui.contributions` (plugins append with `contributeUi`), `ui.statusItems`,
+ * `ui.contextCards` and `ui.module`, which serves a plugin's prebuilt UI files. A plugin of its own, so the
+ * contributions every surface reads stay up when the dock layout is switched off.
+ */
+
+const uiPath = /^ui\/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*\/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\.(js|mjs|css|html)$/
+const contentTypes = { js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', html: 'text/html' } as const
+
+const unavailable = (plugin: string, path: string, reason: string) =>
+  new UiModuleUnavailable({
+    message: `the UI file ${path} of plugin ${plugin} cannot be served: ${reason}`,
+    hint: "Ship the file under the plugin's ui/ folder (a .js, .mjs, .css or .html path relative to the plugin), and check that the plugin is installed.",
+  })
+
+const contentTypeOf = (extension: string): (typeof contentTypes)[keyof typeof contentTypes] =>
+  contentTypes[extension === 'mjs' || extension === 'css' || extension === 'html' ? extension : 'js']
+
+/** What a built binary carries for `ui/<rest>` of a plugin; `undefined` in a source checkout, which reads the disk. */
+const embeddedSource = (plugin: string, path: string): string | undefined => embeddedUi?.[`${plugin}/${path.slice('ui/'.length)}`]
+
+/**
+ * Reads a request for `ui/<rest>` of a plugin from `folder`, the folder the host serves for it: only `.js`, `.mjs`,
+ * `.css`, `.html`, symlinks resolved and refused when they leave it. The embedded map answers first, so a compiled
+ * `notre` serves the UI files it carries instead of failing on a folder inside its own bundle. The services are
+ * captured once, so the reader runs inside any contribution.
+ */
+const makeUiReader = Effect.gen(function* () {
+  // Optional: a host without a filesystem (a Worker, a Durable Object) still serves the embedded modules.
+  const fs = yield* Effect.serviceOption(FileSystem.FileSystem)
+  const path = yield* Effect.serviceOption(Path.Path)
+  const digest = Context.get(yield* Layer.build(Digest.layerWebCrypto), Digest.Digest)
+
+  return Effect.fn('ui module read')(function* (folder: string | undefined, input: { readonly plugin: string; readonly path: string }) {
+    const match = uiPath.exec(input.path)
+    if (match === null || input.path.split('/').some(segment => segment === '..'))
+      return yield* unavailable(input.plugin, input.path, 'only files under ui/ ending in .js, .mjs, .css or .html are served')
+    const embedded = embeddedSource(input.plugin, input.path)
+    if (embedded !== undefined) {
+      const bytes = new TextEncoder().encode(embedded)
+      return { source: embedded, sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
+    }
+    if (folder === undefined) return yield* unavailable(input.plugin, input.path, 'the plugin ships no UI folder')
+    if (Option.isNone(fs) || Option.isNone(path))
+      return yield* unavailable(input.plugin, input.path, "this host has no filesystem, so only the plugin's embedded UI is served")
+    const realFolder = yield* fs.value.realPath(folder).pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'the plugin has no UI folder')))
+    const file = yield* fs.value
+      .realPath(path.value.join(folder, input.path.slice('ui/'.length)))
+      .pipe(Effect.mapError(() => unavailable(input.plugin, input.path, 'no such file')))
+    if (!file.startsWith(realFolder + path.value.sep)) return yield* unavailable(input.plugin, input.path, 'the path leaves the UI folder')
+    const bytes = yield* fs.value.readFile(file).pipe(Effect.mapError(error => unavailable(input.plugin, input.path, error.message)))
+
+    return { source: new TextDecoder().decode(bytes), sha256: yield* digest.digestHex(Digest.sha256, bytes), contentType: contentTypeOf(match[1] ?? 'js') }
+  })
+})
+
+/**
+ * Serves a plugin's own `ui/` folder through `ui.module`, from the plugin's setup:
+ * `yield* serveUiFolder({ plugin: 'hello-panel', root: path.dirname(…) })`. An `around` contribution that answers for
+ * this plugin and passes every other request on, so no host config lists the folder. `root` (the plugin's folder) may be
+ * `undefined` in a compiled binary: the embedded map still answers. Skipped (guarded by `whenLoaded`) when the UI host is
+ * off.
+ */
+export const serveUiFolder = Effect.fn('ui folder serve')(function* (options: { readonly plugin: string; readonly root: string | undefined }) {
+  const read = yield* makeUiReader
+  const path = yield* Effect.serviceOption(Path.Path)
+  const root = options.root
+  const folder = root === undefined || Option.isNone(path) ? undefined : path.value.join(root, 'ui')
+
+  return whenLoaded(
+    contribute(uiModule).around({
+      name: `ui-folder-${options.plugin}`,
+      wrap: next => input => (input.plugin === options.plugin ? read(folder, input) : next(input)),
+    }),
+  )
+})
+
+const uiHostOperations = [uiContributions, uiStatusItems, uiContextCards, uiModule] as const
+
+const exposures = exposeTools({
+  name: 'ui-host',
+  entries: [
+    { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
+    {
+      _tag: 'Tool',
+      operation: uiStatusItems.id,
+      cli: { path: ['ui', 'status-items'], capabilities: [] },
+      render: { _tag: 'Text', lines: [{ each: '', lines: ['{text}'], empty: 'no status item has a text now' }] },
+    },
+    {
+      _tag: 'Tool',
+      operation: uiContextCards.id,
+      cli: { path: ['ui', 'context-cards'], capabilities: [] },
+      render: {
+        _tag: 'Text',
+        lines: [
+          {
+            each: '',
+            empty: 'no context card has anything to say for this thread now',
+            lines: [
+              '{title}[[: {summary}]][[ · {delta}]]',
+              { when: '{needs}', lines: ['  needs you: {needs}'] },
+              { each: 'rows', lines: ['  {label}[[ — {value}]]'] },
+            ],
+          },
+        ],
+      },
+    },
+    { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
+  ],
+})
+
+export const uiHostPlugin = (options: UiHostOptions = {}) =>
+  definePlugin({
+    id: 'ui-host',
+    version: '0.1.0',
+    operations: uiHostOperations,
+    setup: Effect.gen(function* () {
+      const folders = options.folders ?? {}
+      const read = yield* makeUiReader
+
+      return [
+        // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
+        whenLoaded(exposures),
+        contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
+        // Each item's and card's query is read through the kernel by operation id, so the host knows no plugin's query.
+        contribute(uiStatusItems).impl({
+          name: 'status-items',
+          strength: 'default',
+          run: input =>
+            Effect.flatMap(Kernel, kernel =>
+              StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), { threadId: input.threadId, probe: input.probe === true }),
+            ),
+        }),
+        contribute(uiContextCards).impl({
+          name: 'context-cards',
+          strength: 'default',
+          run: input =>
+            Effect.flatMap(Kernel, kernel =>
+              ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), { threadId: input.threadId, since: input.since ?? null }),
+            ),
+        }),
+        contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => read(folders[input.plugin], input) }),
+      ]
+    }),
+  })

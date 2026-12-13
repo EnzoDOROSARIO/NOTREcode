@@ -32,6 +32,7 @@ import { decideBuiltin } from '@notrecode/decide/builtin'
 import { delegationBuiltin } from '@notrecode/delegation/builtin'
 import { diagramsBuiltin } from '@notrecode/diagrams/builtin'
 import { diskBuiltin } from '@notrecode/disk/builtin'
+import { docklayoutBuiltin } from '@notrecode/docklayout/builtin'
 import { dropBuiltin } from '@notrecode/drop/builtin'
 import { evalsBuiltin } from '@notrecode/evals/builtin'
 import { federationBuiltin } from '@notrecode/federation/builtin'
@@ -141,6 +142,7 @@ export type CarriedPackages = {
   readonly '@notrecode/delegation': typeof import('@notrecode/delegation/builtin')
   readonly '@notrecode/diagrams': typeof import('@notrecode/diagrams/builtin')
   readonly '@notrecode/disk': typeof import('@notrecode/disk/builtin')
+  readonly '@notrecode/docklayout': typeof import('@notrecode/docklayout/builtin')
   readonly '@notrecode/drop': typeof import('@notrecode/drop/builtin')
   readonly '@notrecode/evals': typeof import('@notrecode/evals/builtin')
   readonly '@notrecode/federation': typeof import('@notrecode/federation/builtin')
@@ -243,6 +245,7 @@ export const pluginBuiltinEntries = {
   '@notrecode/delegation': () => [builtin(delegationBuiltin)],
   '@notrecode/diagrams': () => [builtin(diagramsBuiltin)],
   '@notrecode/disk': () => [builtin(diskBuiltin)],
+  '@notrecode/docklayout': () => [builtin(docklayoutBuiltin)],
   '@notrecode/drop': () => [builtin(dropBuiltin)],
   '@notrecode/evals': () => [builtin(evalsBuiltin)],
   '@notrecode/federation': () => [builtin(federationBuiltin)],

@@ -7,6 +7,7 @@ import { loadPluginModuleEffectUi } from '@notrecode/web-plugin/module'
 import { Deferred, Effect, FileSystem, Path, Schema, Stream } from 'effect'
 import { contributeUi, settingControls, uiContributions, UiContribution, type UiSource } from '@notrecode/runtime-contracts/ui'
 import { documentVersion, emptyLayout, type Layout, Layouts } from '../src/layout/index.ts'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { layoutPlugin } from '../src/plugin.ts'
 import type { Invoke } from '../src/store.ts'
 import { createRegistry, slotItemKey } from '../src/ui/body.ts'
@@ -376,7 +377,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), layoutPlugin(), graph])
       const invoke: Invoke = (operation, input) => kernel.invoke(operation, input)
       const registry = createRegistry<IslandParams>()
       const entries = yield* kernel.invoke(uiContributions, {})
@@ -441,7 +442,7 @@ describe('plugin UI sources on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), layoutPlugin(), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const invoke: Invoke = (operation, input) => kernel.invoke(operation, input)
       const followed: Array<{ readonly operation: string; readonly input: unknown }> = []
@@ -523,7 +524,7 @@ describe('a plugin frame on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), layoutPlugin(), graph])
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({
         registry,
@@ -604,7 +605,7 @@ describe('a plugin frame on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), layoutPlugin(), graph])
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({
         registry,
@@ -673,7 +674,7 @@ describe('a plugin frame on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { tasks: root } }), tasks])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { tasks: path.join(root, 'ui') } }), layoutPlugin(), tasks])
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({
         registry,
@@ -721,7 +722,7 @@ describe('a plugin frame on the Effect UI registry', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([exposureBase, layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([exposureBase, uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), layoutPlugin(), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const layout = openEach([{ kind: 'graph.ops' }, { kind: 'graph.ops' }])
       const [first, second] = Object.keys(layout.panels)

@@ -309,7 +309,7 @@ reachable with the keyboard open.
 8. **A sheet holds the scroll.** A view's own sheet (a confirm card, a filters sheet) scrolls inside itself, caps its
    height in viewport units (`min(90dvh, …)`: a percentage measures the page it sits in — as tall as the list — and caps
    nothing) and sets `overscroll-behavior: contain`; while it decides something it marks itself `data-scroll-lock`, which
-   stops the pane behind it (`packages/docklayout`, dock body and phone body) from scrolling at all.
+   stops the pane behind it (`plugins/docklayout`, dock body and phone body) from scrolling at all.
 
 Sample: on a 1280 px viewport, a 360 px thread-list pane would take the desktop inset and 14 px rows under a viewport
 rule, truncating each status word to a dot and letting the row menu overlap the title; measuring the pane, it takes the

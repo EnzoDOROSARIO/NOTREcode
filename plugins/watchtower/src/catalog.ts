@@ -1681,7 +1681,7 @@ export const catalog: ReadonlyArray<CatalogFeature> = [
     patterns: [/\bnamed layouts?\b/i, /\blayout presets?\b/i, /\bworkspace layouts?\b/i],
     operations: ['docklayout.presets.', 'docklayout.'],
     curated: {
-      notrecode: yes('packages/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
+      notrecode: yes('plugins/docklayout: `docklayout.presets.list/get/save/remove`, layouts per device, phone layout (apps/web)'),
       dshfiles: yes('named layouts (Pane options › Layouts)'),
     },
   },

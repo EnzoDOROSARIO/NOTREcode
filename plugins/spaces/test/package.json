@@ -10,7 +10,6 @@
     "@effect/vitest": "catalog:",
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/artifacts": "workspace:*",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/drafts": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/instructions": "workspace:*",

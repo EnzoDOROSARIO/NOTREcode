@@ -19,14 +19,12 @@ import {
   layoutPresetsSave,
   LayoutStorageFailure,
 } from './contracts.ts'
-import { contextCardsImpl, statusItemsImpl, uiContextCards, uiContributions, uiModule, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { LayoutDocument } from './layout/document.ts'
 import { Documents } from './layout/migrate.ts'
 import { Layouts } from './layout/ops.ts'
 import type { PresetShape } from './layout/schema.ts'
-import { makeUiReader } from './serve-ui.ts'
 
-export const migrations: ReadonlyArray<Migration> = [
+const migrations: ReadonlyArray<Migration> = [
   {
     id: '001-docklayout-layouts',
     run: Effect.flatMap(Effect.service(SqlClient.SqlClient), sql =>
@@ -95,42 +93,9 @@ const nothingSaved = (device: string | undefined) =>
     hint: 'Open the web app and arrange its panels (they are saved as you go), then save or switch again; or pass a document.',
   })
 
-export const LayoutOptions = Schema.Struct({
-  /** Plugin id → the plugin's folder; `ui.module` serves files under `<folder>/ui/` only. */
-  uiRoots: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-})
-export type LayoutOptions = typeof LayoutOptions.Type
-
 const exposures = exposeTools({
   name: 'docklayout',
   entries: [
-    { _tag: 'Tool', operation: uiContributions.id, cli: { path: ['ui', 'contributions'], capabilities: [] } },
-    {
-      _tag: 'Tool',
-      operation: uiStatusItems.id,
-      cli: { path: ['ui', 'status-items'], capabilities: [] },
-      render: { _tag: 'Text', lines: [{ each: '', lines: ['{text}'], empty: 'no status item has a text now' }] },
-    },
-    {
-      _tag: 'Tool',
-      operation: uiContextCards.id,
-      cli: { path: ['ui', 'context-cards'], capabilities: [] },
-      render: {
-        _tag: 'Text',
-        lines: [
-          {
-            each: '',
-            empty: 'no context card has anything to say for this thread now',
-            lines: [
-              '{title}[[: {summary}]][[ · {delta}]]',
-              { when: '{needs}', lines: ['  needs you: {needs}'] },
-              { each: 'rows', lines: ['  {label}[[ — {value}]]'] },
-            ],
-          },
-        ],
-      },
-    },
-    { _tag: 'Internal', operation: uiModule.id, reason: 'serves plugin UI files to a page; not a tool an agent or a person calls directly' },
     { _tag: 'Tool', operation: layoutGet.id, cli: { path: ['docklayout', 'get'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutSet.id, cli: { path: ['docklayout', 'set'], capabilities: [] } },
     { _tag: 'Tool', operation: layoutReset.id, destructive: true, cli: { path: ['docklayout', 'reset'], capabilities: [] } },
@@ -157,11 +122,8 @@ const exposures = exposeTools({
   ],
 })
 
-/**
- * Layout documents per device and named presets over SQLite, the base of `ui.contributions` (plugins append with
- * `contributeUi`) and `ui.module`, which serves a plugin's prebuilt UI files from its folder.
- */
-export const layoutPlugin = (options: LayoutOptions = {}) =>
+/** Layout documents per device and named presets over SQLite. */
+export const layoutPlugin = () =>
   definePlugin({
     id: 'docklayout',
     version: '0.1.0',
@@ -169,9 +131,6 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
     setup: Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* migrate({ plugin: 'docklayout', migrations })
-      const roots = options.uiRoots ?? {}
-
-      const readUi = yield* makeUiReader
 
       /** The layout `device` saved, or the one any device saved last: what "the current layout" means off the page. */
       const savedLayout = (device: string | undefined) =>
@@ -206,10 +165,6 @@ export const layoutPlugin = (options: LayoutOptions = {}) =>
       return [
         // Exposure marks apply only when the mcp plugin (tools.exposed) is loaded.
         whenLoaded(exposures),
-        contribute(uiContributions).impl({ name: 'base', strength: 'default', run: () => Effect.succeed([]) }),
-        statusItemsImpl,
-        contextCardsImpl,
-        contribute(uiModule).impl({ name: 'plugin-folder', strength: 'default', run: input => readUi(roots[input.plugin], input) }),
         contribute(layoutGet).impl({
           name: 'sqlite',
           strength: 'default',

@@ -9,7 +9,6 @@
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
     "@effect/vitest": "catalog:",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",

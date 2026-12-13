@@ -37,7 +37,7 @@ process probes to match `tooling/land-line/land-line.sh` before switching wrappe
 5. **Refreshes dependencies** offline if missing or the line changed the lockfile or workspace manifest. The
    [lander](../land-queue/land-git.sh) checks and repairs generated files on the staged batch, not per line.
 6. **Sets the size budgets from the integrated build**: the web entry and initial chunks (`apps/web/src/bundle-size.ts`),
-   the docklayout eager chunk (`packages/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
+   the docklayout eager chunk (`plugins/docklayout/test/print-bundle-size.ts`), the thin TUI import graph and the SDK
    client (their tests print the measurement when they fail). A budget within 60 B of its measurement moves to the next
    hundred above it, in one `build:` commit with a `Budget-Raise:` trailer per number. The step is
    [`set-budgets.sh`](set-budgets.sh); the lander runs the same script once per batch when two stacked lines both moved a

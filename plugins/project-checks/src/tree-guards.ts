@@ -97,7 +97,7 @@ export const treeGuards: ReadonlyArray<string> = [
   'apps/cli/test/thin-import-graph.test.ts',
   'apps/web/test/boot-preload.test.ts',
   'apps/web/test/styles.test.ts',
-  'packages/docklayout/test/bundle-budget.test.ts',
+  'plugins/docklayout/test/bundle-budget.test.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',
 ]
 

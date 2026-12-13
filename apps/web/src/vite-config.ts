@@ -44,7 +44,7 @@ const schemaConstructors = [
 const repositoryRoot = new URL('../../..', import.meta.url).pathname
 
 /** Bundled plugin islands share the page's atomic stylesheet even though their JavaScript loads later. */
-const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:docklayout|design|web-plugin)\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
+const scannedSources = [/\/apps\/web\/src\//, /\/packages\/(?:design|web-plugin)\/src\//, /\/plugins\/docklayout\/src\//, /\/plugins\/[^/]+\/src\/ui\//]
 
 /**
  * The stylesheet comes from a scan, not the module graph: rooted at the repository so an atom only the layout uses is
@@ -102,8 +102,8 @@ const bootModules = [
   '/apps/web/src/web/views/column-handle-component.ts',
   '/apps/web/src/web/views/composer-component.ts',
   '/apps/web/src/web/views/composer-tray-component.ts',
-  '/packages/docklayout/src/ui/sources.ts',
-  '/packages/docklayout/src/keys.ts',
+  '/plugins/docklayout/src/ui/sources.ts',
+  '/plugins/docklayout/src/keys.ts',
   '/packages/web-plugin/src/column-handle.ts',
   // The contract fingerprints the transport computes on each operation's first call.
   '/packages/transport/src/contract-documents.ts',

@@ -6,7 +6,6 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/integration-queue": "workspace:*",

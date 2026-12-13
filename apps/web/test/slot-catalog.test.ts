@@ -74,7 +74,7 @@ describe('slotCatalog', () => {
       const repo = path.resolve(import.meta.dirname, '../../..')
       const fs = yield* FileSystem.FileSystem
       // The shared Markdown renderer (`markdown.code:<language>`) draws from the plugin kit.
-      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/docklayout/src'), path.join(repo, 'packages/web-plugin/src')]
+      const roots = [path.join(repo, 'apps/web/src'), path.join(repo, 'packages/web-plugin/src')]
       const plugins = (yield* fs.readDirectory(path.join(repo, 'plugins'))).map(plugin => path.join(repo, 'plugins', plugin, 'src'))
       const sources = (yield* Effect.forEach([...roots, ...plugins], sourcesUnder)).flat()
       const used = new Set([

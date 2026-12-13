@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -153,7 +153,7 @@ describe('operations browser panel', () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem
       const home = yield* fs.makeTempDirectoryScoped({ prefix: 'compositions-home-' })
-      const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), layoutPlugin({})], { arrangers: ['compositions'] })
+      const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), uiHostPlugin()], { arrangers: ['compositions'] })
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepInclude(entries, {
         _tag: 'PanelKind',

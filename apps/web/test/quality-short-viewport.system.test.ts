@@ -208,7 +208,7 @@ describe('a short viewport', () => {
      * The short-viewport quality session's finding 2: a resize that stays inside the phone widths (390 × 844 →
      * 390 × 480) drops the phone layout — `[data-wb-root][data-phone]` and `#sidebar` go away, `#open-sidebar` toggles
      * a `data-sidebar` nothing draws, and the page's own keys (Escape, ⌘K) stop answering, because the layout's
-     * `resize` subscription re-emits the phone flag it closed over at boot (`packages/docklayout/src/ui/update.ts`, the
+     * `resize` subscription re-emits the phone flag it closed over at boot (`plugins/docklayout/src/ui/update.ts`, the
      * `docklayout-viewport` subscription) instead of reading the media query again. Skipped, not deleted: it is the
      * failing-first test for that fix, and it un-skips with it.
      */

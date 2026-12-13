@@ -4,7 +4,7 @@ import type { Plugin } from 'rolldown'
 /**
  * Every built-in plugin's `ui/` folder, embedded in the `notre` bundle the way `apps/web/dist` is: a plugin's UI files live
  * next to its sources, and a compiled binary has no folder to read (its plugin root resolves inside `$bunfs`), so every
- * panel said "This view could not load". `apps/cli/build.ts` inlines this map as `packages/docklayout/src/embedded-ui.ts`,
+ * panel said "This view could not load". `apps/cli/build.ts` inlines this map as `packages/runtime-contracts/src/ui-host-embedded.ts`,
  * which `serve-ui.ts` reads before the disk.
  *
  * The key is the served plugin id (`ui.module`'s `plugin`): a package's own name for every plugin but the one whose UI
@@ -102,13 +102,13 @@ export const readUiFolders = (options: { readonly root: string }): Effect.Effect
   })
 
 /**
- * The one module the build replaces: `embedded-ui.ts` exports the placeholder `null`, and this `load` hook answers it with
+ * The one module the build replaces: `ui-host-embedded.ts` exports the placeholder `null`, and this `load` hook answers it with
  * the generated map. The rest of the graph is untouched.
  */
 export const uiAssetsPlugin = (assets: UiAssets): Plugin => ({
   name: 'notre-plugin-ui',
   load(id) {
-    if (!id.replaceAll('\\', '/').endsWith('/packages/docklayout/src/embedded-ui.ts')) return null
+    if (!id.replaceAll('\\', '/').endsWith('/packages/runtime-contracts/src/ui-host-embedded.ts')) return null
     return `export const embeddedUi = ${JSON.stringify(assets.files)}\n`
   },
 })

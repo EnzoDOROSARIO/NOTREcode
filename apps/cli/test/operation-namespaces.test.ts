@@ -75,7 +75,7 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['mcp', 'tools'],
     reason: 'the tools entry contributes file and shell tools; mcp serves the tool surface (`tools.list`, `tools.call`) over all of them',
   },
-  { namespace: 'ui', entries: ['docklayout', 'inspect'], reason: 'the web shell surface: status items and the element inspector' },
+  { namespace: 'ui', entries: ['inspect', 'ui-host'], reason: 'the web shell surface: status items and the element inspector' },
   {
     namespace: 'web',
     entries: ['web', 'web-app', 'web-auth', 'web-tools'],

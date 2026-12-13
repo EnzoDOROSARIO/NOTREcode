@@ -145,13 +145,13 @@ Paseo's product doc says it best: "Every addition also has a lasting cost … th
 
 ### Dockview, Trellis and the dshfiles workbench — docking layouts
 
-| #   | Idea                                                                          | Tag      | Why                                                                                                                                                                    |
-| --- | ----------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| DK1 | Grid of branches and leaves, tab groups, floating groups, maximize (dockview) | `ADAPT`  | **Done:** [`packages/docklayout`](../packages/docklayout/README.md) rebuilds it as Schema data with pure operations and a checked invariant (full table in its README) |
-| DK2 | Drop targets: tab strip, group centre and edges, layout edge (dockview)       | `ADOPT`  | Same targets, precedence written down and tested                                                                                                                       |
-| DK3 | Popout windows (dockview)                                                     | `REJECT` | A second window needs its own runtime and connection; floating groups cover the need                                                                                   |
-| DK4 | View types versus views, placement with reuse and singletons (Trellis)        | `ADAPT`  | Panel kinds versus instances, `instanceKey`, `multiple: false`; Trellis's license is not free for commercial use, so no code                                           |
-| DK5 | One panel registry for every plugin, named layouts (dshfiles workbench)       | `ADOPT`  | `registerKind`; presets as `workbench.presets.*` operations instead of `localStorage` keys                                                                             |
+| #   | Idea                                                                          | Tag      | Why                                                                                                                                                                   |
+| --- | ----------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| DK1 | Grid of branches and leaves, tab groups, floating groups, maximize (dockview) | `ADAPT`  | **Done:** [`packages/docklayout`](../plugins/docklayout/README.md) rebuilds it as Schema data with pure operations and a checked invariant (full table in its README) |
+| DK2 | Drop targets: tab strip, group centre and edges, layout edge (dockview)       | `ADOPT`  | Same targets, precedence written down and tested                                                                                                                      |
+| DK3 | Popout windows (dockview)                                                     | `REJECT` | A second window needs its own runtime and connection; floating groups cover the need                                                                                  |
+| DK4 | View types versus views, placement with reuse and singletons (Trellis)        | `ADAPT`  | Panel kinds versus instances, `instanceKey`, `multiple: false`; Trellis's license is not free for commercial use, so no code                                          |
+| DK5 | One panel registry for every plugin, named layouts (dshfiles workbench)       | `ADOPT`  | `registerKind`; presets as `workbench.presets.*` operations instead of `localStorage` keys                                                                            |
 
 ## Harnesses
 

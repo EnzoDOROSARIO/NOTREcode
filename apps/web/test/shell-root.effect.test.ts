@@ -4,7 +4,7 @@ import { Html } from '@effect/ui/html'
 import { assert, describe, it } from '@effect/vitest'
 import { LayoutMessage } from '@notrecode/docklayout'
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import type { Body } from '@notrecode/docklayout/ui/body'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -167,7 +167,7 @@ describe('the shell as an Effect UI root', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { legacy: folder } }), legacy])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { legacy: path.join(folder, 'ui') } }), legacy])
       const registry = shellRegistry()
       // What the page does with `ui.contributions` (`shell/plugin-contributions.ts`), with the page's own plugin UI half.
       PluginUi.registerContributions({

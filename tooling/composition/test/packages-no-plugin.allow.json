@@ -45,6 +45,7 @@
     "packages/runtime → @notrecode/diagrams",
     "packages/runtime → @notrecode/discovery",
     "packages/runtime → @notrecode/disk",
+    "packages/runtime → @notrecode/docklayout",
     "packages/runtime → @notrecode/drafts",
     "packages/runtime → @notrecode/drop",
     "packages/runtime → @notrecode/dsh-compat",

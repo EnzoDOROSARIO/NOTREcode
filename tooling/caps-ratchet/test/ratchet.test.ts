@@ -4,7 +4,7 @@ import { increasesOf, resolveBase } from '../ratchet.ts'
 
 const web = 'apps/web/src/bundle-size.ts'
 const sdk = 'packages/sdk/test/browser-bundle-size.test.ts'
-const dock = 'packages/docklayout/test/bundle-size.ts'
+const dock = 'plugins/docklayout/test/bundle-size.ts'
 
 const cases = [
   {

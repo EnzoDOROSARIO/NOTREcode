@@ -1,5 +1,5 @@
 import { contributeUi, type UiContribution } from '@notrecode/runtime-contracts/ui'
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path } from 'effect'
 

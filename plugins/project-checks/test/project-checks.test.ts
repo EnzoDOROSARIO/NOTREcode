@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { agentStopCheck } from '@notrecode/agent-loop/seams'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -161,7 +161,7 @@ const withChecks = <A, E, const P extends ReadonlyArray<Plugin<any>> = readonly 
     yield* fs.makeDirectory(path.join(root, 'pkg'))
     const revision = yield* Ref.make('r1')
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
+      const kernel = yield* makeKernelWithBus([exposureBase, uiHostPlugin(), workspace(root, revision), projectChecksPlugin(options), ...extra])
       return yield* body({ kernel, root, revision })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

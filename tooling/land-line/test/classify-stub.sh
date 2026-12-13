@@ -6,7 +6,7 @@ C=$(cd "$(dirname "$0")/.." && pwd)/classify.sh
 pass=0 fail=0
 check() { if [ "$(bash "$C" "$1")" = "$2" ]; then echo "ok   $1 → $2"; pass=$((pass + 1)); else echo "FAIL $1 → $(bash "$C" "$1") (want $2)"; fail=$((fail + 1)); fi; }
 check apps/web/src/bundle-size.ts main
-check packages/docklayout/test/bundle-size.ts main
+check plugins/docklayout/test/bundle-size.ts main
 check apps/web/artifacts/capture-stamps/panel.x.txt capture
 check apps/web/artifacts/scene-x-1280-dark.webp capture
 check apps/web/artifacts/generated/panel-x-phone.png capture

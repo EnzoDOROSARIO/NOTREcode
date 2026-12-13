@@ -26,7 +26,6 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*"
   }

@@ -44,6 +44,7 @@ describe('the shipped default profile', () => {
       'server-clients',
       'tui-mcp',
       'themes',
+      'ui-host',
       'docklayout',
       'timestamps',
       'activity',

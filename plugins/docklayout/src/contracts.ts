@@ -1,5 +1,4 @@
 import { defineOperation } from '@notrecode/kernel/operation'
-import { uiContextCards, uiContributions, uiModule, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 import { Schema } from 'effect'
 import { LayoutDocument, LayoutDocumentInvalid } from './layout/document.ts'
 import { PresetShape } from './layout/schema.ts'
@@ -123,10 +122,6 @@ export const layoutPresetsRemove = defineOperation({
 })
 
 export const layoutOperations = [
-  uiContributions,
-  uiStatusItems,
-  uiContextCards,
-  uiModule,
   layoutGet,
   layoutSet,
   layoutReset,

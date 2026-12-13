@@ -21,7 +21,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
           "test": "opens the panel a body asks for in its own place, and the body closes (a new tab launcher)"
         },
         {
@@ -56,7 +56,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/badges.test.ts",
+          "file": "plugins/docklayout/test/badges.test.ts",
           "test": "draws the count on a rail item and a tab, 99+ past 99, in its tone, and nothing at 0"
         },
         {
@@ -86,27 +86,27 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "drops a view on another view to make a folder there, named after its first view until renamed"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "takes a view out of its folder; a folder left with one view dissolves into it"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail.test.ts",
+          "file": "plugins/docklayout/test/rail.test.ts",
           "test": "keeps folders and hidden views through a saved document"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
           "test": "draws a folder tile named after its first view with its views’ counts as one mixed pill, and opens it in place"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-folders.test.ts",
+          "file": "plugins/docklayout/test/rail-folders.test.ts",
           "test": "the rail + lists the views it can add and opens one as the rail’s last item; New folder waits at the end"
         },
         {
@@ -141,17 +141,17 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "opens a second instance of a single-instance view where it drops and keeps the rail icon; opening the kind shows the first"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "shows a thread or a host-drawn single view instead of copying it, and page.layout.move copies without a pointer"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "a rail icon holds no remove control, so a click anywhere on it only shows its view"
         },
         {
@@ -161,7 +161,7 @@
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/rail-polish.test.ts",
+          "file": "plugins/docklayout/test/rail-polish.test.ts",
           "test": "a phone's rail sheet lists the rail's views, its folders as sections that open in place"
         },
         {
@@ -186,22 +186,22 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "splits a dock into two groups sharing its height, on the half the drop names"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "collapses back to one group when a stacked group's last tab closes or leaves"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/layout.test.ts",
+          "file": "plugins/docklayout/test/layout.test.ts",
           "test": "keeps a stacked dock's group, half and split through the stored document, and reads a dock saved without one"
         },
         {
           "kind": "unit",
-          "file": "packages/docklayout/test/ui-panels.test.ts",
+          "file": "plugins/docklayout/test/ui-panels.test.ts",
           "test": "moves a tab onto a sidebar's top half without a pointer, as page.layout.move does"
         },
         {

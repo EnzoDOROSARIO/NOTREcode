@@ -1,7 +1,7 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * The Runs panel as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
+ * The Runs panel as data, in the shape `ui.contributions` lists (`plugins/docklayout/src/contracts.ts`, the
  * `PanelKind` variant of `UiContribution`): the palette, the layout and the TUI reach it without loading a view.
  *
  * Plain data here rather than a value typed by `@notrecode/docklayout/contracts`, because `plugins/runs` cannot depend on

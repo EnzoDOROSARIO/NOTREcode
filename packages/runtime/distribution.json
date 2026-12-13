@@ -47,6 +47,7 @@
     "@notrecode/diagrams",
     "@notrecode/discovery",
     "@notrecode/disk",
+    "@notrecode/docklayout",
     "@notrecode/drafts",
     "@notrecode/drop",
     "@notrecode/dsh-compat",
@@ -412,6 +413,9 @@
             "source": "notrecode:standard"
           },
           "server-clients": {
+            "source": "notrecode:standard"
+          },
+          "ui-host": {
             "source": "notrecode:standard"
           },
           "docklayout": {

@@ -303,7 +303,7 @@ const decodeServingPlugins = Schema.decodeUnknownEffect(Schema.Array(ServingPlug
  * The sign-in screen for a kept session the probe answered `exposure`: the turned-off plugin that would serve the UI
  * operations it was refused, when one is off, else the `server.expose` hint. Asked when the probe answered
  * `exposure`: an unregistered operation is refused like an unexposed one, so `plugins.list` (served by the core runtime
- * even with the plugin manager off) tells "docklayout is off" from "server.expose lacks @ui".
+ * even with the plugin manager off) tells "ui-host is off" from "server.expose lacks @ui".
  */
 const unservedUi = (token: string): Effect.Effect<{ readonly mode: 'exposure' } | { readonly mode: 'plugin-off'; readonly plugin: string }> =>
   Effect.scoped(

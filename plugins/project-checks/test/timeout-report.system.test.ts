@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -123,7 +123,7 @@ const withChecks = <A, E>(
     const path = yield* Path.Path
     const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-timeout-' })
     return yield* Effect.gen(function* () {
-      const kernel = yield* makeKernel([layoutPlugin(), workspace(root), projectChecksPlugin(options)])
+      const kernel = yield* makeKernel([uiHostPlugin(), workspace(root), projectChecksPlugin(options)])
       return yield* body({ kernel, root })
     }).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(root, 'checks.db') })))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))

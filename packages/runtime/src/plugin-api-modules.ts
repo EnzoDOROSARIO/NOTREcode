@@ -4,7 +4,7 @@ import { loadPlugin } from './plugin-loaders.gen.ts'
 /**
  * The modules a plugin file may import: the installation provides every one, as the plugin-author guide's `package.json`
  * declares (every `@notrecode/kernel/*` subpath, `@notrecode/runtime-contracts/exposure`, `@notrecode/mcp`, `@notrecode/runtime` and `effect` are peers) and its UI section shows
- * (`@notrecode/docklayout/contracts`, `serve-ui`). Loading stays lazy: a boot with no plugin files imports none of them.
+ * (`@notrecode/docklayout/contracts`, `@notrecode/runtime-contracts/ui-host`). Loading stays lazy: a boot with no plugin files imports none of them.
  *
  * Only a host entry that loads plugin files in its own process imports this module (`apps/cli/src/start.ts` through
  * `registerPluginApiModules`, `packages/sdk/src/local.ts`): imported from the runtime itself, the `effect` surface below
@@ -51,7 +51,7 @@ export const pluginApiModules: ReadonlyArray<PluginApiModule> = [
   { specifier: '@notrecode/docklayout/contracts', load: () => import('@notrecode/docklayout/contracts') },
   { specifier: '@notrecode/runtime-contracts/exposure', load: () => import('@notrecode/runtime-contracts/exposure') },
   { specifier: '@notrecode/runtime-contracts/ui', load: () => import('@notrecode/runtime-contracts/ui') },
-  { specifier: '@notrecode/docklayout/serve-ui', load: () => import('@notrecode/docklayout/serve-ui') },
+  { specifier: '@notrecode/runtime-contracts/ui-host', load: () => import('@notrecode/runtime-contracts/ui-host') },
   { specifier: 'effect', load: () => import('./plugin-api-effect.ts') },
   { specifier: 'effect/process', load: () => import('effect/process') },
   { specifier: 'effect/encoding', load: () => import('effect/encoding') },

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
@@ -64,7 +64,7 @@ const withQueue = <A, E>(
     // `fleet: false` is the unconfigured kernel; anything else, the copied fixtures unless the case names its own.
     const configured = options.fleet === false ? null : (options.fleet ?? fleet)
     const pluginOptions = configured === null ? { paused: true } : { paused: true, fleet: configured }
-    const kernel = yield* makeKernel([exposureBase, layoutPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(
+    const kernel = yield* makeKernel([exposureBase, uiHostPlugin(), runsPlugin(), integrationQueuePlugin(pluginOptions)]).pipe(
       Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })),
     )
     return yield* body({ kernel, fleet: configured ?? fleet })
@@ -272,7 +272,7 @@ describe('landing writes', () => {
         )
         const kernel = yield* makeKernel([
           exposureBase,
-          layoutPlugin(),
+          uiHostPlugin(),
           runsPlugin(),
           integrationQueuePlugin({
             paused: true,

@@ -31,7 +31,7 @@ import { chatBridgeBuiltin } from './chat-bridge-builtin.ts'
 import { isBuiltinEnabled } from './builtin-enabled.ts'
 import { compositionsBuiltin } from './compositions-builtin.ts'
 import { externalHooksBuiltin } from './external-hooks-builtin.ts'
-import { layoutBuiltin } from './layout-builtin.ts'
+import { uiHostBuiltin } from '@notrecode/runtime-contracts/ui-host-builtin'
 import { webBuiltin } from './web-builtin.ts'
 import { webAppBuiltin } from './web-app-builtin.ts'
 import { webAuthBuiltin } from './web-auth-builtin.ts'
@@ -208,7 +208,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // After threads and runs: admit guards and stream wrappers on their operations. On by default, inert until the first
   // organization exists; also what keeps a guest (`guest:<inviteId>:<n>`) to its one granted thread.
   membersBuiltin(),
-  layoutBuiltin(),
+  builtin(uiHostBuiltin),
   webBuiltin(),
   // Not the theme's `web`: the served UI is its own built-in, so an installation can serve the page (`web-app`) without
   // changing the UI's theme. How a browser signs in to it is `web-auth`, which a loopback server may switch off.

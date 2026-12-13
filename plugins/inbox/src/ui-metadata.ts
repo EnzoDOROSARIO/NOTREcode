@@ -1,7 +1,7 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 
 /**
- * Settings › Notifications as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
+ * Settings › Notifications as data, in the shape `ui.contributions` lists (`plugins/docklayout/src/contracts.ts`, the
  * `SettingsSection` variant of `UiContribution`).
  *
  * A local interface rather than a value typed by `@notrecode/docklayout/contracts`, because `plugins/inbox` cannot depend

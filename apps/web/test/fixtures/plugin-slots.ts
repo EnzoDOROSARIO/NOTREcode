@@ -1,5 +1,5 @@
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Path, type Schema } from 'effect'
@@ -54,7 +54,7 @@ export const pluginSlots = (options: {
         }),
       ]),
     })
-    const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { [options.plugin]: path.resolve(options.folder) } }), producer])
+    const kernel = yield* makeKernel([uiHostPlugin({ folders: { [options.plugin]: path.resolve(options.folder, 'ui') } }), producer])
     const entries = yield* kernel.invoke(uiContributions, {})
     const scene = yield* SceneKernel.make({ scene: `${options.plugin}-slots`, fixtures: options.fixtures, call: options.call })
 

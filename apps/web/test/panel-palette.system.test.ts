@@ -116,7 +116,7 @@ describe('web: contributed panel discovery and shell slot budgets', () => {
             )
             // Back on the first pad: its own body is drawn again, and the second pad did not retarget it (two tabs, two
             // instances). The text does not come back, because a group draws its shown panel's body only
-            // (`keyedBody(panel)` in packages/docklayout, one per group) and the pad's model lives in the page
+            // (`keyedBody(panel)` in plugins/docklayout, one per group) and the pad's model lives in the page
             // (docs/guide/hello-panel/ui/note.js): it goes with the body it belonged to.
             yield* Effect.promise(() => expect(notes()).toHaveCount(2))
             yield* Effect.promise(() => expect(page.locator(note)).toHaveValue(''))

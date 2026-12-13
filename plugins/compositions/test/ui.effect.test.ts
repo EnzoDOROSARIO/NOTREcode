@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
@@ -44,7 +44,7 @@ const services = Layer.mergeAll(NodeServices.layer, SqlitePlatform.node({ filena
 const setup = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
   const home = yield* fs.makeTempDirectoryScoped({ prefix: 'compositions-ui-' })
-  const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), layoutPlugin({})], { arrangers: ['compositions'] })
+  const kernel = yield* makeKernel([greeter, compositionsPlugin({ home, project: null }), uiHostPlugin()], { arrangers: ['compositions'] })
 
   return { kernel, home }
 })

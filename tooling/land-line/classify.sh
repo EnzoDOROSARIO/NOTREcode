@@ -10,7 +10,7 @@
 #   unhandled   a real conflict: the landing stops and names the file
 set -uo pipefail
 f=${1:?usage: classify.sh <path>}
-budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
+budgets='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts plugins/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 case " $budgets " in *" $f "*) echo main; exit 0 ;; esac
 case $f in
   *.png | *.webp | apps/web/artifacts/capture-stamps/*) echo capture ;;

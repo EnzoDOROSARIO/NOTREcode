@@ -2,7 +2,7 @@ import { makeKernelWithBus } from '@notrecode/events-bus/testing'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 
 import { modelsPlugin, scriptedModels } from '@notrecode/models'
 import { runsPlugin } from '@notrecode/runs'
@@ -75,7 +75,7 @@ it.live(
 
 it.live('with a web shell loaded, the same loop declares its timeline islands', () =>
   Effect.gen(function* () {
-    const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), modelsPlugin(), layoutPlugin(), agentLoopPlugin({})])
+    const kernel = yield* makeKernelWithBus([threadsPlugin, runsPlugin(), modelsPlugin(), uiHostPlugin(), agentLoopPlugin({})])
     const generation = yield* kernel.generation
     assert.include(
       generation.plugins.map(plugin => plugin.id),

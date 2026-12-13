@@ -62,7 +62,6 @@ const notComponents = new Map<string, string>(
     '@notrecode/docklayout/plugin': 'the layout plugin',
     '@notrecode/docklayout/sources': 'panel sources',
     '@notrecode/docklayout/ui/body': 'the panel registry',
-    '@notrecode/docklayout/serve-ui': 'serving',
     '@notrecode/docklayout/actions': 'page commands',
     '@notrecode/docklayout/order': 'ordering',
     '@notrecode/docklayout/ui/model': "the dock's model",
@@ -128,7 +127,7 @@ describe('kit coverage', () => {
       const shared = [
         ...(yield* usedKitComponents).map(name => `@effect/ui-kit#${name}`),
         ...(yield* exportsOf(path.join(root, 'packages/web-plugin/package.json'))),
-        ...(yield* exportsOf(path.join(root, 'packages/docklayout/package.json'))),
+        ...(yield* exportsOf(path.join(root, 'plugins/docklayout/package.json'))),
       ].filter(specifier => !notComponents.has(specifier))
       assert.deepStrictEqual(
         shared.filter(specifier => !covered.has(specifier)),

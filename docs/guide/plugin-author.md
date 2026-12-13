@@ -39,7 +39,7 @@ The `package.json` beside it holds nothing NOTREcode-specific: NOTREcode, Effect
 provides. A plugin imports these, and the installation answers each with the copy it runs, so services and schemas are
 the host's own: `effect`, `effect/encoding`, `effect/process`, `effect/sql`, `@effect/platform-node/NodeSocket`, every `@notrecode/kernel/*` subpath (`operation`, `contribution`, `plugin`, …; there is no root),
 `@notrecode/runtime`, `@notrecode/mcp`, `@notrecode/mcp/contracts`, `@notrecode/storage`, `@notrecode/tools-core/workspace`,
-`@notrecode/docklayout/contracts`, `@notrecode/docklayout/serve-ui` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `http-streams`, `page-commands`,
+`@notrecode/docklayout/contracts` and `@notrecode/runtime-contracts/` `exposure`, `ui`, `ui-host`, `http-streams`, `page-commands`,
 `redacted-string`, `secrets` (`packages/runtime/src/plugin-api-modules.ts`). Anything else the plugin bundles or installs
 beside itself.
 
@@ -107,7 +107,7 @@ two Effect UI bodies, proved by
 [apps/web/test/workbench.system.test.ts](../../apps/web/test/workbench.system.test.ts):
 
 ```ts
-import { serveUiFolder } from '@notrecode/docklayout/serve-ui'
+import { serveUiFolder } from '@notrecode/runtime-contracts/ui-host'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Effect, Path } from 'effect'

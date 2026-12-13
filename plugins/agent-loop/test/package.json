@@ -8,7 +8,6 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/config": "workspace:*",
-    "@notrecode/docklayout": "workspace:*",
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/goals": "workspace:*",
     "@notrecode/inbox": "workspace:*",

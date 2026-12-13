@@ -73,16 +73,16 @@ describe('the way back with plugin-manager off', () => {
   )
 
   live(
-    'plugin-manager and docklayout off: the list still says docklayout serves ui.*, so the web page can name it',
+    'plugin-manager and ui-host off: the list still says ui-host serves ui.*, so the web page can name it',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* turnOff(dirs, ['plugin-manager', 'docklayout'])
+        yield* turnOff(dirs, ['plugin-manager', 'ui-host'])
         const listed = yield* notre(dirs, ['plugins', 'list', '--json'])
         assert.isTrue(listed.success, listed.output)
-        const docklayout = (yield* Schema.decodeUnknownEffect(Listed)(listed.stdout)).find(plugin => plugin.id === 'docklayout')
-        assert.strictEqual(docklayout?.status, 'disabled')
-        assert.include(docklayout?.exposes ?? [], 'ui.*')
+        const uiHost = (yield* Schema.decodeUnknownEffect(Listed)(listed.stdout)).find(plugin => plugin.id === 'ui-host')
+        assert.strictEqual(uiHost?.status, 'disabled')
+        assert.include(uiHost?.exposes ?? [], 'ui.*')
       }),
     120_000,
   )

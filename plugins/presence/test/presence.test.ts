@@ -3,7 +3,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
@@ -600,7 +600,7 @@ describe('presence.changed', () => {
 describe('watching chip (Effect UI island in the thread header, drawn in watching.effect.test.ts)', () => {
   it.live('is contributed to thread.header.actions as an Effect UI island', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([exposureBase, layoutPlugin(), makePresencePlugin()])
+      const kernel = yield* makeKernelWithBus([exposureBase, uiHostPlugin(), makePresencePlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       assert.deepNestedInclude(
         entries.find(entry => entry.id === 'presence.watching'),

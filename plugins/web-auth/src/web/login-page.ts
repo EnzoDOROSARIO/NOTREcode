@@ -424,7 +424,7 @@ const Login = LoginDef.make({
         h.p.attr('id', 'login-host').class(styles.lead).children(globalThis.location.host),
         h.props.mode === 'expired' && h.p.class(styles.lead).children('This session ended. Sign in again.'),
         h.props.mode === 'exposure' && exposureHint(h),
-        h.props.mode === 'plugin-off' && pluginOffHint(h, h.props.plugin ?? 'docklayout'),
+        h.props.mode === 'plugin-off' && pluginOffHint(h, h.props.plugin ?? 'ui-host'),
         signingIn &&
           waiting &&
           h.div

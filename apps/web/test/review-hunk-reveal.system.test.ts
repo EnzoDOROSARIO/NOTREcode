@@ -24,7 +24,7 @@ const viewports: ReadonlyArray<Viewport> = [
 /** One scripted turn: the agent loop answers, and nothing in it touches the workspace's files. */
 const script = JSON.stringify([{ text: ['Nothing to run here.'] }])
 const modKey = globalThis.process?.platform === 'darwin' ? 'Meta' : 'Control'
-/** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
+/** The layout's phone breakpoint (`phoneQuery` in plugins/docklayout): one panel at a time behind the switcher. */
 const isPhoneViewport = (viewport: Viewport) => viewport.width < 768
 
 /** The base's file: 100 lines, so an edit near each end cannot merge into one hunk. */

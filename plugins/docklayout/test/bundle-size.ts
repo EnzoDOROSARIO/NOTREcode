@@ -30,7 +30,7 @@ const pureCalls = [
  *
  * History: on Foldkit the eager declaration was 4 860 B gz and the lazy body 17 106 B gz (2026-11-27), 21 966 B gz
  * together. The Effect UI layout draws on the first frame, so the body is no longer split from the declaration:
- * measured 2026-11-29 with `node packages/docklayout/test/print-bundle-size.ts` (this Mac, Node 24.11), eager 20 352 B
+ * measured 2026-11-29 with `node plugins/docklayout/test/print-bundle-size.ts` (this Mac, Node 24.11), eager 20 352 B
  * gz; the budget is that plus ~2 %. Until 2026-11-30 `@effect/ui` missed the external pattern and the chunk imported it
  * by its absolute pnpm path, so the number grew with the checkout path (20 803 B gz on wsl-box, 20 818 on this Mac); with the
  * bare specifier it is 20 677 B gz on wsl-box (Node 24.11).
@@ -135,13 +135,13 @@ const pureCalls = [
  */
 /*
  * Raised 30 300 → 30 500 on 2026-12-04 (PP1, drag from anywhere), measured with
- * `node packages/docklayout/test/print-bundle-size.ts`: eager 30 355 B. The new eager bytes are the two press sources
+ * `node plugins/docklayout/test/print-bundle-size.ts`: eager 30 355 B. The new eager bytes are the two press sources
  * (a header grip and a tile marked `data-grip`), which must answer the first pointerdown; the drop-target reading and
  * the key map stay lazy (`dom.ts`, `keys.ts`, `preset-calls.ts`).
  */
 /*
  * Lowered 30 500 → 30 480 on 2026-12-04 for the web polish batch (PP12, PP5, PP3, PP7, PP8a), measured with
- * `node packages/docklayout/test/print-bundle-size.ts` on this Mac: main 30 357 B, PP12 through PP7 30 357, PP8a's plugin
+ * `node plugins/docklayout/test/print-bundle-size.ts` on this Mac: main 30 357 B, PP12 through PP7 30 357, PP8a's plugin
  * view page seams 30 378 (+21).
  */
 /*
@@ -164,19 +164,19 @@ const pureCalls = [
  * Raised 30 540 → 30 640 on 2026-12-05 (owner round 21, items 3 and 8): the sidebar header's grip handle (the shared
  * `@notrecode/web-plugin/grip` glyph and grab cursor, split out of the icon set so the layout does not take every icon)
  * and the rail that tints as a drop target with a rail-wide drop column on an empty side: 30 492 → 30 579 B on this Mac
- * (`node packages/docklayout/test/print-bundle-size.ts`), about 30 627 B on Linux by the +48 B above. Both draw in the
+ * (`node plugins/docklayout/test/print-bundle-size.ts`), about 30 627 B on Linux by the +48 B above. Both draw in the
  * first frame or answer the first drag, so they cannot load lazily; a shorter grip SVG and dropping a dock-only class
  * were tried first.
  */
 /*
  * 31 400 → 31 270 on 2026-12-05 for the combined r20 line (the bottom dock, the rail drop zones and grip, and the rail's
  * popovers on the kit's Popover, measured apart above): 31 171 B on this Mac at the line's tip
- * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
+ * (`node plugins/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
  */
 /*
  * Raised 30 640 → 30 740 on 2026-12-05 for the preview panel (owner r21 item 9): a body keeps its own params
  * (`IslandEvents.ParamsChanged`) and a kind that `retargets` merges an opener's params and counts the reopen. Measured
- * with `node packages/docklayout/test/print-bundle-size.ts` and the bundle-budget test on this Mac: main 30 539 B, this
+ * with `node plugins/docklayout/test/print-bundle-size.ts` and the bundle-budget test on this Mac: main 30 539 B, this
  * change 30 674 B (+135 B; +240 B before the title and params events shared one decode and the open path one branch).
  * Both run on every open and every body event, so they cannot load lazily. The budget is the Linux estimate (+~50 B)
  * plus ~0.05 %.
@@ -184,7 +184,7 @@ const pureCalls = [
 /*
  * 31 270 → 31 460 on 2026-12-05 for the combined r20–r21 PoC line (the preview panel's own params and kind retarget,
  * measured apart above, on the r20 line's layout): 31 363 B on this Mac at the line's tip
- * (`node packages/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
+ * (`node plugins/docklayout/test/print-bundle-size.ts`), ~100 B above for the Linux lander.
  */
 /*
  * 31 460 → 31 590 on 2026-12-05 for slot items' `when` (`slotWhenHolds` from `@notrecode/runtime-contracts/slot-when`):
@@ -212,11 +212,11 @@ const pureCalls = [
  * 32 120 → 32 300 on 2026-12-05 for the title-row layout of panel header actions (owner round 29, the mix of both
  * layouts): the cluster on the view's own title row in the main area and on a phone, picked by where the panel sits,
  * drawn on the first render. The phone row's copy it replaces is gone. Measured on this Mac with
- * `node packages/docklayout/test/print-bundle-size.ts`: 32 036 → 32 235 B gz (+199); the budget is that plus ~65 B.
+ * `node plugins/docklayout/test/print-bundle-size.ts`: 32 036 → 32 235 B gz (+199); the budget is that plus ~65 B.
  */
 /*
  * 32 300 → 33 990 on 2026-12-05 for owner round 31's rail line, measured per revision on this Mac with
- * `node packages/docklayout/test/print-bundle-size.ts` from 32 235 B: the folder's mixed badge +208, the rail leaving out
+ * `node plugins/docklayout/test/print-bundle-size.ts` from 32 235 B: the folder's mixed badge +208, the rail leaving out
  * a view that cannot open +43, the reorder inside an open folder +235, the folder's picked icon +187 and the rail's top
  * and foot sections +984 (33 887 B at the tip). Each draws on the first render or runs in the synchronous update (a
  * drop, a rail edit), so none loads lazily; the budget is the tip plus Linux's ~59 B and ~45 B.
@@ -228,60 +228,60 @@ const pureCalls = [
  */
 /*
  * 33 990 → 34 080 on 2026-12-05 for the integrated stack on top of round 31's rail line:
- * `node packages/docklayout/test/print-bundle-size.ts` measures 33 949 B on this Mac. The phone tab menu bindings and
+ * `node plugins/docklayout/test/print-bundle-size.ts` measures 33 949 B on this Mac. The phone tab menu bindings and
  * panel header actions draw on the first frame; their menu contents remain lazy. ~100 B over the lander's estimate
  * (this Mac + ~30 B).
  */
 /*
  * 34 080 → 34 330 on 2026-12-05 for panel views kept alive across moves (`h.keepAlive` with an 8-view LRU in the
- * view): `node packages/docklayout/test/print-bundle-size.ts` measures 34 199 B on this Mac against 33 950 on its parent.
+ * view): `node plugins/docklayout/test/print-bundle-size.ts` measures 34 199 B on this Mac against 33 950 on its parent.
  * Trimmed from 34 308 by keeping one key list instead of side maps; it runs on the first draw of a panel body, so it
  * cannot load later. ~100 B over the lander's estimate (this Mac + ~30 B).
  */
 /*
  * 34 330 → 34 460 on 2026-12-05 for Open another in a tab (owner round 32): the `openCopy` group action in the synchronous
  * update and its entry in the group and sidebar ⋯ menus, which the layout draws itself. `node
- * packages/docklayout/test/print-bundle-size.ts` measures 34 206 B on its parent and 34 367 B after (+161; trimmed from
+ * plugins/docklayout/test/print-bundle-size.ts` measures 34 206 B on its parent and 34 367 B after (+161; trimmed from
  * +241 by sharing the menu entry and the drop's copy rule, and reusing the strip's `+` glyph). ~95 B over this Mac for Linux.
  */
 /*
  * 34 460 → 34 570 on 2026-12-06 for owner round 33 #1 (closing the view a sidebar shows shows nothing in its place):
  * `Layouts.closePanel` folds the dock or merges the stacked half, in the synchronous update every channel runs, so it
- * cannot load later. `node packages/docklayout/test/print-bundle-size.ts` measures 34 370 B on its parent and 34 471 B
+ * cannot load later. `node plugins/docklayout/test/print-bundle-size.ts` measures 34 370 B on its parent and 34 471 B
  * after (+101, trimmed from +177 by reusing `activatePanel`); ~100 B over this Mac for Linux.
  */
 /*
  * 34 570 → 34 660 on 2026-12-06 for owner round 33 #3 (a layout menu placed in the window: flip, shift, scroll): the
  * `PlaceMenu` mount every layout menu carries and its hiding rule; the placement itself is in the lazy `dom.ts`.
- * `node packages/docklayout/test/print-bundle-size.ts` measures 34 470 B on its parent and 34 552 B after (+82); ~100 B
+ * `node plugins/docklayout/test/print-bundle-size.ts` measures 34 470 B on its parent and 34 552 B after (+82); ~100 B
  * over this Mac for Linux.
  */
 /*
  * 34 660 → 34 730 on 2026-12-06 for owner round 33 #4 (a status chip goes to the open panel it asks for): one branch in
- * the synchronous update. `node packages/docklayout/test/print-bundle-size.ts` measures 34 552 B on its parent and
+ * the synchronous update. `node plugins/docklayout/test/print-bundle-size.ts` measures 34 552 B on its parent and
  * 34 626 B after (+74); ~100 B over this Mac for Linux.
  */
 /*
  * 34 730 → 34 800 on 2026-12-06 for owner round 33 #10 (menus name their keys, Linear's): the menu entry's printing rule
  * and the mount loading the key table with the DOM reads; the labels come from the lazy `keys.ts`. `node
- * packages/docklayout/test/print-bundle-size.ts` measures 34 626 B on its parent and 34 696 B after (+70); ~100 B over
+ * plugins/docklayout/test/print-bundle-size.ts` measures 34 626 B on its parent and 34 696 B after (+70); ~100 B over
  * this Mac for Linux.
  */
 /*
  * 34 800 → 35 050 on 2026-12-06 for owner round 33 #19 (named layouts switched quickly): the shown layout's name in the
  * Model (applied, saved, reset), the save field starting on it, Ctrl+Alt+1…9 in the key listener and the switch by
  * place in `ApplyPreset`, all in the synchronous update or the first frame; the key table and its menu labels stay in
- * the lazy `keys.ts`. `node packages/docklayout/test/print-bundle-size.ts` measures 34 703 B on its parent and 34 944 B
+ * the lazy `keys.ts`. `node plugins/docklayout/test/print-bundle-size.ts` measures 34 703 B on its parent and 34 944 B
  * after (+241); ~100 B over this Mac for Linux.
  */
 /*
  * 35 050 → 35 160 on 2026-12-06 rebasing round 33's dock line onto main@origin eb4637dc5 (the panels line's sidebar
  * header right-click menu, its Hide entry and the rail's Hidden section, in the first frame). `node
- * packages/docklayout/test/print-bundle-size.ts` measures 35 027 B on the combined tip; ~100 B over this Mac + ~30 B for
+ * plugins/docklayout/test/print-bundle-size.ts` measures 35 027 B on the combined tip; ~100 B over this Mac + ~30 B for
  * the lander.
  */
 /*
- * 35 160 → 37 320 on 2026-12-06 for the lead's review of round 33 (`node packages/docklayout/test/print-bundle-size.ts`
+ * 35 160 → 37 320 on 2026-12-06 for the lead's review of round 33 (`node plugins/docklayout/test/print-bundle-size.ts`
  * on this Mac, per revision): switching layouts that keeps what you leave, with the status bar's layout chip, Revert,
  * Save as new, Rename and Delete (35 034 → 36 048); the bottom panel's Hide, Maximize, status item and alerts (→ 36 653);
  * the close question's prompts and its guard on every close (→ 37 087 once the question's dialog and its button styles
@@ -292,7 +292,7 @@ const pureCalls = [
 // 37 400 → 37 500 for a phone header's pinned items past its measured room folding into its menu (`fold.pinnedShown`,
 // the hidden marker): 37 472 B gz measured on build-box.
 // 38 700 → 38 800 on 2026-12-11 for the question card's waiting tab: the registry's ApprovalView map and its sources
-// branch (~50 B) and the tab's still amber mark (36 B). `node packages/docklayout/test/print-bundle-size.ts` measures
+// branch (~50 B) and the tab's still amber mark (36 B). `node plugins/docklayout/test/print-bundle-size.ts` measures
 // 38 535 B on main@origin 52e03e3d and 38 621 B after (+86) on this Mac; folding the busy and waiting marks into one
 // branch measured worse (38 633 B). ~100 B over this Mac for the lander.
 export const layoutBudgets = { eagerGzipBytes: 38_900 } as const
@@ -351,7 +351,7 @@ export const measureLayout = Effect.fn('layout bundle measure')(function* (optio
         bytes: chunk.code.length,
         gzipBytes: gzip,
         code: chunk.code,
-        modules: Object.keys(chunk.modules).map(id => id.replace(/^.*\/packages\/docklayout\//, '')),
+        modules: Object.keys(chunk.modules).map(id => id.replace(/^.*\/plugins\/docklayout\//, '')),
       })),
     ),
   )

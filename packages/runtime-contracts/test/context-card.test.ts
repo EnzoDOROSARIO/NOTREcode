@@ -5,7 +5,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { ContextCards } from '../src/context-cards.ts'
-import { contextCardsImpl, UiContribution, uiContextCards, uiContributions } from '../src/ui.ts'
+import { contributeUi, UiContribution, uiContextCards } from '../src/ui.ts'
+import { uiHostPlugin } from '../src/ui-host.ts'
 
 /**
  * A card of the thread's context column as data (golden rule 16, owner round 39): a query, when the card has something
@@ -352,10 +353,9 @@ describe('reading the context cards', () => {
   const demo = definePlugin({
     id: 'demo',
     version: '1.0.0',
-    operations: [uiContributions, uiContextCards, plan, none],
+    operations: [plan, none],
     setup: Effect.succeed([
-      contextCardsImpl,
-      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(cards) }),
+      contributeUi({ plugin: 'demo', entries: cards }),
       contribute(plan).impl({
         name: 'demo',
         strength: 'default',
@@ -366,7 +366,7 @@ describe('reading the context cards', () => {
 
   it.effect('puts the cards that need the person first, then by rank, and drops an empty answer and a query nobody serves', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demo])
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
       const read = yield* kernel.invoke(uiContextCards, { threadId: 't9' })
       assert.deepStrictEqual(
         read.map(card => [card.id, card.needs, card.summary]),

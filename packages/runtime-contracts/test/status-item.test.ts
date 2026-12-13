@@ -5,7 +5,8 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Schema } from 'effect'
 import { StatusItems } from '../src/status-items.ts'
-import { statusItemsImpl, UiContribution, uiContributions, uiStatusItems } from '../src/ui.ts'
+import { contributeUi, UiContribution, uiStatusItems } from '../src/ui.ts'
+import { uiHostPlugin } from '../src/ui-host.ts'
 
 /**
  * A status-bar item as data (additions A7, golden rule 16): a query, the label its answer fills and the page command a
@@ -82,17 +83,16 @@ describe('reading the status items', () => {
   const demo = definePlugin({
     id: 'demo',
     version: '1.0.0',
-    operations: [uiContributions, uiStatusItems, count],
+    operations: [count],
     setup: Effect.succeed([
-      statusItemsImpl,
-      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contributeUi({ plugin: 'demo', entries: items }),
       contribute(count).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed({ waiting: 2 }) }),
     ]),
   })
 
   it.effect('reads each item once, keeps the ones with a text, and drops a query nobody serves and a zero count', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demo])
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
       const read = yield* StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))
       assert.deepStrictEqual(read, [
         { id: 'demo.waiting', text: '2 waiting', tone: 'warning' },
@@ -131,17 +131,16 @@ describe('reading status rows', () => {
   const demo = definePlugin({
     id: 'demo',
     version: '1.0.0',
-    operations: [uiContributions, uiStatusItems, rows],
+    operations: [rows],
     setup: Effect.succeed([
-      statusItemsImpl,
-      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contributeUi({ plugin: 'demo', entries: items }),
       contribute(rows).impl({ name: 'demo', strength: 'default', run: input => Effect.succeed({ rows: input.live === true ? ['here', 'there'] : ['here'] }) }),
     ]),
   })
 
   it.effect('carries the rows beside the label, and sends the probe input only when a live check is asked', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demo])
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
       assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), [
         { id: 'demo.rows', text: '1 rows', tone: null, section: 'Elsewhere', lines: ['here'], hidden: true },
       ])
@@ -182,17 +181,16 @@ describe('reading thread status items', () => {
   const demo = definePlugin({
     id: 'demo',
     version: '1.0.0',
-    operations: [uiContributions, uiStatusItems, scoped],
+    operations: [scoped],
     setup: Effect.succeed([
-      statusItemsImpl,
-      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contributeUi({ plugin: 'demo', entries: items }),
       contribute(scoped).impl({ name: 'demo', strength: 'default', run: input => Effect.succeed({ scope: input.thread ?? 'all' }) }),
     ]),
   })
 
   it.effect('fills the open thread, and sends withoutThread when none is open', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernel([demo])
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
       assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { threadId: 't-1' }), [
         { id: 'demo.only', text: 'only t-1', tone: null },
         { id: 'demo.any', text: 'any t-1', tone: null },

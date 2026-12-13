@@ -937,7 +937,7 @@ importers:
         version: link:../../plugins/disk
       '@notrecode/docklayout':
         specifier: workspace:*
-        version: link:../../packages/docklayout
+        version: link:../../plugins/docklayout
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
@@ -1260,7 +1260,7 @@ importers:
         version: link:../packages/conformance
       '@notrecode/docklayout':
         specifier: workspace:*
-        version: link:../packages/docklayout
+        version: link:../plugins/docklayout
       '@notrecode/host':
         specifier: workspace:*
         version: link:../packages/host
@@ -1412,58 +1412,6 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
-
-  packages/docklayout:
-    dependencies:
-      '@effect/ui':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
-      '@effect/ui-kit':
-        specifier: 'catalog:'
-        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
-      '@notrecode/design':
-        specifier: workspace:*
-        version: link:../design
-      '@notrecode/kernel':
-        specifier: workspace:*
-        version: link:../kernel
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../runtime-contracts
-      '@notrecode/storage':
-        specifier: workspace:*
-        version: link:../storage
-      '@notrecode/ui-control':
-        specifier: workspace:*
-        version: link:../ui-control
-      '@notrecode/web-plugin':
-        specifier: workspace:*
-        version: link:../web-plugin
-      effect:
-        specifier: 'catalog:'
-        version: 4.1.7
-      xstate:
-        specifier: 'catalog:'
-        version: 6.0.0-beta.5
-    devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@effect/vitest':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/kernel-test':
-        specifier: workspace:*
-        version: link:../kernel/test
-      happy-dom:
-        specifier: 'catalog:'
-        version: 21.0.4
-      vite:
-        specifier: 'catalog:'
-        version: 8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
-      yumcss:
-        specifier: 'catalog:'
-        version: 0.1.4(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/fanout:
     dependencies:
@@ -1740,7 +1688,7 @@ importers:
         version: link:../../plugins/disk
       '@notrecode/docklayout':
         specifier: workspace:*
-        version: link:../docklayout
+        version: link:../../plugins/docklayout
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../plugins/drafts
@@ -2535,9 +2483,6 @@ importers:
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -2688,9 +2633,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -3279,9 +3221,6 @@ importers:
       '@notrecode/conformance':
         specifier: workspace:*
         version: link:../../../packages/conformance
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -4343,9 +4282,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -4597,7 +4533,7 @@ importers:
         version: link:../compositions
       '@notrecode/docklayout':
         specifier: workspace:*
-        version: link:../../packages/docklayout
+        version: link:../docklayout
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../packages/kernel/test
@@ -4866,6 +4802,58 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+
+  plugins/docklayout:
+    dependencies:
+      '@effect/ui':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
+      '@effect/ui-kit':
+        specifier: 'catalog:'
+        version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/design':
+        specifier: workspace:*
+        version: link:../../packages/design
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@notrecode/ui-control':
+        specifier: workspace:*
+        version: link:../../packages/ui-control
+      '@notrecode/web-plugin':
+        specifier: workspace:*
+        version: link:../../packages/web-plugin
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      xstate:
+        specifier: 'catalog:'
+        version: 6.0.0-beta.5
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../../packages/kernel/test
+      happy-dom:
+        specifier: 'catalog:'
+        version: 21.0.4
+      vite:
+        specifier: 'catalog:'
+        version: 8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)
+      yumcss:
+        specifier: 'catalog:'
+        version: 0.1.4(astro@7.3.1(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.3)(@types/node@24.19.2)(jiti@2.7.0)(yaml@2.9.1))(oxc-parser@0.148.0)(react@18.3.1)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/drafts:
     dependencies:
@@ -5816,9 +5804,6 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -6688,9 +6673,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -6936,9 +6918,6 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/events-bus':
         specifier: workspace:*
         version: link:../../events-bus
@@ -7057,9 +7036,6 @@ importers:
       '@notrecode/design':
         specifier: workspace:*
         version: link:../../packages/design
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../packages/docklayout
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -8085,9 +8061,6 @@ importers:
       '@notrecode/artifacts':
         specifier: workspace:*
         version: link:../../artifacts
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/drafts':
         specifier: workspace:*
         version: link:../../drafts
@@ -9527,7 +9500,7 @@ importers:
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/docklayout':
         specifier: workspace:*
-        version: link:../../../packages/docklayout
+        version: link:../../docklayout
       '@notrecode/host':
         specifier: workspace:*
         version: link:../../../packages/host
@@ -9806,9 +9779,6 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:../../agent-loop
-      '@notrecode/docklayout':
-        specifier: workspace:*
-        version: link:../../../packages/docklayout
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel

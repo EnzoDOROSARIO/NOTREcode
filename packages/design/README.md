@@ -1,7 +1,7 @@
 # @notrecode/design
 
 The notrecode design tokens as a YumCSS preset, shared by the web shell (`apps/web`) and every package that draws UI
-(`packages/docklayout`). The rules and the reasons behind each value are in [apps/web/DESIGN.md](../../apps/web/DESIGN.md);
+(`plugins/docklayout`). The rules and the reasons behind each value are in [apps/web/DESIGN.md](../../apps/web/DESIGN.md);
 this package holds the values.
 
 ## Entry points
@@ -29,7 +29,7 @@ this package holds the values.
    per theme; `semanticColors.themes` exposes what each paints for checks. A new theme is one more record and two
    conditions.
 4. **Side-effect free** (`"sideEffects": false`): once every `css()` call is folded by the extractor, nothing of the
-   preset stays in a page chunk (`packages/docklayout` and `apps/web` bundle budgets rely on it).
+   preset stays in a page chunk (`plugins/docklayout` and `apps/web` bundle budgets rely on it).
 
 ## Tests
 

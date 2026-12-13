@@ -3,7 +3,7 @@ import { HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 
 import { Effect } from 'effect'
 import { PageChangedSinceRead, type PageRevision, type PageSummary, SpacesStorageFailure, type SpaceSummary } from '../src/contracts.ts'
@@ -78,7 +78,7 @@ const launch = space()
 describe('Spaces panel', () => {
   it.effect('the spaces plugin contributes one panel kind, drawn by its own Effect UI island', () =>
     Effect.gen(function* () {
-      const kernel = yield* makeKernelWithBus([...plugins(), layoutPlugin()])
+      const kernel = yield* makeKernelWithBus([...plugins(), uiHostPlugin()])
       const entries = yield* kernel.invoke(uiContributions, {})
       const panels = entries.flatMap(entry => (entry._tag === 'PanelKind' && entry.plugin === 'spaces' ? [entry] : []))
       assert.deepStrictEqual(

@@ -134,6 +134,7 @@ describe('local profile', () => {
               'members',
               'participants',
               'server-clients',
+              'ui-host',
               'docklayout',
               'webmcp',
               'tui-mcp',

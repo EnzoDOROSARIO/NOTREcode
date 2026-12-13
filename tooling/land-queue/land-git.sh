@@ -205,7 +205,7 @@ MAPDIR=node_modules/.vitest/vitest/da39a3ee5e6b4b0d3255bfef95601890afd80709
 # Size budgets (2026-12-07): land-line sets them per line against main alone, so two stacked lines that both moved one
 # conflict here, or pass alone and overflow together. Such a batch takes the incoming side, then set-budgets.sh measures
 # the integrated tree once and moves what it must, in one `build:` commit with the Budget-Raise trailers.
-BUDGET_FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
+BUDGET_FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts plugins/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 CACHE="node tooling/cache/main.ts"
 # Only a Mac can refresh or check the macOS-only TUI frames; a Linux lander leaves them alone and says so in one word.
 FRAMESNOTE=""; [ "$(uname -s)" = Darwin ] || FRAMESNOTE=" frames=mac-only"

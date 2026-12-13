@@ -108,7 +108,7 @@ const obviousTrees = ['apps', 'packages', 'plugins'] as const
 const budgetFiles = [
   'apps/web/src/bundle-size.ts',
   'packages/sdk/test/browser-bundle-size.test.ts',
-  'packages/docklayout/test/bundle-size.ts',
+  'plugins/docklayout/test/bundle-size.ts',
   'tooling/knip/caps.json',
   'verification/features/caps.json',
 ] as const

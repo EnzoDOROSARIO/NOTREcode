@@ -204,7 +204,7 @@ describe('web redesign: every view, desktop and phone, light and dark', () => {
             yield* seeAttached(page, '#thread-view[data-empty="true"]')
             // The main area is the layout; its body loads after the first paint and draws the thread panel's tab.
             yield* seeAttached(page, '#thread-view [data-wb-root]:not([data-wb-loading])')
-            // The one group fills the main area (an atom only packages/docklayout uses was once left out of the sheet).
+            // The one group fills the main area (an atom only plugins/docklayout uses was once left out of the sheet).
             const widths = yield* Effect.promise(() =>
               page.evaluate(() => ({
                 main: document.querySelector('[data-wb-center]')?.getBoundingClientRect().width ?? 0,

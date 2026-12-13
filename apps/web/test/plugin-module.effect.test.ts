@@ -4,7 +4,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { createRegistry } from '@notrecode/docklayout'
 import { Bodies } from '@notrecode/docklayout/ui/body'
 import { contributeUi, uiContributions } from '@notrecode/runtime-contracts/ui'
-import { layoutPlugin } from '@notrecode/docklayout/plugin'
+import { uiHostPlugin } from '@notrecode/runtime-contracts/ui-host'
 import { PluginUi } from '@notrecode/docklayout/sources'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { definePlugin } from '@notrecode/kernel/plugin'
@@ -65,7 +65,7 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
@@ -123,7 +123,7 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })
@@ -164,7 +164,7 @@ describe('plugin UI API', () => {
           }),
         ]),
       })
-      const kernel = yield* makeKernel([layoutPlugin({ uiRoots: { graph: root } }), graph])
+      const kernel = yield* makeKernel([uiHostPlugin({ folders: { graph: path.join(root, 'ui') } }), graph])
       const entries = yield* kernel.invoke(uiContributions, {})
       const registry = createRegistry<IslandParams>()
       PluginUi.registerContributions({ registry, entries, invoke: kernel.invoke, effectUi })

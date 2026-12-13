@@ -5,7 +5,7 @@
 # number it moved, nothing when none moved; the caller commits (land-line.sh with jj per line, land-git.sh with git once
 # per batch, after stacking lines that each raised a budget against main alone).
 set -u
-FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts packages/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
+FILES='apps/web/src/bundle-size.ts apps/cli/test/thin-import-graph.test.ts plugins/docklayout/test/bundle-size.ts packages/sdk/test/browser-bundle-size.test.ts'
 RAISES=""
 raise() { # raise <file> <constant-regex-prefix> <measured> <name>
   local file=$1 prefix=$2 measured=$3 name=$4 old next
@@ -20,8 +20,8 @@ Budget-Raise: $name $old → $next (measured $measured on the integrated tree)"
 M=$(node apps/web/src/bundle-size.ts 2>/dev/null | grep -a budget | tail -1); echo "web $M" >&2
 raise apps/web/src/bundle-size.ts 'entryGzipBytes: ' "$(echo "$M" | sed -nE 's/.*entry ([0-9]+) B gz.*/\1/p')" 'web entry B gz'
 raise apps/web/src/bundle-size.ts 'initialGzipBytes: ' "$(echo "$M" | sed -nE 's/.*initial ([0-9]+) B gz.*/\1/p')" 'web initial B gz'
-raise packages/docklayout/test/bundle-size.ts 'eagerGzipBytes: ' \
-  "$(node packages/docklayout/test/print-bundle-size.ts 2>/dev/null | sed -nE 's/^eager, gzipped together: ([0-9]+) B$/\1/p')" 'docklayout eager B gz'
+raise plugins/docklayout/test/bundle-size.ts 'eagerGzipBytes: ' \
+  "$(node plugins/docklayout/test/print-bundle-size.ts 2>/dev/null | sed -nE 's/^eager, gzipped together: ([0-9]+) B$/\1/p')" 'docklayout eager B gz'
 # The thin TUI graph and the SDK client print their measurement only when they fail.
 raise apps/cli/test/thin-import-graph.test.ts 'const budgetBytes = ' \
   "$(pnpm exec vitest run apps/cli/test/thin-import-graph.test.ts 2>&1 | sed -nE 's/.* is ([0-9]+) B minified, over its .*/\1/p' | head -1)" 'thin TUI import graph B'

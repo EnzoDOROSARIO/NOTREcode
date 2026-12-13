@@ -1,13 +1,12 @@
 import { contribute } from '@notrecode/kernel/contribution'
-import { Kernel } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
-import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
+import { ContextCard as ContextCardEntry, ContextCardView } from './context-cards.ts'
 import { approvalButtons, approvalFactNames, approvalFacts } from './approval-buttons.ts'
 import { DraftSuggestion as DraftSuggestionEntry } from './draft-suggestions.ts'
 import { SettingsCategory } from './settings-category.ts'
-import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText, StatusItems } from './status-items.ts'
+import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText } from './status-items.ts'
 
 /**
  * The UI plugins contribute, as data any client reads: the named slots and panel kinds (`ui.contributions`), where a
@@ -1094,16 +1093,6 @@ export const uiStatusItems = defineOperation({
   output: Schema.Array(StatusItemText),
 })
 
-/** `ui.statusItems` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
-export const statusItemsImpl = contribute(uiStatusItems).impl({
-  name: 'status-items',
-  strength: 'default',
-  run: input =>
-    Effect.flatMap(Kernel, kernel =>
-      StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), { threadId: input.threadId, probe: input.probe === true }),
-    ),
-})
-
 export const uiContextCards = defineOperation({
   id: 'ui.contextCards',
   kind: 'query',
@@ -1118,19 +1107,9 @@ export const uiContextCards = defineOperation({
   output: Schema.Array(ContextCardView),
 })
 
-/** `ui.contextCards` read through the kernel by operation id, so the layout serves it without knowing any plugin's query. */
-export const contextCardsImpl = contribute(uiContextCards).impl({
-  name: 'context-cards',
-  strength: 'default',
-  run: input =>
-    Effect.flatMap(Kernel, kernel =>
-      ContextCards.read((operation, payload) => kernel.invokeEncoded(operation, payload), { threadId: input.threadId, since: input.since ?? null }),
-    ),
-})
-
 /**
  * Adds a plugin's UI entries to `ui.contributions` (a finalize contribution, like `exposeTools`). Guarded by
- * `whenLoaded`, so a kernel without the layout plugin skips the declaration and still loads the plugin.
+ * `whenLoaded`, so a kernel without the UI host (`ui-host`) skips the declaration and still loads the plugin.
  */
 export const contributeUi = (options: {
   readonly plugin: string

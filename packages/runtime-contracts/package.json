@@ -50,6 +50,8 @@
     "./text": "./src/text.ts",
     "./tool-view": "./src/tool-view.ts",
     "./ui": "./src/ui.ts",
+    "./ui-host": "./src/ui-host.ts",
+    "./ui-host-builtin": "./src/ui-host-builtin.ts",
     "./setting-controls": "./src/setting-controls.ts",
     "./usage": "./src/usage.ts",
     "./usage-purpose": "./src/usage-purpose.ts",

@@ -48,7 +48,7 @@ const projectOf = (panel: Pick<Panel, 'params'> | undefined): string => {
   return typeof project === 'string' ? project : ''
 }
 
-/** The named slots the shell draws; a plugin adds items with `contributeUi` (packages/docklayout README, "Slots"). */
+/** The named slots the shell draws; a plugin adds items with `contributeUi` (plugins/docklayout README, "Slots"). */
 export const shellSlots = {
   threadHeader: 'thread.header.actions',
   /** DSH's top bar, start group: what the thread is doing (its plan's progress, the ports its processes listen on). */

@@ -17,5 +17,5 @@ export const phone: Viewport = { name: 'phone', width: 390, height: 844, touch: 
 /** The two screens a proof covers, wide first. */
 export const bothViewports: ReadonlyArray<Viewport> = [desktop, phone]
 
-/** The layout's phone breakpoint (`phoneQuery` in packages/docklayout): one panel at a time behind the switcher. */
+/** The layout's phone breakpoint (`phoneQuery` in plugins/docklayout): one panel at a time behind the switcher. */
 export const isPhone = (viewport: { readonly width: number }) => viewport.width < 768
