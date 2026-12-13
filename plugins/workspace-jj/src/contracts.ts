@@ -264,6 +264,7 @@ export type WorkspaceCreated = typeof WorkspaceCreated.Type
 export const workspacesCreate = defineOperation({
   id: 'workspaces.create',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Creates the thread workspace beside its project (\`<project>/../<project name>-threads/thread-<id>\` unless \`directory\` says otherwise), branched from \`base\`, and records it. One project, one workspace: a folder of repositories, a .code-workspace file or a git repository with submodules gets one worktree (a JJ workspace or a git worktree) per member repository under the thread workspace root, on the thread's branch. Two threads never share one workspace. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
@@ -285,6 +286,7 @@ export const workspacesCreate = defineOperation({
 export const workspacesGet = defineOperation({
   id: 'workspaces.get',
   kind: 'query',
+  exposure: ['ui'],
   description: "A thread's workspace, if it has one, with the member repositories of a multi-repo project.",
   input: Schema.Struct({ thread: ThreadId }),
   output: Workspace,
@@ -294,6 +296,7 @@ export const workspacesGet = defineOperation({
 export const workspacesList = defineOperation({
   id: 'workspaces.list',
   kind: 'query',
+  exposure: ['default'],
   description: 'Every recorded thread workspace, oldest first, optionally only those of one project.',
   input: Schema.Struct({ project: Schema.optionalKey(Schema.String.annotate({ description: 'Only the workspaces of this project path.' })) }),
   output: Schema.Array(Workspace),
@@ -328,6 +331,7 @@ const Status = Schema.Struct({
 export const workspacesForgeInspection = defineOperation({
   id: 'workspaces.forgeInspection',
   kind: 'query',
+  exposure: ['default'],
   description:
     'What a forge would publish from a thread workspace: its GitHub origin split into owner and repository, its single current bookmark, whether the working copy is empty, and the base it branched from. Read-only, and it never returns a remote URL or a credential, so the result is safe to show or log. A multi-repository workspace reports supported: false.',
   input: Schema.Struct({ thread: ThreadId }),
@@ -345,6 +349,7 @@ export const workspacesForgeInspection = defineOperation({
 export const workspacesStatus = defineOperation({
   id: 'workspaces.status',
   kind: 'query',
+  exposure: ['default'],
   description:
     "A thread workspace's `jj status` (or `git status`) plus the revisions it holds above its base, per member repository. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
@@ -355,6 +360,7 @@ export const workspacesStatus = defineOperation({
 export const workspacesChanges = defineOperation({
   id: 'workspaces.changes',
   kind: 'query',
+  exposure: ['default'],
   description:
     "What a thread workspace holds, in figures: its name, the base it branched from, its bookmark (null when none or several), the revisions it has to land (non-empty ones above its base), the files it changed against its base and whether any revision is conflicted. What the context column's Changes card shows. Read-only: it never changes the repository.",
   input: Schema.Struct({ thread: ThreadId }),
@@ -398,6 +404,7 @@ export type WorkspaceRepoDiff = typeof WorkspaceRepoDiff.Type
 export const workspacesDiff = defineOperation({
   id: 'workspaces.diff',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'What a thread workspace changed against its base: a `--git` patch of every revision above the base plus the working copy, per member repository. A multi-repo project reports one patch per repository in `repos`; `patch` is the concatenation. Read-only. A patch over `maxBytes` (default 60000; the runner keeps at most 64 KiB of output) is cut at a file boundary and `truncated` is true.',
   input: Schema.Struct({
@@ -468,6 +475,7 @@ export type WorkspaceRepoSnapshot = typeof WorkspaceRepoSnapshot.Type
 export const workspacesSnapshot = defineOperation({
   id: 'workspaces.snapshot',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Describes the workspace's current change with \`message\` (a git worktree is committed) and starts a new empty change on top, so the described revision is what \`workspaces.integrate\` will land. A multi-repo project snapshots every member repository in one call. ${mutates}`,
   input: Schema.Struct({ thread: ThreadId, message: SnapshotMessage, trailers: Trailers }),
   output: Schema.Struct({ changeId: Schema.String, description: Schema.String, repos: Schema.Array(WorkspaceRepoSnapshot) }),
@@ -495,6 +503,7 @@ export type WorkspaceRepoIntegration = typeof WorkspaceRepoIntegration.Type
 export const workspacesIntegrate = defineOperation({
   id: 'workspaces.integrate',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Rebases the workspace's revisions onto its base, then advances that base when it is a local bookmark (or branch) and the rebase is conflict-free. A multi-repo project integrates every member repository in one call: a submodule lands through its superproject. Reports conflicts instead of advancing. Never pushes, fetches or deletes anything. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
@@ -661,6 +670,7 @@ export const workspacesStackDrop = defineOperation({
 export const workspacesRemove = defineOperation({
   id: 'workspaces.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Forgets a thread workspace in JJ and deletes its directory, then drops the record. Requires \`confirm: true\`; refuses to delete a workspace that still holds unintegrated changes unless \`force: true\`. ${mutates}`,
   input: Schema.Struct({
     thread: ThreadId,
@@ -715,6 +725,7 @@ const RecipeError = Schema.Union([
 export const workspacesRecipe = defineOperation({
   id: 'workspaces.recipe',
   kind: 'query',
+  exposure: ['admin'],
   description:
     "The effective workspace recipe of a thread: the project's `.notrecode/workspace.json` (plus `.worktreeinclude` copy patterns), the workspace's port slot with resolved ports, the environment to export to setup commands and to `processes.start`, the untracked files the recipe copies and the matches a secret deny-list withholds (``.env`` with values in it, private keys), which only `allowSecrets` in the recipe lifts. Works before the workspace exists, so a caller can inspect what creation will do: the project is the one it names, else the one the thread records, else the installation's own workspace root. Read-only.",
   input: Schema.Struct({
@@ -795,6 +806,7 @@ export type StartOptions = typeof StartOptions.Type
 export const workspacesStartOptions = defineOperation({
   id: 'workspaces.startOptions',
   kind: 'query',
+  exposure: ['default'],
   description:
     'What a new thread in a project can start from: whether the project is a jj or git repository (so it can get its own workspace), its local and remote bookmarks or branches newest first with the date, author and description of the revision each points at, its other existing jj workspaces or git worktrees but threads’ own thread-<id> ones (a thread can start in one by taking its path as the project), the default base, and the remembered choice between working in the folder and in a new workspace. A folder that is no repository answers vcs null and mode folder. Read-only.',
   input: Schema.Struct({
@@ -807,6 +819,7 @@ export const workspacesStartOptions = defineOperation({
 export const workspacesStartDefault = defineOperation({
   id: 'workspaces.startDefault',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Remember where new threads in a project work: `folder` (the checkout itself) or `workspace` (a new workspace from `base`). The next new thread there starts with this choice. Runs only when the user asked.',
   input: Schema.Struct({
@@ -821,6 +834,7 @@ export const workspacesStartDefault = defineOperation({
 export const workspacesStartThread = defineOperation({
   id: 'workspaces.startThread',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Create a thread that works in its own new workspace of a project: `threads.create`, then `workspaces.create` from `base`. When the workspace cannot be made the thread is archived again and the error names the repository problem. Runs only when the user asked.',
   input: Schema.Struct({
@@ -893,6 +907,7 @@ export type LandingProject = typeof LandingProject.Type
 export const workspacesLanding = defineOperation({
   id: 'workspaces.landing',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Every thread workspace, grouped by project, with what landing it needs: pending revisions, how far its base moved ahead, and one state (needs-you, ready, blocked, stale, clean) with the reason, plus each project’s counts. Projects that wait on the person come first. `activity` is `unknown` when no runs or questions plugin answered, so a working thread may read as ready. Read-only.',
   input: Schema.Struct({
@@ -921,6 +936,7 @@ export type LandAllOutcome = typeof LandAllOutcome.Type
 export const workspacesLandAll = defineOperation({
   id: 'workspaces.landAll',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Lands every ready thread workspace of one project, one after the other, through \`workspaces.integrate\` (a conflict is reported, never forced, and the next one still lands). Without \`confirm: true\` it changes nothing and returns the workspaces it would land as \`planned\`. Never pushes. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project whose ready workspaces land (its absolute path).' }),
@@ -933,6 +949,7 @@ export const workspacesLandAll = defineOperation({
 export const workspacesAutoLand = defineOperation({
   id: 'workspaces.autoLand',
   kind: 'mutation',
+  exposure: ['admin'],
   description: `Turns a project's Auto on or off: on, each of its thread workspaces lands on its base by itself through \`workspaces.integrate\` when an agent's turn ends with the project checks passed on that revision and the workspace is ready (described, conflict-free, no question waiting). A workspace whose checks failed or did not run never lands; each landing leaves an inbox entry with how to take it back. Off by default. ${mutates}`,
   input: Schema.Struct({
     project: Schema.String.annotate({ description: 'The project (its absolute path, as `notre workspaces list` prints it).' }),

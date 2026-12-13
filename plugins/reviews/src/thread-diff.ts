@@ -51,6 +51,7 @@ export type ThreadDiff = typeof ThreadDiff.Type
 export const reviewsThreadDiff = defineOperation({
   id: 'reviews.threadDiff',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "A thread's whole change set against the base its workspace branched from: every file with its hunks, added and removed lines, renames and binary markers, and the totals. Read-only. A patch over `maxBytes` (default 60000) is cut at a file boundary and `truncated` is true.",
   input: Schema.Struct({
@@ -68,6 +69,7 @@ export type ViewedMark = typeof ViewedMark.Type
 export const reviewsMarkViewed = defineOperation({
   id: 'reviews.markViewed',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Marks files of a thread's change set as viewed (or not, with `viewed: false`) for the version `reviews.threadDiff` showed: each file's `fingerprint`. A file the agent changes again reads as not viewed. Runs only when the user asked.",
   input: Schema.Struct({

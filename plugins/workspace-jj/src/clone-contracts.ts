@@ -41,6 +41,7 @@ const Destination = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength
 export const projectsClone = defineOperation({
   id: 'projects.clone',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Clone a repository into a new folder on the server and add it to the known projects (`projects.add`), so a new thread can start in it. `source` is a clone URL or a GitHub `owner/repo`; `vcs: "jj"` clones with `jj git clone` (colocated), `"git"` with `git clone`. Refuses a destination that exists; a failed clone leaves no folder behind. `projects.cloneProgress` follows it. Runs only when the user asked.',
   input: Schema.Struct({
@@ -55,6 +56,7 @@ export const projectsClone = defineOperation({
 export const projectsCloneProgress = defineOperation({
   id: 'projects.cloneProgress',
   kind: 'query',
+  exposure: ['admin'],
   description: 'Where a running `projects.clone` into `destination` is: its stage and percent; `null` when none runs there. Read-only.',
   input: Schema.Struct({ destination: Destination }),
   output: Schema.Struct({ progress: Schema.NullOr(CloneProgress) }),

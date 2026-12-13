@@ -363,6 +363,7 @@ export const DeclaredCheck = Schema.Struct({
 export const checksList = defineOperation({
   id: 'checks.list',
   kind: 'query',
+  exposure: ['ui'],
   description:
     "The project's declared checks (typecheck, lint, test…: command, arguments, timeout, whether done needs it) and each check's last result in the thread, plus when checks run on their own (`afterTurn`). Read-only.",
   input: Schema.Struct({ threadId: ThreadId }),
@@ -373,6 +374,7 @@ export const checksList = defineOperation({
 export const checksRun = defineOperation({
   id: 'checks.run',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Runs the project's declared checks (all, or the ids in `checks`) in the thread's workspace, one after the other, and records a receipt: each check's status, exit code, duration, output tail and parsed test results. Use it before saying work is done. It changes no file itself, but the commands are the project's own. Runs only when the user asked or the task needs its checks verified.",
   input: Schema.Struct({
@@ -408,6 +410,7 @@ export const checksRun = defineOperation({
 export const checksRuns = defineOperation({
   id: 'checks.runs',
   kind: 'query',
+  exposure: ['ui'],
   description: "A thread's check receipts, newest first (status, revision, summary per run). Read-only.",
   input: Schema.Struct({ threadId: ThreadId, limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 }))) }),
   output: Schema.Array(CheckRun),
@@ -417,6 +420,7 @@ export const checksRuns = defineOperation({
 export const checksGet = defineOperation({
   id: 'checks.get',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'One check receipt in full, by `runId`, or the receipt a `checks.run` tool call of a thread produced (`threadId` + `callId`, as the timeline card asks). Read-only.',
   input: Schema.Struct({

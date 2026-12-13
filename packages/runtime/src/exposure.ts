@@ -58,38 +58,6 @@ const listedDefault: ReadonlyArray<string> = [
   'goals.resume',
   'goals.update',
   'goals.block',
-  // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
-  'reviews.list',
-  // The thread's Review card (`ContextCard` of the reviews plugin) reads the one review waiting.
-  'reviews.waiting',
-  'reviews.get',
-  'reviews.accept',
-  'reviews.requestChanges',
-  'reviews.reject',
-  'reviews.comment',
-  // The Review panel's Viewed checkbox: the caller's own reading progress on a thread's change set.
-  'reviews.markViewed',
-  'envelopes.create',
-  'envelopes.get',
-  'envelopes.list',
-  'envelopes.revoke',
-  // The board: reads, moves, comments, claims and starting an item; removal and tracker internals stay local.
-  'backlog.list',
-  'backlog.get',
-  'backlog.watch',
-  'backlog.create',
-  'backlog.update',
-  'backlog.move',
-  'backlog.reorder',
-  'backlog.capture',
-  'backlog.triage',
-  'backlog.comment',
-  'backlog.claim',
-  'backlog.release',
-  'backlog.start',
-  'backlog.reconcile',
-  'backlog.sync',
-  'backlog.sources',
   // Agent messages and task collaboration: the panels read them; a person sends, publishes, claims, contributes, verifies.
   'agents.send',
   'agents.read',
@@ -190,22 +158,6 @@ const listedDefault: ReadonlyArray<string> = [
   'threads.request',
   'threads.requests',
   'threads.decide',
-  // A thread workspace's own state: what exists, and what a thread's workspace holds. Creating, integrating or removing
-  // one writes a repository, so those stay @admin.
-  'workspaces.list',
-  'workspaces.status',
-  'workspaces.changes',
-  // The landing board: every workspace with what landing it needs, read from the same records and repositories.
-  'workspaces.landing',
-  // The new-thread start bar: what a folder can start from (its bookmarks or branches) and the pick remembered for it, a
-  // preference like adding a project. Starting a thread in a new workspace writes the repository, so it is @admin.
-  'workspaces.startOptions',
-  'workspaces.startDefault',
-  // What a forge would publish from that workspace (origin, branch, clean) and the repository's pull requests: reads the
-  // operations make with the installation's own token, never a token value. Opening one writes the remote repository,
-  // the same decision as integrating, so it is @admin.
-  'workspaces.forgeInspection',
-  'thread.pullRequest.list',
   // Paired clients discover eligible targets and send or manage their own drops; the plugin enforces row and thread access.
   'drop.targets',
   'drop.send',
@@ -244,53 +196,14 @@ const listedAdmin: ReadonlyArray<string> = [
   // one lets it act here; neither was in a group, so a server that serves `@default` refused them while a local run worked.
   'capabilities.grant',
   'capabilities.accept',
-  'workspaces.create',
-  'workspaces.startThread',
-  // Cloning a repository writes a new folder on the server and adds it as a project (the picker's Clone a repository…);
-  // where a clone stands is read with it.
-  'projects.clone',
-  'projects.cloneProgress',
-  // Describing the workspace's change is the write that makes its work landable: the same repository write as the two
-  // below, and the operation `notre workspaces snapshot` runs. It was in no group at all, so a served owner's palette row
-  // for it was refused while its CLI knew it.
-  'workspaces.snapshot',
-  'workspaces.integrate',
-  'workspaces.landAll',
-  'workspaces.autoLand',
-  'workspaces.remove',
-  // A workspace recipe carries the environment it exports (names and values) and the untracked files it copies out of the
-  // project: reading it hands a credential the project's own variables, so it is an owner read like the create it
-  // describes, never a @default or @ui one. `workspaces.list` and `workspaces.status` stay @default rows.
-  'workspaces.recipe',
-  // The Version control panel's toolbar: a fetch moves remote bookmarks, a push publishes to everyone with access to the
-  // remote, an undo rewinds the repository's last operation. Repository writes like integrating, so owner only.
-  'vcs.fetch',
-  'vcs.push',
-  'vcs.undo',
-  // The panel's right-click menu and its drops rewrite the history: owner only, like integrating.
-  'vcs.describe',
-  'vcs.edit',
-  'vcs.new',
-  'vcs.duplicate',
-  'vcs.revert',
-  'vcs.rebase',
-  'vcs.bookmark.set',
-  'vcs.tag.set',
-  'vcs.abandon',
   // Opens the server's file manager: only the installation's own user, and only when the page asks for it.
   'artifacts.reveal',
-  // Opening a pull request publishes the workspace branch on the forge: a write on a remote repository, and one
-  // everyone with repository access sees, so it stays with the owner like integrating.
-  'thread.pullRequest.open',
   // Provisioning starts a machine that bills by the hour with the owner's provider credentials, and releasing it destroys
   // that machine and everything on it. Forking copies a ready machine into up to 16 more billed ones. All are money and
   // machine time: owner only, like the local process controls below.
   'compute.provision',
   'compute.release',
   'compute.fork',
-  // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
-  // starting a process, above. The Results card's "Run again" is the owner's action.
-  'checks.run',
   // Running a command on a machine, local or not: `fleet.run` starts `/bin/sh -c` in a caller-chosen workspace, and
   // `tests.run` spawns the project's test command the same way. Both are the decision `checks.run` is, so owner only.
   'fleet.run',
@@ -336,11 +249,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'triggers.create',
   'triggers.update',
   'triggers.fire',
-  'integrations.enqueue',
-  'integrations.cancel',
-  // Putting a parked entry back in line and reordering the line decide what lands next: owner decisions like a cancel.
-  'integrations.retry',
-  'integrations.move',
   // Who may reach this installation: pairing a device grants access, confirming its match code admits it, listing
   // reveals every device, revoking ends access. `devices.self` stays @default: a paired device sees itself.
   'devices.pair',
@@ -496,20 +404,6 @@ const listedUi: ReadonlyArray<string> = [
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
   'tools.surface',
-  // The Workspaces and Checkpoints panels (`effect-ui/islands.ts`): a thread workspace's patch, and one thread's rewind
-  // points with what changed since one. The rows themselves are @default (`workspaces.list`, `workspaces.status`); these
-  // read the tree and the conversation's past, like `threads.diff`, so a full client gets them and a `@default` token does
-  // not. Creating, integrating or removing a workspace and rewinding stay @admin (they write a repository).
-  'workspaces.get',
-  'workspaces.diff',
-  // The Version control panel: a repository's revision graph and one revision's description and files, the same tree
-  // `workspaces.diff` reads. Fetching, pushing and undoing write the repository (or its remote), so they are @admin.
-  'vcs.log',
-  'vcs.show',
-  'vcs.diff',
-  // The Review panel: a thread's whole change set against its base, with the line comments on it (a read of the same
-  // tree `workspaces.diff` returns, so a full client gets it and a `@default` token does not).
-  'reviews.threadDiff',
   // Where the internet reaches this server: every copied link (Share, a thread's address) is built on it.
   'web.publicOrigin',
   // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
@@ -534,15 +428,9 @@ const listedUi: ReadonlyArray<string> = [
   'portals.link',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
-  // The timeline cards: a project check's receipt, and the agent's question plus the person's answer.
-  'checks.get',
   // The owner's reads of the same families: a trigger, the source catalog, the landing queue and a thread's check receipts.
   'triggers.get',
   'triggers.sources',
-  'integrations.list',
-  'integrations.watch',
-  'checks.list',
-  'checks.runs',
   // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
   // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
   // listing and revoking sessions stay `@admin`.

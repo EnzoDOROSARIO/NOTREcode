@@ -35,6 +35,7 @@ export const pullRequestAlias = (ref: string) => (ref.startsWith('secret:') ? re
 export const threadPullRequestOpen = defineOperation({
   id: 'thread.pullRequest.open',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Publishes a thread workspace branch as a GitHub pull request and returns it. Runs only when the user asked: it creates a pull request on their repository and spends their GitHub token. Requires `confirm: true`. Refuses an unconfigured secret, a missing GitHub remote, uncommitted changes, a branch that is not pushed, and a branch that already has an open pull request. Never pushes, never opens a second pull request.',
   input: Schema.Struct({
@@ -55,6 +56,7 @@ export const threadPullRequestOpen = defineOperation({
 export const threadPullRequestList = defineOperation({
   id: 'thread.pullRequest.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The pull requests GitHub holds for a thread workspace repository, optionally only one branch ones. Read-only: it uses the configured token but changes nothing.',
   input: Schema.Struct({

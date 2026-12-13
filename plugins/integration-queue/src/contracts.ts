@@ -411,6 +411,7 @@ const EnqueueExpectedSourceCommit = Schema.optionalKey(
 export const integrationsEnqueue = defineOperation({
   id: 'integrations.enqueue',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Queues a thread workspace for integration onto its base: the queue stacks up to `integration-queue.batchSize` queued entries of a target on one scratch bookmark, runs the project checks once on the stack, then lands the whole stack, one batch at a time per target; a red batch is bisected so the culprit costs O(log N) checks runs and every other entry still lands. `expectedSourceCommit` pins the source a person reviewed: the working copy is compared against it right before the stack rewrites it, and one that moved parks the entry without a gate, without a push and without the pin being refreshed. A conflict or a failing check parks the entry and posts the recovery to the thread; a base that moved under the landing requeues the entry while its attempts last. Idempotent: a thread already queued or running returns that entry, and refuses with `IntegrationSourcePinConflict` when the queued one pins another commit. Runs only when the user asked.',
   input: Schema.Struct({
@@ -425,6 +426,7 @@ export const integrationsEnqueue = defineOperation({
 export const integrationsList = defineOperation({
   id: 'integrations.list',
   kind: 'query',
+  exposure: ['ui'],
   description: 'Queued and settled integrations in queue order (`enqueued_at`, then insertion order), filtered by thread, target or status. Read-only.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
@@ -439,6 +441,7 @@ export const integrationsList = defineOperation({
 export const integrationsCancel = defineOperation({
   id: 'integrations.cancel',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Cancels one queued or running integration, by full id or by any unique prefix of at least 8 characters (the id `integrations.list` prints): a queued entry is cancelled at once, a running one through `runs.cancel` and settles `cancelled` at its next step boundary. A settled entry cannot be cancelled; enqueue the thread again instead. An ambiguous prefix is refused and names its candidates. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
@@ -449,6 +452,7 @@ export const integrationsCancel = defineOperation({
 export const integrationsWatch = defineOperation({
   id: 'integrations.watch',
   kind: 'subscription',
+  exposure: ['ui'],
   description: 'The matching integrations now, then each change (a new entry, a status move). Read-only.',
   input: Schema.Struct({
     thread: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))),
@@ -461,6 +465,7 @@ export const integrationsWatch = defineOperation({
 export const integrationsRetry = defineOperation({
   id: 'integrations.retry',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Queues a parked or cancelled integration again (by full id or a unique prefix of at least 8 characters): a new entry for the same thread, with the same description and reviewed-source pin, at the back of its line. A landed entry or one still in flight is refused. Idempotent like `integrations.enqueue`: a thread already queued returns that entry. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)) }),
@@ -471,6 +476,7 @@ export const integrationsRetry = defineOperation({
 export const integrationsMove = defineOperation({
   id: 'integrations.move',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Moves one queued integration within its target’s line: in front of the queued entry `before` names, or to the back when `before` is absent. Only queued entries move; one already landing keeps its batch. Answers the line in its new order. Runs only when the user asked.',
   input: Schema.Struct({
