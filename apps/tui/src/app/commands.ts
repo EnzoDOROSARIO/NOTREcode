@@ -294,10 +294,12 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         ),
       )
     // The plugins' status items as the layout reads them (`ui.statusItems`), by id, for the open thread: the budget and the
-    // context share are items their plugins declare. A server without the layout serves none.
+    // context share are items their plugins declare. A server without the layout serves none. An item offered hidden
+    // (`hiddenByDefault`) stays off the line, as on the web bar.
     case 'LoadStatusItems':
       return connection.invokeEncoded('ui.statusItems', command.thread === null ? {} : { threadId: command.thread }).pipe(
         Effect.flatMap(decodeStatusItems),
+        Effect.map(items => items.filter(item => item.hidden !== true)),
         Effect.orElseSucceed(() => []),
         Effect.flatMap(items => emit({ _tag: 'StatusItemsLoaded', thread: command.thread, items })),
       )

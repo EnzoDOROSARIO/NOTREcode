@@ -110,6 +110,7 @@
     "plugins/runs/src/run-scope.ts": 959,
     "plugins/runs/src/runs-plugin.ts": 935,
     "plugins/runs/src/simulate.ts": 935,
+    "plugins/runs/src/status-lines.ts": 935,
     "plugins/runs/src/step-records.ts": 959,
     "plugins/runs/src/timeline.ts": 936,
     "plugins/runs/src/ui-metadata.ts": 936,

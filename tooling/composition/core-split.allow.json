@@ -42,7 +42,7 @@
     },
     {
       "package": "@notrecode/processes",
-      "reason": "static import: plugins/host-monitor/src/attribute.ts → @notrecode/processes/names; apps/cli/src/commands/logs.ts → @notrecode/processes/cli/processes"
+      "reason": "static import: plugins/host-monitor/src/attribute.ts → @notrecode/processes/names"
     },
     {
       "package": "@notrecode/relay",

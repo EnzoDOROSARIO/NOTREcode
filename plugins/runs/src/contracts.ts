@@ -1156,6 +1156,27 @@ export const runsElsewhere = defineOperation({
   output: ElsewhereReport,
 })
 
+/** The rows a status block prints, each naming the command that shows more: `notre status` draws them under its heading. */
+export const StatusLines = Schema.Struct({ lines: Schema.Array(Schema.String) })
+
+export const runsStatusLines = defineOperation({
+  id: 'runs.statusLines',
+  kind: 'query',
+  description:
+    'What runs on this machine, one row per thread (or per run that names no thread): the run that needs a person first, its state in words, its age and the command that attaches to it. The Activity rows of `notre status`. Read-only.',
+  input: Schema.Struct({}),
+  output: StatusLines,
+})
+
+export const runsElsewhereLines = defineOperation({
+  id: 'runs.elsewhereLines',
+  kind: 'query',
+  description:
+    'What `runs.elsewhere` reports, one row per server, machine, fleet worker and thread with the command that lists more, and how the check ended: the Elsewhere rows of `notre status`. `probe` asks the peers as `runs.elsewhere` does. Read-only.',
+  input: Schema.Struct({ probe: Schema.optionalKey(Schema.Boolean) }),
+  output: StatusLines,
+})
+
 /** Internal: drives a claimed run on its pin. Its version names the lifecycle machine, so a machine change is drift too. */
 export const runsDrive = defineOperation({
   id: 'runs.drive',

@@ -3,12 +3,10 @@ import { Effect, Schema, Stream } from 'effect'
 import { processesFollow, processesLogs } from '../contracts.ts'
 
 /**
- * The log of one process: its last lines, or with `follow` the log as it grows until the process stops. Two commands run
- * this one read — `notre processes logs <name>` (this module declares it) and `notre logs <name>` (which reads this
- * installation's own shared-server log and delegates a named process here) — so the caller is the command's, not this
- * module's: `Caller` is whatever profile the command booted, local or `--remote`.
+ * The log of one process: its last lines, or with `follow` the log as it grows until the process stops. `Caller` is
+ * whatever profile `notre processes logs` booted, local or `--remote`.
  */
-export const followProcessLog = (options: {
+const followProcessLog = (options: {
   readonly name: string
   readonly tail: number | undefined
   readonly follow: boolean

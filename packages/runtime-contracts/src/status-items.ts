@@ -33,6 +33,9 @@ export const countOf = (answer: Schema.Json, field: string | undefined): number 
  * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or
  * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view). `section`
  * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.
+ * `lines` is a field of the answer listing the rows `notre status` prints instead of the label (one per thread, per
+ * process); a bar keeps the label. `query.probe` is the input a reader that asks for a live check (`notre status
+ * --probe`) sends instead of `input`: the default read never pays for a scan.
  */
 const StatusTone = Schema.Literals(['accent', 'warning', 'danger'])
 
@@ -45,6 +48,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
     input: Schema.optionalKey(JsonObject),
     field: Schema.optionalKey(FieldPath),
     watch: Schema.optionalKey(Schema.NonEmptyString),
+    probe: Schema.optionalKey(JsonObject),
   }),
   label: Schema.NonEmptyArray(Schema.NonEmptyString),
   tone: Schema.optionalKey(StatusTone),
@@ -53,6 +57,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
   rank: Schema.optionalKey(Schema.Number),
   hiddenByDefault: Schema.optionalKey(Schema.Boolean),
   section: Schema.optionalKey(Schema.NonEmptyString),
+  lines: Schema.optionalKey(FieldPath),
 })
 export type StatusItem = typeof StatusItem.Type
 
@@ -98,26 +103,39 @@ const decodeItem = Schema.decodeUnknownOption(StatusItem)
 /** The status items among `ui.contributions`' entries, decoded; every other entry is left out. */
 const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<StatusItem> => entries.flatMap(entry => Option.toArray(decodeItem(entry)))
 
-/** One item with a text now: `plugin.id`, the text, its tone and `section` (`ui.statusItems` answers a list of them). */
+/** The rows a `lines` field holds: its strings, in order; anything that is not a list of strings holds none. */
+const linesOf = (answer: Schema.Json, field: string): ReadonlyArray<string> => {
+  const value = field.split('.').reduce<Schema.Json | undefined>(fieldOf, answer)
+  return Array.isArray(value) ? value.filter(line => typeof line === 'string') : []
+}
+
+/**
+ * One item with a text now: `plugin.id`, the text, its tone, `section`, the `lines` `notre status` prints instead of the
+ * text, and `hidden` for an item a bar offers off until a person adds it (`hiddenByDefault`). `ui.statusItems` answers a
+ * list of them.
+ */
 export const StatusItemText = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   tone: Schema.NullOr(StatusTone),
   section: Schema.optionalKey(Schema.NonEmptyString),
+  lines: Schema.optionalKey(Schema.Array(Schema.String)),
+  hidden: Schema.optionalKey(Schema.Boolean),
 })
 export type StatusItemText = typeof StatusItemText.Type
 
 /**
  * Every status item with a text now, in declared order, read through `invoke` (an operation by id: the TUI's connection,
- * the CLI's caller): `ui.contributions`, then each item's query. An unserved `ui.contributions` reads as no items, and an
- * item whose query fails, or whose text is empty, is left out: a status line is never worth an error.
+ * the CLI's caller): `ui.contributions`, then each item's query — its `probe` input when `probe` asks for a live check.
+ * An unserved `ui.contributions` reads as no items, and an item whose query fails, or whose text is empty, is left out: a
+ * status line is never worth an error.
  */
 const namesThread = (input: Record<string, Schema.Json>) => Object.values(input).includes('{threadId}')
 const fillThread = (input: Record<string, Schema.Json>, threadId: string) => Record.map(input, value => (value === '{threadId}' ? threadId : value))
 
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId?: string | undefined } = {},
+  options: { readonly threadId?: string | undefined; readonly probe?: boolean } = {},
 ): Effect.Effect<ReadonlyArray<StatusItemText>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
@@ -125,18 +143,20 @@ const read = <E>(
       Effect.forEach(
         items,
         item => {
-          const input = item.query.input ?? {}
+          const input = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
           if (namesThread(input) && options.threadId === undefined) return Effect.succeed([])
           return invoke(item.query.operation, options.threadId === undefined ? input : fillThread(input, options.threadId)).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
-            Effect.map(answer => ({ shown: text({ item, answer }), tone: tone({ item, answer }) })),
-            Effect.orElseSucceed(() => ({ shown: null, tone: null })),
-            Effect.map(({ shown, tone }) => {
+            Effect.map(answer => {
+              const shown = text({ item, answer })
               if (shown === null) return []
-              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone }
+              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: tone({ item, answer }) }
               if (item.section !== undefined) row.section = item.section
+              if (item.lines !== undefined) row.lines = linesOf(answer, item.lines)
+              if (item.hiddenByDefault === true) row.hidden = true
               return [row]
             }),
+            Effect.orElseSucceed(() => []),
           )
         },
         { concurrency: 'unbounded' },

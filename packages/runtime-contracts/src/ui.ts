@@ -1089,8 +1089,8 @@ export const uiStatusItems = defineOperation({
   id: 'ui.statusItems',
   kind: 'query',
   description:
-    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. Read-only.",
-  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String) }),
+    "The plugins' status items (`StatusItem` in `ui.contributions`) that have a text now, in declared order: each item's query read and its label filled, the words the web status bar draws. The TUI status line and `notre status` show these. `threadId`: the open thread an item's `{threadId}` reads; without one, thread items draw nothing. `probe` sends each item's live-check input instead (`notre status --probe`), which may ask other machines. Read-only.",
+  input: Schema.Struct({ threadId: Schema.optionalKey(Schema.String), probe: Schema.optionalKey(Schema.Boolean) }),
   output: Schema.Array(StatusItemText),
 })
 
@@ -1098,7 +1098,10 @@ export const uiStatusItems = defineOperation({
 export const statusItemsImpl = contribute(uiStatusItems).impl({
   name: 'status-items',
   strength: 'default',
-  run: input => Effect.flatMap(Kernel, kernel => StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), { threadId: input.threadId })),
+  run: input =>
+    Effect.flatMap(Kernel, kernel =>
+      StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), { threadId: input.threadId, probe: input.probe === true }),
+    ),
 })
 
 export const uiContextCards = defineOperation({

@@ -29,3 +29,32 @@ export const modelPicker = {
   when: [{ param: 'popover', equals: 'models.picker' }],
   source: { _tag: 'Island', module: '@notrecode/models/ui/picker' },
 } satisfies UiContribution
+
+/**
+ * Whether a turn can answer (`models.readiness`), as two status items: the model a turn reaches, under `Model &
+ * approvals`, and the verdict naming the one command that changes it, which `notre status` prints first. Offered hidden
+ * on a bar; Settings › Models says the same.
+ */
+export const modelsStatusItems = [
+  {
+    _tag: 'StatusItem',
+    plugin: 'models',
+    id: 'model',
+    title: 'Model',
+    query: { operation: 'models.readiness' },
+    label: ['model {model}'],
+    section: 'Model & approvals',
+    hiddenByDefault: true,
+  },
+  {
+    _tag: 'StatusItem',
+    plugin: 'models',
+    id: 'verdict',
+    title: 'Can a turn answer',
+    query: { operation: 'models.readiness' },
+    label: ['{verdict}'],
+    tone: 'warning',
+    section: 'Verdict',
+    hiddenByDefault: true,
+  },
+] satisfies ReadonlyArray<UiContribution>

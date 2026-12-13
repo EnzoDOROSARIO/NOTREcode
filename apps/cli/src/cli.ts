@@ -383,9 +383,6 @@ const repeated = (name: string, description: string) => Flag.String(name).pipe(F
 const logs = Command.make(
   'logs',
   {
-    process: Argument.optional(Argument.String('process')).pipe(
-      Argument.withDescription('A process name: reads its output instead of the shared server’s log.'),
-    ),
     lines: Flag.optional(Flag.Int('lines')).pipe(Flag.withDescription('Lines from the end (default 200).')),
     follow: Flag.Boolean('follow').pipe(
       Flag.withAlias('f'),
@@ -393,18 +390,15 @@ const logs = Command.make(
       Flag.withDescription('Keep printing what the log appends until the server stops.'),
     ),
     level: Flag.optional(Flag.String('level')).pipe(Flag.withDescription('Minimum level: warn drops info, error keeps only errors.')),
-    ...remoteFlags,
   },
   config =>
     run(
       () => import('./commands/logs.ts'),
       module =>
         module.logsCommand.logs({
-          process: Option.getOrUndefined(config.process),
           lines: Option.getOrUndefined(config.lines),
           follow: config.follow,
           level: Option.getOrUndefined(config.level),
-          target: targetOf(config),
         }),
     ),
 ).pipe(described('logs'))

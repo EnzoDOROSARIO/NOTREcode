@@ -1,3 +1,5 @@
+import type { UiContribution } from '@notrecode/runtime-contracts/ui'
+
 /**
  * The Runs panel as data, in the shape `ui.contributions` lists (`packages/docklayout/src/contracts.ts`, the
  * `PanelKind` variant of `UiContribution`): the palette, the layout and the TUI reach it without loading a view.
@@ -74,3 +76,36 @@ export const elsewherePanel = {
   multiple: true,
   source: { _tag: 'Island', module: '@notrecode/runs/ui/elsewhere' },
 } satisfies RunsPanelKind
+
+/**
+ * What runs on this machine, as a status item: the bar's count of threads at work, and the rows `notre status` prints
+ * under Activity (`runs.statusLines`). Offered hidden on a bar, which already has the Runs panel one press away.
+ */
+export const runsStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'runs',
+  id: 'here',
+  title: 'Running here',
+  query: { operation: 'runs.statusLines', field: 'lines' },
+  label: ['{count} at work'],
+  lines: 'lines',
+  hiddenByDefault: true,
+  command: { command: 'page.panel.open', input: { kind: 'runs' } },
+} satisfies UiContribution
+
+/**
+ * Where else work could be (`runs.elsewhereLines`): the servers, machines, fleet workers and threads this installation
+ * knows, printed under Elsewhere. `notre status --probe` sends `probe`, the only read that asks a peer.
+ */
+export const elsewhereStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'runs',
+  id: 'elsewhere',
+  title: 'Running elsewhere',
+  query: { operation: 'runs.elsewhereLines', field: 'lines', probe: { probe: true } },
+  label: ['{count} elsewhere'],
+  lines: 'lines',
+  section: 'Elsewhere',
+  hiddenByDefault: true,
+  command: { command: 'page.panel.open', input: { kind: 'elsewhere' } },
+} satisfies UiContribution

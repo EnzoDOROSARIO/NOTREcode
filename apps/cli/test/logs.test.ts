@@ -57,11 +57,7 @@ const homeLayer = (options: { readonly home: string; readonly project: string })
 const run = (options: { readonly home: string; readonly project: string; readonly lines?: number; readonly level?: string }) =>
   Effect.gen(function* () {
     const buffered = yield* bufferedOutput
-    const exit = yield* Effect.exit(
-      logsCommand
-        .logs({ process: undefined, lines: options.lines, follow: false, level: options.level, target: { _tag: 'Local' } })
-        .pipe(Effect.provide(buffered.layer)),
-    )
+    const exit = yield* Effect.exit(logsCommand.logs({ lines: options.lines, follow: false, level: options.level }).pipe(Effect.provide(buffered.layer)))
 
     return { exit, stdout: yield* buffered.stdout, stderr: yield* buffered.stderr }
   }).pipe(Effect.provide(homeLayer(options)))
@@ -196,7 +192,7 @@ describe('notre logs: the shared server log', () => {
         })
       const fiber = yield* Effect.forkScoped(
         logsCommand
-          .logs({ process: undefined, lines: 200, follow: true, intervalMs: 1000, target: { _tag: 'Local' } })
+          .logs({ lines: 200, follow: true, intervalMs: 1000 })
           .pipe(
             Effect.provide(
               Layer.mergeAll(
@@ -227,17 +223,5 @@ describe('notre logs: the shared server log', () => {
       assert.strictEqual(head.split('source-abc pid 4242').length - 1, 1, 'the counts are a header, printed once, on stderr')
       yield* Fiber.interrupt(fiber)
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  )
-
-  it.effect('a remote target without a process name says why it cannot read another machine’s server log', () =>
-    Effect.gen(function* () {
-      const buffered = yield* bufferedOutput
-      const error = yield* Effect.flip(
-        logsCommand.logs({ process: undefined, follow: false, target: { _tag: 'Remote', url: 'http://127.0.0.1:1' } }).pipe(Effect.provide(buffered.layer)),
-      )
-      assert.strictEqual(error._tag, 'CliFailure')
-      if (error._tag !== 'CliFailure') return
-      assert.include(error.hint, 'notre logs <name> --remote')
-    }).pipe(Effect.provide(NodeServices.layer)),
   )
 })

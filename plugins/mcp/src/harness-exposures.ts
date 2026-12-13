@@ -2546,6 +2546,26 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Internal', operation: 'reviews.decision', reason: 'the held run reads its stored decision after the event' },
   { _tag: 'Internal', operation: 'envelopes.invoke', reason: 'runs an asking call admitted by an active envelope; envelopes.create is the exposed write' },
   { _tag: 'Internal', operation: 'runs.recover', reason: 'boot step: the runtime resumes stranded runs at start' },
+  {
+    _tag: 'Internal',
+    operation: 'runs.statusLines',
+    reason: 'status rows: `notre status` and the status line read them through ui.statusItems; runs.list is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'runs.elsewhereLines',
+    reason: 'status rows: `notre status` reads them through ui.statusItems; runs.elsewhere is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'processes.statusLines',
+    reason: 'status rows: `notre status` reads them through ui.statusItems; processes.list is the exposed read',
+  },
+  {
+    _tag: 'Internal',
+    operation: 'models.readiness',
+    reason: 'status words: `notre status` reads them through ui.statusItems; models.recommend is the exposed read',
+  },
   { _tag: 'Internal', operation: 'runs.drive', reason: 'the durable run engine drives a run step by step' },
   { _tag: 'Internal', operation: 'runs.forkInput', reason: 'registry: runs.fork asks the run kind for the forked input; callers use runs.fork' },
   { _tag: 'Internal', operation: 'runs.body', reason: 'the seam each run kind implements' },

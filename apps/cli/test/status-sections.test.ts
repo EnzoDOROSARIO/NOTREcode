@@ -19,6 +19,16 @@ describe('status sections', () => {
     )
   })
 
+  it("prints an item's rows instead of its bar text, and no heading for an item with none", () => {
+    assert.deepStrictEqual(
+      statusSections([
+        { id: 'runs.here', text: '2 at work', tone: null, lines: ['thread a running', 'thread b queued'] },
+        { id: 'runs.elsewhere', text: '0 elsewhere', tone: null, section: 'Elsewhere', lines: [] },
+      ]),
+      [{ title: 'Activity', lines: ['  thread a running', '  thread b queued'] }],
+    )
+  })
+
   it('has no section when no item has a text', () => {
     assert.deepStrictEqual(statusSections([]), [])
   })

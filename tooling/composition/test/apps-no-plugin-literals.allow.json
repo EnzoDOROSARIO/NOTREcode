@@ -1,12 +1,11 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write apps-no-plugin-literals",
   "offenders": {
-    "apps/cli/src/command-table.ts": 25,
+    "apps/cli/src/command-table.ts": 23,
     "apps/cli/src/commands/completions.ts": 3,
     "apps/cli/src/commands/ops.ts": 1,
     "apps/cli/src/commands/serve-replace.ts": 1,
     "apps/cli/src/commands/serve.ts": 1,
-    "apps/cli/src/commands/status.ts": 8,
     "apps/cli/src/exposed/call.ts": 4,
     "apps/cli/src/exposed/manifest.ts": 1,
     "apps/cli/src/exposed/plan.ts": 1,

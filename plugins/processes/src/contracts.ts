@@ -493,6 +493,16 @@ export const processesScratchList = defineOperation({
   error: ProcessesError,
 })
 
+export const processesStatusLines = defineOperation({
+  id: 'processes.statusLines',
+  kind: 'query',
+  description:
+    'One row per running process: its name, its state, how long ago it started and the command that shows more. The Activity rows of `notre status`. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ lines: Schema.Array(Schema.String) }),
+  error: ProcessesError,
+})
+
 export const processOperations = [
   processesStart,
   processesInput,
@@ -508,6 +518,7 @@ export const processOperations = [
   processesScratchPark,
   processesScratchRestore,
   processesScratchList,
+  processesStatusLines,
 ] as const
 
 /** What the `processes-supervisor` plugin owns, so the supervisor can be stopped while the `processes` plugin is disabled. */

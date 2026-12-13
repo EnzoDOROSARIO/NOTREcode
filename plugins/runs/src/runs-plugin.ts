@@ -54,6 +54,8 @@ import {
   runsPrune,
   runsStorage,
   runsElsewhere,
+  runsElsewhereLines,
+  runsStatusLines,
   type ElsewhereProbes,
   type RunForked,
   type RunTreeEntry,
@@ -79,7 +81,8 @@ import { type LifecycleView, type MachineEvent, RunLifecycle } from './run-machi
 import { parkedStates } from './run-schemas.ts'
 import { type ChildStatus, CurrentRunScope, type RunScopeShape } from './run-scope.ts'
 import { runsSimulate, simulateRuns } from './simulate.ts'
-import { elsewherePanel, runRowKind, runsPanel } from './ui-metadata.ts'
+import { statusLines } from './status-lines.ts'
+import { elsewherePanel, elsewhereStatusItem, runRowKind, runsPanel, runsStatusItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** A decision lives in the journal under its wait key. `{ value }` is the pre-decision envelope, kept so an older run can resume after rePin. */
@@ -2039,6 +2042,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
       runsStorage,
       runsSimulate,
       runsElsewhere,
+      runsStatusLines,
+      runsElsewhereLines,
       runsDrive,
       runsBody,
     ],
@@ -2349,6 +2354,8 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           name: 'elsewhere',
           run: input => elsewhereChecked(input, { probes: options.probes, budgets: options.elsewhereProbe }),
         }),
+        // The rows `notre status` prints under Activity and Elsewhere, through `runs.list` and `runs.elsewhere`.
+        ...statusLines,
         // Its leftover kind: contributed only when the leftovers plugin is in the generation too.
         ...runLeftovers,
         // Its activity kind: contributed only when the activity plugin is in the generation too.
@@ -2364,7 +2371,7 @@ export const runsPlugin = (options: RunsOptions = {}) => {
             phase: 'finalize',
             name: 'ui-runs',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
-              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, runRowKind] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, runsPanel, elsewherePanel, runRowKind, runsStatusItem, elsewhereStatusItem] : entries),
           }),
         }),
       ]

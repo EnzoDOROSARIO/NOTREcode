@@ -427,6 +427,15 @@ export const modelsRecommend = defineOperation({
   output: ModelRecommendation,
 })
 
+export const modelsReadiness = defineOperation({
+  id: 'models.readiness',
+  kind: 'query',
+  description:
+    'Whether a turn can answer here, in words: `model` names what a turn would reach (a model, the subscriptions that answer, or that nothing does), and `verdict` is the one command that changes it, or null when a turn answers. Reads models.recommend and onboarding.status. Read-only.',
+  input: Schema.Struct({}),
+  output: Schema.Struct({ model: Schema.String, verdict: Schema.NullOr(Schema.String) }),
+})
+
 export const modelsInvoke = defineOperation({
   id: 'models.invoke',
   kind: 'stream',

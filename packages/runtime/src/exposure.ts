@@ -107,6 +107,9 @@ export const clientOperations: ReadonlyArray<string> = [
   // What runs elsewhere: names, counts and cached titles only — the places a caller's own installation already names,
   // so a client reads them without the network and without @admin.
   'runs.elsewhere',
+  // The rows notre status prints for what runs here and elsewhere: names, states and commands, never a payload.
+  'runs.statusLines',
+  'runs.elsewhereLines',
   'plugins.history',
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
@@ -136,6 +139,7 @@ export const clientOperations: ReadonlyArray<string> = [
   'starters.list',
   'accounts.detect',
   'models.recommend',
+  'models.readiness',
   'models.limits',
   'plugins.isolation',
   'sessions.sources',
@@ -312,6 +316,7 @@ export const clientOperations: ReadonlyArray<string> = [
   // Processes this installation runs: what is running. Its output is @admin (see below).
   'processes.list',
   'processes.count',
+  'processes.statusLines',
   // Whether the preview panel may frame an address: one headers-only request from the server, answering a verdict.
   'processes.probe',
   // Which resources peers shared with this participant.

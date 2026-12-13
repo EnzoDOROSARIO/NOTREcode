@@ -7,11 +7,12 @@ import { processOperations } from './contracts.ts'
 import { frameProbeClient, frameProbeContribution } from './frame-probe.ts'
 import { processContributions } from './processes.ts'
 import { makeSupervisorClient, type SupervisorClientOptions } from './supervisor/client.ts'
-import { portsChip, previewCommands, previewPanel, processesPanel, processRowsItem, processToolViews } from './ui-metadata.ts'
+import { processStatusLines } from './status-lines.ts'
+import { portsChip, previewCommands, previewPanel, processesPanel, processesStatusItem, processRowsItem, processToolViews } from './ui-metadata.ts'
 
 const processUi = contributeUi({
   plugin: 'processes',
-  entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands, ...processToolViews],
+  entries: [processesPanel, portsChip, processRowsItem, previewPanel, ...previewCommands, ...processToolViews, processesStatusItem],
 })
 
 export interface ProcessesOptions {
@@ -90,10 +91,15 @@ export const processesPlugin = (options: ProcessesOptions = {}) =>
       yield* client.attach.pipe(Effect.ignore)
       const probe = frameProbeContribution(yield* frameProbeClient)
       if (options.terminalNotifications === false)
-        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi]
+        return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, scratchDirectory })), probe, processUi, processStatusLines]
       const attention = yield* makeAttention({ home })
       yield* Effect.forkScoped(pollAttention({ attention, handle: yield* KernelHandle, every: options.notifyPollMs ?? 1_000 }))
 
-      return [...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })), probe, processUi]
+      return [
+        ...(yield* processContributions({ client, followPollMs: options.followPollMs ?? 100, attention, scratchDirectory })),
+        probe,
+        processUi,
+        processStatusLines,
+      ]
     }),
   })

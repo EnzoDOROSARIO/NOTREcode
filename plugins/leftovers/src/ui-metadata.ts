@@ -72,3 +72,15 @@ export const leftoversSettingsSection = {
   icon: 'trash',
   source: { _tag: 'Island', module: '@notrecode/leftovers/ui/settings' },
 } satisfies LeftoversSettingsEntry
+
+/** What the installation no longer needs (`leftovers.list`), counted for `notre status`: the list is `notre leftovers`. */
+export const leftoversStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'leftovers',
+  id: 'count',
+  title: 'Leftovers',
+  query: { operation: 'leftovers.list', field: 'items' },
+  label: ['leftovers {count} · notre leftovers'],
+  hiddenByDefault: true,
+  command: { command: 'page.panel.open', input: { kind: 'leftovers' } },
+} as const

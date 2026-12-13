@@ -9,7 +9,7 @@ import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
 import { keepAwakeExposureEntries } from './exposures.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
 import { defaultWatched, type KeepAwakeWatch } from './settings.ts'
-import { keepAwakeChip } from './ui-metadata.ts'
+import { keepAwakeChip, keepAwakeStatusItem } from './ui-metadata.ts'
 
 /**
  * `auto`: hold only while watched work runs, so a one-shot query holds nothing while a run, a fleet command or a test
@@ -105,7 +105,7 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
       return [
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
         // The status-bar chip (`statusbar.items`): a kernel without the layout plugin skips the declaration and still loads.
-        contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip] }),
+        contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip, keepAwakeStatusItem] }),
         whenLoaded(exposeTools({ name: 'keep-awake', entries: keepAwakeExposureEntries })),
         ...(options.watched ?? defaultWatched).map(watch => observe({ watch, keepAwake })),
         // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle).

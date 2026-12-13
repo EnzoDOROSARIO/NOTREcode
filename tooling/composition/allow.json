@@ -7,11 +7,6 @@
       "reason": "`notre logs` redacts secrets with the one redaction implementation, so log output and the memory plugin agree on what a secret is."
     },
     {
-      "file": "apps/cli/src/commands/logs.ts",
-      "specifier": "@notrecode/processes/cli/processes",
-      "reason": "`notre logs <name>` prints one process's log through the read the processes plugin declares, so the command and `notre processes logs <name>` are one implementation; only a named process reaches it."
-    },
-    {
       "file": "apps/cli/src/commands/setup.ts",
       "specifier": "@notrecode/plugin-manager/cli/setup-walk",
       "reason": "`notre setup` walks the onboarding steps through the plugin manager's setup walk, the engine `notre plugins add` also walks, so both commands are one implementation; `setup` keeps only its boot, its --skip/--unskip writes and its terminal, pipe and --yes routing."

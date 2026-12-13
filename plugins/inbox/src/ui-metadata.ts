@@ -85,17 +85,17 @@ export const rowBadge = {
 } satisfies UiContribution
 
 /**
- * The inbox's status-line badge (`✉ 3`, then `!1` while something needs the person): data only, so the TUI status line
- * and `notre status` draw it with every other plugin's item, and `/inbox` opens the list. Hidden on the web by default,
- * where the rail's bell already counts the same rows.
+ * The inbox's two counts as status items (`inbox.counts`): what is unread, and what waits on a person (warning tone).
+ * `notre status` prints them under Activity; a bar (the web's, the TUI's line) offers them hidden, beside the thread
+ * list's unread pill and the rail's bell, which count the same rows.
  */
 export const unreadStatus = {
   _tag: 'StatusItem',
   plugin: 'inbox',
   id: 'unread',
-  title: 'Inbox',
+  title: 'Unread',
   query: { operation: 'inbox.counts', field: 'unread', watch: 'inbox.watch' },
-  label: ['✉ {count}'],
+  label: ['inbox {count} unread · notre inbox'],
   rank: 100,
   hiddenByDefault: true,
 } satisfies UiContribution
@@ -104,9 +104,9 @@ export const needsYouStatus = {
   _tag: 'StatusItem',
   plugin: 'inbox',
   id: 'needs-you',
-  title: 'Inbox · needs you',
+  title: 'Needs you',
   query: { operation: 'inbox.counts', field: 'needsYou', watch: 'inbox.watch' },
-  label: ['!{count}'],
+  label: ['inbox {count} need you · notre inbox'],
   tone: 'warning',
   rank: 101,
   hiddenByDefault: true,

@@ -403,10 +403,11 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
   },
   {
     path: 'logs',
-    summary: 'Diagnostic logs: this home’s shared server log (redacted), or a process’s output with a name; -f follows, --level drops lines below one.',
-    target: ops('processes.logs', 'processes.follow'),
+    summary:
+      'Diagnostic logs: this home’s shared server log (redacted); -f follows, --level drops lines below one. A process’s output: notre processes logs <name>.',
+    target: local('this home’s shared server log file'),
     json: 'not JSON: it prints the log lines themselves',
-    remote: { via: 'remote' },
+    remote: { localOnly: "reads this machine's shared server log" },
   },
   {
     path: 'tools',

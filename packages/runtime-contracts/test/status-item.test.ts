@@ -105,3 +105,49 @@ describe('reading the status items', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+/** An item with rows (`lines`) and a live check (`query.probe`): what `notre status` prints, and what `--probe` asks. */
+describe('reading status rows', () => {
+  const rows = defineOperation({
+    id: 'demo.rows',
+    kind: 'query',
+    description: 'Rows, and one more when a check asks.',
+    input: Schema.Struct({ live: Schema.optionalKey(Schema.Boolean) }),
+    output: Schema.Struct({ rows: Schema.Array(Schema.String) }),
+  })
+  const items: ReadonlyArray<UiContribution> = [
+    {
+      _tag: 'StatusItem',
+      plugin: 'demo',
+      id: 'rows',
+      title: 'Rows',
+      query: { operation: 'demo.rows', field: 'rows', probe: { live: true } },
+      label: ['{count} rows'],
+      lines: 'rows',
+      section: 'Elsewhere',
+      hiddenByDefault: true,
+    },
+  ]
+  const demo = definePlugin({
+    id: 'demo',
+    version: '1.0.0',
+    operations: [uiContributions, uiStatusItems, rows],
+    setup: Effect.succeed([
+      statusItemsImpl,
+      contribute(uiContributions).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed(items) }),
+      contribute(rows).impl({ name: 'demo', strength: 'default', run: input => Effect.succeed({ rows: input.live === true ? ['here', 'there'] : ['here'] }) }),
+    ]),
+  })
+
+  it.effect('carries the rows beside the label, and sends the probe input only when a live check is asked', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([demo])
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, {}), [
+        { id: 'demo.rows', text: '1 rows', tone: null, section: 'Elsewhere', lines: ['here'], hidden: true },
+      ])
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { probe: true }), [
+        { id: 'demo.rows', text: '2 rows', tone: null, section: 'Elsewhere', lines: ['here', 'there'], hidden: true },
+      ])
+    }).pipe(Effect.scoped),
+  )
+})

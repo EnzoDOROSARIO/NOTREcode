@@ -6,6 +6,14 @@ import { recordOutput, runCliIn, scratch, startCli } from './harness.ts'
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
+/** The rows the runs plugin's Elsewhere item printed, as `--json` carries them (`statusItems`). */
+const elsewhereRows = (printed: string) =>
+  Schema.decodeUnknownSync(
+    Schema.fromJsonString(
+      Schema.Struct({ statusItems: Schema.Array(Schema.Struct({ id: Schema.String, lines: Schema.optionalKey(Schema.Array(Schema.String)) })) }),
+    ),
+  )(printed).statusItems.find(item => item.id === 'runs.elsewhere')?.lines
+
 /**
  * A plugin that stands in for the peer probe while this test runs (`plans/04-federation-multiplayer.md`, batch T): the runs plugin
  * ships the contract, but a scratch installation pairs no server and holds no share, so the only way to prove what
@@ -174,8 +182,8 @@ describe('notre status --probe', () => {
         assert.match(alone.stdout, /^ {2}not probed: cached places only · notre status --probe$/mu)
         assert.notInclude(alone.stdout, 'unreachable')
         assert.notInclude(alone.stdout, 'probe unavailable')
-        // "Nothing runs here" keeps meaning exactly here, and the line names the check nobody ran.
-        assert.match(alone.stdout, /^· nothing runs here · elsewhere not checked \(notre servers list, notre harness peers\)$/mu)
+        // "Nothing runs here" keeps meaning exactly here; Elsewhere names the check nobody ran.
+        assert.match(alone.stdout, /^· nothing runs here$/mu)
 
         // Asked: the flag travels as `{probe: true}` and the screen shows what answered and what did not, each with the
         // command that shows more of it.
@@ -203,21 +211,15 @@ describe('notre status --probe', () => {
         assert.deepStrictEqual(yield* sent, ['{}', '{"probe":true}', '{}', '{"probe":true}'])
         assert.match(remoteProbe.stdout, /^ {2}live “Run the migration” waiting for you · peer-a · notre threads remote list$/mu)
         assert.match(remoteProbe.stdout, /^ {2}unreachable peer-b: timed out after 2 s · notre harness peers$/mu)
-        // `--json` is the operation's own answer, unchanged and without a line of the block: a script never parses text.
+        // `--json` carries the item's rows, the same reading as data: a script never parses the block.
         const json = yield* notre(['status', '--probe', '--json'])
         assert.isTrue(json.success, json.output)
-        const answer: unknown = JSON.parse(json.stdout)
-        const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Json }))(answer) ? answer.elsewhere : undefined
-        assert.deepStrictEqual(elsewhere, {
-          servers: [{ name: 'linux' }],
-          machines: [],
-          workers: [],
-          shared: [{ owner: 'peer-a', threadId: 'th-shared', title: 'Fix the flaky test', state: 'running', updatedAt: 1_764_000_000_000 }],
-          team: null,
-          runs: [{ owner: 'peer-a', threadId: 'th-live', title: 'Run the migration', state: 'waitingApproval', updatedAt: 1_764_000_000_000 }],
-          unreachable: [{ name: 'peer-b', reason: 'timed out after 2 s' }],
-        })
-        assert.notInclude(json.stdout, 'Elsewhere')
+        assert.deepStrictEqual(elsewhereRows(json.stdout), [
+          'server linux · notre servers list',
+          'unreachable peer-b: timed out after 2 s · notre harness peers',
+          'shared “Fix the flaky test” running · peer-a · notre threads remote list',
+          'live “Run the migration” waiting for you · peer-a · notre threads remote list',
+        ])
         assert.notInclude(json.stdout, 'nothing runs here')
 
         // Every peer answered and none of them runs something: that is a different answer from "not checked" and from
@@ -290,7 +292,7 @@ describe('notre status --probe', () => {
         assert.isTrue(unwired.success, unwired.output)
         assert.match(unwired.stdout, /^ {2}probe unavailable: no live scan \(notre ops describe runs.elsewhere\)$/mu)
         assert.notInclude(unwired.stdout, 'no active runs reported elsewhere')
-        assert.notInclude(unwired.stdout, 'elsewhere not checked')
+        assert.notInclude(unwired.stdout, 'not checked')
 
         // An installation pointed at its own server asks the same question there: the probe is a fact about the
         // installation, not about this shell.
@@ -317,22 +319,15 @@ describe('notre status --probe', () => {
           ],
         })
 
-        // `--json` is the operation's own answer, the probes map included, and not one line of the block.
+        // `--json` carries the same rows: one per place, each with what its own check answered.
         const json = yield* notre(['status', '--probe', '--json'])
         assert.isTrue(json.success, json.output)
-        const answer: unknown = JSON.parse(json.stdout)
-        const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Struct({ probes: Schema.Json, runs: Schema.Json, unreachable: Schema.Json }) }))(answer)
-          ? answer.elsewhere
-          : undefined
-        assert.deepStrictEqual(elsewhere?.probes, {
-          'server:linux': { state: 'running' },
-          'machine:peer-a': { state: 'idle' },
-          'machine:peer-b': { state: 'unreachable', hint: 'timed out after 2 s' },
-          'machine:peer-c': { state: 'refused', hint: 'run notre harness trust' },
-        })
-        assert.deepStrictEqual(elsewhere?.runs, [])
-        assert.deepStrictEqual(elsewhere?.unreachable, [])
-        assert.notInclude(json.stdout, 'Elsewhere')
+        assert.deepStrictEqual(elsewhereRows(json.stdout), [
+          'server linux running · notre servers list',
+          'machine peer-a (worker) idle · notre harness peers',
+          'machine peer-b (worker) unreachable: timed out after 2 s · notre harness peers',
+          'machine peer-c (server) refused: run notre harness trust · notre harness peers',
+        ])
       }),
     180_000,
   )
@@ -351,16 +346,11 @@ describe('notre status --probe', () => {
         assert.match(probed.stdout, /^· nothing runs here$/mu)
         assert.match(probed.stdout, /^Elsewhere$/mu)
         assert.match(probed.stdout, /^ {2}no active runs reported elsewhere$/mu)
-        assert.notInclude(probed.stdout, 'elsewhere not checked')
+        assert.notInclude(probed.stdout, 'not checked')
         assert.notInclude(probed.stdout, 'probe unavailable')
 
-        const answer: unknown = JSON.parse((yield* notre(['status', '--probe', '--json'])).stdout)
-        const elsewhere = Schema.is(Schema.Struct({ elsewhere: Schema.Struct({ runs: Schema.Json, unreachable: Schema.Json }) }))(answer)
-          ? answer.elsewhere
-          : undefined
-        // The probe ran here: the wire says so with an empty list, which is not the `null` of a check nobody made.
-        assert.deepStrictEqual(elsewhere?.runs, [])
-        assert.deepStrictEqual(elsewhere?.unreachable, [])
+        // The probe ran here and found nothing: that answer, not the `null` of a check nobody made.
+        assert.deepStrictEqual(elsewhereRows((yield* notre(['status', '--probe', '--json'])).stdout), ['no active runs reported elsewhere'])
       }),
     40_000,
   )

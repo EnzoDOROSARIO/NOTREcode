@@ -1,11 +1,7 @@
-import { Caller } from '@notrecode/cli-plugin'
 import { redactText } from '@notrecode/memory/redaction'
-import { followProcessLog } from '@notrecode/processes/cli/processes'
 import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
-import { withCaller } from '../caller.ts'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'
-import type { RemoteTarget } from '../remote-flags.ts'
 import { sharedServerSlots } from '../shared-server/attach.ts'
 import type { ServerFile, SlotPaths } from '../shared-server/slot.ts'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -13,12 +9,11 @@ import { TextKit } from '@notrecode/runtime-contracts/text'
 /**
  * `notre logs`: the diagnostic log a long-lived process keeps on disk. The shared terminal server's daemon is the one file
  * the harness itself writes (`<home>/servers/<build>-<envKey>/server.log`, capped to its last 1 MiB at every start), so
- * that is what no argument reads; a process name reads that process's output instead, exactly like
- * `notre processes logs <name>`. Every line goes through the memory plugin's `redactText` before it is printed: a log is
- * where a token ends up by accident, and the terminal is not the place to learn it.
+ * that is what it reads; a process's output is the processes plugin's `notre processes logs <name>`. Every line goes
+ * through the memory plugin's `redactText` before it is printed: a log is where a token ends up by accident, and the
+ * terminal is not the place to learn it.
  *
- * CLI-local rather than an operation: the file belongs to this machine's CLI slot, not to a kernel plugin, and the
- * process output path already is an operation (`processes.logs` / `processes.follow`).
+ * CLI-local rather than an operation: the file belongs to this machine's CLI slot, not to a kernel plugin.
  */
 
 /** Lines a plain `notre logs` prints when `--lines` is omitted: a screenful of a long-running daemon. */
@@ -131,40 +126,20 @@ const followFile = (options: { readonly file: string; readonly offset: number; r
   })
 
 export interface LogsOptions {
-  /** A process name: reads that process's output instead of the shared server's log. */
-  readonly process?: string | undefined
   /** Lines from the end (default 200). */
   readonly lines?: number | undefined
   readonly follow: boolean
   /** `warn` or `error`: drops the lines below it. */
   readonly level?: string | undefined
   readonly intervalMs?: number | undefined
-  readonly target: RemoteTarget
 }
 
-/** `processes.start` defaults `cwd` to the thread's workspace root, which tools-core (and workspace-jj) answer. */
-const processLogProfile = { capabilities: ['tools', 'processes'] } as const
-
-/** `notre logs`: the shared server's redacted tail, or one process's output when a name is given. */
+/** `notre logs`: the shared server's redacted tail. */
 const logs = (options: LogsOptions) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const out = yield* Output
     const lines = options.lines ?? defaultLines
-    // A named process reads that process's log, the same read `notre processes logs` runs: the plugin owns it, this command
-    // only picks which file to read when the name is absent.
-    const name = options.process
-    if (name !== undefined)
-      return yield* withCaller(options.target, processLogProfile, caller =>
-        followProcessLog({ name, tail: lines, follow: options.follow }).pipe(Effect.provideService(Caller, caller)),
-      )
-    // The shared server's log is this machine's file: a remote target only makes sense with a process name.
-    if (options.target._tag === 'Remote')
-      return yield* cliErrors.failure(
-        'notre logs reads this machine’s shared server log, which has no answer on another installation.',
-        'Name a process to read it there (`notre logs <name> --remote`), or drop `--remote` and run `notre logs <name>` on that host.',
-        'invalid_value',
-      )
     const home = yield* homeOf
     if (home === undefined)
       return yield* cliErrors.failure(

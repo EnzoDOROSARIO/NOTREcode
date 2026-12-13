@@ -1123,7 +1123,7 @@ export const makeInboxPlugin = (options: InboxOptions = {}) =>
           run: input => changeSelected(input.ids, { _tag: 'Snooze', snooze: input.snooze }),
         }),
         threadFactsContribution,
-        // The thread list's unread pill, the rail foot's Notifications and the status-line badge: gone with the plugin.
+        // The thread list's unread pill, the rail foot's Notifications and the inbox's status items: gone with the plugin.
         contributeUi({ plugin: 'inbox', entries: [rowBadge, notificationsLauncher, notificationsPanel, inboxCommand, unreadStatus, needsYouStatus] }),
         contribute(inboxList).impl({
           name: 'sqlite',

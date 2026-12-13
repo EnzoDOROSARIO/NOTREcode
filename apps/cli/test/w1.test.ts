@@ -129,7 +129,10 @@ describe.concurrent('W1 wiring', () => {
         assert.notInclude(builtins, 'checkpoints')
         assert.notInclude(builtins, 'inbox')
         const status = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['status', '--json'] })
-        assert.isNull(parse<{ inbox: unknown }>(status.stdout).inbox, 'status reports no inbox when it is off')
+        assert.isFalse(
+          parse<{ statusItems: ReadonlyArray<{ id: string }> }>(status.stdout).statusItems.some(item => item.id.startsWith('inbox.')),
+          'status reports no inbox when it is off',
+        )
       }),
     30_000,
   )

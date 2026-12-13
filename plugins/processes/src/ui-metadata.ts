@@ -150,3 +150,19 @@ export const processToolViews = [
     approval: { verb: 'Stop', noun: 'a process', target: [{ field: 'name', read: 'text' }] },
   },
 ] satisfies ReadonlyArray<ToolView>
+
+/**
+ * The running processes as a status item: the count on a bar, one row each in `notre status` (`processes.statusLines`).
+ * Offered hidden on a bar, where the ports chip already says what serves.
+ */
+export const processesStatusItem = {
+  _tag: 'StatusItem',
+  plugin: 'processes',
+  id: 'running',
+  title: 'Processes',
+  query: { operation: 'processes.statusLines', field: 'lines' },
+  label: ['{count} processes'],
+  lines: 'lines',
+  hiddenByDefault: true,
+  command: { command: 'page.panel.open', input: { kind: 'processes' } },
+} satisfies UiContribution

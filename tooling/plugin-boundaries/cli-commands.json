@@ -36,11 +36,6 @@
       "split": true
     },
     {
-      "command": "commands/logs.ts",
-      "plugin": "@notrecode/processes",
-      "split": true
-    },
-    {
       "command": "exposed/manifest.ts",
       "plugin": "@notrecode/mcp",
       "split": true

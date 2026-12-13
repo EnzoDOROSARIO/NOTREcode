@@ -35,7 +35,7 @@ import {
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
-import { leftoversPanel, leftoversSettingsSection } from './ui-metadata.ts'
+import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem } from './ui-metadata.ts'
 import { Reasons } from './reason.ts'
 
 export interface LeftoversOptions {
@@ -581,7 +581,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
             name: 'ui-leftovers',
             map: (entries: ReadonlyArray<unknown>, input: { readonly slot?: string | undefined }) =>
               // A Settings section is in no slot: a slot-filtered read leaves it out.
-              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection] : entries),
+              Effect.succeed(input.slot === undefined ? [...entries, leftoversPanel, leftoversSettingsSection, leftoversStatusItem] : entries),
           }),
         }),
       ]
