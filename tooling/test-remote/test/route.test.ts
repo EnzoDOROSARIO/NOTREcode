@@ -13,6 +13,17 @@ describe('what a test:remote run asks for', () => {
     assert.deepEqual(parseRequest(['system']), { _tag: 'Request', project: 'system', typecheck: false, changed: false, files: [] })
   })
 
+  it('reads a bare preflight as the static landing checks on one worker', () => {
+    assert.deepEqual(parseRequest(['preflight']), { _tag: 'Request', project: 'preflight', typecheck: false, changed: false, files: [] })
+    assert.equal(parseRequest(['preflight', 'a.ts'])._tag, 'Usage')
+  })
+
+  it('never runs the preflight on this machine', () => {
+    const route = routeWithoutWorkers({ request: { project: 'preflight', typecheck: false, files: [] }, reason: 'no worker connected' })
+    assert.equal(route._tag, 'Refuse')
+    assert.deepEqual(localSteps({ project: 'preflight', typecheck: false, files: [] }), [])
+  })
+
   it('reads a bare typecheck as the typecheck alone', () => {
     assert.deepEqual(parseRequest(['typecheck']), { _tag: 'Request', project: 'none', typecheck: true, changed: false, files: [] })
   })

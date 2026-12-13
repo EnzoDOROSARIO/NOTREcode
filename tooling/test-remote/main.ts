@@ -202,6 +202,7 @@ const program = Effect.gen(function* () {
   const asked: TestRequest = { project: parsedRequest.project, typecheck: parsedRequest.typecheck, files: parsedRequest.files }
   const request = parsedRequest.changed ? yield* selectChanged({ request: asked, root }) : asked
   if (request.project === 'none' && !request.typecheck) return 0
+  const preflight = request.project === 'preflight'
   const configured = yield* Config.all({
     workers: Config.String('NOTRECODE_TEST_REMOTE_WORKERS').pipe(Config.withDefault('')),
     worker: Config.String('NOTRECODE_TEST_REMOTE_WORKER').pipe(Config.withDefault('')),
@@ -251,11 +252,13 @@ const program = Effect.gen(function* () {
     for (const worker of parsed.workers) yield* kernel.invoke(fleetDrain, { workerId: worker.workerId, timeoutMs: 0, confirm: true }).pipe(Effect.ignore)
     return yield* runHere({ request, reason: unconnected.map(worker => `${worker.workerId}: ${worker.message}`).join('; '), root })
   }
-  const tests = request.project === 'none' ? [] : planShards(connections.map(connection => connection.worker))
-  const checker = request.typecheck ? typecheckWorker(connections.map(connection => connection.worker)) : undefined
+  const tests = request.project === 'none' || preflight ? [] : planShards(connections.map(connection => connection.worker))
+  // The typecheck and the preflight are one job each, on the roomiest worker, so the test shards keep their even split.
+  const checker = request.typecheck || preflight ? typecheckWorker(connections.map(connection => connection.worker)) : undefined
+  const single = preflight ? 'preflight' : 'typecheck'
   const jobs = [
     ...tests.map(assignment => ({ label: request.project, assignment, job: [request.project, ...request.files] })),
-    ...(checker === undefined ? [] : [{ label: 'typecheck', assignment: { workerId: checker.workerId, shard: { index: 1, total: 1 } }, job: ['typecheck'] }]),
+    ...(checker === undefined ? [] : [{ label: single, assignment: { workerId: checker.workerId, shard: { index: 1, total: 1 } }, job: [single] }]),
   ]
   yield* Console.error(`[remote] ${jobs.map(job => `${job.label} on ${job.assignment.workerId}`).join(', ')}; syncing ${inventory.length} workspace paths`)
   const started = performance.now()

@@ -32,7 +32,7 @@ it.effect('a red step does not hide the steps after it', () =>
 )
 
 it('an all-green run says so', () => {
-  expect(LintAll.summaryLine([{ name: 'ratchet', code: 0, stdout: '', stderr: '' }])).toBe('lint: all 1 steps green')
+  expect(LintAll.summaryLine([{ name: 'ratchet', code: 0, millis: 1, stdout: '', stderr: '' }])).toBe('lint: all 1 steps green')
 })
 
 it('runs the steps the old chain ran, in its order', () => {

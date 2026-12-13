@@ -1,6 +1,6 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Console, Effect, Runtime, Schema, Stream } from 'effect'
+import { Array, Clock, Console, Effect, Runtime, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /**
@@ -12,11 +12,6 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
  * their output is printed whole, in step order, as the chain printed it.
  */
 
-interface LintStep {
-  readonly name: string
-  readonly command: ReadonlyArray<string>
-}
-
 const steps: ReadonlyArray<LintStep> = [
   { name: 'ratchet', command: ['node', 'tooling/lint-ratchet/main.ts'] },
   { name: 'cycles', command: ['node', '--run', 'lint:cycles'] },
@@ -26,9 +21,15 @@ const steps: ReadonlyArray<LintStep> = [
   { name: 'plans', command: ['node', '--run', 'plans:check'] },
 ]
 
-interface StepOutcome {
+export interface LintStep {
+  readonly name: string
+  readonly command: ReadonlyArray<string>
+}
+
+export interface StepOutcome {
   readonly name: string
   readonly code: number
+  readonly millis: number
   readonly stdout: string
   readonly stderr: string
 }
@@ -36,6 +37,7 @@ interface StepOutcome {
 const runStep = (step: LintStep) =>
   Effect.scoped(
     Effect.gen(function* () {
+      const started = yield* Clock.currentTimeMillis
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
       const [command = 'node', ...args] = step.command
       const handle = yield* spawner.spawn(ChildProcess.make(command, args))
@@ -44,11 +46,11 @@ const runStep = (step: LintStep) =>
         { concurrency: 'unbounded' },
       )
 
-      return { name: step.name, code: Number(code), stdout, stderr } satisfies StepOutcome
+      return { name: step.name, code: Number(code), millis: (yield* Clock.currentTimeMillis) - started, stdout, stderr } satisfies StepOutcome
     }),
   )
 
-/** Every step to its end, `concurrency` at a time, outcomes in step order. */
+/** Every step to its end, `concurrency` at a time, outcomes in step order. The preflight runs its steps through it too. */
 const runAll = (input: { readonly steps: ReadonlyArray<LintStep>; readonly concurrency: number }) =>
   Effect.forEach(input.steps, runStep, { concurrency: input.concurrency })
 

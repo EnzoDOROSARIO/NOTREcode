@@ -21,6 +21,7 @@
     "lint:changed": "node tooling/lint-changed/main.ts",
     "lint:cycles": "node tooling/workspace-cycles/main.ts",
     "lint:unused": "node tooling/knip/main.ts",
+    "preflight": "node tooling/preflight/main.ts",
     "fmt": "oxfmt packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
     "fmt:check": "oxfmt --check packages plugins apps verification poc tooling plans deploy README.md AGENTS.md --config .oxfmtrc.json",
     "test": "vitest run --project unit --project system",

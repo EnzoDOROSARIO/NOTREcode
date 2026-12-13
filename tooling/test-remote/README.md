@@ -3,7 +3,8 @@
 `node --run test:remote -- <unit|system|acceptance> [--typecheck] [--changed] [file filters]` runs a test project (and
 the typecheck) on other machines. This directory is
 that harness; [verification/README.md](../../verification/README.md#run-heavy-tests-on-a-remote-worker) is what a user
-runs.
+runs. `node --run test:remote -- preflight` runs `node --run preflight` (every static landing check at once, each red step
+named, the steps the lander regenerates reported apart) as one job on the roomiest worker, and never on this machine.
 
 | File           | What it owns                                                                                                                                                                                               |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

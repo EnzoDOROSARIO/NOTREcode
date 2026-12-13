@@ -62,6 +62,8 @@ fi
 if [[ $project = typecheck ]]; then
   # The snapshot carries no history, so there is no change to narrow to: the whole repository, as CI runs it.
   run=(node tooling/typecheck/main.ts --all)
+elif [[ $project = preflight ]]; then
+  run=(node tooling/preflight/main.ts)
 else
   run=(node node_modules/vitest/vitest.mjs run --project "$project" --maxWorkers=2 "$@")
 fi
