@@ -719,6 +719,8 @@ export const codexProtocol: ExternalProtocol = {
   stdin: () => null,
   images: true,
   parseLine: codexEvents,
+  // A turn's answer is its `turn.completed` line: a CLI that exits cleanly before it lost the turn.
+  resultLine: line => Option.exists(Option.flatMap(jsonOf(line), decodeCodexLine), decoded => decoded.type === 'turn.completed'),
   toolViews: codexToolViews,
   // An ask-mode turn of this runtime runs on the app-server, which asks its questions on the thread.
   asksQuestions: true,

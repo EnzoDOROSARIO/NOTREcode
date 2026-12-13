@@ -136,8 +136,8 @@ choose browser sign-in.
    unavailable (HTTP 502); …` or the malformed-HTML one, `protocol-vibe.ts`) becomes the run's whole reason: that report
    already dropped the gateway's page, and the CLI's stderr for it is the page itself, so nothing is appended and nothing
    is retried. Every other reported failure keeps its existing message. A Claude Code turn whose CLI exits cleanly before
-   printing its `result` line (`ExternalProtocol.resultLine`) fails with the way out instead of completing with no answer:
-   a signal or a non-zero exit keeps its own outcome.
+   printing its `result` line, or a `codex exec` turn before its `turn.completed` line (`ExternalProtocol.resultLine`),
+   fails with the way out instead of completing with no answer: a signal or a non-zero exit keeps its own outcome.
 
 The session marker is the only extra thread state: no new storage. A thread moved between processes keeps resuming the
 same CLI session.
