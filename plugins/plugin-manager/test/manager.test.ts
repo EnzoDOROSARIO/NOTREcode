@@ -128,6 +128,67 @@ describe('plugin manager', () => {
   )
 
   it.live(
+    'plugins.list runs only the required onboarding checks: an optional check (accounts.detect spawns CLIs) waits for plugins.info',
+    () =>
+      Effect.gen(function* () {
+        const dirs = yield* scratch
+        const path = yield* Path.Path
+        const fs = yield* FileSystem.FileSystem
+        const source = path.join(dirs.sources, 'probe')
+        yield* fs.makeDirectory(path.join(source, 'src'), { recursive: true })
+        yield* fs.writeFileString(
+          path.join(source, 'notrecode.plugin.json'),
+          JSON.stringify({
+            id: 'probe',
+            version: '1.0.0',
+            entry: 'src/plugin.ts',
+            capabilities: { operations: ['probe.check', 'probe.calls'] },
+            onboarding: [{ id: 'optional', title: 'Optional', hint: 'Optional.', optional: true, check: { operation: 'probe.check', path: 'done' } }],
+          }),
+        )
+        yield* fs.writeFileString(
+          path.join(source, 'src', 'plugin.ts'),
+          `import { contribute, defineOperation, definePlugin } from '@notrecode/kernel'
+import { Effect, Schema } from 'effect'
+let calls = 0
+const check = defineOperation({ id: 'probe.check', kind: 'query', description: 'Counts its calls.', input: Schema.Struct({}), output: Schema.Struct({ done: Schema.Boolean }) })
+const counted = defineOperation({ id: 'probe.calls', kind: 'query', description: 'How often probe.check ran.', input: Schema.Struct({}), output: Schema.Number })
+export default definePlugin({
+  id: 'probe',
+  version: '1.0.0',
+  operations: [check, counted],
+  setup: Effect.succeed([
+    contribute(check).impl({ name: 'count', run: () => Effect.sync(() => { calls += 1; return { done: false } }) }),
+    contribute(counted).impl({ name: 'read', run: () => Effect.sync(() => calls) }),
+  ]),
+})
+`,
+        )
+        yield* session({
+          home: dirs.home,
+          use: Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* installFixture(source)
+            const calls = kernel.invokeEncoded('probe.calls', {})
+            const before = yield* calls
+            assert.deepInclude(
+              (yield* kernel.invoke(pluginsList, {})).find(plugin => plugin.id === 'probe'),
+              { status: 'enabled', onboarding: 0 },
+            )
+            assert.strictEqual(yield* calls, before, 'plugins.list never runs an optional step check')
+            const info = yield* kernel.invoke(pluginsInfo, { id: 'probe' })
+            assert.deepStrictEqual(
+              info.steps.map(step => [step.id, step.status]),
+              [['optional', 'todo']],
+            )
+            assert.strictEqual(yield* calls, Number(before) + 1, 'plugins.info still checks it')
+          }),
+        })
+      }).pipe(Effect.provide(NodeServices.layer)),
+    boots,
+  )
+
+  it.live(
     'names onboarding for an already-installed source id',
     () =>
       Effect.gen(function* () {

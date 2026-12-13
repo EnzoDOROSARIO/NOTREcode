@@ -483,7 +483,17 @@ export const makeManager = (options: ManagerOptions) =>
     const effectiveConfig = (collected: Collected, known: Known): Schema.Json | null =>
       (known.kind === 'builtin' ? collected.config.plugins.builtin[known.id]?.config : collected.config.plugins.installed[known.id]?.config) ?? null
 
-    const summarize = (collected: Collected, known: Known, byPlugin: ReadonlyMap<string, ReadonlyArray<string>>, state: OnboardingStateValue) =>
+    /**
+     * `required`: only the steps the summary counts. An optional step never changes `onboarding`, and its check can be slow
+     * (ai-accounts' `accounts.detect` runs each official CLI's status: 530–790 ms on every `notre plugins list`).
+     */
+    const summarize = (
+      collected: Collected,
+      known: Known,
+      byPlugin: ReadonlyMap<string, ReadonlyArray<string>>,
+      state: OnboardingStateValue,
+      checked: 'all' | 'required',
+    ) =>
       Effect.gen(function* () {
         const status = statusOf(collected, known)
         const served = known.members.flatMap(member => byPlugin.get(member) ?? [])
@@ -516,7 +526,8 @@ export const makeManager = (options: ManagerOptions) =>
             ? loadingDiagnostics
             : [...loadingDiagnostics, `declares placement ${placement}; this notrecode runs it local (no ${placement} loader yet: plans/14 K6)`]
         const diagnostics = revertedNote === undefined ? placed : [revertedNote, ...placed]
-        const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, stepsOf(known), state) : []
+        const wanted = checked === 'all' ? stepsOf(known) : stepsOf(known).filter(step => step.optional !== true)
+        const steps = status === 'enabled' && !(yield* CheckingOnboarding) ? yield* evaluate(collected, known.id, wanted, state) : []
         const missing = known.configured ? yield* unmet(collected, known, enabledSet(collected)) : []
 
         const summary: PluginSummary = {
@@ -560,9 +571,9 @@ export const makeManager = (options: ManagerOptions) =>
             : collected.known.filter(each => `${each.id} ${each.manifest.name ?? ''} ${each.description}`.toLowerCase().includes(query))
         // Each plugin's onboarding checks are kernel reads: four plugins at a time, the answer in `known` order.
         // `onboarding: false` reads as a check does: the steps are left out, so no plugin's check runs.
-        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state), result => result.summary), { concurrency: 4 }).pipe(
-          Effect.provideService(CheckingOnboarding, input.onboarding === false || (yield* CheckingOnboarding)),
-        )
+        return yield* Effect.forEach(known, each => Effect.map(summarize(collected, each, byPlugin, state, 'required'), result => result.summary), {
+          concurrency: 4,
+        }).pipe(Effect.provideService(CheckingOnboarding, input.onboarding === false || (yield* CheckingOnboarding)))
       })
 
     /** The UI every loaded plugin adds, as `ui.contributions` lists it; none when no plugin serves that operation. */
@@ -593,7 +604,7 @@ export const makeManager = (options: ManagerOptions) =>
         const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const registry = yield* registryOf(collected.kernel)
-        const { summary } = yield* summarize(collected, known, registry.byPlugin, yield* onboardingShared)
+        const { summary } = yield* summarize(collected, known, registry.byPlugin, yield* onboardingShared, 'required')
         const reach = reachOf(collected, known, registry.byPlugin)
         const ui = (yield* uiOf(collected.kernel)).filter(each => known.members.includes(each.plugin) || each.plugin === known.id)
         const schema = yield* configSchemaOf(known)
@@ -706,7 +717,7 @@ export const makeManager = (options: ManagerOptions) =>
         const collected = yield* collectShared
         const known = yield* find(collected, input.id)
         const byPlugin = yield* exposedBy(collected.kernel)
-        const { summary, steps } = yield* summarize(collected, known, byPlugin, yield* onboardingShared)
+        const { summary, steps } = yield* summarize(collected, known, byPlugin, yield* onboardingShared, 'all')
         const schema = yield* configSchemaOf(known)
         const section = known.kind === 'builtin' ? 'builtin' : 'installed'
         const scopeSettings = (file: Option.Option<JsonObject>) => {
