@@ -8,7 +8,7 @@
  * JSON line, no timing assertion.
  */
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Record } from 'effect'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
 
 const project = globalThis.process.argv[2] ?? '.'
@@ -35,7 +35,7 @@ const program = Effect.gen(function* () {
     }),
     Effect.promise(() => client.close()),
   )
-  console.log(JSON.stringify(Object.fromEntries(Object.entries(timings).map(([operation, samples]) => [operation, median(samples)]))))
+  console.log(JSON.stringify(Record.map(timings, samples => median(samples))))
 }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 Effect.runPromise(program)

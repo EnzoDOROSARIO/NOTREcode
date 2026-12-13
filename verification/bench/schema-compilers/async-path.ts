@@ -12,7 +12,7 @@
  * through `Effect.runSync`, and a trivial `Effect.succeed` alongside them, so the reader can see how much of the wall
  * time is validation and how much is the Effect runtime every variant pays equally.
  */
-import { Effect } from 'effect'
+import { Effect, Record, type Types } from 'effect'
 import { gc, measure, memory, type Rates } from './measure.ts'
 
 const variantOf = (argv: ReadonlyArray<string>): 'interpreted' | 'jit-global' | 'jit-selective' => {
@@ -24,7 +24,7 @@ const variantOf = (argv: ReadonlyArray<string>): 'interpreted' | 'jit-global' | 
 
 const main = async () => {
   const variant = variantOf(process.argv)
-  const timings: Record<string, number> = {}
+  const timings: Types.Mutable<Record.ReadonlyRecord<string, number>> = {}
 
   let started = performance.now()
   await import('effect')
@@ -91,7 +91,7 @@ const main = async () => {
     { name: 'encodeServerFrame', run: () => transport.encodeServerFrame({ _tag: 'Complete', id: 'r-1' }) },
   ]
 
-  const rates: Record<string, Rates> = {}
+  const rates: Types.Mutable<Record.ReadonlyRecord<string, Rates>> = {}
   for (const workload of workloads) {
     try {
       workload.run()
@@ -119,7 +119,7 @@ const main = async () => {
   console.log(
     `RESULT ${JSON.stringify({
       variant,
-      coldStart: Object.fromEntries(Object.entries(timings).map(([key, value]) => [key, Math.round(value * 1000) / 1000])),
+      coldStart: Record.map(timings, value => Math.round(value * 1000) / 1000),
       retainedSetupBytes: memory().heap - heapAfterSetup.heap,
       rates,
     })}`,

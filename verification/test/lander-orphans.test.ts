@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path } from 'effect'
+import { Effect, FileSystem, Path, Record, type Types } from 'effect'
 import { landerOrphans } from '../src/checks/lander.ts'
 
 /**
@@ -10,19 +10,17 @@ import { landerOrphans } from '../src/checks/lander.ts'
  */
 const root = '/Users/me/wt/_lander'
 
-const runCheck = (env: Readonly<Record<string, string>>, files: Readonly<Record<string, string>> = {}) =>
+const runCheck = (env: Record.ReadonlyRecord<string, string>, files: Record.ReadonlyRecord<string, string> = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-lander-orphans-' })
-    const written: Record<string, string> = {}
+    const written: Types.Mutable<Record.ReadonlyRecord<string, string>> = {}
     for (const [name, content] of Object.entries(files)) {
       written[name] = path.join(directory, name)
       yield* fs.writeFileString(written[name] ?? '', content)
     }
-    const resolved = Object.fromEntries(
-      Object.entries(env).map(([key, value]) => [key, Object.entries(written).reduce((acc, [name, file]) => acc.replaceAll(`{${name}}`, file), value)]),
-    )
+    const resolved = Record.map(env, value => Object.entries(written).reduce((acc, [name, file]) => acc.replaceAll(`{${name}}`, file), value))
     return yield* landerOrphans.run({
       repoRoot: path.resolve(import.meta.dirname, '..', '..'),
       env: resolved,

@@ -14,7 +14,7 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Clock, Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Clock, Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Host } from '../../../packages/host/src/index.ts'
 // verification/bench/ is not a workspace package: borrow the CLI's pinned rolldown.
@@ -188,9 +188,9 @@ const program = Effect.gen(function* () {
         Effect.option,
       ),
     )
-    const buildPackage = (directory: string, exportsMap: Readonly<Record<string, string>>, name: string) =>
+    const buildPackage = (directory: string, exportsMap: Record.ReadonlyRecord<string, string>, name: string) =>
       rolldown({
-        input: Object.fromEntries(Object.entries(exportsMap).map(([key, file]) => [key === '.' ? 'index' : key.slice(2), path.join(directory, file)])),
+        input: Record.mapEntries(exportsMap, (file, key) => [key === '.' ? 'index' : key.slice(2), path.join(directory, file)]),
         // Per-package: everything that is not this package's own file stays an import.
         external: id => !id.startsWith('.') && !(path.isAbsolute(id) && id.startsWith(directory)),
         output: { dir: path.join(out, name), format: 'esm', entryFileNames: '[name].mjs', chunkFileNames: '_chunks/[name]-[hash].mjs' },

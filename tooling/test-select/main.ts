@@ -1,7 +1,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Runtime, Schema, Stdio } from 'effect'
+import { Array, Config, Console, Effect, FileSystem, Layer, Option, Path, Record, Runtime, Schema, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { budgeted, TestShards } from '../../plugins/project-checks/src/test-budget.ts'
 import { advise, formatAdvise } from '../../plugins/project-checks/src/test-advise.ts'
@@ -255,7 +255,7 @@ const adviseRows = Effect.fn('test-select advise')(function* (input: { readonly 
 
   const decoded = Schema.decodeUnknownOption(Results)(text)
   const files = Option.isSome(decoded) ? decoded.value.projects.unit.files : {}
-  const durations = Object.fromEntries(Object.entries(files).map(([name, entry]) => [name, entry.duration / 1000]))
+  const durations = Record.map(files, entry => entry.duration / 1000)
   return advise({ traces: traces.value, durations })
 })
 

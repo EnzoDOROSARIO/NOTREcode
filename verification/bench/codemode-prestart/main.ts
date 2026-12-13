@@ -22,7 +22,7 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host, layerNode } from '@notrecode/host'
-import { Clock, Effect, Layer, Option, Stdio } from 'effect'
+import { Clock, Effect, Layer, Option, Record, Stdio } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { CallReply, Sandbox } from '../../../plugins/codemode/src/sandbox.ts'
 import { defaultLimits, makeSandbox } from '../../../plugins/codemode/src/sandbox.ts'
@@ -125,7 +125,7 @@ const program = Effect.gen(function* () {
   const where = { platform: host.platform, arch: host.arch, node: host.nodeVersion ?? 'unknown', load }
 
   if (options.json) {
-    const summaries = Object.fromEntries(Object.entries(rows).map(([name, samples]) => [name, summarise(samples)]))
+    const summaries = Record.map(rows, samples => summarise(samples))
     yield* Effect.log(
       JSON.stringify({
         host: where,

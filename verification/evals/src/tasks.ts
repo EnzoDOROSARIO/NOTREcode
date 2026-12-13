@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema, Stream, type Types } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
 /** One scripted model turn of a dry run: tool calls, or a final text. */
@@ -25,7 +25,7 @@ export interface EvalTask {
   readonly id: string
   readonly category: TaskCategory
   readonly prompt: string
-  readonly files: Readonly<Record<string, string>>
+  readonly files: Record.ReadonlyRecord<string, string>
   readonly check: (workspace: TaskWorkspace) => Effect.Effect<CheckResult>
   /** What a scripted model does in each mode, so a dry run exercises the whole pipeline without a provider. */
   readonly dry: { readonly tools: ReadonlyArray<DryTurn>; readonly codemode: ReadonlyArray<DryTurn> }
@@ -52,7 +52,7 @@ const renameFiles = {
   'src/invoice.js':
     "import { calcTotal } from './pricing.js'\n\nexport const invoiceLine = invoice => `Total: ${calcTotal(invoice.items)}`\nexport const invoiceTax = invoice => calcTotal(invoice.items) * 0.2\n",
   'src/report.js': "import { calcTotal } from './pricing.js'\n\nexport const report = orders => orders.map(order => calcTotal(order.items))\n",
-} satisfies Record<string, string>
+} satisfies Record.ReadonlyRecord<string, string>
 const renamed = ['src/pricing.js', 'src/cart.js', 'src/invoice.js', 'src/report.js']
 
 const renameFunction: EvalTask = {
@@ -209,7 +209,7 @@ const replaceDeprecatedLogger: EvalTask = {
 
 // 4. Aggregation: count TODO comments per file.
 const todoCounts = range(24).map(index => (index * 7 + 3) % 5)
-const todoFiles: Record<string, string> = {}
+const todoFiles: Types.Mutable<Record.ReadonlyRecord<string, string>> = {}
 for (const [index, count] of todoCounts.entries())
   todoFiles[`src/module-${pad(index)}.ts`] = [
     `export const value${index} = ${index}`,
@@ -217,7 +217,7 @@ for (const [index, count] of todoCounts.entries())
     `export const double${index} = () => value${index} * 2`,
     '',
   ].join('\n')
-const todoExpected: Record<string, number> = {}
+const todoExpected: Types.Mutable<Record.ReadonlyRecord<string, number>> = {}
 for (const [index, count] of todoCounts.entries()) if (count > 0) todoExpected[`src/module-${pad(index)}.ts`] = count
 const todoTotal = todoCounts.reduce((total, count) => total + count, 0)
 const todoReport = JSON.stringify({ ...todoExpected, total: todoTotal }, null, 2)
@@ -277,11 +277,11 @@ const orders = range(30).map(index => ({
     price: 5 + ((index * 13 + line * 7) % 40) + 0.5,
   })),
 }))
-const revenue: Record<string, number> = {}
+const revenue: Types.Mutable<Record.ReadonlyRecord<string, number>> = {}
 for (const order of orders) revenue[order.customer] = (revenue[order.customer] ?? 0) + order.items.reduce((sum, item) => sum + item.qty * item.price, 0)
-const roundedRevenue = Object.fromEntries(Object.entries(revenue).map(([customer, total]) => [customer, Math.round(total * 100) / 100]))
+const roundedRevenue = Record.map(revenue, total => Math.round(total * 100) / 100)
 const topCustomer = Object.entries(roundedRevenue).reduce((best, entry) => (entry[1] > best[1] ? entry : best))[0]
-const orderFiles: Record<string, string> = Object.fromEntries(orders.map(order => [`orders/${order.id}.json`, `${JSON.stringify(order, null, 2)}\n`]))
+const orderFiles: Record.ReadonlyRecord<string, string> = Object.fromEntries(orders.map(order => [`orders/${order.id}.json`, `${JSON.stringify(order, null, 2)}\n`]))
 
 const Totals = Schema.Record(Schema.String, Schema.Finite)
 const decodeTotals = Schema.decodeUnknownEffect(Schema.fromJsonString(Totals))
@@ -339,7 +339,7 @@ const revenueByCustomer: EvalTask = {
 
 // 6. Aggregation: find the largest module.
 const moduleSizes = range(15).map(index => 5 + ((index * 11) % 17))
-const moduleFiles: Record<string, string> = Object.fromEntries(
+const moduleFiles: Record.ReadonlyRecord<string, string> = Object.fromEntries(
   moduleSizes.map((size, index) => [
     `lib/part-${pad(index)}.js`,
     `${range(size)
@@ -389,7 +389,7 @@ const versionFiles = {
   'README.md': '# tool\n\nCurrent version: 2.4.1\n',
   'docs/install.md': '# Install\n\n```sh\nnpm i tool@2.4.1\n```\n',
   'CHANGELOG.md': changelog,
-} satisfies Record<string, string>
+} satisfies Record.ReadonlyRecord<string, string>
 const versioned = ['package.json', 'src/version.js', 'README.md', 'docs/install.md']
 
 const bumpVersion: EvalTask = {
@@ -431,7 +431,7 @@ const bumpVersion: EvalTask = {
 
 // 8. Many small edits: add a license header where it is missing.
 const header = '// SPDX-License-Identifier: MIT'
-const headerFiles: Record<string, string> = Object.fromEntries(
+const headerFiles: Record.ReadonlyRecord<string, string> = Object.fromEntries(
   range(12).map(index => {
     const code = `export const part${index} = () => ${index}\n`
     return [`src/part-${pad(index)}.js`, index % 3 === 0 ? `${header}\n${code}` : code]

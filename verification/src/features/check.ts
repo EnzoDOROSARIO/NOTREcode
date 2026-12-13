@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Record, Schema } from 'effect'
 import { imageSizeOf } from '../../../plugins/artifacts/src/image-size.ts'
 import { FeatureMap } from '../scratch/feature-map.ts'
 import {
@@ -81,7 +81,7 @@ interface Report {
 }
 
 /** What `--write` seeds a missing caps file with, and what it lowers an existing one to: never a raise. */
-type CapsInput = Readonly<Record<string, number>>
+type CapsInput = Record.ReadonlyRecord<string, number>
 
 interface Catalog {
   readonly plugin: string
@@ -208,12 +208,10 @@ const writeSurfacesCap = Effect.fn('features surfaces cap write')(function* (opt
 /** The caps file after a `--write`: an absent file seeds every plugin at its current count, an existing one only lowers. */
 const lowered = (options: { readonly caps: Caps; readonly plugins: ReadonlyArray<PluginReport>; readonly exists: boolean }): CapsInput => {
   if (!options.exists) return Object.fromEntries(options.plugins.map(plugin => [plugin.plugin, plugin.missing]))
-  return Object.fromEntries(
-    Object.entries(options.caps).map(([plugin, cap]): readonly [string, number] => {
-      const report = options.plugins.find(each => each.plugin === plugin)
-      return [plugin, report === undefined ? cap : Math.min(cap, report.missing)]
-    }),
-  )
+  return Record.map(options.caps, (cap, plugin) => {
+    const report = options.plugins.find(each => each.plugin === plugin)
+    return report === undefined ? cap : Math.min(cap, report.missing)
+  })
 }
 
 /**
@@ -224,9 +222,9 @@ const writeCaps = Effect.fn('features caps write')(function* (options: { readonl
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const file = path.join(options.repoRoot, ...capsPath)
-  const sorted = Object.fromEntries(Object.entries(options.caps).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)))
+  const sortedKeys = Object.keys(options.caps).toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0))
   yield* fs.makeDirectory(path.dirname(file), { recursive: true })
-  yield* fs.writeFileString(file, `${JSON.stringify(sorted, null, 2)}\n`)
+  yield* fs.writeFileString(file, `${JSON.stringify(options.caps, sortedKeys, 2)}\n`)
 })
 
 /** The first 30 bytes cover PNG's IHDR and all three WebP dimension headers. */
