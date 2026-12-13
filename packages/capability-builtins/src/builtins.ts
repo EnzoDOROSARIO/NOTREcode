@@ -438,14 +438,14 @@ const agentLoopEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   })
 
 /**
- * Code mode (`code.run`, `code.api`) and its tool modes for the agent loop. Off by default: the sandbox spawns a process.
+ * Code mode (`codemode.run`, `codemode.api`) and its tool modes for the agent loop. Off by default: the sandbox spawns a process.
  * `toolMode` may be set per thread; the tool-mode decorator reads it on every model call through `config.resolve`.
  */
 const codemodeEntry = (options: CapabilityBuiltinsOptions): BuiltinPlugin =>
   builtin({
     id: 'codemode',
-    description: 'Code mode: agents write one TypeScript program against the typed API of their tools (code.run, code.api).',
-    manifest: { requires: { plugins: ['models'] } },
+    description: 'Code mode: agents write one TypeScript program against the typed API of their tools (codemode.run, codemode.api).',
+    manifest: { requires: { plugins: ['models'] }, capabilities: { operations: ['codemode.*'] } },
     enabledByDefault: false,
     config: CodemodeSettings,
     threadSettings: ['toolMode'],

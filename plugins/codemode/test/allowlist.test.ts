@@ -40,7 +40,7 @@ const agentToolset = definePlugin({
 const asAgent = withInvocation(agent('agent:coder', { correlationId: 'allowlist-test' }))
 
 describe('code mode allowlist for an agent that defers tools', () => {
-  it.effect('a program may call the deferred catalog, while code.api declares only the tools in the model call', () =>
+  it.effect('a program may call the deferred catalog, while codemode.api declares only the tools in the model call', () =>
     Effect.gen(function* () {
       const ledger = yield* makeLedger
       const kernelLayer = layer([codemode(), fixtures(ledger), agentToolset], { approvalIssuer: approvals, approvalIssuers: ['codemode'] }).pipe(

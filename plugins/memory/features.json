@@ -222,21 +222,6 @@
           "kind": "unit",
           "file": "plugins/memory/test/memory.test.ts",
           "test": "a fake API key and a password assignment are redacted before storage and on every read"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/memory/test/redaction.test.ts",
-          "test": "removes common credential shapes"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/memory/test/redaction.test.ts",
-          "test": "redacts tokenized URLs"
-        },
-        {
-          "kind": "unit",
-          "file": "plugins/memory/test/redaction.test.ts",
-          "test": "leaves ordinary code alone"
         }
       ]
     }

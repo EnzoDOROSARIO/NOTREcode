@@ -8,7 +8,7 @@ import { Effect } from 'effect'
 import { scratch, session } from './harness.ts'
 
 const model = 'scripted/default'
-const tools = ['fs.read', 'fs.grep', 'code.run', 'code.api']
+const tools = ['fs.read', 'fs.grep', 'codemode.run', 'codemode.api']
 
 const turn = (agent: string) =>
   Effect.gen(function* () {
@@ -21,7 +21,7 @@ const turn = (agent: string) =>
 describe('tool modes', () => {
   // Boots the local runtime on SQLite files; no program runs, so nothing is spawned.
   it.live(
-    'tools (the default) hides code mode, both adds code_run and the api next to the tools, an agent without code.run is untouched',
+    'tools (the default) hides code mode, both adds codemode_run and the api next to the tools, an agent without codemode.run is untouched',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -60,7 +60,7 @@ describe('tool modes', () => {
         const mixed = requests.get('mixed')
         assert.deepStrictEqual(
           mixed?.tools?.map(tool => tool.name),
-          ['fs_read', 'fs_grep', 'code_run'],
+          ['fs_read', 'fs_grep', 'codemode_run'],
         )
         assert.include(mixed?.system ?? '', '# Code mode')
         assert.include(mixed?.system ?? '', 'grep(input: GrepInput): Promise<GrepOutput>')
@@ -78,7 +78,7 @@ describe('tool modes', () => {
   )
 
   it.live(
-    'hybrid keeps the tools, offers code_run for batches of reads and leaves the typed api out of the prompt',
+    'hybrid keeps the tools, offers codemode_run for batches of reads and leaves the typed api out of the prompt',
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
@@ -100,15 +100,15 @@ describe('tool modes', () => {
         )
         assert.deepStrictEqual(
           request?.tools?.map(tool => tool.name),
-          ['fs_read', 'fs_grep', 'code_run'],
+          ['fs_read', 'fs_grep', 'codemode_run'],
         )
         const system = request?.system ?? ''
         assert.include(system, '# Code mode (hybrid)')
         assert.include(system, 'more than 5 independent reads or queries')
         assert.include(system, '`fs_read` → `api.fs.read`')
         assert.notInclude(system, 'grep(input: GrepInput)', 'the typed api is what made code mode cost more; hybrid leaves it out')
-        assert.include(system, `Only batch independent reads or queries in \`code_run\`; never edit files inside \`code_run\``)
-        const run = request?.tools?.find(tool => tool.name === 'code_run')
+        assert.include(system, `Only batch independent reads or queries in \`codemode_run\`; never edit files inside \`codemode_run\``)
+        const run = request?.tools?.find(tool => tool.name === 'codemode_run')
         assert.include(run?.description ?? '', 'Use it instead of more than 5 independent reads or queries')
         assert.include(run?.description ?? '', 'Never edit files inside it', 'the edit tasks are where hybrid cost more than tools')
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

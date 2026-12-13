@@ -62,4 +62,4 @@ The committed `2026-11-24T09-31-03-525Z-scripted_dry-run-dry.md` is a dry run: i
 
 1. No real-model numbers yet: run `pnpm run eval` with a key and commit the summary.
 2. The failure detail says the run state and the check result, not the model's last message or the run's error; add them from `runs.get`/`messages.list` when a real run fails for an unclear reason.
-3. `both` mode and a prompt-only variant (code mode with `code.api` instead of the inline declarations) are not benchmarked.
+3. `both` mode and a prompt-only variant (code mode with `codemode.api` instead of the inline declarations) are not benchmarked.

@@ -38,7 +38,7 @@ const adapters = [
   // The codemode sandbox child: TypeScript stripping and V8 contexts exist only as Node built-ins.
   "plugins/codemode/src/sandbox-runner.ts: from 'node:module",
   "plugins/codemode/src/sandbox-runner.ts: from 'node:vm",
-  // The same two escapes, run against both code.run backends (process and psychoscript).
+  // The same two escapes, run against both codemode.run backends (process and psychoscript).
   "plugins/codemode/test/backends.system.test.ts: import('fs",
   "plugins/codemode/test/backends.system.test.ts: from 'net",
   // The sandbox system test's two escapes: a child program's dynamic `import('fs')` and its static `import net from

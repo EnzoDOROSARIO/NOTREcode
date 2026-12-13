@@ -5,8 +5,8 @@ const PositiveCount = Schema.Int.check(Schema.isGreaterThan(0))
 
 /**
  * How an agent reaches operations: `tools` offers each allowed operation as a model tool (the default), `codemode`
- * offers only `code.run` plus the typed API in the system prompt, `both` offers the tools and `code.run` plus the typed
- * API, `hybrid` offers the tools and `code.run` with a short note to batch more than 5 independent reads in one program,
+ * offers only `codemode.run` plus the typed API in the system prompt, `both` offers the tools and `codemode.run` plus the typed
+ * API, `hybrid` offers the tools and `codemode.run` with a short note to batch more than 5 independent reads in one program,
  * and no typed API (each tool's schema is the input of its `api` call).
  */
 export const ToolMode = Schema.Literals(['tools', 'codemode', 'both', 'hybrid'])
@@ -74,7 +74,7 @@ export type CodemodeSettings = typeof CodemodeSettings.Type
 export const CodeRunInput = Schema.Struct({
   code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(65_536)).annotate({
     description:
-      'The body of an async function, in JavaScript (TypeScript types are accepted on the default `process` backend). Call operations through `api.<namespace>.<name>(input)` (see code.api), `return` the value you want back, use console.log for notes. No imports, no timers, no file, network or process access except through `api`.',
+      'The body of an async function, in JavaScript (TypeScript types are accepted on the default `process` backend). Call operations through `api.<namespace>.<name>(input)` (see codemode.api), `return` the value you want back, use console.log for notes. No imports, no timers, no file, network or process access except through `api`.',
   }),
   timeoutMs: Schema.optionalKey(PositiveCount.annotate({ description: 'Lower the wall-time limit for this program; never raises it.' })),
 })
@@ -117,11 +117,11 @@ export class SandboxUnavailable extends Schema.TaggedError<SandboxUnavailable>()
 }) {}
 
 export const codeRun = defineOperation({
-  id: 'code.run',
+  id: 'codemode.run',
   kind: 'mutation',
   version: '1',
   description:
-    'Runs a short TypeScript program in a sandbox against the typed `api` of the operations you may call (code.api lists it). Use it instead of many separate tool calls: loop, filter and aggregate in code and return only what you need. Each `api` call is an ordinary operation call with your permissions; a call that needs approval pauses the whole program until the user answers. Runs only when the user asked for the work it performs.',
+    'Runs a short TypeScript program in a sandbox against the typed `api` of the operations you may call (codemode.api lists it). Use it instead of many separate tool calls: loop, filter and aggregate in code and return only what you need. Each `api` call is an ordinary operation call with your permissions; a call that needs approval pauses the whole program until the user answers. Runs only when the user asked for the work it performs.',
   input: CodeRunInput,
   output: CodeRunOutput,
   error: SandboxUnavailable,
@@ -143,11 +143,11 @@ const CodeApiOutput = Schema.Struct({
 })
 
 export const codeApi = defineOperation({
-  id: 'code.api',
+  id: 'codemode.api',
   kind: 'query',
   version: '1',
   description:
-    'The TypeScript declarations of the `api` a code.run program can call: one namespace per operation prefix, input and output types generated from the operation schemas, restricted to the operations the caller may call.',
+    'The TypeScript declarations of the `api` a codemode.run program can call: one namespace per operation prefix, input and output types generated from the operation schemas, restricted to the operations the caller may call.',
   input: CodeApiInput,
   output: CodeApiOutput,
 })

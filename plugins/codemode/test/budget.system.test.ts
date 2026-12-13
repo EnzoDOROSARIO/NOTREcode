@@ -9,7 +9,7 @@ import { codeRun } from '../src/contracts.ts'
 import { approvals, codemode, fixtures, makeLedger, type Ledger } from './harness.ts'
 
 /**
- * plans/17-verification-debt.md (BU3), code-mode half: `plugins/budgets/src/plugin.ts` lists `code.run` in
+ * plans/17-verification-debt.md (BU3), code-mode half: `plugins/budgets/src/plugin.ts` lists `codemode.run` in
  * `defaultGuardedOperations`, so budgets refuses a program before the sandbox starts while every other operation keeps
  * running. Nothing exercised that for code mode, and a program that starts anyway costs a `node --permission` child plus
  * whatever the program's `api` calls spend.
@@ -18,7 +18,7 @@ import { approvals, codemode, fixtures, makeLedger, type Ledger } from './harnes
 /** Each program is a fresh `node --permission` process (~150 ms), plus whatever the wrapper adds. */
 const processTimeout = 20_000
 
-/** The codemode kernel of the shared harness, with budgets on its default guarded ids (`code.run` included). */
+/** The codemode kernel of the shared harness, with budgets on its default guarded ids (`codemode.run` included). */
 const kernelWith = (options: { readonly ledger: Ledger; readonly wrapper: string }) =>
   layer([codemode({ wrapper: [options.wrapper] }), fixtures(options.ledger), budgetsPlugin({ budgets: [spentBudget] })], {
     approvalIssuer: approvals,
@@ -28,7 +28,7 @@ const kernelWith = (options: { readonly ledger: Ledger; readonly wrapper: string
 /** Nothing was ever spent, and the limit is zero: the budget is spent before the first program runs. */
 const spentBudget = { id: 'spent-budget', scope: 'installation' as const, metric: 'calls' as const, window: 'day' as const, limit: 0 }
 
-describe('code.run under a spent budget', () => {
+describe('codemode.run under a spent budget', () => {
   it.live(
     'a spent budget refuses the program with the budget reason, and the sandbox child never starts',
     () =>
@@ -50,7 +50,7 @@ describe('code.run under a spent budget', () => {
         )
 
         assert.isFalse(yield* fs.exists(marker), 'the sandbox child never started')
-        assert.strictEqual(refused._tag, 'Failure', 'a spent budget refuses code.run')
+        assert.strictEqual(refused._tag, 'Failure', 'a spent budget refuses codemode.run')
         const failure = refused._tag === 'Failure' ? refused.failure : undefined
         assert.strictEqual(failure?._tag, 'OperationDenied')
         const reason = failure !== undefined && 'reason' in failure ? failure.reason : ''

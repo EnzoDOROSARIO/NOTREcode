@@ -89,6 +89,14 @@
           "localOnly": "runs the trigger supervisor in this process; a server already runs it under `notre serve`"
         }
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "triggers"
+        ],
+        "summary": "Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired."
+      }
     ]
   }
 }

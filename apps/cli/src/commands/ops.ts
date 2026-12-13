@@ -78,7 +78,7 @@ export const closestIds = (wanted: string, ids: ReadonlyArray<string>, limit = 3
 
 /**
  * The plugin this installation has off that serves an operation id, read from the build's declarations the same way the
- * command guard reads them (`exposedManifest.offOwnerOf`): `code.run` is codemode's, though `code` is code-intel's group.
+ * command guard reads them (`exposedManifest.offOwnerOf`): `codemode.run` is codemode's.
  */
 const offOwnerOf = (id: string) =>
   Effect.gen(function* () {
@@ -91,7 +91,7 @@ const findOperation = (id: string) =>
     const operations = yield* registry
     const found = operations.find(operation => operation.id === id)
     if (found !== undefined) return found
-    // A near-miss id cannot name a plugin that is off: its operations are not in this registry at all (`code.run`).
+    // A near-miss id cannot name a plugin that is off: its operations are not in this registry at all (`codemode.run`).
     const off = yield* offOwnerOf(id)
     if (off !== undefined)
       return yield* cliErrors.failure(

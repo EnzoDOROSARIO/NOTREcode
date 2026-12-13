@@ -168,6 +168,20 @@
         ]
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "devices"
+        ],
+        "summary": "Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one."
+      },
+      {
+        "path": [
+          "relay"
+        ],
+        "summary": "The end-to-end encrypted relay this installation is reachable through."
+      }
+    ],
     "tui": [
       {
         "screen": "devices",

@@ -161,6 +161,22 @@
         "json": "Thread"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "threads"
+        ],
+        "summary": "Threads and their messages.",
+        "alias": "t",
+        "everyday": true
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "threads",
+        "text": "A thread is a durable conversation: messages from people, agents and tools, in order (seq). A thread belongs to\na project (the directory you ran `notre` in, or NOTRECODE_PROJECT). Threads survive every process: the REPL, `notre -p`\nand the web UI read the same ones.\n\n  notre threads list [--limit n --cursor c]   newest first, one page at a time\n  notre threads new \"<title>\"                 create one\n  notre threads show [<id>]                   one thread and its newest messages ($NOTRE_THREAD_ID by default)\n  notre -c -p \"<prompt>\"                      continue the latest thread of this project\n  notre -p --resume <id> \"<prompt>\"           continue a specific thread\n  notre -r                                    pick one of this project's recent threads (arrow keys or a digit, Enter)\n  notre -r <id>                               continue a given thread; a unique id prefix is enough"
+      }
+    ],
     "tui": [
       {
         "screen": "holds",

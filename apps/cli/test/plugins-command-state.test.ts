@@ -161,21 +161,21 @@ describe('a built-in plugin that is off', () => {
   )
 
   live(
-    "an off plugin's verb below another plugin's group names the plugin that serves it (M4)",
+    "an off built-in's command names the plugin that serves it, beside another plugin's group (M4)",
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        // `code` is code-intel's group and stays a real command; `code.run` is codemode's, off by default.
+        // `code` is code-intel's group and stays a real command; `codemode run` is codemode's, off by default.
         const served = yield* notre(dirs, ['code', '--help'])
         assert.isTrue(served.success, served.output)
         assert.include(served.stdout, 'notre code', 'the group another plugin serves keeps its help')
 
-        const refused = yield* notre(dirs, ['code', 'run', '--json', '{"source":"1+1"}'])
+        const refused = yield* notre(dirs, ['codemode', 'run', '--json', '{"source":"1+1"}'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 2, 'a usage failure, as every unknown command is')
         assert.strictEqual(refused.failure?.code, 'unknown_command')
         assert.include(refused.failure?.message ?? '', 'the codemode plugin is built in and disabled')
-        assert.include(refused.failure?.message ?? '', 'notre code run is not a command')
+        assert.include(refused.failure?.message ?? '', 'notre codemode run is not a command')
         assert.include(refused.failure?.hint ?? '', 'notre plugins enable codemode')
         assert.notInclude(refused.failure?.message ?? '', 'Unknown subcommand')
       }),
@@ -250,7 +250,7 @@ describe('a built-in plugin that is off', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        const refused = yield* notre(dirs, ['ops', 'describe', 'code.run'])
+        const refused = yield* notre(dirs, ['ops', 'describe', 'codemode.run'])
         assert.isFalse(refused.success, refused.output)
         assert.strictEqual(refused.exitCode, 4, 'a missing operation, as every unknown target is')
         assert.strictEqual(refused.failure?.code, 'not_found')

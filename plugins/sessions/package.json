@@ -23,7 +23,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/memory": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
@@ -63,6 +62,14 @@
         "replaces": [
           "sessions.enable"
         ]
+      }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "sessions"
+        ],
+        "summary": "Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads: local, read only, redacted."
       }
     ],
     "tui": [

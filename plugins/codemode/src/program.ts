@@ -51,9 +51,9 @@ const grantInputOf = (operation: AnyOperation, input: Json) =>
   Schema.decodeUnknownEffect(Schema.toCodecJson(operation.input))(input).pipe(Effect.orElseSucceed((): Json => input))
 
 /**
- * Runs `code.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
+ * Runs `codemode.run`: resolves the caller's API, replays a paused run of the same program, runs the program in the
  * sandbox and calls each operation as the caller. A call that needs approval saves the journal and fails the whole
- * program with `ApprovalRequired` on `code.run`, so an agent turn parks exactly as for a direct tool call; the re-run
+ * program with `ApprovalRequired` on `codemode.run`, so an agent turn parks exactly as for a direct tool call; the re-run
  * under the approval grant answers the completed calls from the journal and runs the approved call under its own grant.
  */
 export const makeProgramRunner = (options: {

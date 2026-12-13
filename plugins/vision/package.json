@@ -25,6 +25,14 @@
       "operations": [
         "vision.look"
       ]
-    }
+    },
+    "cliGroups": [
+      {
+        "path": [
+          "vision"
+        ],
+        "summary": "Images for models that cannot read them: `notre vision look <image>` has a model with vision describe it or answer a question."
+      }
+    ]
   }
 }

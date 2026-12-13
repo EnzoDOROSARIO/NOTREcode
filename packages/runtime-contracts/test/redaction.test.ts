@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { redactText } from '../src/redaction.ts'
+import { redactText } from '../src/text.ts'
 
 describe('redaction', () => {
   it('removes common credential shapes', () => {

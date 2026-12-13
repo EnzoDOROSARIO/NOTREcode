@@ -88,6 +88,27 @@
         }
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "workspaces"
+        ],
+        "summary": "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
+        "alias": "w"
+      },
+      {
+        "path": [
+          "vcs"
+        ],
+        "summary": "Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "workspaces",
+        "text": "With the workspace built-in, each thread can own a JJ workspace beside the project; its file and shell\ntools then resolve inside it. `notre chat new \"<text>\" --workspace` or `notre -p --workspace` creates one with the\nthread; `notre workspaces list` shows them; `notre workspaces integrate <thread>` lands the work on its base."
+      }
+    ],
     "tui": [
       {
         "screen": "pull-requests",

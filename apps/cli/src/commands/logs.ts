@@ -1,4 +1,4 @@
-import { redactText } from '@notrecode/memory/redaction'
+import { redactText } from '@notrecode/runtime-contracts/text'
 import { Config, Effect, FileSystem, Option, Path, Ref } from 'effect'
 import { cliErrors } from '../errors.ts'
 import { Output } from '../output.ts'

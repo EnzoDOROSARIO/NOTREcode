@@ -44,6 +44,21 @@
           "spaces.page.history"
         ]
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "spaces"
+        ],
+        "summary": "Spaces: a titled tree of Markdown pages a thread, a project or the team shares; people and agents edit a page at the same time, with a history and a rewind."
+      },
+      {
+        "path": [
+          "spaces",
+          "page"
+        ],
+        "summary": "The pages of a space: create, read, write, append, patch, move, rename, remove, history, restore."
+      }
     ]
   }
 }

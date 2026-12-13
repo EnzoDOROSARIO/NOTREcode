@@ -85,6 +85,20 @@
         "json": "UsageReport {groups: UsageGroup[]}"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "traces"
+        ],
+        "summary": "Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run."
+      },
+      {
+        "path": [
+          "health"
+        ],
+        "summary": "Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed."
+      }
+    ],
     "tui": [
       {
         "screen": "health",

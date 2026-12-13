@@ -1,8 +1,8 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelRequest, ScriptedStep } from '@notrecode/models'
+import type { ModelRequest, ScriptedStep } from '../src/index.ts'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
-import { loadScriptedTurns } from '../src/scripted.ts'
+import { loadScriptedModel } from '../src/scripted-file.ts'
 
 const load = (turns: ReadonlyArray<object>) => Effect.map(loadScript(turns), scripted => scripted?.turns)
 
@@ -13,7 +13,7 @@ const loadScript = (turns: ReadonlyArray<object> | { readonly turns: ReadonlyArr
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-scripted-' })
     const file = path.join(directory, 'turns.json')
     yield* fs.writeFileString(file, JSON.stringify(turns))
-    return yield* loadScriptedTurns.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ NOTRECODE_SCRIPTED_MODEL: file }))))
+    return yield* loadScriptedModel.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ NOTRECODE_SCRIPTED_MODEL: file }))))
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const ask = (first: string): ModelRequest => ({ model: 'scripted/default', messages: [{ role: 'user', content: first }] })

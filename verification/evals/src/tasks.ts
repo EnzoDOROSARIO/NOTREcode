@@ -33,7 +33,7 @@ export interface EvalTask {
 
 const done = (text: string): DryTurn => ({ text })
 const calls = (...toolCalls: ReadonlyArray<{ readonly name: string; readonly params: typeof Schema.Json.Type }>): DryTurn => ({ toolCalls })
-const program = (code: string): DryTurn => calls({ name: 'code_run', params: { code } })
+const program = (code: string): DryTurn => calls({ name: 'codemode_run', params: { code } })
 
 const pass = (detail: string): CheckResult => ({ ok: true, detail })
 const fail = (detail: string): CheckResult => ({ ok: false, detail })

@@ -39,7 +39,7 @@ const toolsOf = (agentId: string, threadId: string | undefined) =>
 interface Allowed {
   /** What a program may call. */
   readonly operations: ReadonlyArray<AnyOperation>
-  /** What `code.api` declares when no operation is requested: an agent's offered tools, not its whole catalog. */
+  /** What `codemode.api` declares when no operation is requested: an agent's offered tools, not its whole catalog. */
   readonly declared: ReadonlyArray<AnyOperation>
   readonly skipped: ReadonlyArray<{ readonly operationId: string; readonly reason: string }>
 }

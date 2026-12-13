@@ -165,7 +165,7 @@ logged and the turn continues. `agent.context.memory` reports the notes and byte
 
 ## Design carried from the prototype
 
-1. **Redaction before storage.** `plugins/memory/src/redaction.ts` ports `@dshfiles/optmem-core`: private keys, JWTs,
+1. **Redaction before storage.** `redactText` (`@notrecode/runtime-contracts/text`) ports `@dshfiles/optmem-core`: private keys, JWTs,
    `sk-…`/GitHub/Slack/AWS/GCP/GitLab/npm token shapes, bearer tokens, `key = value` assignments and tokenized URLs.
    Text and tags are redacted on the way in, and the note records how many replacements it made
    (`[REDACTED:api-key]`, `[REDACTED:secret]`, …). Every read returns the redacted text, so search, list and digest
@@ -205,7 +205,7 @@ abstaining verdict suggests nothing, one save asks about three hits and never ab
 saves the note. `supersede.test.ts` proves a note saved with `replaces` removes the note it corrects from the digest and the default
 search, leaves it listed with `supersededBy`, returns it again with `includeSuperseded: true`, fails `MemoryNoteNotFound`
 on an unknown id without storing anything, and does all of that on the LIKE path as well as the FTS5 one.
-`redaction.test.ts` and `scoring.test.ts` cover the ported pure logic.
+`scoring.test.ts` covers the ported pure logic; `packages/runtime-contracts/test/redaction.test.ts` covers redaction.
 
 ## Open
 

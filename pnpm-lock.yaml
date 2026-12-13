@@ -7179,9 +7179,6 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@notrecode/memory':
-        specifier: workspace:*
-        version: link:../memory
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -7923,9 +7920,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/memory':
-        specifier: workspace:*
-        version: link:../memory
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -7981,9 +7975,6 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@notrecode/memory':
-        specifier: workspace:*
-        version: link:../memory
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts

@@ -66,6 +66,14 @@
         }
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "portals"
+        ],
+        "summary": "A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach."
+      }
+    ],
     "tui": [
       {
         "screen": "portals",

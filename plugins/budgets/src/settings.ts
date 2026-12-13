@@ -8,7 +8,7 @@ export const BudgetsConfig = Schema.Struct({
     description: 'Budgets as config; `notre budgets set` stores more, and a stored budget shadows a config one with the same id.',
   }),
   operations: Schema.optionalKey(Schema.Array(Schema.NonEmptyString)).annotate({
-    description: 'Operations the guard checks before they run. Default: models.invoke, agent.run, code.run, triggers.admit.',
+    description: 'Operations the guard checks before they run. Default: models.invoke, agent.run, codemode.run, triggers.admit.',
     [settingSourceKey]: { operation: 'operations.list', path: 'operations', id: 'id' },
   }),
   maxOutputTokens: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000_000 }))).annotate({

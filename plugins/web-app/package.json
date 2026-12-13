@@ -109,6 +109,14 @@
           "localOnly": "edits this installation's server list"
         }
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "servers"
+        ],
+        "summary": "Servers this CLI can reach: pair a remote `notre serve` with a one-time code so `--server <name>` sends its calls there with that server’s token."
+      }
     ]
   }
 }

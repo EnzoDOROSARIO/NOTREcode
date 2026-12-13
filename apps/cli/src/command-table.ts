@@ -91,64 +91,18 @@ interface CommandGroupDescriptions {
 }
 
 const coreCommandGroups: CommandGroupDescriptions = {
-  threads: 'Threads and their messages.',
-  'threads remote': 'Threads another installation shared with a participant whose key lives here.',
-  agents: 'Agents: the configured presets with their model, approval mode and tools.',
   models: 'Language models the installed providers offer.',
-  runs: 'Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: notre plugins enable tracing.',
   server: 'The shared terminal server: one daemon per home, build and secret set, hosting one runtime per project. It starts on demand.',
-  triggers: 'Triggers: what wakes an agent or starts work (timers, runs, threads, processes, tests, events, webhooks, polls, scripts, PRs) and why each fired.',
-  review: 'Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject.',
-  envelopes: 'Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask.',
   plugins: 'Plugins: list, inspect, install (directory, git, npm), update, sync, remove, enable, disable, configure; hot plugin versions.',
-  packs: 'Packs: plugins and config presets, agents, skills, triggers, MCP servers and prompts installed (and removed) in one step; Claude Code plugins too.',
-  presets: 'Presets: browse, preview and apply named plugin and configuration recipes.',
-  skills: 'Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand.',
-  workspaces: "One JJ workspace per thread: create, inspect, snapshot, integrate a thread's work onto its base, remove.",
-  vcs: 'Version control history of a jj or git repository: the revision graph, one revision, fetch, push and undo.',
-  vision: 'Images for models that cannot read them: `notre vision look <image>` has a model with vision describe it or answer a question.',
-  memory: 'Durable notes and ranked search.',
-  drafts: 'Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed.',
-  drop: 'Drop: send one text, file or sealed secret to a paired device, a person in a thread or another installation.',
-  spaces:
-    'Spaces: a titled tree of Markdown pages a thread, a project or the team shares; people and agents edit a page at the same time, with a history and a rewind.',
-  'spaces page': 'The pages of a space: create, read, write, append, patch, move, rename, remove, history, restore.',
   invites: 'Invitations into a thread: a browser link for one person or anyone, as a viewer or a member; list who joined and revoke access.',
   layout: "The web panel layout: this device's arrangement, reset to the default, named presets.",
   ui: 'The UI plugins contribute: panel kinds and slot items, with their order and where their code loads from.',
-  config: 'Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.',
-  secrets:
-    'Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable.',
-  servers: 'Servers this CLI can reach: pair a remote `notre serve` with a one-time code so `--server <name>` sends its calls there with that server’s token.',
-  checkpoints: 'Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation.',
-  portals: 'A thread’s local dev server, opened to the people who may read the thread: list, open, close, extend, link, ticket, attach.',
-  processes: 'Long-running processes (dev servers, watchers) under a supervisor that survives restarts.',
   replay: 'Record a session to a .notrereplay and play one back offline, with no kernel, socket or file reached.',
-  code: 'Code intelligence: language-server diagnostics.',
-  mcp: 'MCP: serve the exposed tools to MCP clients, and use MCP servers as operations.',
   tools: 'Tools exposed to agents and MCP clients: list, search, describe or call one.',
-  page: 'An open NOTREcode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol.',
-  fleet: "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`).",
-  worker: 'Fleet workers: dial out to a coordinator and serve its work.',
-  'worker cache':
-    'The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it.',
-  compute: 'On-demand workers (the compute plugin and its provider plugins): provision a machine with a provider (local, ssh, docker), list, show, release.',
-  tests: 'Run test files through the fleet: planned here or sharded across workers.',
-  federation: 'Share individual threads with another installation (`notre plugins enable federation`).',
-  discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
-  devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
-  relay: 'The end-to-end encrypted relay this installation is reachable through.',
-  accounts: 'Provider accounts used through their official CLIs: list, add, sign in, enable or disable them, and provision one onto another machine.',
-  'accounts provision': 'Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent.',
   artifacts: 'Stored files and images: attachments, tool screenshots; put, get, list, remove and prune them.',
-  watchtower: 'Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current.',
-  sessions: 'Search archive of Claude Code, Codex, opencode, pi and DSH sessions and notrecode threads: local, read only, redacted.',
   lkg: 'Last known good build: a pinned, health-gated copy of the CLI that `notre-lkg` runs when the main build is broken.',
   compositions: 'Compositions: how operations compose, as versioned data; history, diff, rollback, proposals a person approves, building blocks.',
   hooks: 'Claude Code / Codex hooks (hooks.json, .claude/settings.json) running as contributions: list, approve, revoke, history.',
-  backup: 'Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home.',
-  traces: 'Traces the tracing plugin kept locally: list them, open one as a span tree; `notre traces list --run-id <run>` joins them with a run.',
-  health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
 /** Every group's summary: the core table above, then each group a shipped plugin declares (`notrecode.cliGroups`). */
@@ -166,16 +120,10 @@ export const commandGroups: CommandGroupDescriptions = {
  * word that is a command of its own there. Two groups claiming `t` is a build failure, not a winner.
  */
 const coreGroupAliases = {
-  threads: 't',
-  runs: 'r',
   plugins: 'p',
   // `op` (two letters, `Command.withAlias` in `cli.ts`) stays the spelling scripts know; `o` is the one the table names.
   ops: 'o',
-  agents: 'a',
   models: 'm',
-  config: 'c',
-  workspaces: 'w',
-  drop: 'd',
 } satisfies Readonly<Record<string, string>>
 
 const groupAliases: ReadonlyArray<readonly [string, string]> = [
@@ -190,11 +138,7 @@ export const commandGroupAlias = (path: string): string | undefined => groupAlia
  * The groups `notre --help` lists among the everyday commands: the hand-written ones named here, and each group a plugin
  * marks `everyday` in its manifest (`notrecode.cliGroups`). Every other group is one entry in the help's GROUPS block.
  */
-export const everydayGroups: ReadonlyArray<string> = [
-  'threads',
-  'plugins',
-  ...contributedGroups.flatMap(group => (group.everyday === true ? [group.path.join(' ')] : [])),
-]
+export const everydayGroups: ReadonlyArray<string> = ['plugins', ...contributedGroups.flatMap(group => (group.everyday === true ? [group.path.join(' ')] : []))]
 
 const turnOperations = [
   'threads.create',

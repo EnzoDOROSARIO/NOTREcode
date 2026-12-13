@@ -131,6 +131,21 @@
         "repl": false
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "runs"
+        ],
+        "summary": "Durable runs: list, show, timeline, watch, follow, stop, approve, reject, cancel, pause, resume, retry. For runs inspect, enable tracing: notre plugins enable tracing.",
+        "alias": "r"
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "runs",
+        "text": "A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs\napproval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.\n\n  notre runs list [--state s --kind k --thread t --limit n] | show <id> | watch [<id>] [--after <cursor>]\n  notre runs approve <id> | reject <id> [--reason] | cancel <id> | pause <id> | resume <id> [--re-pin] | retry <id> [--re-pin]\n  notre runs kinds                            the run kinds plugins registered"
+      }
+    ],
     "tui": [
       {
         "screen": "runs",

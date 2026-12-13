@@ -4,9 +4,9 @@
     {
       "id": "typed-api",
       "title": "One TypeScript program calls the tools through a typed API",
-      "summary": "code.api returns TypeScript declarations of the tools the caller may call: one namespace per operation prefix, with input and output types generated from the operation's Schema. Streams and code mode itself are left out, so a program never awaits a stream or calls itself again.",
+      "summary": "codemode.api returns TypeScript declarations of the tools the caller may call: one namespace per operation prefix, with input and output types generated from the operation's Schema. Streams and code mode itself are left out, so a program never awaits a stream or calls itself again.",
       "surfaces": ["agent"],
-      "operations": ["code.api"],
+      "operations": ["codemode.api"],
       "proof": [
         {
           "kind": "unit",
@@ -21,16 +21,16 @@
         {
           "kind": "unit",
           "file": "plugins/codemode/test/allowlist.test.ts",
-          "test": "a program may call the deferred catalog, while code.api declares only the tools in the model call"
+          "test": "a program may call the deferred catalog, while codemode.api declares only the tools in the model call"
         }
       ]
     },
     {
       "id": "sandbox",
       "title": "A program runs outside the host realm, under limits",
-      "summary": "code.run compiles the program with tsrs and runs it in a child `node --permission` process: no process, modules, network, code generation or host realm; a static import is a syntax error, a runaway program is killed at the time limit, and console output and the returned value are capped by `codemode.limits`.",
+      "summary": "codemode.run compiles the program with tsrs and runs it in a child `node --permission` process: no process, modules, network, code generation or host realm; a static import is a syntax error, a runaway program is killed at the time limit, and console output and the returned value are capped by `codemode.limits`.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.limits", "codemode.wrapper"],
       "proof": [
         {
@@ -60,7 +60,7 @@
       "title": "Every call inside the program still goes through guards and approvals",
       "summary": "A program's calls go through the same kernel guards as a tool call. An approval `Ask` parks the program and asks the person once; the approved re-run replays the calls that already completed and runs the asked one as the agent, so a long program costs one approval, not one per call.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "proof": [
         {
           "kind": "system",
@@ -70,7 +70,7 @@
         {
           "kind": "system",
           "file": "plugins/codemode/test/agent-loop.system.test.ts",
-          "test": "a turn offers only code_run with the typed api, the program parks on approval, resumes, and the model gets its value"
+          "test": "a turn offers only codemode_run with the typed api, the program parks on approval, resumes, and the model gets its value"
         },
         {
           "kind": "system",
@@ -82,20 +82,20 @@
     {
       "id": "tool-modes",
       "title": "Tools, code mode, both or hybrid, per agent",
-      "summary": "`codemode.toolMode` picks the default for every agent (`tools` hides code mode, `both` offers code_run and the typed api next to the tools, `hybrid` offers code_run next to the tools with a short note to batch more than 5 independent reads, without the typed api) and `codemode.agents` overrides it per agent id. An agent whose tools do not include code.run is untouched, so turning code mode on for one agent changes nothing for the others.",
+      "summary": "`codemode.toolMode` picks the default for every agent (`tools` hides code mode, `both` offers codemode_run and the typed api next to the tools, `hybrid` offers codemode_run next to the tools with a short note to batch more than 5 independent reads, without the typed api) and `codemode.agents` overrides it per agent id. An agent whose tools do not include codemode.run is untouched, so turning code mode on for one agent changes nothing for the others.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.toolMode", "codemode.agents"],
       "proof": [
         {
           "kind": "unit",
           "file": "plugins/codemode/test/tool-mode.test.ts",
-          "test": "tools (the default) hides code mode, both adds code_run and the api next to the tools, an agent without code.run is untouched"
+          "test": "tools (the default) hides code mode, both adds codemode_run and the api next to the tools, an agent without codemode.run is untouched"
         },
         {
           "kind": "unit",
           "file": "plugins/codemode/test/tool-mode.test.ts",
-          "test": "hybrid keeps the tools, offers code_run for batches of reads and leaves the typed api out of the prompt"
+          "test": "hybrid keeps the tools, offers codemode_run for batches of reads and leaves the typed api out of the prompt"
         }
       ]
     },
@@ -104,7 +104,7 @@
       "title": "A program can run under an OS sandbox",
       "summary": "`codemode.wrapper` is a command prefix (`sandbox-exec` on macOS, `unshare -rn` on Linux) applied to the real `node --permission` command line; a wrapper that cannot start fails with the command to fix.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.wrapper"],
       "proof": [
         {
@@ -119,7 +119,7 @@
       "title": "A program can skip the sandbox process start",
       "summary": "`codemode.prestart` keeps one sandbox child started and idle, so the next program skips the ~100 ms process start. The child is used by exactly one program and replaced in the background, so programs stay isolated; it costs one idle Node process (~40 MB) while code mode is loaded. Default off: an eval of real tasks showed no gain at the turn level.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.prestart"],
       "proof": [
         {
@@ -159,7 +159,7 @@
       "title": "Programs can run in the psychoscript interpreter",
       "summary": "`codemode.backend: psychoscript` runs each program in the psychoscript interpreter inside the same sandbox child, plain JavaScript only, with the same api, logs, limits, errors and approvals as the default `process` backend. Default `process`.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.backend"],
       "proof": [
         {
@@ -189,7 +189,7 @@
       "title": "Programs can run in QuickJS compiled to WebAssembly",
       "summary": "`codemode.backend: quickjs` runs each program in a QuickJS runtime (quickjs-emscripten) inside the same sandbox child, TypeScript types stripped, its WebAssembly heap capped, with the same api, logs, limits, errors and approvals as the default `process` backend. Default `process`.",
       "surfaces": ["agent"],
-      "operations": ["code.run"],
+      "operations": ["codemode.run"],
       "settings": ["codemode.backend"],
       "proof": [
         {

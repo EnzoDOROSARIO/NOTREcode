@@ -1206,7 +1206,7 @@ const offOwnerOf = (words: ReadonlyArray<string>) =>
 /**
  * The plugin a typed command line belongs to while it is off. A word that names a plugin of this installation is that
  * plugin (`notre watchtower`); otherwise it is the built-in whose declaration spells the line — `notre traces` is the tracing
- * plugin's group, `notre code run` codemode's `code.run` under a `code` group code-intel serves too. Every answer comes from
+ * plugin's group, `notre codemode run` codemode's `codemode.run`. Every answer comes from
  * the declarations (`./exposed/manifest.ts`), never from a group's spelling: `accounts` is `ai-accounts`.
  */
 const offPluginFor = (words: ReadonlyArray<string>): Effect.Effect<OffPlugin | undefined, never, FileSystem.FileSystem | Path.Path> =>

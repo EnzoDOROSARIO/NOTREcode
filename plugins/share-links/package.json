@@ -13,7 +13,6 @@
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
     "@notrecode/mcp": "workspace:*",
-    "@notrecode/memory": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",

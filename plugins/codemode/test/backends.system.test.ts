@@ -9,7 +9,7 @@ import { type CodemodeSettings, codeRun, type CodeRunOutput } from '../src/contr
 import { approvals, kernelLayer, type Ledger, makeLedger } from './harness.ts'
 
 /**
- * The same plain-JavaScript cases against every `code.run` backend: `process` (a `node --permission` child with a V8
+ * The same plain-JavaScript cases against every `codemode.run` backend: `process` (a `node --permission` child with a V8
  * context per program), `psychoscript` and `quickjs` (interpreters, inside that same child). All sit behind one
  * `ProgramRequest → ProgramOutcome` contract, so the outcome a program sees must not depend on the backend.
  */
@@ -24,7 +24,7 @@ const valueOf = (output: CodeRunOutput) => {
   return output.value
 }
 
-describe.each<Backend>(['process', 'psychoscript', 'quickjs'])('code.run on the %s backend', backend => {
+describe.each<Backend>(['process', 'psychoscript', 'quickjs'])('codemode.run on the %s backend', backend => {
   const withKernel = <A, E>(ledger: Ledger, effect: Effect.Effect<A, E, Kernel>, settings: CodemodeSettings = {}) =>
     Effect.provide(effect, kernelLayer({ ledger, settings: { ...settings, backend } }))
   const run = (code: string, timeoutMs?: number) =>
@@ -196,7 +196,7 @@ describe.each<Backend>(['process', 'psychoscript', 'quickjs'])('code.run on the 
             assert.instanceOf(parked, ApprovalRequired)
             assert.strictEqual(yield* Ref.get(ledger.bumps), 1)
 
-            const grant = approvals.issue({ operationId: 'code.run', input, by: 'local' })
+            const grant = approvals.issue({ operationId: 'codemode.run', input, by: 'local' })
             const resumed = yield* kernel.invoke(codeRun, input).pipe(withApproval(grant), withInvocation(agent))
             assert.deepStrictEqual(valueOf(resumed), { bumped: { count: 1 }, recorded: { participant: 'agent:coder', note: 'hi' } })
             assert.strictEqual(yield* Ref.get(ledger.bumps), 1, 'the replayed call did not run again')
@@ -224,7 +224,7 @@ describe.each<Backend>(['process', 'psychoscript', 'quickjs'])('code.run on the 
   )
 })
 
-describe('code.run backends differ only in the language they take', () => {
+describe('codemode.run backends differ only in the language they take', () => {
   const withBackend = <A, E>(ledger: Ledger, backend: Backend, effect: Effect.Effect<A, E, Kernel>) =>
     Effect.provide(effect, kernelLayer({ ledger, settings: { backend } }))
   const run = (code: string) => Effect.flatMap(Effect.service(Kernel), kernel => kernel.invoke(codeRun, { code }))

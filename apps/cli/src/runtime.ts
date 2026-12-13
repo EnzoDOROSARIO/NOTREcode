@@ -17,7 +17,7 @@ import { Output } from './output.ts'
 import { serverCapabilities } from '@notrecode/capability-builtins'
 import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
-import { loadScriptedTurns } from './scripted.ts'
+import { loadScriptedModel } from '@notrecode/capability-builtins/scripted'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
@@ -299,7 +299,7 @@ export const withCliRuntime = <A, E>(
       pluginLoad === 'off' ? options.capabilities : options.capabilities === undefined ? undefined : [...serverCapabilities, ...options.capabilities]
     const enabled = new Set<Capability>(capabilityList ?? serverCapabilities)
     // Only a command that can call a model loads the script; the file itself is read from NOTRECODE_SCRIPTED_MODEL.
-    const scripted = enabled.has('models') ? yield* loadScriptedTurns : undefined
+    const scripted = enabled.has('models') ? yield* loadScriptedModel.pipe(Effect.mapError(error => cliErrors.failure(error.message, error.hint))) : undefined
     const only = yield* ProfileBuiltins
     const pinned: Pick<CliRuntimeOptions, 'builtins'> = only === undefined ? {} : { builtins: only }
     // A read that limits capabilities must not recover a run pinned to a full generation: recovery is a write.

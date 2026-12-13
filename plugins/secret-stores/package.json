@@ -78,6 +78,14 @@
         "capabilities": [],
         "json": "RemoveSecret {alias, store}"
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "secrets"
+        ],
+        "summary": "Stored keys: put a pasted credential on this machine behind a backend (OS keyring, plain 0600 file, a vault), delete one, and see every store with the one command that makes it usable."
+      }
     ]
   }
 }

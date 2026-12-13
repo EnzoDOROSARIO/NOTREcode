@@ -65,7 +65,7 @@ describe('declarationsFor', () => {
   })
 })
 
-describe('code.api', () => {
+describe('codemode.api', () => {
   it.effect('reuses the declarations a generation already built for the same operations', () =>
     Effect.gen(function* () {
       const ledger = yield* makeLedger
@@ -86,12 +86,12 @@ describe('code.api', () => {
     Effect.gen(function* () {
       const ledger = yield* makeLedger
       const api = yield* Effect.flatMap(Effect.service(Kernel), kernel =>
-        kernel.invoke(codeApi, { operations: ['math.add', 'ticker.watch', 'code.run'] }),
+        kernel.invoke(codeApi, { operations: ['math.add', 'ticker.watch', 'codemode.run'] }),
       ).pipe(Effect.provide(kernelLayer({ ledger })))
       assert.deepStrictEqual(api.operations, ['math.add'])
       assert.deepStrictEqual(
         api.skipped.map(entry => entry.operationId),
-        ['ticker.watch', 'code.run'],
+        ['ticker.watch', 'codemode.run'],
       )
       assert.include(api.declarations, 'add(input: AddInput): Promise<AddOutput>')
     }),

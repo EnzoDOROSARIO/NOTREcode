@@ -22,6 +22,14 @@
     "effect": "catalog:"
   },
   "notrecode": {
-    "id": "backup"
+    "id": "backup",
+    "cliGroups": [
+      {
+        "path": [
+          "backup"
+        ],
+        "summary": "Back up the whole installation to one archive (database, config, plugins, lockfile, trust) and restore it into this or a fresh home."
+      }
+    ]
   }
 }

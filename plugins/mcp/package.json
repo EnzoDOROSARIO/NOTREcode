@@ -82,6 +82,20 @@
         "capabilities": [],
         "json": "ServerStatus"
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "mcp"
+        ],
+        "summary": "MCP: serve the exposed tools to MCP clients, and use MCP servers as operations."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "mcp",
+        "text": "`notre mcp serve` speaks MCP over stdio, so an MCP client starts it as a child process: the tools it serves are\nthe ones exposed by the installation that process runs in (its NOTRECODE_HOME, project and config), and every write an MCP\ncaller runs follows that installation's approval policy (plugins.builtin.mcp.config.callerWrites, approvals.mode).\n\n  claude mcp add notrecode -- notre mcp serve   register this installation with Claude Code\n  notre help mcp                              the mcp commands, their flags, and the HTTP endpoint `notre serve` mounts\n  notre tools                                 what is exposed, the same list a client sees\n\nA client discovers tools with `tools/list`; when the surface is progressive some tools are deferred and reached through\n`tools.search`, `tools.describe` and `tools.call`, so one `tools/list` answer need not list every exposed tool."
+      }
     ]
   }
 }

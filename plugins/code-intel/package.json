@@ -36,6 +36,14 @@
           "code.diagnostics"
         ]
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "code"
+        ],
+        "summary": "Code intelligence: language-server diagnostics."
+      }
     ]
   }
 }

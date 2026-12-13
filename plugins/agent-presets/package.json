@@ -39,6 +39,14 @@
           "agentPresets.set"
         ]
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "presets"
+        ],
+        "summary": "Presets: browse, preview and apply named plugin and configuration recipes."
+      }
     ]
   }
 }

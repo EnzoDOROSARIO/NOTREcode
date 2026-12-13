@@ -43,7 +43,7 @@ export interface BudgetsOptions {
   readonly alertRecipients?: AlertRecipients
 }
 
-const defaultGuardedOperations = ['models.invoke', 'agent.run', 'code.run', 'triggers.admit'] as const
+const defaultGuardedOperations = ['models.invoke', 'agent.run', 'codemode.run', 'triggers.admit'] as const
 
 /** The operations whose results carry an ai-accounts quota reading: observed, never called for it. */
 const quotaReadings = new Set(['accounts.quota', 'accounts.observeRateLimits'])

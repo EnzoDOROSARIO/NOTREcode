@@ -34,7 +34,7 @@ import {
   operations,
 } from './contracts.ts'
 import { cleanChanges } from './review.ts'
-import { redactText } from './redaction.ts'
+import { redactText } from '@notrecode/runtime-contracts/text'
 import { MemoryScoring } from './scoring.ts'
 import { makeStore, migrations, prepareFullTextSearch } from './store.ts'
 import { Utf8 } from './utf8.ts'

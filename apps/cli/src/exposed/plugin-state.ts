@@ -171,42 +171,26 @@ export const pluginState = (id: string): Effect.Effect<PluginState, never, FileS
       if (entry !== undefined) state = entry.enabled === false ? 'disabled' : 'enabled'
     }
     if (state !== 'absent') return state
-    const builtin = yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
-
-    if (builtin !== 'absent') return builtin
-    // A plugin this build declares off while no distribution entry here carries it (`codemode`, the same table the
-    // refusals place its operations from): nothing recorded means off, not a word nobody knows.
-    return Object.hasOwn(dormantOperations, id) ? 'builtin-off' : 'absent'
+    return yield* builtinPluginState({ id, settings: builtinSettings(id, layers) })
   }).pipe(Effect.orElseSucceed(() => 'absent' as const))
 
-/**
- * Built-in entries whose operations sit under a group another plugin also serves, so the operation id alone names the
- * wrong plugin: `code.run` is codemode's, while `code.*` is code-intel's group. The entry declares no
- * `capabilities.operations` prefix for them (its manifest only requires `models`), so the placement is declared here,
- * beside the refusal that reads it. Every id below is an entry this build ships off (`enabledByDefault: false`), which is
- * why a config that names none still means off; enabling one makes the exposure table answer and nothing here proves.
- */
-const dormantOperations = { codemode: ['code.run', 'code.api'] } satisfies Record<string, ReadonlyArray<string>>
-
-/** One built-in's command placement, as data a refusal reads: the plugin, the command words it would serve, and whether silence means off. */
+/** One built-in's command placement, as data a refusal reads: the plugin and the command words it would serve. */
 interface Placement {
   readonly plugin: string
-  /** The command words: a typed line that spells these, or starts with them, is this placement's (`traces`, `code run`). */
+  /** The command words: a typed line that spells these, or starts with them, is this placement's (`traces`, `codemode run`). */
   readonly words: ReadonlyArray<string>
-  /** Nothing recorded means off: a built-in this build does not load until a config turns it on, and that declares no entry. */
-  readonly offWhenUnrecorded: boolean
 }
 
 /**
  * The command words of a declared operation prefix: a group prefix (`traces.*`) names the group (`traces`), and a single
- * operation names its own command (`code.run` → `code run`).
+ * operation names its own command (`runs.inspect` → `runs inspect`).
  */
 const wordsOfPrefix = (prefix: string) => (prefix.endsWith('.*') ? [kebab(prefix.slice(0, -2))] : prefix.split('.').map(kebab))
 
 /**
  * Whether a typed command line belongs to a placement: the line starts with the placement's own words, so `notre traces`
- * and `notre traces list` are the tracing plugin's group and `notre code run` is codemode's command. The reverse (`notre code`
- * for a placement spelled `code run`) is no evidence: that word belongs to the plugin whose group it is.
+ * and `notre traces list` are the tracing plugin's group and `notre runs inspect` is tracing's command. The reverse (`notre runs`
+ * for a placement spelled `runs inspect`) is no evidence: that word belongs to the plugin whose group it is.
  */
 const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>): boolean =>
   placement.length > 0 && placement.length <= words.length && placement.every((word, index) => words[index] === word)
@@ -214,27 +198,22 @@ const spells = (placement: ReadonlyArray<string>, words: ReadonlyArray<string>):
 /**
  * Every command placement this build declares, read as data: the generated built-in placements (`traces.*` is the tracing
  * plugin's, `hooks.*` the external-hooks one), the operations a default installation exposes (`accounts.list` is
- * `ai-accounts`'s), and the dormants above. Nothing here is a list of words: a group word is a plugin's because that
+ * `ai-accounts`'s). Nothing here is a list of words: a group word is a plugin's because that
  * plugin's manifest or exposure spells it.
  */
 const placements = Effect.gen(function* () {
   const exposed = yield* Effect.promise(() => import('./builtin-operations.gen.ts')).pipe(Effect.orElseSucceed(() => undefined))
 
   const declared = (exposed?.builtinPlacements ?? []).flatMap(entry =>
-    entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix), offWhenUnrecorded: false })),
+    entry.operations.map(prefix => ({ plugin: entry.id, words: wordsOfPrefix(prefix) })),
   ) satisfies ReadonlyArray<Placement>
   // One placement per group an exposed operation names (`accounts.list` → the `accounts` group of `ai-accounts`): the word a
   // person types when the plugin is off is the group, and the operation ids of a default installation are the declaration
   // that says whose group it is.
   const exposedBy = (exposed?.builtinOperations ?? []).flatMap(operation =>
-    operation.origin?.kind === 'builtin'
-      ? [{ plugin: operation.origin.plugin, words: operation.operation.split('.').slice(0, 1).map(kebab), offWhenUnrecorded: false }]
-      : [],
+    operation.origin?.kind === 'builtin' ? [{ plugin: operation.origin.plugin, words: operation.operation.split('.').slice(0, 1).map(kebab) }] : [],
   )
-  const dormant = Object.entries(dormantOperations).flatMap(([plugin, operations]) =>
-    operations.map(operation => ({ plugin, words: operation.split('.').map(kebab), offWhenUnrecorded: true })),
-  )
-  return [...declared, ...exposedBy, ...dormant] satisfies ReadonlyArray<Placement>
+  return [...declared, ...exposedBy] satisfies ReadonlyArray<Placement>
 })
 
 /**
@@ -247,7 +226,7 @@ export const offOwnerOf = (
 ): Effect.Effect<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' } | undefined, never, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const spelled = (yield* placements).filter(placement => spells(placement.words, words))
-    // The most specific placement owns the line (`code run` is codemode's, not the `code` group's), and two plugins that
+    // The most specific placement owns the line (`runs inspect` is tracing's, not the `runs` group's), and two plugins that
     // spell it equally share it (`workstream.*` is workstream's and workstream-github's): one of them on serves it.
     const longest = Math.max(0, ...spelled.map(placement => placement.words.length))
     const matched = spelled.filter(placement => placement.words.length === longest)
@@ -257,13 +236,9 @@ export const offOwnerOf = (
       { concurrency: 4 },
     )
 
-    const off: ReadonlyArray<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' }> = states.flatMap(owner => {
-      if (owner.state === 'disabled' || owner.state === 'builtin-off') return [{ plugin: owner.plugin, state: owner.state }]
-      // Nothing recorded, and the declaration says silence means off (`codemode`): it is off, as a built-in this build
-      // does not load until a config turns it on.
-      const dormant = matched.some(placement => placement.plugin === owner.plugin && placement.offWhenUnrecorded)
-      return owner.state === 'absent' && dormant ? [{ plugin: owner.plugin, state: 'builtin-off' as const }] : []
-    })
+    const off: ReadonlyArray<{ readonly plugin: string; readonly state: 'disabled' | 'builtin-off' }> = states.flatMap(owner =>
+      owner.state === 'disabled' || owner.state === 'builtin-off' ? [{ plugin: owner.plugin, state: owner.state }] : [],
+    )
     // No placement, a plugin it names is on, or more than one is off: nothing proves who owns the word, so the caller
     // keeps the answer it already had rather than guessing one.
     if (off.length !== 1 || off.length !== states.length) return undefined

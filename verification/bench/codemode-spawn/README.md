@@ -2,7 +2,7 @@
 
 [plans/17 E2](../../../plans/17-verification-debt.md) claims a code-mode program costs ~100–150 ms to start, because
 `plugins/codemode/src/sandbox.ts` gives every program its own `node --permission` child. This folder is the measurement
-that claim needs: `main.ts` runs trivial programs through the same `makeSandbox` the `code.run` operation uses, one
+that claim needs: `main.ts` runs trivial programs through the same `makeSandbox` the `codemode.run` operation uses, one
 process each, and reports spawn → first output.
 
 ```bash

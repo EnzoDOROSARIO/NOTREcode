@@ -23,7 +23,7 @@ import {
   Terminal,
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
-import { loadScriptedTurns } from '../scripted.ts'
+import { loadScriptedModel } from '@notrecode/capability-builtins/scripted'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
 
@@ -288,8 +288,8 @@ export const makeProjectRuntimes = (options: ProjectRuntimesOptions): Effect.Eff
         const plugin = sharedServerPlugin({ project, sessions: options.sessions, host })
         const scope = yield* Scope.fork(daemonScope)
         // Read per boot, not at daemon start: `notre server reload <project>` is the one action that applies an edited script.
-        const scripted = yield* loadScriptedTurns.pipe(
-          Effect.catchTag('CliFailure', error =>
+        const scripted = yield* loadScriptedModel.pipe(
+          Effect.catchTag('ScriptedModelInvalid', error =>
             Effect.andThen(
               Effect.logWarning(`shared server: ${error.message} (${error.hint}); booting ${project} without a script`),
               Effect.succeed(undefined),

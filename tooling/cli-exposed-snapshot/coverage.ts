@@ -17,7 +17,7 @@ export class BuiltinOperationsMissing extends Schema.TaggedError<BuiltinOperatio
   hint: Schema.String,
 }) {}
 
-/** Whether an operation falls under a declared prefix: `traces.*` covers `traces.list`, and `code.run` covers itself. */
+/** Whether an operation falls under a declared prefix: `traces.*` covers `traces.list`, and `codemode.run` covers itself. */
 const covers = (prefix: string, operation: string): boolean =>
   prefix.endsWith('.*') ? operation.startsWith(`${prefix.slice(0, -2)}.`) : operation === prefix || operation.startsWith(`${prefix}.`)
 

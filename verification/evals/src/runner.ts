@@ -73,7 +73,7 @@ const EvalResult = Schema.Struct({
   /** False when a provider (or the dry run) reported no usage and the tokens are estimates. */
   measured: Schema.Boolean,
   wallMs: Schema.Int,
-  /** Tool calls the model made (a `code_run` counts once). */
+  /** Tool calls the model made (a `codemode_run` counts once). */
   modelToolCalls: Schema.Int,
   /** Workspace operations that actually ran, whether called directly or from a program. */
   operationCalls: Schema.Int,
@@ -90,8 +90,8 @@ export const EvalReport = Schema.Struct({
 })
 export type EvalReport = typeof EvalReport.Type
 
-const agentTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.glob', 'fs.grep', 'shell.run', 'code.run']
-const workspaceOperations = new Set(agentTools.filter(id => id !== 'code.run'))
+const agentTools = ['fs.read', 'fs.write', 'fs.edit', 'fs.glob', 'fs.grep', 'shell.run', 'codemode.run']
+const workspaceOperations = new Set(agentTools.filter(id => id !== 'codemode.run'))
 const dryModel = 'scripted/dry-run'
 
 const NoConfig = Schema.Struct({})

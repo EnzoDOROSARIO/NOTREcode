@@ -57,6 +57,14 @@
         "json": "RewindResult {checkpointId, files, conversation}"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "checkpoints"
+        ],
+        "summary": "Rewind points taken at every agent turn start: list them, see what changed, rewind files and conversation."
+      }
+    ],
     "tui": [
       {
         "screen": "checkpoints",

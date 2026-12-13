@@ -17,8 +17,8 @@ interface CodemodeOptions {
 }
 
 /**
- * Code mode: `code.run` runs a TypeScript program against the typed API of the caller's operations in a sandboxed
- * Node process and `code.api` returns that API as declarations. Setup needs `SqlClient` (the replay journal),
+ * Code mode: `codemode.run` runs a TypeScript program against the typed API of the caller's operations in a sandboxed
+ * Node process and `codemode.api` returns that API as declarations. Setup needs `SqlClient` (the replay journal),
  * `ChildProcessSpawner` and `Path`.
  */
 export const codemodePlugin = (settings: CodemodeSettings = {}, options: CodemodeOptions = {}) =>

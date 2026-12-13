@@ -31,7 +31,7 @@ export const optionalDefaultTools = [
   'processes.stop',
   'checkpoints.list',
   // Code mode's tool modes decide whether the model sees it; in the default `tools` mode it is removed from requests.
-  'code.run',
+  'codemode.run',
   // Coordinator and wake-ups (`@notrecode/delegation`, `@notrecode/triggers`): delegate, check children, schedule your own wake.
   'agent.delegate',
   'agent.children',

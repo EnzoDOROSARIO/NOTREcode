@@ -1,5 +1,5 @@
 // What `codemode.prestart` buys: a program on a cold sandbox (one `node --permission` child spawned for it) against a
-// program on the pre-started child, through the same `makeSandbox` the `code.run` operation uses, and what that idle
+// program on the pre-started child, through the same `makeSandbox` the `codemode.run` operation uses, and what that idle
 // child costs in memory while it waits.
 //
 // Rows (milliseconds, `execute` call → outcome, program `return 1`):

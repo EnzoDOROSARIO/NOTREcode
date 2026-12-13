@@ -81,11 +81,11 @@ describe('thread-scoped settings', () => {
           const enabled = yield* kernel.invoke(configSet, { key: 'codemode.enabled', value: true })
           assert.isNotNull(enabled.live?.generation)
           yield* kernel.invoke(configSet, { key: 'codemode.toolMode', value: 'both', scope: 'thread', thread: own.id })
-          assert.notInclude(offered[0] ?? [], 'code_run', 'before: code mode is not loaded')
+          assert.notInclude(offered[0] ?? [], 'codemode_run', 'before: code mode is not loaded')
           yield* runModel(own.id)
           yield* runModel(other.id)
-          assert.include(offered.at(-2) ?? [], 'code_run', 'the thread in `both` mode is offered code_run')
-          assert.notInclude(offered.at(-1) ?? [], 'code_run', 'the other thread stays in the default `tools` mode')
+          assert.include(offered.at(-2) ?? [], 'codemode_run', 'the thread in `both` mode is offered codemode_run')
+          assert.notInclude(offered.at(-1) ?? [], 'codemode_run', 'the other thread stays in the default `tools` mode')
         }).pipe(Effect.provide(runtime))
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     30_000,

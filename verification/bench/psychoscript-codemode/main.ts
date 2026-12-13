@@ -1,4 +1,4 @@
-// Code mode backends side by side: notrecode's `code.run` sandbox (a fresh `node --permission` child per program,
+// Code mode backends side by side: notrecode's `codemode.run` sandbox (a fresh `node --permission` child per program,
 // `plugins/codemode/src/sandbox.ts`) against psychoscript (https://github.com/anomalyco/psychoscript, MIT), a bytecode
 // interpreter that runs in the host process and reaches the outside only through host functions.
 //

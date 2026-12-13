@@ -184,6 +184,39 @@
           "url": "placement compares this workspace's snapshot against the workers the coordinator leased, and a lost shard comes back to the server that planned it"
         }
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "fleet"
+        ],
+        "summary": "This installation's fleet coordinator (`notre config set fleet.enabled true`, hosted by `notre serve`)."
+      },
+      {
+        "path": [
+          "worker"
+        ],
+        "summary": "Fleet workers: dial out to a coordinator and serve its work."
+      },
+      {
+        "path": [
+          "worker",
+          "cache"
+        ],
+        "summary": "The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it."
+      },
+      {
+        "path": [
+          "tests"
+        ],
+        "summary": "Run test files through the fleet: planned here or sharded across workers."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "fleet",
+        "text": "fleet.enabled turns `notre serve` into a coordinator. `notre fleet enroll` prints a `notre worker join` line for\nanother machine; `notre tests run <files…>` shards test files across workers."
+      }
     ]
   }
 }

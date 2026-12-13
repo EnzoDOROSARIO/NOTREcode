@@ -1,6 +1,6 @@
 # Code-mode prestart: a cold sandbox against a pre-started one
 
-`codemode.prestart` (off by default) keeps one sandbox child started and idle, so the next `code.run` skips the
+`codemode.prestart` (off by default) keeps one sandbox child started and idle, so the next `codemode.run` skips the
 `node --permission` boot that [verification/bench/codemode-spawn](../codemode-spawn/README.md) measured at ≈90 ms. `main.ts` runs
 `return 1` (or, with `--workload agent`, a program making ten `files.read` calls) through the same `makeSandbox` the
 operation uses, with prestart off and on, and samples the idle child.

@@ -65,7 +65,7 @@ for the resumed call instead of the definitions the server cached (`cacheMillis`
 5. Incoherent combinations are refused at the boundary with what to change (`a rolling window needs rollingMinutes`, …).
 
 Config: `plugins.builtin.budgets` — `enabled` (unset: on as soon as `config.budgets` defines one; `false` keeps it off), `config.budgets` (definitions), `config.operations`
-(guarded operations, default `models.invoke`, `agent.run`, `code.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
+(guarded operations, default `models.invoke`, `agent.run`, `codemode.run`, `triggers.admit`), `config.maxOutputTokens` (4096),
 `config.cacheMillis` (5000, for definitions and prices), `config.alertRecipients` (`caller`, `owner` or `both` (default):
 who gets an alert for an installation or project budget; a scoped budget always alerts its own person only).
 

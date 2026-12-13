@@ -33,6 +33,14 @@
           "discovery.revoke"
         ]
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "discovery"
+        ],
+        "summary": "Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers."
+      }
     ]
   }
 }

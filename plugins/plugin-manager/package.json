@@ -277,6 +277,14 @@
         "json": "PackDocument {format, schema, name, description, plugins, agents, skills, triggers, mcpServers, prompts}"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "packs"
+        ],
+        "summary": "Packs: plugins and config presets, agents, skills, triggers, MCP servers and prompts installed (and removed) in one step; Claude Code plugins too."
+      }
+    ],
     "tui": [
       {
         "screen": "plugins",

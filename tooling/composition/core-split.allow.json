@@ -29,10 +29,6 @@
       "reason": "static import: plugins/threads/src/portable.ts → @notrecode/leftovers; plugins/processes/src/supervisor-plugin.ts → @notrecode/leftovers; plugins/processes/src/leftovers.ts → @notrecode/leftovers (+1)"
     },
     {
-      "package": "@notrecode/memory",
-      "reason": "static import: apps/cli/src/commands/logs.ts → @notrecode/memory/redaction"
-    },
-    {
       "package": "@notrecode/models",
       "reason": "static import: plugins/agent-loop/src/turn.ts → @notrecode/models; plugins/agent-loop/src/context-report.ts → @notrecode/models; plugins/agent-loop/src/compaction.ts → @notrecode/models (+5)"
     },

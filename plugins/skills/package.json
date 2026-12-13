@@ -46,6 +46,14 @@
         ]
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "skills"
+        ],
+        "summary": "Skills: SKILL.md folders installed by packs or kept in the project (.agents/skills), read on demand."
+      }
+    ],
     "tui": [
       {
         "screen": "skills",

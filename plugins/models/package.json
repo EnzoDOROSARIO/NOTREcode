@@ -9,6 +9,7 @@
     "./contracts": "./src/contracts.ts",
     "./routes-contracts": "./src/routes-contracts.ts",
     "./providers-contracts": "./src/providers-contracts.ts",
+    "./scripted-file": "./src/scripted-file.ts",
     "./settings": "./src/settings.ts",
     "./picker-contracts": "./src/picker-contracts.ts",
     "./ui/models": "./src/ui/models.ts",

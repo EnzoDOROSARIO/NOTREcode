@@ -240,6 +240,21 @@
         }
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "config"
+        ],
+        "summary": "Settings: what differs from the defaults and where each value comes from; set, unset, search, export, import, edit.",
+        "alias": "c"
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "profiles",
+        "text": "A profile is one person's saved settings and plugin switches, with a name. `minimal` is the defaults every\ninstallation runs; `full` turns on every first-party plugin that makes sense for one person; your own (`mine`) is what\nthat person saved. Layers: defaults → installation → profile → project → thread.\n\n  notre profiles list                    the built-in ones, yours, and what each changes\n  notre profiles create mine --from-current  save what you set up as a profile\n  notre profiles use mine               select it (--this-project for one project only)\n  notre profiles show mine               the document, its extends chain, every setting it changes\n  notre profiles export mine             a notreprofile1. string another person imports\n\nA project can carry each collaborator's profile as a shared base under their home copy of the same name; `extends`\nbuilds one profile on another."
+      }
+    ],
     "tui": [
       {
         "screen": "config",

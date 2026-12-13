@@ -36,45 +36,10 @@ operations and renders what comes back.
   notre -p "<prompt>"       one headless turn (text, json or stream-json)
   notre <group> <command>   one-shot commands; \`notre guide commands\` lists them all
   notre ops describe <id>   the exact input/output/error schema of any operation`,
-  profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
-installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`mine\`) is what
-that person saved. Layers: defaults → installation → profile → project → thread.
-
-  notre profiles list                    the built-in ones, yours, and what each changes
-  notre profiles create mine --from-current  save what you set up as a profile
-  notre profiles use mine               select it (--this-project for one project only)
-  notre profiles show mine               the document, its extends chain, every setting it changes
-  notre profiles export mine             a notreprofile1. string another person imports
-
-A project can carry each collaborator's profile as a shared base under their home copy of the same name; \`extends\`
-builds one profile on another.`,
-  threads: `A thread is a durable conversation: messages from people, agents and tools, in order (seq). A thread belongs to
-a project (the directory you ran \`notre\` in, or NOTRECODE_PROJECT). Threads survive every process: the REPL, \`notre -p\`
-and the web UI read the same ones.
-
-  notre threads list [--limit n --cursor c]   newest first, one page at a time
-  notre threads new "<title>"                 create one
-  notre threads show [<id>]                   one thread and its newest messages ($NOTRE_THREAD_ID by default)
-  notre -c -p "<prompt>"                      continue the latest thread of this project
-  notre -p --resume <id> "<prompt>"           continue a specific thread
-  notre -r                                    pick one of this project's recent threads (arrow keys or a digit, Enter)
-  notre -r <id>                               continue a given thread; a unique id prefix is enough`,
-  runs: `A run is durable work with a journal: an agent turn is a run of kind agent.turn. Runs park when a tool call needs
-approval (waitingApproval) and resume when someone answers, from any process. Closing a terminal never loses a run.
-
-  notre runs list [--state s --kind k --thread t --limit n] | show <id> | watch [<id>] [--after <cursor>]
-  notre runs approve <id> | reject <id> [--reason] | cancel <id> | pause <id> | resume <id> [--re-pin] | retry <id> [--re-pin]
-  notre runs kinds                            the run kinds plugins registered`,
-  agents: `An agent is a configured system prompt, model, tool allowlist and approval mode
-(plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,
-chat) or /agent in the REPL. \`notre agents list\` and \`notre agents show <id>\` show them with the tools each may call.`,
   models: `Models come from provider accounts you add with \`notre setup\` or \`notre accounts add\` (plugins.builtin.models.config.accounts; every apiKey is a
 secret:ALIAS reference resolved from the environment). Pick one with --model provider/model or /model in the REPL.
 \`notre models list [--provider <id>]\` shows what is available. NOTRECODE_SCRIPTED_MODEL=<file.json> replays a scripted model
 (tests and demos, no API key).`,
-  workspaces: `With the workspace built-in, each thread can own a JJ workspace beside the project; its file and shell
-tools then resolve inside it. \`notre chat new "<text>" --workspace\` or \`notre -p --workspace\` creates one with the
-thread; \`notre workspaces list\` shows them; \`notre workspaces integrate <thread>\` lands the work on its base.`,
   plugins: `Plugins contribute to operations (admit, prepare, around, impl, finalize, observe). Installation and project
 *.plugin.ts files load once per command (watched by \`notre serve\`). Every loaded version is recorded:
 \`notre plugins history\`, and \`notre plugins revert <id>\` serves an earlier one again.`,
@@ -85,16 +50,6 @@ thread; \`notre workspaces list\` shows them; \`notre workspaces integrate <thre
   notre ops run <id> '<json>'           one call; '-' or --input - reads the JSON from stdin
   notre ops watch <id> '<json>'         a stream, one JSON line per element
   notre ops explain <id> ['<json>']     which plugin implements it, every guard and decorator, and why`,
-  mcp: `\`notre mcp serve\` speaks MCP over stdio, so an MCP client starts it as a child process: the tools it serves are
-the ones exposed by the installation that process runs in (its NOTRECODE_HOME, project and config), and every write an MCP
-caller runs follows that installation's approval policy (plugins.builtin.mcp.config.callerWrites, approvals.mode).
-
-  claude mcp add notrecode -- notre mcp serve   register this installation with Claude Code
-  notre help mcp                              the mcp commands, their flags, and the HTTP endpoint \`notre serve\` mounts
-  notre tools                                 what is exposed, the same list a client sees
-
-A client discovers tools with \`tools/list\`; when the surface is progressive some tools are deferred and reached through
-\`tools.search\`, \`tools.describe\` and \`tools.call\`, so one \`tools/list\` answer need not list every exposed tool.`,
   config: `Configuration lives in $NOTRECODE_HOME/config.json (installation, default ~/.notrecode) and
 <project>/.notrecode/config.json (project; it may tighten, never widen trust). Secrets are secret:ALIAS references,
 resolved from NOTRECODE_SECRET_<ALIAS> at boot and never printed.`,
@@ -102,20 +57,6 @@ resolved from NOTRECODE_SECRET_<ALIAS> at boot and never printed.`,
 no server.tokens, a loopback or tailnet bind mints the owner token itself (secret:SERVER_OWNER in NOTRECODE_HOME/secrets,
 mode 0600, never printed); a public bind refuses and names the fix. Plugin files are watched and hot-reloaded there.
 Fleet and federation commands talk to it.`,
-  page: `Driving an open web UI tab (WebMCP) starts with a person: pairing is human-confirmed, on purpose.
-
-  1. In the NOTREcode tab you mean, click Pair WebMCP: the strip shows a pairing id (five minutes, dies with the tab).
-  2. notre page tools --remote --pairing <id>                 what that tab registered
-  3. notre page call page.state --remote --pairing <id>       read it; any listed tool takes --input '<json>'
-  4. Revoke WebMCP in the strip, or close the tab, to end it.
-
---remote is this installation's running \`notre serve\`; --server <name> a paired one. Approving, sending and accepting a
-review are not page tools: the person clicks them. Nobody at the browser? Use Playwright on a scratch instance (the
-verify-notrecode skill's shot and smoke); unattended pairing on a real profile is not offered.`,
-  fleet: `fleet.enabled turns \`notre serve\` into a coordinator. \`notre fleet enroll\` prints a \`notre worker join\` line for
-another machine; \`notre tests run <files…>\` shards test files across workers.`,
-  federation: `federation.enabled lets installations share single threads with signed capabilities:
-\`notre federation id\`, \`notre share <thread> --with <did>\`, \`notre accept '<invitation>'\`, \`notre threads remote list\`.`,
   json: `Scripting contract (schemaVersion 1):
 
   success   --json prints the bare operation output on stdout (no wrapper; \`notre ops describe <id>\` has the schema).

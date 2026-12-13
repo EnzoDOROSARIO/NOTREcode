@@ -1,5 +1,5 @@
 // What a code-mode program costs to start: `src/sandbox.ts` gives every program its own `node --permission` child, and
-// this bench runs trivial programs through the same `makeSandbox` the `code.run` operation uses, one process each, and
+// this bench runs trivial programs through the same `makeSandbox` the `codemode.run` operation uses, one process each, and
 // reports spawn → first output.
 //
 // A trivial program (`return 1`, no `api` call) answers in a single line, its `done` message, so the time until that line

@@ -118,6 +118,27 @@
         "json": "Invitation"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "threads",
+          "remote"
+        ],
+        "summary": "Threads another installation shared with a participant whose key lives here."
+      },
+      {
+        "path": [
+          "federation"
+        ],
+        "summary": "Share individual threads with another installation (`notre plugins enable federation`)."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "federation",
+        "text": "federation.enabled lets installations share single threads with signed capabilities:\n`notre federation id`, `notre share <thread> --with <did>`, `notre accept '<invitation>'`, `notre threads remote list`."
+      }
+    ],
     "tui": [
       {
         "screen": "federation",

@@ -68,6 +68,14 @@
         "repl": false
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "processes"
+        ],
+        "summary": "Long-running processes (dev servers, watchers) under a supervisor that survives restarts."
+      }
+    ],
     "tui": [
       {
         "screen": "processes",

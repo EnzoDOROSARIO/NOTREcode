@@ -41,6 +41,14 @@
           "watchtower.scan"
         ]
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "watchtower"
+        ],
+        "summary": "Watch related harnesses (t3code, OpenCode, DSH, pi, Claude Code, Codex, dshfiles) and keep the comparison current."
+      }
     ]
   }
 }

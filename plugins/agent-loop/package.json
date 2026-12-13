@@ -92,6 +92,21 @@
         "json": "{runId, state}",
         "complete": "thread"
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "agents"
+        ],
+        "summary": "Agents: the configured presets with their model, approval mode and tools.",
+        "alias": "a"
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "agents",
+        "text": "An agent is a configured system prompt, model, tool allowlist and approval mode\n(plugins.builtin.agent-loop.config.agents). The default agent always exists. Pick one with --agent (headless,\nchat) or /agent in the REPL. `notre agents list` and `notre agents show <id>` show them with the tools each may call."
+      }
     ]
   }
 }

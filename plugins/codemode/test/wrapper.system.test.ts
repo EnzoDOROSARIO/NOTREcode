@@ -16,7 +16,7 @@ import { kernelLayer, makeLedger } from './harness.ts'
 /** Each program is a fresh `node --permission` process (~150 ms), plus whatever the wrapper adds. */
 const processTimeout = 20_000
 
-describe('code.run sandbox wrapper', () => {
+describe('codemode.run sandbox wrapper', () => {
   it.live(
     'a wrapper prefix is applied to the sandbox command line, and a missing wrapper fails with a recovery hint',
     () =>

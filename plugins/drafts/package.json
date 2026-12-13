@@ -58,6 +58,14 @@
         "repl": false
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "drafts"
+        ],
+        "summary": "Shared drafts: several people and agents co-edit one document with a CRDT, with a resumable live feed."
+      }
+    ],
     "tui": [
       {
         "screen": "drafts",

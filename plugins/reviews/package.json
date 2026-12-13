@@ -90,6 +90,20 @@
         ]
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "review"
+        ],
+        "summary": "Review gates: agent work held for your decision (diff, commands, summary); accept, request changes with line comments, or reject."
+      },
+      {
+        "path": [
+          "envelopes"
+        ],
+        "summary": "Approval envelopes: approve a scope once for a thread or run; asking calls inside it run, the rest still ask."
+      }
+    ],
     "tui": [
       {
         "screen": "review",

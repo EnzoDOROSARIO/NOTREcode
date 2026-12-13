@@ -65,6 +65,20 @@
         "capabilities": [],
         "json": "{page: {id, title, url}, tool, text, structuredContent?}"
       }
+    ],
+    "cliGroups": [
+      {
+        "path": [
+          "page"
+        ],
+        "summary": "An open NOTREcode web page: list and call the WebMCP tools it registered, through the Chrome DevTools protocol."
+      }
+    ],
+    "cliGuide": [
+      {
+        "chapter": "page",
+        "text": "Driving an open web UI tab (WebMCP) starts with a person: pairing is human-confirmed, on purpose.\n\n  1. In the NOTREcode tab you mean, click Pair WebMCP: the strip shows a pairing id (five minutes, dies with the tab).\n  2. notre page tools --remote --pairing <id>                 what that tab registered\n  3. notre page call page.state --remote --pairing <id>       read it; any listed tool takes --input '<json>'\n  4. Revoke WebMCP in the strip, or close the tab, to end it.\n\n--remote is this installation's running `notre serve`; --server <name> a paired one. Approving, sending and accepting a\nreview are not page tools: the person clicks them. Nobody at the browser? Use Playwright on a scratch instance (the\nverify-notrecode skill's shot and smoke); unattended pairing on a real profile is not offered."
+      }
     ]
   }
 }

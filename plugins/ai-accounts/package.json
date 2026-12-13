@@ -134,6 +134,21 @@
         "json": "ProvisionReceipt"
       }
     ],
+    "cliGroups": [
+      {
+        "path": [
+          "accounts"
+        ],
+        "summary": "Provider accounts used through their official CLIs: list, add, sign in, enable or disable them, and provision one onto another machine."
+      },
+      {
+        "path": [
+          "accounts",
+          "provision"
+        ],
+        "summary": "Hand one account to another enrolled machine: plan it, approve the plan, send it, list and revoke what was sent."
+      }
+    ],
     "tui": [
       {
         "screen": "accounts",

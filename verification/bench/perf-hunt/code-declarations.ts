@@ -1,11 +1,11 @@
 /**
- * What `code.api` costs when it regenerates its TypeScript declarations, and what a cached generation pays instead.
+ * What `codemode.api` costs when it regenerates its TypeScript declarations, and what a cached generation pays instead.
  *
  *   node verification/bench/perf-hunt/code-declarations.ts [namespaces=10] [operations=4] [runs=20]
  *
  * Builds `namespaces × operations` synthetic unary operations with nested input and output schemas, then times
  * `declarationsFor` and the per-generation `declarationsCache`. The declarations are pure in the operation set of
- * a generation, so a `code.api` call per step paid the first number for the same text. JSON line, no timing assertion.
+ * a generation, so a `codemode.api` call per step paid the first number for the same text. JSON line, no timing assertion.
  */
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'

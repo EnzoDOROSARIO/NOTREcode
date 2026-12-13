@@ -96,11 +96,6 @@
       "split": true
     },
     {
-      "command": "scripted.ts",
-      "plugin": "@notrecode/models",
-      "split": false
-    },
-    {
       "command": "serve-handoff.ts",
       "plugin": "@notrecode/runs",
       "split": false

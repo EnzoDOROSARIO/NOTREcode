@@ -451,16 +451,16 @@ describe('Settings › Config on Effect UI', () => {
           LoadSource,
           ConfigMessage.LoadedSource({
             key: JSON.stringify(['operations.list', null]),
-            items: ['agent.run', 'models.invoke', 'code.run'].map(id => ({ id, label: id })),
+            items: ['agent.run', 'models.invoke', 'codemode.run'].map(id => ({ id, label: id })),
           }),
         )
         .expect(Locator.attr('data-setting-pick', 'agent.run'))
         .toExist()
       // Every word the source knows but the value does not hold is one click away, under the name its declaration gives.
       const offered = s.all(Locator.attr('data-setting-offer')).length
-      assert.strictEqual(offered, 2, 'models.invoke and code.run are offered; agent.run is already a chip')
-      s.click(Locator.attr('data-setting-offer', 'code.run'))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['agent.run', 'code.run'] }))
+      assert.strictEqual(offered, 2, 'models.invoke and codemode.run are offered; agent.run is already a chip')
+      s.click(Locator.attr('data-setting-offer', 'codemode.run'))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['agent.run', 'codemode.run'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const again = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       again
@@ -473,7 +473,7 @@ describe('Settings › Config on Effect UI', () => {
         .expect(Locator.attr('data-setting-pick', 'agent.run'))
         .toHaveText(/^Run an agentagent\.run/)
       s.click(HtmlLocator.role('button', { name: 'Remove agent.run' }))
-        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['code.run'] }))
+        .expectExact(SetConfigValue.make({ scope: null, key: 'budgets.operations', value: ['codemode.run'] }))
         .resolve(SetConfigValue, ConfigMessage.Refused({ key: 'budgets.operations', message: 'scene' }))
       const unreadable = yield* HtmlScene.make(ConfigNoDeps, { ...every, plugin: 'budgets' })
       unreadable

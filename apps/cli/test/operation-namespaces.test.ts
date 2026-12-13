@@ -26,7 +26,6 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['agent-loop', 'agent-mail', 'agents'],
     reason: 'agent definitions (loop and catalog) and the mailbox verbs agent mail adds',
   },
-  { namespace: 'code', entries: ['code-intel', 'codemode'], reason: 'code-intel owns `code.*`; codemode adds `code.run` and `code.api`' },
   {
     namespace: 'harness',
     entries: ['ai-accounts', 'host-monitor'],

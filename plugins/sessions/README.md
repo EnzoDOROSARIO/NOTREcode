@@ -65,7 +65,7 @@ optional onboarding step (`session-sources`) that enables a source.
    notrecode thread changed after the archive's last pass over them, that pass runs (those threads only: no other tool's
    files, no rebuild) and the query answers again. A thread made a minute ago is found without knowing `sessions.index`,
    and the second miss costs nothing. Another tool's sources still need the pass the empty state names.
-7. **Redaction before output.** Titles, snippets and shown messages go through `@notrecode/memory/redaction` (credential
+7. **Redaction before output.** Titles, snippets and shown messages go through `@notrecode/runtime-contracts/text` (credential
    shapes, bearer tokens, `key=value` secrets, tokenized URLs). The local index itself stores the raw text.
 8. **Ranking.** FTS5 `bm25()` over every message (LIKE fallback when the build lacks FTS5), plus the session's title
    as searchable text: a thread created a minute ago is found by the words of its title, before it has a message to index.

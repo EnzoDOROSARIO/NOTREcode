@@ -2603,6 +2603,6 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   },
   { _tag: 'Internal', operation: 'shell.output', reason: 'agent tool: reads a background job shell.run started' },
   { _tag: 'Internal', operation: 'shell.kill', reason: 'agent tool: stops a background job shell.run started' },
-  { _tag: 'Internal', operation: 'code.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
-  { _tag: 'Internal', operation: 'code.api', reason: 'codemode agent tool: the typed API code.run scripts call' },
+  { _tag: 'Internal', operation: 'codemode.run', reason: 'codemode agent tool: runs agent-written TypeScript in a sandbox' },
+  { _tag: 'Internal', operation: 'codemode.api', reason: 'codemode agent tool: the typed API codemode.run scripts call' },
 ]
