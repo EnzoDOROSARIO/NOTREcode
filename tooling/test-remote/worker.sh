@@ -69,7 +69,12 @@ fi
 # prefix and this shell reads its words NUL-separated and runs them in front of vitest. Nothing watches a pid and nothing
 # sets a timer: the hold lasts exactly as long as the shard, and the cancel that kills the shard's process group takes the
 # inhibitor with it.
+# A refused inhibitor exits without running what it wraps, so ask for the same lock once before the shard: over SSH with
+# no logind session polkit answers "Access denied", and then the shard runs without the hold instead of failing.
+inhibit=$(command -v systemd-inhibit || true)
+refused=
+if [[ -n $inhibit ]] && ! "$inhibit" --what=sleep:idle --mode=block true 2>/dev/null; then refused=refused; fi
 keep_awake=()
 mapfile -d '' -t keep_awake < <(node tooling/test-remote/worker.ts keep-awake \
-  "$(command -v systemd-inhibit || true)" "$(command -v caffeinate || true)")
+  "$inhibit" "$(command -v caffeinate || true)" $refused)
 exec "${keep_awake[@]}" "${run[@]}"

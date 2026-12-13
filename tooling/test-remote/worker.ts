@@ -155,6 +155,8 @@ export const keepAwakeWhy = 'notrecode test shard'
 export interface KeepAwakeTools {
   readonly systemdInhibit?: string | undefined
   readonly caffeinate?: string | undefined
+  /** The inhibitor is installed but refused the lock when worker.sh tried it (polkit denies it to an SSH login). */
+  readonly refused?: boolean | undefined
 }
 
 /** Which tool holds this machine awake: the one its platform ships, or none of them. */
@@ -188,6 +190,12 @@ const kindOfPlatform = (platform: string): KeepAwakeKind => {
  */
 export const keepAwakeFor = (input: { readonly platform: string; readonly tools: KeepAwakeTools; readonly shard: ReadonlyArray<string> }): KeepAwake => {
   const kind = kindOfPlatform(input.platform)
+  if (input.tools.refused === true)
+    return {
+      kind: 'none',
+      argv: input.shard,
+      note: `[remote] ${kind} refused the sleep lock here (no session allows it over SSH): the shard runs without it and may be cut short if the machine sleeps`,
+    }
   const tool = kind === 'systemd-inhibit' ? input.tools.systemdInhibit : kind === 'caffeinate' ? input.tools.caffeinate : undefined
   if (kind === 'systemd-inhibit' && tool !== undefined)
     return {
@@ -216,9 +224,9 @@ export const keepAwakeFor = (input: { readonly platform: string; readonly tools:
  * leaves on stderr, where the shard report keeps it.
  */
 if (import.meta.main) {
-  const [command = '', systemdInhibit = '', caffeinate = ''] = process.argv.slice(2)
+  const [command = '', systemdInhibit = '', caffeinate = '', refused = ''] = process.argv.slice(2)
   if (command !== 'keep-awake') {
-    process.stderr.write(`unknown command "${command}": worker.sh runs \`keep-awake <systemd-inhibit> <caffeinate>\`\n`)
+    process.stderr.write(`unknown command "${command}": worker.sh runs \`keep-awake <systemd-inhibit> <caffeinate> [refused]\`\n`)
     process.exitCode = 2
   } else {
     const plan = keepAwakeFor({
@@ -226,6 +234,7 @@ if (import.meta.main) {
       tools: {
         systemdInhibit: systemdInhibit === '' ? undefined : systemdInhibit,
         caffeinate: caffeinate === '' ? undefined : caffeinate,
+        refused: refused === 'refused',
       },
       shard: [],
     })
