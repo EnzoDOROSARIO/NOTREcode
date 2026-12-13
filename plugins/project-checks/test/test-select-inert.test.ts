@@ -158,11 +158,11 @@ describe('docs-only paths', () => {
     }),
   )
 
-  it.effect('a data file outside the docs still falls back to its package', () =>
+  it.effect('a data file outside the docs falls back to the readers of its folder, not its package', () =>
     Effect.gen(function* () {
       const answer = yield* dataAnswer({ status: 'M', path: 'apps/web/fixtures/other.json' })
       if (answer._tag !== 'Selected') return expect.fail(`a fixture edit forced ${answer.reason}`)
-      expect(answer.files).toStrictEqual(['apps/web/test/home.test.ts', 'apps/web/test/other.test.ts'])
+      expect(answer).toMatchObject({ files: ['apps/web/test/home.test.ts'], fallbacks: ['apps/web/fixtures/other.json'] })
     }),
   )
 

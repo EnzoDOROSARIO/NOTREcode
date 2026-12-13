@@ -1,7 +1,7 @@
 import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Array, Duration, Effect, FileSystem, Option, Path, type PlatformError, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
-import { commentOnly, commentOnlyCandidate } from './comment-only.ts'
+import { codeOf, commentOnly, commentOnlyCandidate } from './comment-only.ts'
 import { type Selection, TestSelectFailed, type TestSelection } from './contracts.ts'
 import { LockfileImpact } from './lockfile-impact.ts'
 import { segmentPattern, treeGuardsIn } from './tree-guards.ts'
@@ -465,7 +465,7 @@ const readerMarks = (path: string, fields: ReadonlyArray<string> = []): Readonly
 }
 
 /** The one file that decides which test files the `unit` project collects: `vitest.config.ts` reads it. */
-export const quarantinePath = 'tooling/quarantine/quarantine.json'
+const quarantinePath = 'tooling/quarantine/quarantine.json'
 
 const QuarantineList = Schema.Struct({ entries: Schema.Array(Schema.Struct({ file: Schema.String })) })
 
@@ -478,7 +478,7 @@ const quarantineFiles = (text: string): Option.Option<ReadonlyArray<string>> =>
  * must run) and the ones it quarantined (they leave it, so the quarantine job runs them and no gate does). `none` when
  * either side cannot be read, which is the toolchain answer: a list nobody can parse changes nothing anyone can name.
  */
-export const quarantineReleased = (input: {
+const quarantineReleased = (input: {
   readonly before: Option.Option<string>
   readonly after: Option.Option<string>
 }): Option.Option<{ readonly released: ReadonlyArray<string>; readonly quarantined: ReadonlyArray<string> }> => {
@@ -750,6 +750,16 @@ const selectionFull = (reason: Extract<Selection, { _tag: 'Full' }>['reason'], p
  */
 const decides = (change: Change) => change.status === 'M' || change.status === 'R'
 
+/**
+ * Code that reads where the trace cannot see (`tooling/vitest/trace-reads.ts` wraps the worker's `node:fs`): a child
+ * process, a worker thread, or a bundler or compiler that reads natively. With a trace, a module's own reads are
+ * recorded, so a reader mark counts only in a source that also does one of these. Measured on the 2026-12-13 research
+ * fold: without it, `plugins/plugin-manager/src/templates/provider/index.ts` (a scaffold that spells `README.md` and
+ * `'plugins'`, loaded by 299 unit files) selected all 299 for any plugin README edit.
+ */
+const untraced =
+  /ChildProcess|child_process|\b(?:spawn|spawnSync|execFile|execFileSync|execSync|fork)\(|new Worker\(|from ['"](?:vite|rolldown|esbuild|tsdown|oxc-[a-z-]+)['"]/u
+
 /** A repository module a record names, as opposed to a dependency under `node_modules`: the code a reader's marks live in. */
 const ownModule = (root: string, module: string) => module.startsWith(`${root.replace(/\/+$/, '')}/`) && !module.includes('/node_modules/')
 
@@ -760,25 +770,40 @@ const ownModule = (root: string, module: string) => module.startsWith(`${root.re
 const pathReaders = Effect.fn('test-select path readers')(function* (input: {
   readonly root: string
   readonly records: Recorded
-  readonly marks: ReadonlyArray<Mark>
+  readonly marks: ReadonlyArray<{ readonly path: string; readonly marks: ReadonlyArray<Mark> }>
+  /** With a trace, the in-process reads are known: only a source that reads out of the trace's sight counts. */
+  readonly traced: boolean
   readonly text: (file: string) => Effect.Effect<string, never, Reads>
 }) {
-  if (input.marks.length === 0) return []
+  const readers = new Map<string, Set<string>>()
+  if (input.marks.every(entry => Array.isReadonlyArrayEmpty(entry.marks))) return readers
   const sources = new Set<string>()
   for (const [file, loaded] of input.records) {
     sources.add(absolute(input.root, file))
     for (const module of loaded) if (ownModule(input.root, module)) sources.add(module)
   }
-  const marked = new Set<string>()
+  // Per source, the changed paths one of whose marks it carries.
+  const marked = new Map<string, ReadonlyArray<string>>()
   yield* Effect.forEach(
     [...sources],
-    source => Effect.map(input.text(source), text => (input.marks.some(mark => mark.every(pattern => pattern.test(text))) ? marked.add(source) : undefined)),
+    source =>
+      Effect.map(
+        Effect.flatMap(input.text(source), text => codeOf({ path: source, text })),
+        text => {
+          if (input.traced && !untraced.test(text)) return
+          const paths = input.marks.filter(entry => entry.marks.some(mark => mark.every(pattern => pattern.test(text)))).map(entry => entry.path)
+          if (Array.isReadonlyArrayNonEmpty(paths)) marked.set(source, paths)
+        },
+      ),
     { concurrency: 32, discard: true },
   )
 
-  return [...input.records]
-    .filter(([file, loaded]) => marked.has(absolute(input.root, file)) || [...loaded].some(module => marked.has(module)))
-    .map(([file]) => file)
+  for (const [file, loaded] of input.records) {
+    for (const source of [absolute(input.root, file), ...loaded]) {
+      for (const path of marked.get(source) ?? []) readers.set(file, (readers.get(file) ?? new Set<string>()).add(path))
+    }
+  }
+  return readers
 })
 
 /**
@@ -787,11 +812,14 @@ const pathReaders = Effect.fn('test-select path readers')(function* (input: {
  * plugin index, a migrations list, a dynamic `import()` of a sibling. Those loaded a sibling at base: every unit file
  * that loaded a module in the nearest folder the record knows runs.
  */
-const folderLoaders = (input: { readonly root: string; readonly records: Recorded; readonly added: ReadonlyArray<string> }) => {
+const folderLoaders = (input: { readonly root: string; readonly records: Recorded; readonly added: ReadonlyArray<string>; readonly traced: boolean }) => {
   const selected = new Set<string>()
   for (const file of input.added) {
     const parts = file.split('/').slice(0, -1)
-    for (let depth = parts.length; depth >= 0; depth--) {
+    // With a trace, a folder listed through `fs` is answered by its listers; only a glob the bundler expands in the main
+    // process (`import.meta.glob`) is left, and it loaded a sibling at base. Walking up past the module's own folder put
+    // all 35 `verification/` unit files behind one new bench script (2026-12-13).
+    for (let depth = parts.length; depth >= (input.traced ? parts.length : 0); depth--) {
       const prefix = `${absolute(input.root, parts.slice(0, depth).join('/')).replace(/\/+$/, '')}/`
       const loaders = [...input.records].filter(([, loaded]) => [...loaded].some(module => module.startsWith(prefix) && ownModule(input.root, module)))
       if (loaders.length === 0) continue
@@ -874,29 +902,40 @@ const selectedBy = (input: {
   readonly changed: ReadonlyArray<Change>
   readonly universe: ReadonlyArray<string>
   readonly cwd: string
-  readonly readers: ReadonlyArray<string>
+  readonly readers: ReadonlyMap<string, ReadonlyArray<string>>
 }) => {
   // A deleted module is in the record of every file that loaded it, and each of those must run: it breaks them or they
   // no longer load it. An added test file runs too, also when a record already names it (a record newer than the base).
-  const touched = new Set(
-    input.changed.filter(change => decides(change) || change.status === 'D' || change.status === 'A').map(change => absolute(input.cwd, change.path)),
+  const touched = new Map(
+    input.changed
+      .filter(change => decides(change) || change.status === 'D' || change.status === 'A')
+      .map(change => [absolute(input.cwd, change.path), change.path] as const),
   )
-  const files: Array<string> = []
-  const unrecorded: Array<string> = []
-  for (const [file, loaded] of input.records) {
-    if (touched.has(absolute(input.cwd, file)) || [...loaded].some(module => touched.has(module))) files.push(file)
+  const why = new Map<string, Array<string>>()
+  const because = (file: string, reason: string) => {
+    const reasons = why.get(file) ?? []
+    if (!reasons.includes(reason)) reasons.push(reason)
+    why.set(file, reasons)
   }
+  for (const [file, loaded] of input.records) {
+    const own = touched.get(absolute(input.cwd, file))
+    if (own !== undefined) because(file, `changed ${own}`)
+    for (const module of loaded) {
+      const path = touched.get(module)
+      if (path !== undefined && path !== own) because(file, `imports ${path}`)
+    }
+  }
+  const unrecorded: Array<string> = []
   for (const file of input.universe) {
-    if (input.records.has(file) || files.includes(file)) continue
-    files.push(file)
+    if (input.records.has(file) || why.has(file)) continue
+    because(file, 'unrecorded')
     unrecorded.push(file)
   }
-  for (const file of input.readers) {
-    if (files.includes(file)) continue
-    files.push(file)
-    if (!input.records.has(file)) unrecorded.push(file)
+  for (const [file, reasons] of input.readers) {
+    if (!why.has(file) && !input.records.has(file)) unrecorded.push(file)
+    for (const reason of reasons) because(file, reason)
   }
-  return { files: files.sort(), unrecorded: unrecorded.sort() }
+  return { files: [...why.keys()].sort(), unrecorded: unrecorded.sort(), why }
 }
 
 /**
@@ -1027,6 +1066,11 @@ const answer = Effect.fn('test-select answer')(function* (input: {
   // answered by its owning workspace package's unit files, and said so in `fallbacks`.
   const dataPaths = [...new Set([...added, ...deleted.filter(path => !moduleFile(path)), ...unknown])]
   const knownFolders = Option.isSome(traced) ? folders({ records: records.value, universe, root, changes }) : new Set<string>()
+  // Per selected reader, why: the rule and the changed path that reached it (`--why`).
+  const reasons = new Map<string, Array<string>>()
+  const because = (files: Iterable<string>, reason: string) => {
+    for (const file of files) reasons.set(file, [...(reasons.get(file) ?? []), reason])
+  }
   const tracedFiles = new Set<string>()
   const fallbacks: Array<string> = []
   const docsInert: Array<string> = []
@@ -1034,28 +1078,48 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     for (const change of [...changes, ...inertChanges]) {
       const readers = tracedReaders({ traces: traced.value, change, existed: folder => knownFolders.has(folder) })
       for (const file of readers) tracedFiles.add(file)
+      because(readers, `traced ${change.path}`)
       if (readers.size === 0 && dataPaths.includes(change.path)) (docsPath(change.path) ? docsInert : fallbacks).push(change.path)
     }
   }
-  const fallbackDirs = new Set(fallbacks.map(path => LockfileImpact.owner(lockImporters, path)).filter(directory => directory !== '.'))
-  const fallbackFiles = universe.filter(file => fallbackDirs.has(LockfileImpact.owner(lockImporters, file)))
+  // A data path no trace names (the trace predates it, or its reader never ran on main) is read by a file that spells
+  // its name, or by one that reads its folder: whoever read a sibling or listed the folder on main's traced run — never
+  // by its whole workspace package (2026-12-13: one allowlist JSON put the 24 unit files of plugins/project-checks
+  // behind a docs fold).
+  const naming = yield* pathReaders({
+    root,
+    records: records.value.files,
+    marks: fallbacks.map(path => ({ path, marks: namedMark(path) })),
+    traced: false,
+    text: input.text,
+  })
+  for (const [file, paths] of naming) because([file], `fallback ${[...paths].join(', ')}`)
+  if (Option.isSome(traced)) {
+    const index = traced.value
+    for (const path of fallbacks) {
+      const folder = folderOf(path)
+      const siblings = [...index.read, ...index.probed].filter(([read]) => folderOf(read) === folder).flatMap(([, files]) => [...files])
+      because(new Set([...siblings, ...(index.listed.get(folder) ?? [])]), `fallback ${path}`)
+    }
+  }
   const tables = tableReadersFor({ changed: changes.map(change => change.path), universe })
   // The tree guards read the tree instead of importing it, so no record names them for any change: they always run.
   const guards = treeGuardsIn(universe)
   // The quarantine edit's own dependents: the files it released back into the unit project, and the tooling that validates
   // an entry. Nothing else on disk reads that list.
-  const quarantineReaders = [...released, ...universe.filter(file => file.startsWith('tooling/quarantine/test/'))]
+  const quarantineReaders = quarantineEdit ? [...released, ...universe.filter(file => file.startsWith('tooling/quarantine/test/'))] : []
   // A data path also carries its name as a mark: a test that spells it and finds the tree may read it in a child process,
   // which no trace sees.
   const marks = [
-    ...changes.filter(change => marked(change.path)).flatMap(change => readerMarks(change.path, inertFieldsOf.get(change.path))),
-    ...dataPaths.flatMap(namedMark),
-  ]
-  const readers = yield* pathReaders({ root, records: records.value.files, marks, text: input.text })
+    ...changes.filter(change => marked(change.path)).map(change => ({ path: change.path, marks: readerMarks(change.path, inertFieldsOf.get(change.path)) })),
+    ...dataPaths.map(path => ({ path, marks: namedMark(path) })),
+  ].filter(entry => entry.marks.length > 0)
+  const readers = yield* pathReaders({ root, records: records.value.files, marks, traced: Option.isSome(traced), text: input.text })
+  for (const [file, paths] of readers) because([file], `marks ${[...paths].join(', ')}`)
 
   const newModules = changes.filter(change => change.status === 'A' && moduleFile(change.path) && !testFile(change.path)).map(change => change.path)
   // Also with a trace: a folder `import.meta.glob` finds is listed by Vite in the main process, which no worker trace sees.
-  const loaders = folderLoaders({ root, records: records.value.files, added: newModules })
+  const loaders = folderLoaders({ root, records: records.value.files, added: newModules, traced: Option.isSome(traced) })
   const captures = changes.some(change => captureInput(change.path)) ? universe.filter(file => captureReaderPatterns.some(pattern => pattern.test(file))) : []
   // The web build checks read the modules Vite resolves from the page sources, not the modules they import: a change to
   // a view, a sandbox page or a plugin's scene declaration reaches them, a docs, CLI or plugin landing does not.
@@ -1068,27 +1132,15 @@ const answer = Effect.fn('test-select answer')(function* (input: {
     reachedImporters.size === 0
       ? []
       : universe.filter(file => owned(file) || [...(records.value.files.get(file) ?? [])].some(module => owned(relative(module))))
-  const { files, unrecorded } = selectedBy({
-    records: records.value.files,
-    changed: changes,
-    universe,
-    cwd: root,
-    readers: [
-      ...new Set([
-        ...tables,
-        ...guards,
-        ...readers,
-        ...loaders,
-        ...captures,
-        ...buildReaders,
-        ...consumers,
-        ...tracedFiles,
-        ...fallbackFiles,
-        ...quarantineReaders,
-      ]),
-    ],
-  })
-  const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded }
+  because(tables, 'table-reader')
+  because(guards, 'tree-guard')
+  because(loaders, `folder-loader ${newModules.join(', ')}`)
+  because(captures, 'capture-reader')
+  because(buildReaders, 'web-build')
+  because(consumers, 'package-consumer')
+  because(quarantineReaders, 'quarantine')
+  const { files, unrecorded, why } = selectedBy({ records: records.value.files, changed: changes, universe, cwd: root, readers: reasons })
+  const selected = { _tag: 'Selected' as const, files, recorded: files.length - unrecorded.length, unrecorded, why: Object.fromEntries(why) }
   // The receipt: what the answer carries that no recorded import edge can, so a reader can tell a file the shape of
   // the change selected from a file the record named.
   const receipt = [
@@ -1203,8 +1255,16 @@ export const select = (input: {
     Effect.withSpan('test-select select'),
   )
 
+/** What a `tooling/quarantine/quarantine.json` edit moves, and the path the selector reads it at. */
+export class QuarantineSelect {
+  static readonly path = quarantinePath
+  static readonly released = quarantineReleased
+}
+
 /** The selector's pure core and its readers, for a caller that brings its own change and record (verification/bench/test-select). */
 export class TestSelectCore {
+  /** Every `unit` file Vitest collects in a checkout: what a bounded answer to a refusal is cut from. */
+  static readonly unitFiles = unitFiles
   static readonly answer = answer
   static readonly foldRecords = foldRecords
   static readonly foldTraces = foldTraces
@@ -1216,11 +1276,31 @@ const inertWords = {
   'docs-only': 'a note or evidence file no traced test reads, so its package does not run for it',
 }
 
-/** `test:select --why`: one line per reason the answer carries — what it added beyond the record, each inert path, or what forced a full run. */
-export const whyLines = (selection: Selection): ReadonlyArray<string> =>
-  selection._tag === 'Full'
-    ? selection.paths.map(path => `${path}: ${selection.reason}`)
-    : [
-        ...(selection.added ?? []).map(reason => `added: ${reason}`),
-        ...(selection.inert ?? []).map(each => `${each.path}: ${each.why} — ${inertWords[each.why]}`),
-      ]
+/** How many selected files each rule reached, largest first: `imports 120, tree-guard 55, traced 30`. */
+const ruleCounts = (files: ReadonlyArray<string>, why: Readonly<Record<string, ReadonlyArray<string>>>) => {
+  const counts = new Map<string, number>()
+  for (const file of files)
+    for (const rule of new Set((why[file] ?? []).map(reason => reason.split(' ')[0] ?? reason))) counts.set(rule, (counts.get(rule) ?? 0) + 1)
+  return [...counts]
+    .sort((left, right) => right[1] - left[1])
+    .map(([rule, count]) => `${rule} ${String(count)}`)
+    .join(', ')
+}
+
+/**
+ * `test:select --why`: one line per reason the answer carries — what it added beyond the record, how many files each rule
+ * reached, each inert path, each deferred file and why it was selected, or what forced a full run.
+ */
+export const whyLines = (selection: Selection): ReadonlyArray<string> => {
+  if (selection._tag === 'Full') return selection.paths.map(path => `${path}: ${selection.reason}`)
+  const why = selection.why ?? {}
+  return [
+    ...(selection.added ?? []).map(reason => `added: ${reason}`),
+    ...(Array.isReadonlyArrayNonEmpty(selection.files) && selection.why !== undefined ? [`selected by: ${ruleCounts(selection.files, why)}`] : []),
+    ...(selection.inert ?? []).map(each => `${each.path}: ${each.why} — ${inertWords[each.why]}`),
+    ...(selection.deferred?.files ?? []).map(
+      file =>
+        `deferred ${file}: ${selection.deferred?.slow.includes(file) ? 'over the per-file cap' : 'over the bound'} (selected by ${(why[file] ?? ['?']).join('; ')})`,
+    ),
+  ]
+}

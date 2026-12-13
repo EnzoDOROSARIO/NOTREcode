@@ -1,7 +1,9 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option } from 'effect'
 import { expect } from 'vitest'
-import { quarantinePath, quarantineReleased } from '../src/test-select.ts'
+import { QuarantineSelect } from '../src/test-select.ts'
+
+const { path: quarantinePath, released: quarantineReleased } = QuarantineSelect
 
 /**
  * `tooling/quarantine/quarantine.json` decides which test files the `unit` project collects, so the record names it as an

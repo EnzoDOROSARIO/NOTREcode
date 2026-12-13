@@ -268,12 +268,17 @@ const ChecksError = Schema.Union([
  * `lockfile-consumers`: the unit files of the importers a lockfile edit reaches, and the files that loaded their modules.
  * `package-consumers`: the same for a workspace package whose manifest moved more than inert fields.
  * `traced-readers`: the files that read, listed or probed a changed path on main's traced run (`tooling/vitest/trace-reads.ts`).
- * `package-fallback`: the owning workspace package's unit files, for a data path no trace names; `fallbacks` lists those paths.
+ * `package-fallback`: for a data path no trace names, the files that name it in code and the traced readers and listers of its folder (never its package); `fallbacks` lists those paths.
  * `inert`: the changed paths that select nothing, and why: `comment-only`, a source edit that only moved comments or
  * whitespace (`comment-only.ts`); `docs-only`, a note or evidence file no trace names a reader for, which would otherwise
  * fall back to its owning package.
+ * `why`: per selected file, the rule and the changed path that put it there (`changed <path>`, `imports <path>`,
+ * `unrecorded`, `tree-guard`, `traced <path>`, `marks <paths>`, `fallback <path>`, …), so a selection can be audited file by file.
  * `deferred`: what a budgeted answer (`test-budget.ts`) leaves to main's full run after the push, with their recorded
  * seconds, the files over the per-file cap (`slow`) and the budget it was cut to; `files` is then what the gate runs.
+ * `estimate`: a wall-bounded answer's split over the test hosts by duration, and the wall time it predicts.
+ * `bounded`: the answer the record could not carry (what `Full` names), cut to the budget instead of the whole project:
+ * the touched files and the tree guards first, the rest deferred with their reasons.
  * `Full` names why the answer is the whole `unit` project, and the paths that decided it.
  */
 export const Selection = Schema.Union([
@@ -298,6 +303,7 @@ export const Selection = Schema.Union([
       ),
     ),
     fallbacks: Schema.optionalKey(Schema.Array(Schema.String)),
+    why: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
     inert: Schema.optionalKey(Schema.Array(Schema.Struct({ path: Schema.String, why: Schema.Literals(['comment-only', 'docs-only']) }))),
     deferred: Schema.optionalKey(
       Schema.Struct({
@@ -306,6 +312,15 @@ export const Selection = Schema.Union([
         slow: Schema.Array(Schema.String),
         budgetSeconds: Schema.Number,
       }),
+    ),
+    estimate: Schema.optionalKey(
+      Schema.Struct({
+        wallSeconds: Schema.Number,
+        hosts: Schema.Array(Schema.Struct({ name: Schema.String, workers: Schema.Number, files: Schema.Number, seconds: Schema.Number })),
+      }),
+    ),
+    bounded: Schema.optionalKey(
+      Schema.Struct({ reason: Schema.Literals(['toolchain', 'added', 'deleted', 'no-record', 'unrecorded-input']), paths: Schema.Array(Schema.String) }),
     ),
   }),
   Schema.TaggedStruct('Full', {

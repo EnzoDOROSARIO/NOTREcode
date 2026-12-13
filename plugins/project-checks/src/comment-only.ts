@@ -42,6 +42,29 @@ const sideOf = (parsed: ParseResult) => ({
 
 const lang = (path: string) => (path.endsWith('.tsx') ? 'tsx' : 'ts')
 
+const scriptFile = /\.(?:ts|tsx|mts|cts|js|mjs|cjs)$/u
+
+/**
+ * A source's code without its comments, for a reader mark: a module that cites `plans/03-harness.md` in a doc comment
+ * reads no plan (2026-12-13: `apps/cli/src/shared-server/attach.ts` did, and its 158 loaders ran for every plan edit). A
+ * file that is not a script, or that does not parse, is returned whole: a mark then matches more, never less.
+ */
+export const codeOf = Effect.fn('test-select code')(function* (input: { readonly path: string; readonly text: string }) {
+  if (!scriptFile.test(input.path)) return input.text
+  const parser = yield* Effect.option(Effect.tryPromise(() => import('oxc-parser')))
+  if (Option.isNone(parser)) return input.text
+  const parsed = yield* Effect.option(Effect.try(() => parser.value.parseSync(input.path, input.text, { lang: lang(input.path), sourceType: 'module' })))
+  if (Option.isNone(parsed) || Array.isReadonlyArrayNonEmpty(parsed.value.errors)) return input.text
+
+  let code = ''
+  let at = 0
+  for (const comment of parsed.value.comments) {
+    code += input.text.slice(at, comment.start)
+    at = comment.end
+  }
+  return code + input.text.slice(at)
+})
+
 /** False when the parser cannot load here (a browser) or a side has a syntax error: the edit is then not inert. */
 export const commentOnly = Effect.fn('test-select comment-only')(function* (input: { readonly path: string; readonly before: string; readonly after: string }) {
   if (!commentOnlyCandidate(input.path) || input.before === input.after) return false

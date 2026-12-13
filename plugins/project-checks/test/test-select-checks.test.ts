@@ -74,7 +74,7 @@ describe('checks.select', () => {
           root: yield* fs.realPath(fixture.root),
           base: '@-',
           changed: ['a.ts'],
-          selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [] },
+          selection: { _tag: 'Selected', files: ['a.test.ts'], recorded: 1, unrecorded: [], why: { 'a.test.ts': ['imports a.ts'] } },
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,

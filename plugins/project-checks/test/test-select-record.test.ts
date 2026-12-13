@@ -15,7 +15,7 @@ import { moduleFile, testFile, useTestSelectFixture } from './test-select-fixtur
  */
 
 /** The scratch repository this file shares: `write` one fixture file, `next` a jj change, `record` the runtime map. */
-const { fixture, selection } = useTestSelectFixture()
+const { fixture, selection, explained } = useTestSelectFixture()
 
 /**
  * Vitest's record, as the cases below rewrite it: the same JSON, one dependency index pointed at a module its own list
@@ -133,11 +133,12 @@ describe('record integrity', () => {
         )
         yield* fixture.next
         yield* fixture.write('b.ts', moduleFile('b', 23))
-        expect(yield* selection()).toStrictEqual({
+        expect(yield* explained()).toStrictEqual({
           _tag: 'Selected',
           files: ['a.test.ts', 'b.test.ts', 'data.test.ts', 'e.test.ts'],
           recorded: 1,
           unrecorded: ['a.test.ts', 'data.test.ts', 'e.test.ts'],
+          why: { 'a.test.ts': ['unrecorded'], 'b.test.ts': ['imports b.ts'], 'data.test.ts': ['unrecorded'], 'e.test.ts': ['unrecorded'] },
         })
       }).pipe(Effect.provide(NodeServices.layer)),
     120_000,
