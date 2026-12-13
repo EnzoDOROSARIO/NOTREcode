@@ -1,6 +1,6 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Migration, migrate, transaction } from '@notrecode/storage'
 import { Clock, Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

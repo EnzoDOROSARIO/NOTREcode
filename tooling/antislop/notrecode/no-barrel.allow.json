@@ -68,7 +68,7 @@
     "plugins/invites/src/index.ts": "plugin entry `@notrecode/invites` forwards values from 2 modules; 0 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/keep-awake/src/index.ts": "plugin entry `@notrecode/keep-awake` forwards values from 4 modules; 4 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/leftovers/src/index.ts": "plugin entry `@notrecode/leftovers` forwards values from 4 modules; 15 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
-    "plugins/mcp/src/index.ts": "plugin entry `@notrecode/mcp` forwards values from 5 modules; 16 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
+    "plugins/mcp/src/index.ts": "plugin entry `@notrecode/mcp` forwards values from 5 modules; the plugin loaders and 2 tests import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/members/src/index.ts": "plugin entry `@notrecode/members` forwards values from 3 modules and 1 whole module(s) with `export *`; 28 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/memory/src/index.ts": "plugin entry `@notrecode/memory` forwards values from 2 modules; 5 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",
     "plugins/models/src/index.ts": "plugin entry `@notrecode/models` forwards values from 16 modules; 105 files import it, each needs its own subpath export and a rewrite: not mechanical in this line",

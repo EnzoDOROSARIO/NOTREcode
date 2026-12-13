@@ -10,7 +10,6 @@
     "@notrecode/agent-loop": "workspace:*",
     "@notrecode/docklayout": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/workstream": "workspace:*",

@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, JsonSchema, Option, Path, Schema, SchemaRepresentation } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import {

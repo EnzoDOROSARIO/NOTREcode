@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { exposureOf, local, type ProfileOptions, type Runtime, runtimeInfo } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'

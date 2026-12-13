@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { builtin } from '@notrecode/runtime'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Path, Schema } from 'effect'
 import {
   Lockfile,

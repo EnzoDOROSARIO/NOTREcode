@@ -33,6 +33,9 @@
         // `node tooling/codemods/kernel-subpaths.ts [--write]` moved every kernel root import onto its subpath when the root
         // was deleted; kept for the branches still carrying a root import.
         "tooling/codemods/kernel-subpaths.ts",
+        // `node tooling/codemods/exposure-sdk.ts [--write]` moved the exposure SDK imports off the mcp plugin onto
+        // runtime-contracts; kept for the branches still importing it from `@notrecode/mcp`.
+        "tooling/codemods/exposure-sdk.ts",
         // `node tooling/vitest/load-sensitive-main.ts <log>…` (verification/README.md) reads saved run logs.
         "tooling/vitest/load-sensitive-main.ts",
         // vitest.config.ts adds `tooling/vitest/trace-reads.ts` to setupFiles only when NOTRECODE_TRACE_READS=1 (main-check's

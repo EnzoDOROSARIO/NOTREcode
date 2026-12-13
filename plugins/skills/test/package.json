@@ -6,7 +6,9 @@
   "type": "module",
   "devDependencies": {
     "@effect/platform-node": "catalog:",
+    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/skills": "workspace:*",
     "@notrecode/web-testing": "workspace:*",
     "happy-dom": "catalog:"

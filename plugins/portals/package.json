@@ -28,7 +28,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/processes": "workspace:*",
     "@notrecode/relay": "workspace:*",

@@ -13,7 +13,7 @@ import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/pane
 import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { Effect, Layer, Schema } from 'effect'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { ListedRule, policiesCheck, policiesList, policiesRemove } from '../contracts.ts'
 
 /**

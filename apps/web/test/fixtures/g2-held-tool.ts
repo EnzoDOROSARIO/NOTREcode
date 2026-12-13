@@ -4,7 +4,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
 
 /**

@@ -20,7 +20,7 @@ import {
 } from '@notrecode/threads/contracts'
 import { EventBus, EventTopic } from '@notrecode/events-bus'
 import { Cause, Deferred, Effect, Option, Schema, Semaphore, Stream } from 'effect'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { modelsRecommend } from '@notrecode/models/contracts'
 import { memorySearch } from '@notrecode/memory/contracts'
 import { compactThread } from './compaction.ts'

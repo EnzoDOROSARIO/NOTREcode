@@ -19,7 +19,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/federation": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

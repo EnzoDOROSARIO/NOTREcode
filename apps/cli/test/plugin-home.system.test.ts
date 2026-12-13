@@ -29,7 +29,7 @@ const run = (command: string, args: ReadonlyArray<string>, options: { readonly c
 const pluginSource = `import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { Effect, Option, Schema } from 'effect'
 

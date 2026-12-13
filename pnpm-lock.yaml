@@ -703,9 +703,6 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../../plugins/leftovers
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../plugins/mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../plugins/members
@@ -1270,9 +1267,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../plugins/mcp
       '@notrecode/plugin-manager':
         specifier: workspace:*
         version: link:../plugins/plugin-manager
@@ -1362,9 +1356,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../plugins/mcp
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
@@ -1396,6 +1387,9 @@ importers:
       '@notrecode/conformance':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../storage
@@ -1433,9 +1427,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../plugins/mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
@@ -1544,12 +1535,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../plugins/mcp
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../plugin-host
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../transport
@@ -1566,9 +1557,6 @@ importers:
       '@notrecode/host':
         specifier: workspace:*
         version: link:../host
-      '@notrecode/runtime-contracts':
-        specifier: workspace:*
-        version: link:../runtime-contracts
       wabt:
         specifier: 1.0.39
         version: 1.0.39
@@ -1590,6 +1578,9 @@ importers:
       '@notrecode/language-host':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../runtime-contracts
 
   packages/plugin-host:
     dependencies:
@@ -2333,9 +2324,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../../packages/plugin-host
@@ -2363,15 +2351,15 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/plugin-host':
         specifier: workspace:*
         version: link:../../../packages/plugin-host
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
@@ -2387,9 +2375,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -2423,15 +2408,15 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../members
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -2456,9 +2441,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -2571,9 +2553,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../../observability
@@ -2631,9 +2610,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -2718,9 +2694,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -2761,9 +2734,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -2800,9 +2770,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
@@ -2812,6 +2779,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -2972,9 +2942,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -3059,9 +3026,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -3144,9 +3108,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
@@ -3198,9 +3159,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -3276,9 +3234,6 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -3357,9 +3312,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../pairing
@@ -3415,9 +3367,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
@@ -3506,9 +3455,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -3572,9 +3518,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -3650,9 +3593,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -3726,9 +3666,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -3756,9 +3693,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -3870,9 +3804,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -3933,9 +3864,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -3987,6 +3915,9 @@ importers:
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/threads':
         specifier: workspace:*
         version: link:../../threads
@@ -4321,9 +4252,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -4396,9 +4324,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -4439,9 +4364,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -4556,9 +4478,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../observability
@@ -4651,9 +4570,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/plugin-manager':
         specifier: workspace:*
         version: link:../plugin-manager
@@ -4703,9 +4619,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -4769,9 +4682,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -4889,9 +4799,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -4934,9 +4841,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -4980,9 +4884,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5041,9 +4942,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5110,9 +5008,6 @@ importers:
       '@notrecode/language-host':
         specifier: workspace:*
         version: link:../../packages/language-host
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5161,6 +5056,9 @@ importers:
       '@notrecode/references':
         specifier: workspace:*
         version: link:../../references
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -5182,9 +5080,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -5267,9 +5162,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
+      '@notrecode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -5304,9 +5199,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -5394,9 +5286,6 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:../leftovers
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -5466,9 +5355,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5523,9 +5409,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -5595,9 +5478,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -5662,9 +5542,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/processes':
         specifier: workspace:*
         version: link:../processes
@@ -5713,9 +5590,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -5822,9 +5696,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -6008,9 +5879,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../members
@@ -6069,9 +5937,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -6105,9 +5970,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -6193,9 +6055,6 @@ importers:
       '@notrecode/leftovers':
         specifier: workspace:*
         version: link:..
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -6244,6 +6103,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -6271,9 +6133,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -6487,9 +6346,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../observability
@@ -6526,6 +6382,9 @@ importers:
       '@notrecode/notification-routing':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../../packages/web-plugin
@@ -6599,9 +6458,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -6627,9 +6483,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -6657,9 +6510,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/participants':
         specifier: workspace:*
         version: link:..
@@ -6699,9 +6549,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/project-checks':
         specifier: workspace:*
         version: link:../project-checks
@@ -6847,9 +6694,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -6893,9 +6737,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -6929,6 +6770,9 @@ importers:
       '@notrecode/pools':
         specifier: workspace:*
         version: link:..
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../../storage-sqlite
@@ -6959,9 +6803,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../members
@@ -7008,9 +6849,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
+      '@notrecode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -7065,9 +6906,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/participants':
         specifier: workspace:*
         version: link:../participants
@@ -7113,9 +6951,6 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../../members
@@ -7228,9 +7063,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -7280,9 +7112,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/processes':
         specifier: workspace:*
         version: link:../processes
@@ -7383,9 +7212,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
+      '@notrecode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -7426,9 +7255,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/pairing':
         specifier: workspace:*
         version: link:../pairing
@@ -7553,9 +7379,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -7707,9 +7530,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -7753,9 +7573,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -7809,9 +7626,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -7879,9 +7693,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8051,9 +7862,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8106,9 +7914,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -8184,9 +7989,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8205,9 +8007,15 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/runtime':
         specifier: workspace:*
         version: link:../../../packages/runtime
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/runtime-contracts
       '@notrecode/skills':
         specifier: workspace:*
         version: link:..
@@ -8247,9 +8055,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8458,9 +8263,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/observability':
         specifier: workspace:*
         version: link:../observability
@@ -8551,9 +8353,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8623,9 +8422,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8701,9 +8497,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -8877,9 +8670,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -8946,9 +8736,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -9088,9 +8875,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -9211,9 +8995,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -9250,6 +9031,9 @@ importers:
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../../models
@@ -9277,9 +9061,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -9295,9 +9076,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
+      '@notrecode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.7
@@ -9328,9 +9109,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
+      '@notrecode/runtime-contracts':
         specifier: workspace:*
-        version: link:../mcp
+        version: link:../../packages/runtime-contracts
       '@notrecode/tools-core':
         specifier: workspace:*
         version: link:../tools-core
@@ -9376,9 +9157,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -9407,9 +9185,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
@@ -9530,9 +9305,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/members':
         specifier: workspace:*
         version: link:../members
@@ -9632,9 +9404,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -9701,9 +9470,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -9850,12 +9616,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@notrecode/task-graph':
         specifier: workspace:*
         version: link:../../packages/task-graph
@@ -9983,9 +9749,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -10013,12 +9776,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
       '@notrecode/storage-sqlite':
         specifier: workspace:*
         version: link:../storage-sqlite
@@ -10049,9 +9812,6 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
-      '@notrecode/mcp':
-        specifier: workspace:*
-        version: link:../../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts

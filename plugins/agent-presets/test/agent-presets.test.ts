@@ -17,7 +17,7 @@ import {
   operations,
   PresetPolicy,
 } from '@notrecode/agent-presets'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { ModelRequest } from '@notrecode/models'

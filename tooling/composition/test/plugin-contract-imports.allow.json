@@ -152,7 +152,6 @@
     "plugins/plans/src/step-runner.ts → @notrecode/runs/authoring",
     "plugins/plans/src/step-runner.ts → @notrecode/triggers",
     "plugins/plugin-manager/src/claude-code.ts → @notrecode/skills/frontmatter",
-    "plugins/plugin-manager/src/conformance.ts → @notrecode/mcp",
     "plugins/plugin-manager/src/plugin-index.ts → @notrecode/federation/identity",
     "plugins/plugin-manager/src/plugin.ts → @notrecode/federation/identity",
     "plugins/policies/bench/noop.ts → @notrecode/storage-sqlite",

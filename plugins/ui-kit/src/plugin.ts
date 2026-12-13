@@ -1,7 +1,7 @@
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect } from 'effect'
 import { KitCatalogs } from './catalog.ts'
 import { kitCatalog, kitOperations } from './contracts.ts'

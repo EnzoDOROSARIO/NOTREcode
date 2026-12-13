@@ -3,7 +3,7 @@
  * contribution when the mcp built-in is active, so this package never imports mcp or the CLI.
  */
 
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 /**
  * `notre disk`: the volume in one line, each thread by what reclaiming it would free, then the shared stores. `notre disk preview

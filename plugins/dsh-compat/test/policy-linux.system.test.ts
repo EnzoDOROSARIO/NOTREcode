@@ -7,7 +7,7 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { confinementFor, type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Layer, Path, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 

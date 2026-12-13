@@ -1,6 +1,6 @@
 import type { KernelOptions } from '@notrecode/kernel/kernel-service'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import type { Exposure } from '@notrecode/mcp'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { Effect, type FileSystem, type Path } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { ContractChecks } from './contract-checks.ts'

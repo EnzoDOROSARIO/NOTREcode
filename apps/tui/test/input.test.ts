@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, expect, it } from '@effect/vitest'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { localConnection } from '@notrecode/sdk'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { installationHomeOf, readFileSettings } from '@notrecode/runtime-contracts/cli-settings'

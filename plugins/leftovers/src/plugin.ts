@@ -3,6 +3,8 @@ import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { ChildProcessSpawner } from 'effect/process'
 import { Config, Clock, Effect, FileSystem, Option, Path, Ref, Schema } from 'effect'
 import {
@@ -33,6 +35,7 @@ import {
   type Outcome,
 } from './contracts.ts'
 import { Actions, refusedToAgent, staleMessage } from './actions.ts'
+import { leftoversExposureEntries } from './exposures.ts'
 import { ownedReap, ownedScan } from './owned.ts'
 import { makeOwners, type Owners } from './owners.ts'
 import { leftoversPanel, leftoversSettingsSection, leftoversStatusItem } from './ui-metadata.ts'
@@ -87,11 +90,9 @@ const resolveHome = Effect.fn('leftovers resolve home')(function* (configured: s
  * person that owns it (`leftovers.own`), and the `owned` kind lists those whose owner is gone. Removal of one of those
  * takes the proof the record carries: a command line that still matches, or a marker file inside the folder.
  *
- * This package depends on `@notrecode/kernel`, `@notrecode/host` and `effect` only: the exposure (`exposeTools`) lives in
- * the runtime built-in (`packages/runtime/src/leftovers-builtin.ts`), because `@notrecode/mcp` reaches `@notrecode/inbox` →
- * `@notrecode/runs`, which depends on this package. Its Settings section needs no such indirection: the entry is plain
- * data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the layout plugin
- * keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
+ * Its exposure binds to `tools.exposed` through `whenLoaded`, so a kernel without the mcp plugin skips it. Its Settings
+ * section is plain data (`ui-metadata.ts`) and `contributeEach` selects `ui.contributions` by id, so a kernel without the
+ * layout plugin keeps the entry here instead of closing the cycle through `@notrecode/docklayout`.
  */
 export const leftoversPlugin = (options: LeftoversOptions = {}) =>
   definePlugin({
@@ -573,6 +574,7 @@ export const leftoversPlugin = (options: LeftoversOptions = {}) =>
           run: (input: { readonly kind: string; readonly ids: ReadonlyArray<string> } & { readonly olderThanDays: number; readonly project: string | null }) =>
             Effect.flatMap(owners, ledger => ownedReap(ownedDeps(ledger))(input)),
         }),
+        whenLoaded(exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })),
         // Its Settings section and its panel: data declared by id, because a plugin may not depend on the layout package.
         contributeEach({
           select: operation => operation.id === 'ui.contributions',

@@ -3,7 +3,14 @@ import { type AnyOperation } from '@notrecode/kernel/operation'
 import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 import { Context, Effect, Option, Schema } from 'effect'
-import { type Exposure, type ResourceDescriptor, type ToolDescriptor, type ToolExposure, toolsExposed, type ToolsListInput } from './contracts.ts'
+import {
+  type Exposure,
+  type ResourceDescriptor,
+  type ToolDescriptor,
+  type ToolExposure,
+  toolsExposed,
+  type ToolsListInput,
+} from '@notrecode/runtime-contracts/exposure'
 
 /**
  * What the harness offers out of the box: reads of its own state, starting a thread and posting to it (what a remote

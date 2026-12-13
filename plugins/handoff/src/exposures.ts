@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { handoffBrief, handoffList, threadsHandoff } from './contracts.ts'
 
 const threadArgument = [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }]

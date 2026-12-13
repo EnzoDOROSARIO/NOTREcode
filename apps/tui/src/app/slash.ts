@@ -1,6 +1,6 @@
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import type { ContributedScreen } from '@notrecode/cli-plugin/tui'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { rankByLabel } from './fuzzy.ts'
 import type { Row } from './lists.ts'
 import type { Model } from './model.ts'

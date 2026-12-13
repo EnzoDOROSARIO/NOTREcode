@@ -11,9 +11,9 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/runtime": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools, type ToolDescriptor } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 /**

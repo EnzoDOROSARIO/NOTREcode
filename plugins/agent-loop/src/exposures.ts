@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { agentContext } from './context-contracts.ts'
 import { agentContextInject } from './context-injection-contracts.ts'
 import { agentMode, agentPlanApprove } from './mode-contracts.ts'

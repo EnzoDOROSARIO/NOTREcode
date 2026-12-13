@@ -10,7 +10,7 @@ import { makeFrames, makeTestTerminal, scratchHome } from './harness.ts'
 const droppedPlugin = `import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 const ping = defineOperation({ id: 'demo.ping', kind: 'query', description: 'Pings the dropped plugin.', input: Schema.Struct({}), output: Schema.String })

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { darkTheme } from '../src/app/theme.ts'

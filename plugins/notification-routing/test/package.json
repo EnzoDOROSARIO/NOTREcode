@@ -11,6 +11,7 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
     "@notrecode/notification-routing": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
     "effect": "catalog:"
   }

@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, FileSystem, Path, Queue, Schema, Stream } from 'effect'
-import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove, toolsList } from '../src/contracts.ts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
+import { HarnessEvent, mcpServersAdd, mcpServersList, mcpServersRemove } from '../src/contracts.ts'
 import { mcpPlugin } from '../src/index.ts'
 import { awaitGeneration, fixtureServer, hasOperation, services } from './harness.ts'
 

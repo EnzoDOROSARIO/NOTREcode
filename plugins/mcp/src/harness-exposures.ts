@@ -1,4 +1,4 @@
-import type { Exposure } from './contracts.ts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 /**
  * Every built-in operation, classified: offered as a tool (an agent tool, an MCP tool, a generated `notre` command and a

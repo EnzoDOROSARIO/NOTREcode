@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 const shareLine = '{capabilityId|head:8}\t{kind}\t{name}\t{grantee|head:24}…\t{operations|join:,}\t{expiresAt|time}{revoked|yes:\trevoked}'
 const offerLine = '{kind}\t{resource}\t{operations|join:,}\tuntil {expiresAt|time}'

@@ -17,7 +17,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

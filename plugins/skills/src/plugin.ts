@@ -5,7 +5,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
 import {
   maxSkillFileBytes,

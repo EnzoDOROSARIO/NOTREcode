@@ -252,7 +252,6 @@
     "tooling/cache/test/closure.test.ts → ../../../plugins/project-checks/src/test-select.ts",
     "tooling/cache/test/worker-cache.system.test.ts → ../../../packages/runtime/src/index.ts",
     "tooling/ci-circleci/notre-throttle.ts → ../../packages/runtime-contracts/src/secrets.ts",
-    "tooling/ci-circleci/notre-throttle.ts → ../../plugins/mcp/src/contracts.ts",
     "tooling/ci-circleci/notre-throttle.ts → ../../plugins/triggers/src/contracts.ts",
     "tooling/ci-circleci/notre-throttle.ts → ../../plugins/triggers/src/duration.ts",
     "tooling/ci-circleci/test/notre-throttle.system.test.ts → ../../../packages/runtime/src/secrets.ts",

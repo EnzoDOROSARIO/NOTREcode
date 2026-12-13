@@ -1,5 +1,5 @@
 import type { InvokeError, WireError } from '@notrecode/kernel/errors'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option, Ref, Schema } from 'effect'
 import { correlationPrefix, type PageAction, pageToolPrefix, type Writable } from './contracts.ts'
 

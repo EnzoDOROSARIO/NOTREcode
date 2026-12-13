@@ -1,6 +1,6 @@
 import { CallerGrant, CallerOwner, CallerSession, type CallerSessionShape, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { Clock, Deferred, type Duration, Effect, Schema } from 'effect'
 import {
   type PagePairing,

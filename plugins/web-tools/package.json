@@ -16,7 +16,6 @@
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "effect": "catalog:",
     "parse5": "8.1.1"

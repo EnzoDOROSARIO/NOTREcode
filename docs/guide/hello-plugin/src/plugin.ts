@@ -1,7 +1,7 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option, Schema } from 'effect'
 import { helloForget, helloGreet, helloMeet, NotMet, operations } from './contracts.ts'
 

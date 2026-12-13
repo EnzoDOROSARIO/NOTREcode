@@ -5,7 +5,7 @@ import { CallerGrant, type Invocation, withInvocation } from '@notrecode/kernel/
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import {
   makeParticipantsPlugin,
   operations,

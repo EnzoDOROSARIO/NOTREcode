@@ -2,13 +2,12 @@ import { WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Option, Schema } from 'effect'
 import { listTools } from './catalog.ts'
+import type { ToolDescriptor, ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import {
   type SurfaceChannel,
-  type ToolDescriptor,
   ToolCallFailed,
   ToolNotExposed,
   type ToolSchema,
-  type ToolsListInput,
   type ToolSurface,
   type ToolsSurfaceInput,
   type ToolsSurfaceOutput,

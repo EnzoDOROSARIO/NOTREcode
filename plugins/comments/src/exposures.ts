@@ -1,5 +1,5 @@
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { commentsAdd, commentsList, commentsResolve, commentsWatch } from './contracts.ts'
 
 const comments = {

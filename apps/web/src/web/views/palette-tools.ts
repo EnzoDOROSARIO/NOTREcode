@@ -1,4 +1,4 @@
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 import { contractValue } from './contract-value.ts'
 

@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { decisionCallersId } from '@notrecode/runtime-contracts/decision-advice'
 import { decideAsk } from './contracts.ts'
 

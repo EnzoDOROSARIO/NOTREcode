@@ -5,7 +5,7 @@ import { CallerGrant, CallerOwner, withInvocation } from '@notrecode/kernel/invo
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Exit, FileSystem, Path, Schema } from 'effect'
 import { accountsList } from '../src/contracts.ts'
 import { accountsImportFrom } from '../src/import-contracts.ts'

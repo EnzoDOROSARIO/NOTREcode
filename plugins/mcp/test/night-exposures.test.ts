@@ -6,7 +6,7 @@
  */
 import { assert, describe, it } from '@effect/vitest'
 import { federationExposures } from '../../federation/src/exposures.ts'
-import type { Exposure } from '../src/contracts.ts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { harnessExposures } from '../src/harness-exposures.ts'
 import { kebab } from '@notrecode/runtime-contracts/kebab'
 

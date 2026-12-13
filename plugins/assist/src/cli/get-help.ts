@@ -10,7 +10,7 @@ import {
   projectPath,
   readTerminalLine,
 } from '@notrecode/cli-plugin'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { pairingDecide, pairingOffer, pairingRequests } from '@notrecode/pairing/contracts'
 import { describeCarrierPath } from '@notrecode/relay/carrier'
 import { PairingLinks, pairDevice, RelaySocket, relayCryptoLayer } from '@notrecode/relay/client'

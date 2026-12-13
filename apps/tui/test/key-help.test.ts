@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import processesScreen from '@notrecode/processes/tui/processes'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import { KeyHelp, type KeyContext } from '../src/app/key-help.ts'

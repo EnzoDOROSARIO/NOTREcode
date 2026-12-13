@@ -14,7 +14,6 @@
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/kernel-test": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/references": "workspace:*",
     "@notrecode/runs": "workspace:*",

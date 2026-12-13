@@ -3,7 +3,7 @@ import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   type BlockedBackend,
   type SecretBackend,

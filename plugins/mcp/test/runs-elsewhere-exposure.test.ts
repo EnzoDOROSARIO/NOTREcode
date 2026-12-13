@@ -16,7 +16,7 @@ import { Effect, Schema } from 'effect'
 import { McpProtocol, McpSchema, McpTest } from 'effect/ai'
 import { runsElsewhere } from '../../runs/src/contracts.ts'
 import { jsonSchemaOf } from '../src/catalog.ts'
-import { toolsList } from '../src/contracts.ts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { mcpPlugin, mcpRegistrations } from '../src/index.ts'
 import { services } from './harness.ts'
 

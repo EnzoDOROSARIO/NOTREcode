@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { startersList } from '@notrecode/starters/contracts'
 import { Effect, Layer, Option } from 'effect'
 import { local, type ProfileOptions, type Runtime } from '../src/index.ts'

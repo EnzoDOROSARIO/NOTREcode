@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Schema } from 'effect'
-import { ToolExposure } from '../src/contracts.ts'
+import { ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { harnessExposures } from '../src/harness-exposures.ts'
 import { type RenderSpec, renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 

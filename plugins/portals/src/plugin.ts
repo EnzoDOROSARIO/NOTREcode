@@ -9,7 +9,7 @@ import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocatio
 import { Kernel, type KernelShape, KernelHandle, KernelNotReady } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Right, threadsAccess } from '@notrecode/members/contracts'
 import { processesList, processesScratchList } from '@notrecode/processes/contracts'
 import { RelayCarriers } from '@notrecode/relay/carrier'

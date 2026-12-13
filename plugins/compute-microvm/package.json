@@ -14,7 +14,6 @@
     "@notrecode/compute": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "effect": "catalog:",
     "rolldown": "catalog:"

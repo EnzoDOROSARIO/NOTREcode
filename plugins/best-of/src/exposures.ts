@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { bestofCancel, bestofCompare, bestofDiscard, bestofGet, bestofList, bestofStart } from './contracts.ts'
 
 const candidateLine = '{index}  {label}  {state}[[ ({reason|firstLine|head:60})]]  {threadId}'

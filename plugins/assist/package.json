@@ -13,7 +13,6 @@
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/pairing": "workspace:*",
     "@notrecode/relay": "workspace:*",
     "@notrecode/runtime": "workspace:*",

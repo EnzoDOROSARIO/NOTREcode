@@ -1,4 +1,4 @@
-import type { CompletionSource } from '@notrecode/mcp/contracts'
+import type { CompletionSource } from '@notrecode/runtime-contracts/exposure'
 import { Schema } from 'effect'
 import type { PaletteTool, ToolForm } from './palette-tools.ts'
 

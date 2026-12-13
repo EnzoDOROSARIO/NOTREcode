@@ -1,7 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write apps-no-plugin-literals",
   "offenders": {
-    "apps/cli/src/command-table.ts": 23,
+    "apps/cli/src/command-table.ts": 21,
     "apps/cli/src/commands/completions.ts": 3,
     "apps/cli/src/commands/ops.ts": 1,
     "apps/cli/src/commands/serve-replace.ts": 1,
@@ -12,7 +12,6 @@
     "apps/cli/src/exposed/widened.ts": 5,
     "apps/cli/src/hot-web.ts": 1,
     "apps/cli/src/lkg/gate.ts": 1,
-    "apps/cli/src/replaced-operations.ts": 1,
     "apps/cli/src/serve-handoff.ts": 5,
     "apps/cli/src/shared-server/detach.ts": 5,
     "apps/cli/src/shared-server/projects.ts": 3,

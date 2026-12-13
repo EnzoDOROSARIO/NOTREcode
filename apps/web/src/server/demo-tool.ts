@@ -4,7 +4,7 @@ import { invoke } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { notificationsTerminal } from '@notrecode/inbox/contracts'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { reviewsChanges } from '@notrecode/reviews/contracts'
 import { Effect, Ref, Schema } from 'effect'
 

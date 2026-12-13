@@ -2,7 +2,7 @@ import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { local, requiredPlugins, type RuntimeServices } from '@notrecode/runtime'
 import { Config, ConfigProvider, Effect, FileSystem, Layer, Option, Path, Schema } from 'effect'
 // The CLI's composition root is the one list of every built-in (runtime entries plus CLI capabilities).

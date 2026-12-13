@@ -4,7 +4,7 @@ import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocatio
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import {
   type Message,
   type MessagesEvent,

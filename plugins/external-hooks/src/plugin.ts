@@ -2,7 +2,7 @@ import { contribute, contributeEach, type EachContribution, Verdict } from '@not
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { type Migration, migrate } from '@notrecode/storage'
 import { Clock, Effect, FileSystem, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'

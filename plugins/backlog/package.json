@@ -24,7 +24,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/fleet": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/plans": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",

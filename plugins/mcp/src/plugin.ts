@@ -21,6 +21,7 @@ import { confirmsInput, makeStandingApprovals, SqlFailure, type StandingApproval
 import { ToolSurfaces } from './surface.ts'
 import type { ConnectionPool, Lease } from './client.ts'
 import type { Client, Pending, Tokens } from './oauth.ts'
+import { toolsExposed, toolsList } from '@notrecode/runtime-contracts/exposure'
 import {
   eventsPublish,
   eventsRecent,
@@ -50,8 +51,6 @@ import {
   toolsCall,
   toolsDescribe,
   toolsIds,
-  toolsExposed,
-  toolsList,
   toolsSearch,
   toolsSurface,
   type SurfaceChannel,

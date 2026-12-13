@@ -5,7 +5,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Cause, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 import { type LanguageGrant, type LanguageHostOptions, type LanguagePluginSpec, makeLanguageHost } from '../src/index.ts'
 

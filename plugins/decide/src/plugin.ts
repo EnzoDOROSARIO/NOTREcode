@@ -2,7 +2,7 @@ import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribut
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { decisionsSettingsSection } from './ui-metadata.ts'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models'

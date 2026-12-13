@@ -1,4 +1,4 @@
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import { Option, Predicate, Schema } from 'effect'
 
 /**

@@ -1,4 +1,4 @@
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { microvmImageBuild, microvmProbe } from './contracts.ts'
 
 /** Every channel: agent tool, MCP tool, `notre compute microvm probe` and a palette action. */

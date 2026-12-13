@@ -63,7 +63,7 @@ const greetPlugin = (answer: string) =>
     "import { contribute } from '@notrecode/kernel/contribution'",
     "import { defineOperation } from '@notrecode/kernel/operation'",
     "import { definePlugin } from '@notrecode/kernel/plugin'",
-    "import { exposeTools } from '@notrecode/mcp'",
+    "import { exposeTools } from '@notrecode/runtime-contracts/exposure'",
     "import { Effect, Schema } from 'effect'",
     '',
     "const say = defineOperation({ id: 'greet.say', kind: 'query', description: 'Says hello.', input: Schema.Struct({}), output: Schema.Struct({ text: Schema.String }) })",

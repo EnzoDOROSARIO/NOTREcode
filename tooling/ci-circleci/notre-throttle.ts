@@ -9,7 +9,7 @@ import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Effect, FileSystem, Option, Path, Redacted, Schema, Stream } from 'effect'
 import { triggersGet } from '../../plugins/triggers/src/contracts.ts'
 import { Durations } from '../../plugins/triggers/src/duration.ts'
-import { exposeTools } from '../../plugins/mcp/src/contracts.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Secrets } from '../../packages/runtime-contracts/src/secrets.ts'
 import { DEFAULT_DEFINITION_ID, DEFAULT_PROJECT_SLUG, ThrottleState } from './throttle.ts'
 

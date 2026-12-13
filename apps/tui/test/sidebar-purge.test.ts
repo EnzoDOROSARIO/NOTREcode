@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import { type Thread } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'

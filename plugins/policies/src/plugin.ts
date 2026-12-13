@@ -3,7 +3,7 @@ import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribut
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { migrate } from '@notrecode/storage'
 import { Clock, Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'

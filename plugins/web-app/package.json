@@ -26,7 +26,6 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host-open": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/observability": "workspace:*",

@@ -17,7 +17,6 @@
     "@notrecode/events-bus": "workspace:*",
     "@notrecode/inbox": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/relay": "workspace:*",
     "@notrecode/runs": "workspace:*",

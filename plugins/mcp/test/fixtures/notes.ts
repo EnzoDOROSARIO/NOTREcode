@@ -2,7 +2,7 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, PubSub, Schema, Stream } from 'effect'
-import { exposeTools } from '../../src/index.ts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 
 const Note = Schema.Struct({ id: Schema.String, text: Schema.String })
 

@@ -5,7 +5,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { secretBackends, secretsBackendNames, secretsLookup, secretsRemove, secretsReveal, secretsSet } from '@notrecode/runtime-contracts/secret-backends'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Option, Schema } from 'effect'
 import { type SecretActivity, makeSecretActivity } from './secret-activity.ts'
 import {

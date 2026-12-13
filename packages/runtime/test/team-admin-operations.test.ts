@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { layerFederatedInstallation } from '@notrecode/federation/node'
-import { type Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { type Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { teamPlugin } from '@notrecode/team'
 import { Effect, FileSystem, Layer, type Scope } from 'effect'

@@ -1,7 +1,7 @@
 import { contribute, contributeEach, Verdict } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Queue, Ref } from 'effect'
 import { AssistDeliverRefused, type AssistDelivery, assistDeliver } from './contracts.ts'
 

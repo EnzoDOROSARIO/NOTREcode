@@ -130,9 +130,10 @@ keeps working; an artifact's size is its own and needs no plugin.
    an owner still loads without this plugin.
 2. **The preview owns the ids.** `leftovers.remove` never trusts an id: each owner re-scans with the same criteria and
    touches only what that fresh scan lists `removable: true`. Anything else answers `{ removed: false, message }`.
-3. **Every channel from one declaration.** The exposures and the Settings entry live in `src/exposures.ts` and are turned
-   into contributions by the runtime built-in, because this package may not depend on `@notrecode/mcp` or
-   `@notrecode/docklayout` (both reach `@notrecode/runs`, which depends on this package).
+3. **Every channel from one declaration.** The exposures live in `src/exposures.ts`; the plugin contributes them with
+   `whenLoaded(exposeTools(...))` from `@notrecode/runtime-contracts/exposure`, so it loads without the mcp plugin. The
+   Settings entry is data selected by id, because this package may not depend on `@notrecode/docklayout` (it reaches
+   `@notrecode/runs`, which depends on this package).
 4. **A kind never hides the others.** `leftovers.list` answers one report per kind: `ok` with its count, `unavailable` when
    no owner is loaded (naming the plugin to enable), or `failed` with the message.
 
@@ -141,8 +142,8 @@ keeps working; an artifact's size is its own and needs no plugin.
 `pnpm exec vitest run plugins/leftovers` covers the fan-out, an unavailable kind, forged ids, the required `confirm`, the
 exposures and the Settings module; `test/owned.test.ts` covers the ledger itself against real pids and real folders (a live
 owner is not listed, a dead one is, a reused pid is refused, a folder without the marker is kept, an unreadable ledger fails
-its kind). `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in wiring (all four
-channels and the served page), and `apps/tui/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
+its kind). `packages/runtime/test/leftovers-builtin.test.ts` covers the built-in in a booted runtime
+(its Settings section and the default kinds), and `apps/tui/test/screen-leftovers.test.ts` renders the screen in the TUI's real loop: the
 sections, the armed `x` and the reload after the removal result. Each owner's `test/leftovers*.test.ts` covers its own kind
 against the real operation; the `system` ones start a real supervisor, a real JJ repository and real workspaces.
 

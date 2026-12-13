@@ -7,7 +7,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { KernelHandle, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { type Migration, migrate } from '@notrecode/storage'
 import { messagesList, messagesSend, threadsCreate, threadsGet } from '@notrecode/threads/contracts'

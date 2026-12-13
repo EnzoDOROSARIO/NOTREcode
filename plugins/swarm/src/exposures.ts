@@ -1,4 +1,4 @@
-import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { SwarmLand, SwarmStart, SwarmStatusQuery, swarmPlan } from './contracts.ts'
 
 const taskLine = '  {key}  {own|count} files[[  deps {dependsOn|join:,}]]'

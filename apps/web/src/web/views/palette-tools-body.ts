@@ -1,5 +1,5 @@
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { PageCommandRuns } from '@notrecode/runtime-contracts/ui'

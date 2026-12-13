@@ -1,6 +1,6 @@
 import { Caller, CliSettings, Confirm, defineCliCommand, failure, Output, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
-import { toolsList } from '@notrecode/mcp/contracts'
+import { toolsList } from '@notrecode/runtime-contracts/exposure'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { secretsList } from '@notrecode/runtime-contracts/secrets'
 import { secretsRemove, secretsSet } from '@notrecode/runtime-contracts/secret-backends'

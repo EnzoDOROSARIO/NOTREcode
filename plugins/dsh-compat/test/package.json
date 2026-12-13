@@ -16,6 +16,7 @@
     "@notrecode/mcp": "workspace:*",
     "@notrecode/policies": "workspace:*",
     "@notrecode/references": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "effect": "catalog:"
   }

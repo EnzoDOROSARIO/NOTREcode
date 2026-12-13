@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@effect/vitest'
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { Message, MessagePart, Thread } from '@notrecode/threads/contracts'
 import { type Model, TuiModel } from '../src/app/model.ts'
 import { TranscriptViewport } from '../src/app/transcript-viewport.ts'

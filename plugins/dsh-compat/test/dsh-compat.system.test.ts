@@ -8,7 +8,7 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type LanguagePluginSpec, makeLanguageHost } from '@notrecode/language-host'
-import { toolsExposed } from '@notrecode/mcp/contracts'
+import { toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { Cause, Context, Effect, Exit, FileSystem, Layer, Option, Path, Schema } from 'effect'
 
 /** The real dshfiles checkout, read-only: nothing here writes under it. Without it the suite is skipped. */

@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { Exposure } from '@notrecode/mcp/contracts'
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 import { Effect, type Scope } from 'effect'
 import { renderOutput, TableLayout } from '@notrecode/runtime-contracts/render'
 import { harnessExposures } from '../../../plugins/mcp/src/harness-exposures.ts'

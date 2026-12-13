@@ -43,7 +43,6 @@
     "@notrecode/keep-awake": "workspace:*",
     "@notrecode/kernel": "workspace:*",
     "@notrecode/leftovers": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/members": "workspace:*",
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",

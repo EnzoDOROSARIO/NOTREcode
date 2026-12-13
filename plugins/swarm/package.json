@@ -14,7 +14,6 @@
     "@notrecode/backlog": "workspace:*",
     "@notrecode/fanout": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "@notrecode/observability": "workspace:*",
     "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",

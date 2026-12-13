@@ -13,7 +13,6 @@
   "dependencies": {
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

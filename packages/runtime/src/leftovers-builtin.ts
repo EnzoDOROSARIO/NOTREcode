@@ -1,6 +1,5 @@
 import { PluginControl } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp/contracts'
 import { LeftoversSettings } from '@notrecode/leftovers/settings'
 import { Effect } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
@@ -28,11 +27,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
       },
     },
     load: async config => {
-      const [{ leftoversPlugin, leftoverKinds }, { leftoversExposureEntries }] = await Promise.all([
-        loadPlugin('@notrecode/leftovers'),
-        import('@notrecode/leftovers/exposures'),
-      ])
-      const exposures = exposeTools({ name: 'leftovers', entries: leftoversExposureEntries })
+      const { leftoversPlugin, leftoverKinds } = await loadPlugin('@notrecode/leftovers')
       return [
         definePlugin({
           id: 'leftovers',
@@ -43,13 +38,8 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
             // Only the fleet coordinator lists `worker-run`, and only a server with fleet enabled hosts it: without it the
             // default kind would answer `unavailable` on every installation, a row nobody can act on.
             const kinds = config.kinds ?? leftoverKinds.filter(kind => kind !== 'worker-run' || active.builtin.includes('fleet'))
-            const plugin = leftoversPlugin({ ...config, kinds })
 
-            return [
-              ...(yield* plugin.setup),
-              // `tools.exposed` belongs to the mcp built-in; the Settings section is the plugin's own island.
-              ...(active.builtin.includes('mcp') ? [exposures] : []),
-            ]
+            return yield* leftoversPlugin({ ...config, kinds }).setup
           }),
         }),
       ]

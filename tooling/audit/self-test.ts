@@ -43,7 +43,7 @@ const hidden = { _tag: 'Internal', operation: 'things.hidden', reason: '' }
 const good = `
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Effect, Queue, Schema } from 'effect'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 
 export class Broken extends Schema.TaggedError<Broken>()('Broken', { message: Schema.String, hint: Schema.String }) {}
 

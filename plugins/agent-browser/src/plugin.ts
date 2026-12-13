@@ -2,7 +2,7 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools, type ToolExposure } from '@notrecode/mcp/contracts'
+import { exposeTools, type ToolExposure } from '@notrecode/runtime-contracts/exposure'
 import { threadsArchive, threadsPurge } from '@notrecode/threads/contracts'
 import { Effect, Schema } from 'effect'
 import {

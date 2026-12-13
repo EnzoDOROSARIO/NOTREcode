@@ -16,7 +16,7 @@ const files = {
   'src/trophy.ts': `import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { Effect, Schema } from 'effect'
 
 export const configSchema = Schema.Struct({ label: Schema.optionalKey(Schema.String) })

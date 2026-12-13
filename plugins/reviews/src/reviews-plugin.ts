@@ -4,7 +4,7 @@ import { CurrentInvocation, type Invocation, withInvocation } from '@notrecode/k
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { configResolve, type ResolvedSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { runsSignal, runsWatch } from '@notrecode/runs'
 import { type MessagePart, messagesSend, threadsCreate } from '@notrecode/threads/contracts'

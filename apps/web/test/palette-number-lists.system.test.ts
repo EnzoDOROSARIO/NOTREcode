@@ -24,7 +24,7 @@ const scratchPlugin = `import { Effect, Ref, Schema } from '${import.meta.resolv
 import { contribute } from '${import.meta.resolve('@notrecode/kernel/contribution')}'
 import { defineOperation } from '${import.meta.resolve('@notrecode/kernel/operation')}'
 import { definePlugin } from '${import.meta.resolve('@notrecode/kernel/plugin')}'
-import { exposeTools } from '${import.meta.resolve('@notrecode/mcp/contracts')}'
+import { exposeTools } from '${import.meta.resolve('@notrecode/runtime-contracts/exposure')}'
 
 const calls = Ref.makeUnsafe([])
 const measure = defineOperation({

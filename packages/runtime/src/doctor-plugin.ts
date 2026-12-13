@@ -2,7 +2,7 @@ import { PluginControl, RuntimeConfig } from '@notrecode/runtime-contracts/servi
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 import { healthList } from '@notrecode/observability/health'
 import { pluginsHistory } from '@notrecode/plugin-host/contracts'
 import { Cause, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'

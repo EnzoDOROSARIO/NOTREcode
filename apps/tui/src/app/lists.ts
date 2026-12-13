@@ -1,4 +1,4 @@
-import type { ToolDescriptor } from '@notrecode/mcp/contracts'
+import type { ToolDescriptor } from '@notrecode/runtime-contracts/exposure'
 import type { Thread } from '@notrecode/threads/contracts'
 import { fuzzyRank, rankByLabel } from './fuzzy.ts'
 import type { Model } from './model.ts'

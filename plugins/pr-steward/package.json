@@ -11,7 +11,7 @@
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",
-    "@notrecode/mcp": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",
     "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",

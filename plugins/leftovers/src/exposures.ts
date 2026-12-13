@@ -1,26 +1,9 @@
-/**
- * What `leftovers.list` offers each channel, as data: the exposure entries. They live in this package so the preview and
- * its view are described next to the operations they show, and the runtime built-in (which already depends on mcp)
- * turns them into a contribution. Nothing here imports those packages, because `@notrecode/runs` depends on this one and
- * mcp reaches runs through the inbox. The Settings section is its own data (`./ui-metadata.ts`), contributed by the
- * plugin itself.
- */
-
-/** One exposure entry: a tool every channel gets, or an internal seam no agent is offered. */
-export type LeftoverExposureEntry =
-  | {
-      readonly _tag: 'Tool'
-      readonly operation: string
-      readonly title: string
-      readonly destructive?: boolean
-      readonly cli?: { readonly path: ReadonlyArray<string>; readonly positional?: ReadonlyArray<string> }
-      readonly render: { readonly _tag: 'Text'; readonly lines: ReadonlyArray<unknown> }
-    }
-  | { readonly _tag: 'Internal'; readonly operation: string; readonly reason: string }
+import type { Exposure } from '@notrecode/runtime-contracts/exposure'
 
 /**
- * `leftovers.list` is the preview every channel shows; `leftovers.remove` is destructive and takes its ids from it. The
- * two halves of the owner seam are internal: an agent calls the operations that own a leftover, never the seam.
+ * What each channel gets, contributed by `plugin.ts`: `leftovers.list` is the preview every channel shows;
+ * `leftovers.remove` is destructive and takes its ids from it. The two halves of the owner seam are internal: an agent
+ * calls the operations that own a leftover, never the seam.
  */
 export const leftoversExposureEntries = [
   {
@@ -131,4 +114,4 @@ export const leftoversExposureEntries = [
   { _tag: 'Internal', operation: 'leftovers.own', reason: 'plugin seam: a starter records what it leaves running, under its owner' },
   { _tag: 'Internal', operation: 'leftovers.disown', reason: 'plugin seam: a starter drops the record it wrote once it stops what it started' },
   { _tag: 'Internal', operation: 'leftovers.ownerGone', reason: 'plugin seam: threads and this plugin answer whether a recorded owner is gone' },
-] as const satisfies ReadonlyArray<LeftoverExposureEntry>
+] as const satisfies ReadonlyArray<Exposure>

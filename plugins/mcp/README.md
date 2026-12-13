@@ -90,7 +90,7 @@ the web palette's form and the TUI's prefilled input all come from it.
 ## Use it
 
 ```ts
-import { exposeTools } from '@notrecode/mcp/contracts'
+import { exposeTools } from '@notrecode/runtime-contracts/exposure'
 
 // In a plugin's setup: offer two operations and a live list on every channel.
 return [

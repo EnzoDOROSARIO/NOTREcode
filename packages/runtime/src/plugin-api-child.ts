@@ -41,6 +41,7 @@ const loaders = new Map<string, () => Promise<object>>([
   ['@notrecode/mcp/contracts', () => import('@notrecode/mcp/contracts')],
   ['@notrecode/runtime', () => import('@notrecode/runtime')],
   ['@notrecode/docklayout/contracts', () => import('@notrecode/docklayout/contracts')],
+  ['@notrecode/runtime-contracts/exposure', () => import('@notrecode/runtime-contracts/exposure')],
   ['@notrecode/runtime-contracts/ui', () => import('@notrecode/runtime-contracts/ui')],
   ['@notrecode/docklayout/serve-ui', () => import('@notrecode/docklayout/serve-ui')],
   ['effect', () => import('./plugin-api-effect.ts')],

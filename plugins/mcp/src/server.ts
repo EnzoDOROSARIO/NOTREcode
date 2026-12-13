@@ -8,7 +8,8 @@ import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
-import { type ResourceDescriptor, type ToolDescriptor, toolsCall, toolsList, toolsSurface, type ToolsListInput } from './contracts.ts'
+import { type ResourceDescriptor, type ToolDescriptor, toolsList, type ToolsListInput } from '@notrecode/runtime-contracts/exposure'
+import { toolsCall, toolsSurface } from './contracts.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 export interface McpServeOptions {

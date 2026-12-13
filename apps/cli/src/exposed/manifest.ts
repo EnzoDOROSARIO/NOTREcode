@@ -1,7 +1,7 @@
 import type { PlanExplanation } from '@notrecode/kernel/explain'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { Array, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
-import type { ToolsListInput } from '@notrecode/mcp/contracts'
+import type { ToolsListInput } from '@notrecode/runtime-contracts/exposure'
 import type { Caller } from '../caller.ts'
 import { type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
@@ -154,7 +154,7 @@ const bootPlansOf = Effect.fn('boot plans of')(function* (
  * stays a command and still reads the contract.
  */
 const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
-  const { toolsList } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
+  const { toolsList } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/exposure'))
   const catalog = yield* caller.invoke(toolsList, operations === undefined ? {} : { operations })
 
   return catalog.tools.map(tool => tool.operation)
@@ -191,7 +191,7 @@ const write = (kernel: KernelShape) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const { toolsList } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
+    const { toolsList } = yield* Effect.promise(() => import('@notrecode/runtime-contracts/exposure'))
     const where = yield* locate
     const key = yield* signature(where)
     const generation = yield* kernel.generation

@@ -3,7 +3,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Exposure, toolsExposed } from '@notrecode/mcp/contracts'
+import { Exposure, toolsExposed } from '@notrecode/runtime-contracts/exposure'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Effect, Schema, Stream } from 'effect'
 import {

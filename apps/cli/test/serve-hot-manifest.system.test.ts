@@ -27,7 +27,7 @@ const pluginFile = (options: { readonly cheer: boolean }): string =>
     "import { contribute } from '@notrecode/kernel/contribution'",
     "import { defineOperation } from '@notrecode/kernel/operation'",
     "import { definePlugin } from '@notrecode/kernel/plugin'",
-    "import { exposeTools } from '@notrecode/mcp'",
+    "import { exposeTools } from '@notrecode/runtime-contracts/exposure'",
     "import { Effect, Schema } from 'effect'",
     '',
     'const say = defineOperation({',
