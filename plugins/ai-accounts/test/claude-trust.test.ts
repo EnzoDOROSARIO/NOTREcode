@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { Effect, FileSystem, Path } from 'effect'
 import { accountsAdd } from '../src/contracts.ts'
 import { accountsKernel, withEnv } from './harness.ts'

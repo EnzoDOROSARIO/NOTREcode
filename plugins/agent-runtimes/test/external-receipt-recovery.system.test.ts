@@ -9,7 +9,8 @@ import { runsGet, runsList, runsPause, runsRecord, runsResume, runsRetry, runsWa
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Duration, Effect, Fiber, Option, Ref, Schedule, Schema, Stream, type Scope } from 'effect'
 import { ExternalReceipt, ExternalTurnReceipt } from '../src/external-receipt.ts'
-import { vibeProtocol, ExternalTurnOutput } from '../src/index.ts'
+import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
+import { vibeProtocol } from '../src/index.ts'
 import { messagesOf, scratch, session, textOf, type Scratch, type SessionOptions } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 

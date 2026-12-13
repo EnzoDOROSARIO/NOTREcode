@@ -4,10 +4,23 @@ The external agent runtime contract: what a CLI-backed turn is, the operations t
 port a provider fills. It depends on `@notrecode/kernel`, `@notrecode/runtime-contracts` and `effect` only, so AI accounts,
 the built-in registry and tests import it without loading `@notrecode/agent-runtimes` and its five CLIs.
 
-| Entry       | What                                                                                                                                                                                                                                                                        |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`         | The operations (`agent.external.account`, `agent.external.rateLimits`, `agent.external.accountFailed`, `harness.versionTargets`), the option Schemas, the turn and event types, the errors, the protocol port, `protocolRegistry`, the `agent.osc` kind and its dedupe key. |
-| `./testing` | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, and `fakeProtocolCli`, the executable that speaks `fakeProtocol`'s line format, for a test that spawns it.                                                                        |
+There is no root entry: each subpath is its own module, so a test that loads one contract is not rerun when another
+changes (a single `contracts.ts` once put 591 test files behind every edit).
+
+| Entry                 | What                                                                                                                                                                                                 |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `./ids`               | The built-in agent and protocol ids, `externalTurnKindOf`, the `ExternalProtocolId` Schema and the thread part kinds (`sessionMarkerKind`, `sessionSpentKind`, `subagentPartKind`).                  |
+| `./runtime-options`   | `ExternalRuntimeOptions` and `ExternalAgentDefinition`, the Schemas a runtime is configured with.                                                                                                    |
+| `./accounts`          | The account seams (`agent.external.account`, `.rateLimits`, `.accountFailed`, `.session.carry`), the lease, `ExternalRateLimitWindow`, `ExternalAccountUnavailable`.                                 |
+| `./cli`               | The configured-CLI and model-catalog seams (`agent.external.cli`, `agent.external.models`).                                                                                                          |
+| `./events`            | `ExternalEvent`, what a CLI's stream says, normalized.                                                                                                                                               |
+| `./turn`              | The turn run's input and output, the process result, the running spend, the reasoning efforts, `ExternalAgentFailure`.                                                                               |
+| `./protocol`          | The `ExternalProtocol` port and its argument, report, permission-prompt and tool-view shapes, `McpGatewayServer`, `protocolRegistry` and `UnknownProtocol`.                                          |
+| `./notifications`     | The `agent.osc` notification kind, its producer and its dedupe key.                                                                                                                                  |
+| `./harness-processes` | `harness.processes`.                                                                                                                                                                                 |
+| `./version-targets`   | `harness.versionTargets`.                                                                                                                                                                            |
+| `./codex-state-store` | `codexStateStoreHint`.                                                                                                                                                                               |
+| `./testing`           | `protocolCases`, the cases any protocol must satisfy, `fakeProtocol` as a starting point, and `fakeProtocolCli`, the executable that speaks `fakeProtocol`'s line format, for a test that spawns it. |
 
 ## Protocols
 
@@ -15,7 +28,7 @@ A protocol is how the runtime drives one CLI: the binary, the arguments for a tu
 one output line, and optionally a report file and a failure hint.
 
 ```ts
-import type { ExternalProtocol } from '@notrecode/agent-runtime-contracts'
+import type { ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
 
 export const myProtocol: ExternalProtocol = { id: 'my-cli', binary: 'my', defaultModel: 'my-model', args, stdin, parseLine }
 ```

@@ -1,10 +1,10 @@
-import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@notrecode/agent-runtime-contracts'
+import { type AgentOsc, agentOscDedupeKey, agentOscKind, agentRuntimesProducer } from '@notrecode/agent-runtime-contracts/notifications'
 import { CallerGrant, withInvocation } from '@notrecode/kernel/invocation'
 import { type Kernel } from '@notrecode/kernel/kernel-service'
 import { NotificationKinds, type NotificationSubject, notificationText, type PublishReceipt } from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect } from 'effect'
 
-export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '@notrecode/agent-runtime-contracts'
+export { agentOscDedupeKey, agentOscKind, agentRuntimeNotificationKinds } from '@notrecode/agent-runtime-contracts/notifications'
 
 /**
  * One neutral event, published as the agent-runtimes producer: a center stores it if one is loaded, and nothing happens

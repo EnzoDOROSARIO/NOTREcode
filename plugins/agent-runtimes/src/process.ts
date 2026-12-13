@@ -6,14 +6,9 @@ import { shellEnvironment } from '@notrecode/tools-core/contracts'
 import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Host } from '@notrecode/host'
 import { Cause, Clock, Deferred, Effect, Exit, type FileSystem, Option, type Path, PlatformError, Queue, Redacted, Ref, Schema, Stream } from 'effect'
-import {
-  ExternalAgentFailure,
-  type ExternalEvent,
-  type ExternalImage,
-  type ExternalProtocol,
-  type ExternalReasoningEffort,
-  type McpGatewayServer,
-} from '@notrecode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import type { ExternalImage, ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import { ExternalAgentFailure, type ExternalReasoningEffort } from '@notrecode/agent-runtime-contracts/turn'
 import { KeeperClient, type Spooled } from './keeper/client.ts'
 import { SessionLines } from './session-lines.ts'
 import { ClaudeSessions } from './claude-session.ts'

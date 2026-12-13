@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Path } from 'effect'

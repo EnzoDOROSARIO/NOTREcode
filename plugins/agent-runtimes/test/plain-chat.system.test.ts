@@ -3,7 +3,7 @@ import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { messagesSend, threadsCreate, threadsSetProject } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Path } from 'effect'
-import { claudeCodeAgentId } from '../src/index.ts'
+import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
 import { live, messagesOf, scratch, session, spawns, textOf } from './harness.ts'
 
 /**

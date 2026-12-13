@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { Clock, Effect, FileSystem, Path, Tracer } from 'effect'
 import { accountsAdd, accountsDisable } from '../src/contracts.ts'
 import { maintainedModelIds } from '../src/maintained-models.ts'

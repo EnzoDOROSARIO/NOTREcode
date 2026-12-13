@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { Effect, FileSystem } from 'effect'
-import { agentExternalAccountFailed } from '../src/index.ts'
+import { agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
 import { accountIn, detailOf, live, messagesOf, sessionMarkers, spawns, textOf, threadWith, withSession, type Scratch } from './harness.ts'
 
 /**

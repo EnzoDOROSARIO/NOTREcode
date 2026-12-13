@@ -5,7 +5,8 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
-import { agentExternalCli, harnessVersionTargets } from '../src/index.ts'
+import { agentExternalCli } from '@notrecode/agent-runtime-contracts/cli'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { scratch, session } from './harness.ts'
 
 /**

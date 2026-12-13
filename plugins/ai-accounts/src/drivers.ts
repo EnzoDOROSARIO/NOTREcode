@@ -1,4 +1,4 @@
-import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts'
+import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts/codex-state-store'
 import { Option, Schema } from 'effect'
 import type { AccountKind, AuthState, ExtraUsage, QuotaWindow } from './contracts.ts'
 

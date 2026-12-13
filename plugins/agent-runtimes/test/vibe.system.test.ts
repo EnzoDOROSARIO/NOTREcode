@@ -8,7 +8,8 @@ import { runsGet, runsWatch } from '@notrecode/runs'
 import { messagesSend, messagesWatch, type Message } from '@notrecode/threads/contracts'
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Stream } from 'effect'
-import { agentExternalAccountFailed, vibeDefaultModel } from '../src/index.ts'
+import { agentExternalAccountFailed } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeDefaultModel } from '../src/index.ts'
 import { accountIn, detailOf, findPart, live, messagesOf, partsOf, sessionMarkers, spawns, textOf, threadWith, type Scratch, withSession } from './harness.ts'
 
 /** What ai-accounts registers next to the router: a refusal is recorded, and nothing else is tried here. */

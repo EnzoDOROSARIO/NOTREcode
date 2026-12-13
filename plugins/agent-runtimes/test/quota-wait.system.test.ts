@@ -7,7 +7,13 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { runsGet, runsRecord, runsRetry, runsWatch } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Clock, ConfigProvider, Effect, FileSystem, Ref, Stream, type Scope } from 'effect'
-import { agentExternalAccount, agentExternalAccountFailed, type ExternalAccountLease, ExternalAccountUnavailable, vibeProtocol } from '../src/index.ts'
+import {
+  agentExternalAccount,
+  agentExternalAccountFailed,
+  type ExternalAccountLease,
+  ExternalAccountUnavailable,
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeProtocol } from '../src/index.ts'
 import { messagesOf, type Scratch, scratch, session, textOf } from './harness.ts'
 import { RunStates } from '@notrecode/runs/contracts'
 

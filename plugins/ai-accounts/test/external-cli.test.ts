@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalCli } from '@notrecode/agent-runtime-contracts'
+import { agentExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { Effect } from 'effect'
 import { accountsKernel } from './harness.ts'
 

@@ -14,8 +14,8 @@ import {
   agentExternalRateLimits,
   ExternalAccountUnavailable,
   type ExternalRateLimitWindow,
-  sessionMarkerKind,
-} from '../src/index.ts'
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
 import { scratch, session } from './harness.ts'
 
 /** Two to three fake CLI starts per test, plus the real SQLite boot. */

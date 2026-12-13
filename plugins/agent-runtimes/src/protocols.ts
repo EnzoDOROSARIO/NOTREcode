@@ -1,20 +1,22 @@
 import { Context, Effect, Layer, Option, Schema } from 'effect'
+import type { ExternalRateLimitWindow } from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import {
   claudeCodeAgentId,
   claudeCodeProtocolId,
   codexAgentId,
   codexProtocolId,
   copilotAgentId,
-  type ExternalEvent,
-  type ExternalProtocol,
-  type ExternalImage,
-  type ExternalPermissionPrompt,
-  type ExternalProtocolArgs,
-  type ExternalRateLimitWindow,
-  type McpGatewayServer,
   opencodeAgentId,
   vibeAgentId,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/ids'
+import type {
+  ExternalImage,
+  ExternalPermissionPrompt,
+  ExternalProtocol,
+  ExternalProtocolArgs,
+  McpGatewayServer,
+} from '@notrecode/agent-runtime-contracts/protocol'
 import { codexAppServerProtocol } from './protocol-codex-app-server.ts'
 import { codexConfigArgs } from './codex-config.ts'
 import { copilotProtocol } from './protocol-copilot.ts'

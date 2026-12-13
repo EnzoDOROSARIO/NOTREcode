@@ -1,4 +1,4 @@
-import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts'
+import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
 import { Host, type HostShape } from '@notrecode/host'
 import { Context, Effect } from 'effect'
 

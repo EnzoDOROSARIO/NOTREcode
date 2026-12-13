@@ -197,7 +197,7 @@ An adapter for a CLI notrecode does not ship: the plugin adds one agent (\`${id}
 1. \`src/identity.ts\` — the protocol id, the binary on \`PATH\`, and the model label usage falls back to.
 2. \`src/protocol.ts\` — \`args\`, \`stdin\` and \`parseLine\` for your CLI's own stream. \`parseLine\` returns the events a
    line carries (\`Session\`, \`Text\`, \`Reasoning\`, \`ToolCall\`, \`ToolResult\`, \`Usage\`, \`Failure\`, \`RateLimits\`) and
-   \`None\` for anything it does not know; the shape is \`ExternalProtocol\` in \`@notrecode/agent-runtime-contracts\`.
+   \`None\` for anything it does not know; the shape is \`ExternalProtocol\` in \`@notrecode/agent-runtime-contracts/protocol\`.
 3. \`notrecode.plugin.json\` — the description, and the permissions your CLI needs.
 
 ## Test, then install

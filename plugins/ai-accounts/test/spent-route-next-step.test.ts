@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'

@@ -1,7 +1,7 @@
 import { EventBus, EventBuses } from '@notrecode/events-bus'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { fakeProtocol } from '@notrecode/agent-runtime-contracts/testing'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'

@@ -11,7 +11,7 @@ import type { Runtime } from '@notrecode/runtime'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, Schedule, type Scope } from 'effect'
-import { agentExternalAccount } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { scratch, session } from './harness.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 

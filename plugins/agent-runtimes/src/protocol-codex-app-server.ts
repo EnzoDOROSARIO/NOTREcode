@@ -1,11 +1,8 @@
-import {
-  codexProtocolId,
-  codexStateStoreHint,
-  ExternalAgentFailure,
-  type ExternalEvent,
-  type ExternalImage,
-  type ExternalProtocol,
-} from '@notrecode/agent-runtime-contracts'
+import { codexStateStoreHint } from '@notrecode/agent-runtime-contracts/codex-state-store'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalImage, ExternalProtocol } from '@notrecode/agent-runtime-contracts/protocol'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Cause, Deferred, Effect, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
 import type { CliAnswer, CliQuestion, PermissionRequest, ProcessRequest, StartedCli } from './process.ts'

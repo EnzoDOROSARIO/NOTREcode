@@ -1,4 +1,4 @@
-import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts'
+import { ExternalAgentFailure } from '@notrecode/agent-runtime-contracts/turn'
 import { Host } from '@notrecode/host'
 import { Cause, Deferred, Duration, Effect, Fiber, FileSystem, Option, Path, Queue, Schedule, type Scope, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'

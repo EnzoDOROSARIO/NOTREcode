@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@notrecode/agent-runtime-contracts'
+import { agentExternalAccount, agentExternalAccountFailed, agentExternalRateLimits } from '@notrecode/agent-runtime-contracts/accounts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { CallerGrant } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'

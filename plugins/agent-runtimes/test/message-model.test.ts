@@ -4,7 +4,8 @@ import { agentRun } from '@notrecode/agent-loop'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Message, messagesSend, ModelRef, threadsModel } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { codexProtocol, codexProtocolId } from '../src/index.ts'
+import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { codexProtocol } from '../src/index.ts'
 import { live, messagesOf, scratch, session, spawns, threadWith, withSession, type Scratch } from './harness.ts'
 
 /**

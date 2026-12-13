@@ -4,15 +4,13 @@ import { accountsPanel, accountsSettingsSection, accountStatusChips, harnessesSe
 import {
   agentExternalAccount,
   agentExternalAccountFailed,
-  agentExternalCli,
-  agentExternalSessionCarry,
-  agentExternalModels,
   agentExternalRateLimits,
+  agentExternalSessionCarry,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
-  type ExternalModelCatalog,
-  harnessVersionTargets,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/accounts'
+import { agentExternalCli, agentExternalModels, type ExternalModelCatalog } from '@notrecode/agent-runtime-contracts/cli'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { callerRootedAtOwner } from '@notrecode/kernel/invocation'
 import { Kernel, KernelHandle } from '@notrecode/kernel/kernel-service'

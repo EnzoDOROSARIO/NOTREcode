@@ -5,8 +5,18 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./testing": "./src/testing.ts"
+    "./accounts": "./src/accounts.ts",
+    "./cli": "./src/cli.ts",
+    "./codex-state-store": "./src/codex-state-store.ts",
+    "./events": "./src/events.ts",
+    "./harness-processes": "./src/harness-processes.ts",
+    "./ids": "./src/ids.ts",
+    "./notifications": "./src/notifications.ts",
+    "./protocol": "./src/protocol.ts",
+    "./runtime-options": "./src/runtime-options.ts",
+    "./testing": "./src/testing.ts",
+    "./turn": "./src/turn.ts",
+    "./version-targets": "./src/version-targets.ts"
   },
   "dependencies": {
     "@notrecode/kernel": "workspace:*",

@@ -8,7 +8,8 @@ import type { RuntimeServices } from '@notrecode/runtime'
 import { configResolve } from '@notrecode/runtime-contracts/config-resolve'
 import { type Message, ModelRef, messagesSend } from '@notrecode/threads/contracts'
 import { Effect, Option, Schema } from 'effect'
-import { claudeCodeAgentId, claudeCodeProtocol, codexProtocol } from '../src/index.ts'
+import { claudeCodeAgentId } from '@notrecode/agent-runtime-contracts/ids'
+import { claudeCodeProtocol, codexProtocol } from '../src/index.ts'
 import { detailOf, live, messagesOf, type Scratch, scratch, session, spawns, textOf, threadWith, withSession } from './harness.ts'
 
 /**

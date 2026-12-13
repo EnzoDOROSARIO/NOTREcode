@@ -1,0 +1,42 @@
+import { Schema } from 'effect'
+
+/** The prefix of the run kinds external CLI turns run as. */
+const externalTurnKind = 'agent.external'
+
+/**
+ * The run kind of one agent's CLI turns (`agent.external.claude-code`). One kind per agent, so several external runtimes
+ * load side by side (each registers its own `runs.body` impl) and each recognizes only the runs it can interrupt.
+ */
+export const externalTurnKindOf = (agentId: string) => `${externalTurnKind}.${agentId}`
+
+/** The agent ids the built-in runtimes serve. `agent.run`'s match key is the agent id, so each one is its own impl. */
+export const claudeCodeAgentId = 'claude-code'
+export const codexAgentId = 'codex'
+export const opencodeAgentId = 'opencode'
+export const copilotAgentId = 'copilot'
+export const vibeAgentId = 'vibe'
+export const piAgentId = 'pi'
+
+/** The `Extension` part kind that stores a CLI's own session id in the thread, so the next turn can `--resume` it. */
+export const sessionMarkerKind = 'agent.external.session'
+
+export const claudeCodeProtocolId = 'claude-code'
+export const codexProtocolId = 'codex'
+export const opencodeProtocolId = 'opencode'
+export const copilotProtocolId = 'copilot'
+export const vibeProtocolId = 'vibe'
+export const piProtocolId = 'pi'
+
+/**
+ * The id a protocol is registered under: the six built-ins above, or a third party's own (`amp`, `my-cli`). A protocol
+ * id is a plugin setting (`protocol`), so it stays a plain string the registry resolves; `UnknownProtocol` names the ids
+ * a boot actually loaded when it does not.
+ */
+export const ExternalProtocolId = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/))
+export type ExternalProtocolId = typeof ExternalProtocolId.Type
+
+/** The `Extension` part kind that keeps a CLI session's running spend, so a turn resuming it records only its own. */
+export const sessionSpentKind = 'agent.external.spent'
+
+/** The thread message part a CLI subagent's activity is posted as: `{ parent, activity }`, `parent` the starting call's id. */
+export const subagentPartKind = 'agent.subagent'

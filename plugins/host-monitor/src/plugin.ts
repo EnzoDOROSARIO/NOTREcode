@@ -1,4 +1,4 @@
-import { harnessProcesses } from '@notrecode/agent-runtime-contracts'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { Host } from '@notrecode/host'
 import { contribute, contributeEach } from '@notrecode/kernel/contribution'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'

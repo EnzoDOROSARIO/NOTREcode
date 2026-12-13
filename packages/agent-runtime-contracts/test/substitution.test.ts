@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import type { ExternalProtocol } from '../src/index.ts'
+import type { ExternalProtocol } from '../src/protocol.ts'
 import { fakeProtocol, fakeProtocolCli, protocolCases } from '../src/testing.ts'
 
 /**

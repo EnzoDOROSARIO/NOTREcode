@@ -1,4 +1,4 @@
-import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts'
+import { ExternalAgentFailure, ExternalProcessResult } from '@notrecode/agent-runtime-contracts/turn'
 import { Effect, Option, Schema } from 'effect'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 

@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalAccount } from '@notrecode/agent-runtime-contracts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
 import { CallerGrant, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Effect } from 'effect'
 import { accountsAdd, accountsSelect } from '../src/index.ts'

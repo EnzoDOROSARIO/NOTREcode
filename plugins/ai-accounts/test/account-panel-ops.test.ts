@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { deepseekProvider, modelsPlugin } from '@notrecode/models'
 import { modelsProviders } from '@notrecode/models/providers-contracts'
 import { Effect } from 'effect'

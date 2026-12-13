@@ -6,7 +6,8 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { runsWatch } from '@notrecode/runs'
 import type { RuntimeServices } from '@notrecode/runtime'
 import { Effect, Stream } from 'effect'
-import { codexProtocol, codexProtocolId, McpGateway, McpGatewayServers } from '../src/index.ts'
+import { codexProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { codexProtocol, McpGateway, McpGatewayServers } from '../src/index.ts'
 import { type Scratch, accountIn, live, messagesOf, scratch, session, spawns, textOf, threadWith } from './harness.ts'
 
 /**

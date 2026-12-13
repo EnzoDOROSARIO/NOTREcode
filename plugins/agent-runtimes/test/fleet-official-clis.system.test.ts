@@ -13,7 +13,9 @@ import { messagesList, messagesSend, threadsCreate } from '@notrecode/threads/co
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { Deferred, Effect, Fiber, FileSystem, Layer, Path, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
-import { agentExternalAccount, vibeDefaultModel, type ExternalAgentDefinition } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { vibeDefaultModel } from '../src/index.ts'
 import { scratch, session, sessionMarkers, type RuntimeMode } from './harness.ts'
 import { hostedTestFleetPlugin } from '@notrecode/fleet/testing'
 

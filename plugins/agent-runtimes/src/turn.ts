@@ -30,21 +30,11 @@ import {
   agentExternalSessionCarry,
   type ExternalAccountLease,
   ExternalAccountUnavailable,
-  ExternalAgentFailure,
-  type ExternalEvent,
-  type ExternalImage,
-  type ExternalProtocol,
-  type ExternalProtocolReport,
-  ExternalProcessResult,
-  type ExternalTurnInput,
-  type McpGatewayServer,
-  sessionMarkerKind,
-  sessionSpentKind,
-  subagentPartKind,
-  type ExternalSpent,
-  vibeProtocolId,
-  codexProtocolId,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { codexProtocolId, sessionMarkerKind, sessionSpentKind, subagentPartKind, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalImage, ExternalProtocol, ExternalProtocolReport, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import { ExternalAgentFailure, ExternalProcessResult, type ExternalSpent, type ExternalTurnInput } from '@notrecode/agent-runtime-contracts/turn'
 import {
   externalStep,
   ExternalReceipt,

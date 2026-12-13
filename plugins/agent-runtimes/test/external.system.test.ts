@@ -10,9 +10,9 @@ import { JournalError, runsApprove, runsGet, runsList, runsStart, runsWatch } fr
 import { approvalsPlugin } from '@notrecode/tools-core'
 import { interruptPartKind, messagesSend, messagesWatch, type Message, threadsModel } from '@notrecode/threads/contracts'
 import { Deferred, Effect, Fiber, FileSystem, Option, Schedule, Schema, Stream } from 'effect'
-import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts'
+import { ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
 import { ExternalThreadHistory } from '../src/history.ts'
-import { harnessProcesses } from '../src/index.ts'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
 import { agentOscKind } from '../src/notification.ts'
 import { findPart, live, messagesOf, scratch, session, sessionMarkers, spawns, textOf, threadWith, withSession } from './harness.ts'
 

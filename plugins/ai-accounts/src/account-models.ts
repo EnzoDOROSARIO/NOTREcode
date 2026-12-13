@@ -1,4 +1,4 @@
-import { agentExternalModels } from '@notrecode/agent-runtime-contracts'
+import { agentExternalModels } from '@notrecode/agent-runtime-contracts/cli'
 import { Verdict } from '@notrecode/kernel/contribution'
 import { CallerGrant, CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'

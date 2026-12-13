@@ -1,5 +1,7 @@
 import { Option, Schema } from 'effect'
-import { type ExternalEvent, type ExternalProtocol, type ExternalProtocolArgs, opencodeProtocolId } from '@notrecode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { opencodeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalProtocol, ExternalProtocolArgs } from '@notrecode/agent-runtime-contracts/protocol'
 import { jsonOf, short } from './protocol-lines.ts'
 import { cliActivity } from './tool-views.ts'
 

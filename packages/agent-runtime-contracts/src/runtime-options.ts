@@ -1,0 +1,64 @@
+import { Schema } from 'effect'
+import { ExternalProtocolId } from './ids.ts'
+
+/** Plugin options shared by both runtimes. `args` come before the protocol's own flags. */
+export const ExternalRuntimeOptions = Schema.Struct({
+  /** The CLI to run. Defaults to the protocol's own CLI name (`claude`, `codex`, …). */
+  binary: Schema.optionalKey(Schema.String),
+  /** Extra arguments, before the protocol flags. Do not add `--resume`, `--output-format` or `--input-format`. */
+  args: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Usage label for the model when the CLI does not report one; also what `agents.list` shows. */
+  model: Schema.optionalKey(Schema.String),
+  /** Resume the CLI session stored in the thread. Defaults to true; false always starts a fresh CLI session. */
+  resume: Schema.optionalKey(Schema.Boolean),
+  /**
+   * With an account plugin loaded: accounts tried per turn when the CLI refuses one for quota or sign-in before it
+   * produced anything. Defaults to 3.
+   */
+  accountAttempts: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  auth: Schema.optionalKey(Schema.Literals(['cli', 'oidc'])).annotate({
+    description: 'Vibe authentication: cli (default) uses the CLI login; oidc bills the subscription OIDC login.',
+  }),
+  remoteSetup: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'A program and its arguments run once on the worker, in the run directory, before a turn whose account lives there: a snapshot carries no node_modules, so a dependency install belongs here (pnpm install --frozen-lockfile --prefer-offline). Off by default. Its output arrives as the turn stderr, and a non-zero exit fails the turn before the CLI starts.',
+  }),
+  /**
+   * How long a turn on a fleet worker may run before its process group is killed. Default 4 h. A local turn has no
+   * limit of its own: this is the remote one, where a lost worker leaves nothing to interrupt.
+   */
+  remoteTurnTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How long a turn on a fleet worker may stream nothing before the thread says so (a stall line). Default 1 min. */
+  remoteStallMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
+   * How long a server waits for a local turn's keeper to listen, and the keeper for a server to attach before it exits
+   * (without starting its CLI when nobody ever attached). Default 2 min.
+   */
+  keeperAttachTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
+   * Claude Code only: answer a thread's turns on one warm `claude -p --input-format stream-json` under its keeper instead
+   * of a CLI per turn. Off by default until mid-turn steering and the session delivery checks pass.
+   */
+  claudeSessions: Schema.optionalKey(Schema.Boolean),
+  /** How long a warm session stays with nobody using it before it stops. Default 10 min. */
+  claudeIdleMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** How long a background task keeps an idle warm session alive at most. Default 4 h. */
+  claudeBackgroundPinMs: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /** Idle warm sessions kept at most; a running turn is never refused by it. Default one per 2 GB of this machine's memory, at most 16. */
+  maxWarmIdleSessions: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+  /**
+   * Whether the CLI loads the person's own global instructions (`~/.claude/CLAUDE.md`, `~/.config/opencode/AGENTS.md`).
+   * Defaults to true; false runs a local turn with only the thread's instructions, where the CLI has a switch for it.
+   */
+  globalInstructions: Schema.optionalKey(Schema.Boolean),
+})
+export type ExternalRuntimeOptions = typeof ExternalRuntimeOptions.Type
+
+/** The full definition the generic runtime takes; the two built-ins fill in the protocol-specific parts. */
+export const ExternalAgentDefinition = Schema.Struct({
+  ...ExternalRuntimeOptions.fields,
+  id: Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/)),
+  description: Schema.String,
+  protocol: ExternalProtocolId,
+})
+export type ExternalAgentDefinition = typeof ExternalAgentDefinition.Type

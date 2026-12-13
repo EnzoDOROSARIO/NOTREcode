@@ -11,7 +11,8 @@ import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } fr
 import { messagesList, messagesSend, threadsArchive, threadsCreate, type Message } from '@notrecode/threads/contracts'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { agentExternalAccount, commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { commandcodeAgentId, commandcodeRuntime } from '../src/index.ts'
 import { detailOf, live, scratch, spawns, threadWith, type Scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})

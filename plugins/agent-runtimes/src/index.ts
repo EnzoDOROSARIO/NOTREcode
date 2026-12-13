@@ -11,13 +11,10 @@ import {
   piProtocolId,
   vibeAgentId,
   vibeProtocolId,
-  type ExternalRuntimeOptions,
-} from '@notrecode/agent-runtime-contracts'
+} from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalRuntimeOptions } from '@notrecode/agent-runtime-contracts/runtime-options'
 import { externalAgentPlugin } from './plugin.ts'
 
-// The contract this adapter implements, re-exported so a consumer or a test reads a runtime's types beside its
-// constructors; @notrecode/agent-runtime-contracts stays the source and is what a provider imports alone.
-export * from '@notrecode/agent-runtime-contracts'
 export {
   builtinProtocols,
   claudeCodeProtocol,

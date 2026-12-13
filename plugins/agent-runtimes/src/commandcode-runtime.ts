@@ -1,4 +1,5 @@
-import { agentExternalAccount, type ExternalAccountLease, type ExternalRuntimeOptions, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts'
+import { agentExternalAccount, type ExternalAccountLease, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import type { ExternalRuntimeOptions } from '@notrecode/agent-runtime-contracts/runtime-options'
 import type { EventBus } from '@notrecode/events-bus'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'

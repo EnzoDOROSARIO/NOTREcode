@@ -4,7 +4,7 @@ import { agentEvents, agentInterrupt, agentRun, agentSteer, isAgentProgress } fr
 import { agentQueueList } from '@notrecode/agent-loop/queue'
 import { messagesSend } from '@notrecode/threads/contracts'
 import { questionsAnswer, questionsList } from '@notrecode/agent-loop/questions'
-import type { ExternalEvent } from '@notrecode/agent-runtime-contracts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsApprove, runsGet, runsWatch } from '@notrecode/runs'
 import { approvalsPlugin } from '@notrecode/tools-core'

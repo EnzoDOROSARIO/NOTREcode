@@ -8,7 +8,8 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { builtin, builtinPlugins, local, type Runtime, type RuntimeServices } from '@notrecode/runtime'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { ConfigProvider, Effect, Layer, Ref, Schema } from 'effect'
-import { agentExternalAccount, ExternalAccountUnavailable, vibeRuntime } from '../src/index.ts'
+import { agentExternalAccount, ExternalAccountUnavailable } from '@notrecode/agent-runtime-contracts/accounts'
+import { vibeRuntime } from '../src/index.ts'
 import { detailOf, live, messagesOf, scratch, spawns, textOf, threadWith, type Scratch } from './harness.ts'
 
 const NoConfig = Schema.Struct({})

@@ -14,8 +14,11 @@ import { Host } from '@notrecode/host'
 import { KeeperClient } from '../src/keeper/client.ts'
 import { decodeKeeperRecord } from '../src/keeper/wire.ts'
 import { fakeProtocolCli } from '@notrecode/agent-runtime-contracts/testing'
+import { agentExternalAccount } from '@notrecode/agent-runtime-contracts/accounts'
+import { sessionMarkerKind } from '@notrecode/agent-runtime-contracts/ids'
+import type { ExternalProtocol, McpGatewayServer } from '@notrecode/agent-runtime-contracts/protocol'
+import type { ExternalAgentDefinition } from '@notrecode/agent-runtime-contracts/runtime-options'
 import {
-  agentExternalAccount,
   CliLedger,
   claudeCodeRuntime,
   codexRuntime,
@@ -25,13 +28,9 @@ import {
   opencodeRuntime,
   piRuntime,
   PlainChatRoot,
-  sessionMarkerKind,
   vibeRuntime,
   withProtocols,
-  type ExternalAgentDefinition,
-  type ExternalProtocol,
 } from '../src/index.ts'
-import type { McpGatewayServer } from '@notrecode/agent-runtime-contracts'
 
 const NoConfig = Schema.Struct({})
 

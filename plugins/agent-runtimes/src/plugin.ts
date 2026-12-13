@@ -41,26 +41,13 @@ import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Config, Deferred, Duration, Effect, FileSystem, Option, Path, Schema, Semaphore } from 'effect'
-import {
-  type ExternalAgentDefinition,
-  ExternalAgentDefinition as ExternalAgentDefinitionSchema,
-  type ExternalProtocol,
-  type ExternalCli,
-  agentExternalCli,
-  agentExternalModels,
-  claudeCodeProtocolId,
-  codexProtocolId,
-  externalTurnKindOf,
-  type ExternalModelCatalog,
-  ExternalReasoningEffort,
-  ExternalTurnInput,
-  ExternalTurnOutput,
-  harnessProcesses,
-  harnessVersionTargets,
-  protocolRegistry,
-  UnknownProtocol,
-  vibeProtocolId,
-} from '@notrecode/agent-runtime-contracts'
+import { agentExternalCli, agentExternalModels, type ExternalCli, type ExternalModelCatalog } from '@notrecode/agent-runtime-contracts/cli'
+import { harnessProcesses } from '@notrecode/agent-runtime-contracts/harness-processes'
+import { claudeCodeProtocolId, codexProtocolId, externalTurnKindOf, vibeProtocolId } from '@notrecode/agent-runtime-contracts/ids'
+import { type ExternalProtocol, protocolRegistry, UnknownProtocol } from '@notrecode/agent-runtime-contracts/protocol'
+import { type ExternalAgentDefinition, ExternalAgentDefinition as ExternalAgentDefinitionSchema } from '@notrecode/agent-runtime-contracts/runtime-options'
+import { ExternalReasoningEffort, ExternalTurnInput, ExternalTurnOutput } from '@notrecode/agent-runtime-contracts/turn'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { ExternalThreadHistory, steeredPartKind } from './history.ts'
 import { cliModel, codexAppServerProtocol, Protocols } from './protocols.ts'
 import { McpGateway, PlainChatRoot } from './mcp-gateway.ts'

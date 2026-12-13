@@ -1,6 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option, Schema } from 'effect'
-import { piProtocol, piReadOnlyTools, type ExternalEvent } from '../src/index.ts'
+import type { ExternalEvent } from '@notrecode/agent-runtime-contracts/events'
+import { piProtocol, piReadOnlyTools } from '../src/index.ts'
 
 /**
  * Recorded line shapes: `pi --mode json` writes the events `--mode rpc` emits, one JSON object per line

@@ -1,4 +1,4 @@
-import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts'
+import { harnessVersionTargets } from '@notrecode/agent-runtime-contracts/version-targets'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Clock, Config, Effect, FileSystem, Option, Path, PlatformError } from 'effect'
 import { HttpClient } from 'effect/http'

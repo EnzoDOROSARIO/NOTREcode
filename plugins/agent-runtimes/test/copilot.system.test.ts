@@ -1,6 +1,6 @@
 import { assert, describe } from '@effect/vitest'
 import { agentInterrupt, agentRun, agentsList } from '@notrecode/agent-loop'
-import { agentExternalCli } from '@notrecode/agent-runtime-contracts'
+import { agentExternalCli } from '@notrecode/agent-runtime-contracts/cli'
 import { contribute } from '@notrecode/kernel/contribution'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
