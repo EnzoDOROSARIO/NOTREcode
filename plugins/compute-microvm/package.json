@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
+    "./builtin-plugins": "./src/builtin-plugins.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {

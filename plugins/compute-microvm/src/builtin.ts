@@ -16,7 +16,7 @@ export const computeMicrovmBuiltin = {
     capabilities: { operations: ['compute.microvm.*'], permissions: ['process', 'net', 'secrets'] as const },
   },
   load: async (config: MicrovmSettings) => {
-    const { microvmBuiltinPlugins } = await import('./builtin-plugins.ts')
+    const { microvmBuiltinPlugins } = await import('@notrecode/compute-microvm/builtin-plugins')
     return microvmBuiltinPlugins(config)
   },
 }

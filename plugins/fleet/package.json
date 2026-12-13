@@ -7,19 +7,20 @@
   "exports": {
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
-    "./contracts": "./src/contracts.ts",
-    "./settings": "./src/settings.ts",
-    "./worker-main": "./src/worker-main.ts",
-    "./move-exposures": "./src/move-exposures.ts",
+    "./builtin-plugin": "./src/builtin-plugin.ts",
+    "./cli/drain": "./src/cli/drain.ts",
     "./cli/fleet": "./src/cli/fleet.ts",
     "./cli/run": "./src/cli/run.ts",
     "./cli/tests": "./src/cli/tests.ts",
     "./cli/worker": "./src/cli/worker.ts",
-    "./cli/drain": "./src/cli/drain.ts",
+    "./contracts": "./src/contracts.ts",
+    "./move-exposures": "./src/move-exposures.ts",
+    "./settings": "./src/settings.ts",
+    "./testing": "./src/testing.ts",
     "./tui/fleet": "./src/tui/fleet.ts",
-    "./ui/hosts-panel": "./src/ui/hosts-panel.ts",
     "./ui/fleet-chip": "./src/ui/fleet-chip.ts",
-    "./testing": "./src/testing.ts"
+    "./ui/hosts-panel": "./src/ui/hosts-panel.ts",
+    "./worker-main": "./src/worker-main.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

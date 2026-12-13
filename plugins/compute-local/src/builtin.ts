@@ -15,7 +15,7 @@ export const computeLocalBuiltin = {
     capabilities: { operations: [], permissions: ['process', 'fs'] as const },
   },
   load: async (config: LocalComputeSettings) => {
-    const { localComputePlugin } = await import('./plugin.ts')
+    const { localComputePlugin } = await import('@notrecode/compute-local')
     return [localComputePlugin(config)]
   },
 }

@@ -15,7 +15,7 @@ export const computeSshBuiltin = {
     capabilities: { operations: [], permissions: ['process', 'net'] as const },
   },
   load: async (config: SshComputeOptions) => {
-    const { sshComputePlugin } = await import('./plugin.ts')
+    const { sshComputePlugin } = await import('@notrecode/compute-ssh')
     return [sshComputePlugin(config)]
   },
 }

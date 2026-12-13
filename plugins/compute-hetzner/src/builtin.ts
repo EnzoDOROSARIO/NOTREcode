@@ -15,7 +15,7 @@ export const computeHetznerBuiltin = {
     capabilities: { operations: [], permissions: ['net', 'secrets'] as const },
   },
   load: async (config: HetznerComputeOptions) => {
-    const { hetznerBuiltinPlugin } = await import('./plugin.ts')
+    const { hetznerBuiltinPlugin } = await import('@notrecode/compute-hetzner/builtin-plugin')
     return [hetznerBuiltinPlugin(config)]
   },
 }

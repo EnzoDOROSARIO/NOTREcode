@@ -34,7 +34,7 @@ export const fleetBuiltin = {
   },
   // Imported lazily: a boot never evaluates the coordinator until the entry is enabled.
   load: async (config: FleetSettings) => {
-    const { fleetBuiltinPlugin } = await import('./builtin-plugin.ts')
+    const { fleetBuiltinPlugin } = await import('@notrecode/fleet/builtin-plugin')
     return [fleetBuiltinPlugin(config)]
   },
 }

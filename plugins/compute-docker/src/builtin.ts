@@ -15,7 +15,7 @@ export const computeDockerBuiltin = {
     capabilities: { operations: [], permissions: ['process'] as const },
   },
   load: async (config: DockerComputeOptions) => {
-    const { dockerComputePlugin } = await import('./plugin.ts')
+    const { dockerComputePlugin } = await import('@notrecode/compute-docker')
     return [dockerComputePlugin(config)]
   },
 }
