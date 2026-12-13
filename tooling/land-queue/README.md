@@ -244,3 +244,13 @@ Every verdict carries two more clauses, both advice and never a refusal (after l
 `verdict-notes.ts` computes both (the gate's `selected.files` against `LANDER_TEST_MAP/reads.json` and the stack's diff
 against `LAND_BASE`), writes `$G/verdict-notes.json`, and `land-git.sh` appends its clause to the READY and refusal
 verdicts. `test/verdict-notes-stub.sh` drives it against a scratch repository and the real `land()` lines.
+
+The queue requeues the refusals a line did not cause (`landq-guard.sh`, sourced by `landq.sh`; 28 of 81 refusals on
+2026-12-13). A line the lander left without a verdict (a batch killed after one line's verdict) or READY but never pushed
+is requeued at most twice (`LANDQ_INFRA_RETRIES`), and that lander gets no batch until a forced probe passes. A static or
+test refusal whose first red line, timings and cache keys stripped, already refused another branch in another batch within
+two hours (`LANDQ_EXCUSE_TTL`) is held until main@origin moves, then gates again, and the first refusal of the pair is held
+with it. It is never excused when the line changes the file that red line names, or when its files cannot be read, and
+at most twice per entry (`LANDQ_EXCUSE_MAX`). A hold that outlives the TTL is refused with the red line. Every requeue
+carries `key=<branch>@<main sha>`, and one key never requeues an entry twice. Conflicts are never excused, and
+`LANDQ_GUARD=0` turns all of it off. `test/landq-guard-stub.sh` proves each guard.
