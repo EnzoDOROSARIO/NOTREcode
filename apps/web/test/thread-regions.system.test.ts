@@ -67,24 +67,26 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
         runState: panel.querySelector('[data-ui-item="core:run-state"] > *')?.getBoundingClientRect() ?? null,
         replay: panel.querySelector('[data-ui-item="core:replay"] > *')?.getBoundingClientRect() ?? null,
         trail: panel.querySelector('[data-ui-item="core:trail"] [id^="thread-menu"]')?.getBoundingClientRect() ?? null,
+        launchers: panel.querySelector('[data-ui-item="core:launchers"] > *')?.getBoundingClientRect() ?? null,
         composer: panel.querySelector('[data-ui-region="thread.composer"] [data-composer-island]')?.getBoundingClientRect() ?? null,
       }
     }, start)
     assert.isNotNull(state, start ? 'the new-thread page draws its panel' : 'a thread tab is open')
     if (state === null) return state
     // Replay mode's dock is drawn only while a thread replays (`thread-view-replay.test.ts`, `multiplayer.system.test.ts`);
-    // the Working line's region only on an open thread, which has a turn to count; the composer binder is no region of the
-    // panel (the composer island draws its plugin items itself, once it knows the thread).
+    // the Working line's region only while an open thread's turn works, which the scripted answer may already have ended,
+    // so an open thread may or may not draw it; the composer binder is no region of the panel (the composer island draws
+    // its plugin items itself, once it knows the thread).
     const expected: ReadonlyArray<string> = Object.values(ThreadRegions).filter(
       name =>
         (start || name !== ThreadRegions.start) &&
-        (!start || name !== ThreadRegions.composerWorking) &&
+        name !== ThreadRegions.composerWorking &&
         name !== ThreadRegions.replay &&
         name !== ThreadRegions.composerBinder,
     )
     assert.deepStrictEqual(
       // A phone's new-thread page also holds the shell's landing region (the threads plugin's list): not a thread region.
-      state.drawn.filter(name => name !== ShellRegions.phoneLanding).toSorted(),
+      state.drawn.filter(name => name !== ShellRegions.phoneLanding && (start || name !== ThreadRegions.composerWorking)).toSorted(),
       expected.toSorted(),
       start
         ? 'the new-thread page draws each of its regions, the start bar’s among them'
@@ -152,14 +154,20 @@ describe('the thread panel’s regions on the real page', () => {
             if (state.header === null || state.chip === null || state.runState === null) continue
             assert.isAtLeast(Math.round(state.header.height), look.phone ? 52 : 44, 'the header keeps its height')
             // DSH's layout: the model chip sits in the composer card under the header; the run state and Replay sit at the
-            // header row's end, right before DSH's trail (the thread's ⋯ and the right panel's toggle, owner round 4).
+            // header row's end, then the thread's panel launchers (owner 2026-12-07), then DSH's trail (the thread's ⋯ and the
+            // right panel's toggle, owner round 4).
             assert.isAbove(Math.round(state.chip.top), Math.round(state.header.bottom), 'the chip is below the header, in the composer')
             if (!look.phone && state.trail !== null) {
               // Replay is the ⋯'s entry; the bar draws only Back to live during a replay (owner round 44).
               const last = state.replay ?? state.runState
               if (state.replay !== null) assert.isAtMost(Math.round(state.runState.right), Math.round(last.left + 1), 'the run state comes before Replay')
-              assert.isAtMost(Math.round(last.right), Math.round(state.trail.left), 'Replay comes before the trail')
-              assert.isBelow(Math.round(state.trail.left - last.right), 24, 'the run state and Replay sit at the row’s end, before the trail')
+              const next = state.launchers ?? state.trail
+              assert.isAtMost(Math.round(last.right), Math.round(next.left), 'Replay comes before the launchers and the trail')
+              assert.isBelow(Math.round(next.left - last.right), 24, 'the run state and Replay sit at the row’s end, before the launchers and the trail')
+              if (state.launchers !== null) {
+                assert.isAtMost(Math.round(state.launchers.right), Math.round(state.trail.left), 'the launchers come before the trail')
+                assert.isBelow(Math.round(state.trail.left - state.launchers.right), 24, 'the launchers sit right before the trail')
+              }
             }
             if (!look.phone) assert.isNotNull(state.trail, 'the header ends with the trail')
             yield* paths.shoot(page, `${look.id}.png`)
