@@ -4,6 +4,7 @@ import * as BrowserSocket from '@effect/platform-browser/BrowserSocket'
 import { BrowserHost } from '@effect/ui/html'
 import type { LayoutStore } from '@notrecode/docklayout'
 import type { PageRoute, ServedShellOptions } from '@notrecode/web-plugin/page-route'
+import type { PageThemeHost } from '@notrecode/web-plugin/page-theme'
 import { type Context, Effect, Layer, Option, type Scope, Stream } from 'effect'
 import { BuildSkew } from './build-skew.ts'
 import { islandDevtools } from './effect-ui/island.ts'
@@ -14,6 +15,7 @@ import { pageRoutes } from './page-routes.gen.ts'
 import { layoutStoreLayer } from './shell/layout-store.ts'
 import { pageRegistry } from './shell/page-registry.ts'
 import { makeShellRoot } from './shell/root.ts'
+import { ThemePart } from './shell/theme-part.ts'
 import { PageTheme } from './theme.ts'
 import { BootFlags } from './url-state.ts'
 import { loadShellActions } from './views/palette.ts'
@@ -38,8 +40,8 @@ if (container === null) throw new Error('the page has no #app element; restore i
  * The ways in: the server's own build enters through the plugins' sign-in route (`PageRoute` `SignIn`: a login link, a
  * kept or the local session); a plugin's detached page (`?gallery`, a pairing link) takes the page before any
  * connection; `?relay=1`, or a page served without a transport of its own, connects through the relay with the
- * credentials this browser paired with; otherwise the address the page was given. Each route loads its page only when it
- * opens.
+ * credentials this browser paired with; otherwise the address the page was given. Once connected, a plugin's connected
+ * page (`?setup`) takes the page instead of the shell. Each route loads its page only when it opens.
  */
 const declarations = () => ({ served, search: globalThis.location.search, ws: meta('notrecode-ws'), token: meta('notrecode-token') })
 const connection = () => connectionOf(declarations())
@@ -85,6 +87,15 @@ const mountServedShell = (options: ServedShellOptions) =>
 
 const signInRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'SignIn' ? [route] : []))
 const detachedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Detached' ? [route] : []))
+const connectedRoutes = pageRoutes.flatMap((route: PageRoute) => (route._tag === 'Connected' ? [route] : []))
+
+/** The first connected route that takes the page, on its connection and the host's services; none leaves it to the shell. */
+const openConnected = Effect.fn('page route open')(function* (resources: Layer.Layer<KernelClient | PageThemeHost>) {
+  const address = { search: globalThis.location.search, hash: globalThis.location.hash }
+  for (const route of connectedRoutes) if (yield* route.open({ container, address, resources })) return true
+
+  return false
+})
 
 /** The served page enters through the sign-in route; a build without one says which plugin it lacks. */
 const servedConnection = () => {
@@ -94,18 +105,19 @@ const servedConnection = () => {
   return Effect.runPromise(signIn.enter({ container, mountShell: mountServedShell }))
 }
 
+/** The page on its connection: a connected route's page when one takes it (`?setup`), else the shell. */
+const mountShell = (kernel: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
+  const resources = Layer.provideMerge(ThemePart.hostLayer, kernel)
+  Effect.runFork(openConnected(resources).pipe(Effect.flatMap(taken => (taken ? Effect.void : Effect.sync(() => mountShellRoot(resources, connected))))))
+}
+
 /**
  * The shell root (`shell/root.ts`) on the page's registry, for the page's lifetime: its Commands get the connection and
  * the layout store, and the WebMCP glue (`@notrecode/webmcp/web/page-agent` over `page-agent-host.ts`) is a chunk of its
  * own, fetched only once that plugin is on.
  * `connected` runs beside the shell once its connection is welcomed (the served page checks its kept session there).
  */
-const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effect<void, never, KernelClient> = Effect.void) => {
-  // `?setup` is the first run as a page of its own, on the same connection; it loads only on its path.
-  if (BootFlags.read(globalThis.location.search).setup) {
-    Effect.runFork(Effect.promise(() => import('./setup-page.ts')).pipe(Effect.flatMap(setup => setup.mountSetupPage({ container, resources }))))
-    return
-  }
+const mountShellRoot = (resources: Layer.Layer<KernelClient | PageThemeHost>, connected: Effect.Effect<void, never, KernelClient>) => {
   const { ShellRoot } = makeShellRoot({
     registry: pageRegistry,
     loadShellActions,
@@ -121,7 +133,7 @@ const mountShell = (resources: Layer.Layer<KernelClient>, connected: Effect.Effe
   // The page's own identity, from the one connection the shell shares, before the shell draws with it.
   const adoptViewer = Effect.flatMap(KernelClient, client => Effect.sync(() => void (viewer.participant = Option.some(client.participant.id))))
   // Some children infer their requirements as `any`; the root needs the connection and the layout store, given here.
-  const mounted = (context: Context.Context<KernelClient | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
+  const mounted = (context: Context.Context<KernelClient | PageThemeHost | LayoutStore>): Effect.Effect<unknown, never, Scope.Scope> =>
     BrowserHost.mountEffect(ShellRoot, {}, container).pipe(Effect.provide(context))
   Effect.runFork(
     Effect.scoped(

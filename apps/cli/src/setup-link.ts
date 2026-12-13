@@ -1,7 +1,7 @@
 /**
- * The web UI's setup page as a link: `<server>/?setup`, the full-page first run the served app draws (`apps/web`,
- * `setup-page.ts`). A login link's fragment stays where it is, after the query, so the one-use code never reaches a
- * server log or a `Referer`; any other query the link had is replaced.
+ * The web UI's setup page as a link: `<server>/?setup`, the full-page first run the served app draws (a `PageRoute` of
+ * the plugin that owns onboarding). A login link's fragment stays where it is, after the query, so the one-use code
+ * never reaches a server log or a `Referer`; any other query the link had is replaced.
  */
 const url = (link: string): string => {
   const parsed = new URL(link)

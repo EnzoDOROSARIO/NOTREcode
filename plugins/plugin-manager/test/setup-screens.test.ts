@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
-import { SetupScreens } from '../src/web/views/setup-screens.ts'
+import type { OnboardingStepStatus } from '../src/contracts.ts'
+import { SetupScreens } from '../src/ui/setup-screens.ts'
 
 /**
  * The full-page setup flow's screens as data: one decision per screen (Raycast's and Linear's first run), each screen

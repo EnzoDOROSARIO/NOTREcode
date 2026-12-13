@@ -15,6 +15,7 @@
     "./discover/builder": "./src/ui/discover/builder.ts",
     "./tui/plugins": "./src/tui/plugins.ts",
     "./tui/setup": "./src/tui/setup.ts",
+    "./page/setup": "./src/ui/setup-route.ts",
     "./plugin-versions": "./src/plugin-versions.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/discover": "./src/ui/discover/discover.ts",
@@ -25,12 +26,15 @@
     "./ui/update": "./src/ui/update.ts",
     "./ui/update-chip": "./src/ui/update-chip.ts",
     "./ui/whats-new": "./src/ui/whats-new.ts",
-    "./market-match": "./src/market-match.ts"
+    "./market-match": "./src/market-match.ts",
+    "./web/onboarding": "./src/ui/onboarding.ts",
+    "./web/setup-first-visit": "./src/ui/setup-first-visit.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/ui": "catalog:",
     "@effect/ui-kit": "catalog:",
+    "@notrecode/ai-accounts": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
     "@notrecode/conformance": "workspace:*",
     "@notrecode/design": "workspace:*",
@@ -43,8 +47,11 @@
     "@notrecode/runtime": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/skills": "workspace:*",
+    "@notrecode/themes": "workspace:*",
+    "@notrecode/threads": "workspace:*",
     "@notrecode/triggers": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",
+    "@notrecode/workspace-jj": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

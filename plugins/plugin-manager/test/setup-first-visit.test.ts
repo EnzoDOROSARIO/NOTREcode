@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { Option } from 'effect'
-import { SetupFirstVisit } from '../src/web/setup-first-visit.ts'
+import { SetupFirstVisit } from '../src/ui/setup-first-visit.ts'
 
 /**
  * Which visit opens the setup page by itself: the host machine's browser on a brand-new installation, until the

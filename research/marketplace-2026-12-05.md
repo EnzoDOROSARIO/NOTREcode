@@ -86,7 +86,7 @@ Source: [Linear onboarding teardown (Supademo)](https://supademo.com/user-flow-e
 ### notrecode today
 
 1. `notre setup` walks every plugin's onboarding steps (`plugins/plugin-manager/src/cli/setup-walk.ts`), with
-   `--yes` for unattended runs; the web first-run card (`apps/web/src/web/views/onboarding-component.ts`) is a
+   `--yes` for unattended runs; the web first-run card (`plugins/plugin-manager/src/ui/onboarding.ts`) is a
    checklist of the same steps.
 2. Missing: an explicit "import accounts from DSH" step at the top, "first project", "first thread" as steps of their
    own, and a finish line that drops you into the thread.

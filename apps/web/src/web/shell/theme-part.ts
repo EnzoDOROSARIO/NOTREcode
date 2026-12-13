@@ -1,5 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
+import { PageThemeHost } from '@notrecode/web-plugin/page-theme'
 import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -94,6 +95,27 @@ class PaintTheme extends Command.Service<PaintTheme>()('PaintTheme', { args: { t
     ),
   )
 }
+
+/**
+ * The page's theme for a plugin's view (`PageThemeHost`: the setup page's theme screen, on the shell or on a page of its
+ * own): this browser's last paint, and a pick painted over it the way `PaintTheme` paints the switch's.
+ */
+const hostLayer = Layer.effect(
+  PageThemeHost,
+  Effect.map(KernelClient, client =>
+    PageThemeHost.of({
+      stored: PageTheme.stored,
+      paint: pick => {
+        const stored = PageTheme.stored()
+        const theme: WebTheme = { ...stored, mode: pick.mode ?? stored.mode, name: pick.name ?? stored.name }
+        return Effect.sync(() => PageTheme.apply(theme)).pipe(
+          Effect.andThen(Effect.provideService(paintContributed(theme), KernelClient, client)),
+          Effect.as(theme),
+        )
+      },
+    }),
+  ),
+)
 
 class SaveTheme extends Command.Service<SaveTheme>()('SaveTheme', { args: { theme: WebTheme }, success: ThemeMessage }) {
   static readonly layer = this.toLayer(
@@ -220,6 +242,7 @@ const subscriptions = <M>(model: ThemeModel, wrap: (message: ThemeMessage) => M)
 
 export class ThemePart {
   static readonly layer = Layer.mergeAll(SaveTheme.layer, PaintTheme.layer)
+  static readonly hostLayer = hostLayer
   static readonly init = init
   static readonly update = update
   static readonly subscriptions = subscriptions

@@ -2,16 +2,9 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator, Story } from '@effect/ui/testing'
 import { assert, describe, it } from '@effect/vitest'
-import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
+import type { MarketEntry, MarketFeature, OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { Effect } from 'effect'
-import {
-  LoadOnboarding,
-  OnboardingEvents,
-  OnboardingMessage,
-  OnboardingNoDeps,
-  RunOnboardingAction,
-  SkipOnboardingStep,
-} from '../src/web/views/onboarding-component.ts'
+import { LoadOnboarding, OnboardingEvents, OnboardingMessage, OnboardingNoDeps, RunOnboardingAction, SkipOnboardingStep } from '../src/ui/onboarding.ts'
 
 /**
  * The first-run card on Effect UI (`plans/30-effect-ui.md`, phase 1): the page reads `onboarding.status` and hands the
@@ -550,6 +543,22 @@ describe('the first-run card', () => {
         .click(button('One at a time'))
         .expect(Locator.attr('id', 'onboarding-question'))
         .toHaveText('Connect a model')
+    }),
+  )
+})
+
+describe('a read the first-run card can do without', () => {
+  // The card reads `plugins.catalog` for its steps' feature lines: without an answer it keeps its checklist and says
+  // nothing about it (dogfood 2026-12-04 #8).
+  it.effect('the first-run card keeps its checklist when the catalog read failed', () =>
+    Effect.gen(function* () {
+      const report: OnboardingReport = { complete: false, steps: [] }
+      const s = yield* HtmlScene.make(OnboardingNoDeps, { report: JSON.stringify(report) })
+      s.resolve(LoadOnboarding, OnboardingMessage.Loaded({ report }))
+        .expect(Locator.attr('id', 'onboarding'))
+        .toExist()
+        .expect(Locator.attr('id', 'onboarding-catalog'))
+        .toBeAbsent()
     }),
   )
 })

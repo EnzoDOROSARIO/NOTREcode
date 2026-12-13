@@ -9,7 +9,7 @@ import { measureBuild, webBudgets } from '../src/bundle-size.ts'
  */
 const lazyComponents = [
   'settings-form',
-  'onboarding-component',
+  'onboarding',
   'timeline-component',
   'composer-component',
   'run-control-component',

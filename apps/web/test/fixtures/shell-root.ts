@@ -7,6 +7,7 @@ import { SceneKernel } from '../../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../../src/web/kernel-client.ts'
 import { pageActions } from '../../src/web/shell-actions.ts'
 import { makeShellRoot, type ShellRootOptions } from '../../src/web/shell/root.ts'
+import { ThemePart } from '../../src/web/shell/theme-part.ts'
 import { type ShellBodyRequirements, ShellLayout, type ShellRegistry } from '../../src/web/shell/shell-layout.ts'
 import { ShellMessage, type ShellModel } from '../../src/web/shell/shell-model.ts'
 import { makeShellActions, makeShellUpdate } from '../../src/web/shell/shell-update.ts'
@@ -70,7 +71,7 @@ export const bootShell = (options: Partial<ShellRootOptions> = {}) =>
       created => Effect.sync(() => created.remove()),
     )
     const root = yield* BrowserHost.mountEffect(ShellRoot, {}, element, { head: false }).pipe(
-      Effect.provide(Layer.mergeAll(memoryStore, Layer.succeed(KernelClient, KernelClient.of(scene.client)))),
+      Effect.provide(Layer.mergeAll(memoryStore, Layer.provideMerge(ThemePart.hostLayer, Layer.succeed(KernelClient, KernelClient.of(scene.client))))),
     )
 
     const model = (): ShellModel => {

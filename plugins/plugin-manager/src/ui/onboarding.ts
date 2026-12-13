@@ -2,29 +2,20 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import {
-  MarketEntry,
-  OnboardingReport,
-  type OnboardingStepStatus,
-  onboardingPlace,
-  onboardingSkip,
-  onboardingStatus,
-  pluginsCatalog,
-} from '@notrecode/plugin-manager/contracts'
+import { MarketEntry, OnboardingReport, type OnboardingStepStatus, onboardingPlace, onboardingSkip, onboardingStatus, pluginsCatalog } from '../contracts.ts'
 import { Context, Effect, Option, Record, Schema, Stream } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, srOnly } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
-import { describeError } from '../errors.ts'
-import { KernelClient } from '../kernel-client.ts'
+import { describeError } from '@notrecode/web-plugin/errors'
+import { KernelClient } from '@notrecode/web-plugin/client'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
 import { Ui } from '@notrecode/web-plugin/parts'
 import { Accounts } from '@notrecode/ai-accounts/ui/accounts'
-import { configSet } from '@notrecode/config/contracts'
 import { uiContributions } from '@notrecode/runtime-contracts/ui'
 import { ProjectPicker } from '@notrecode/threads/project-picker'
-import { modeLabels, PageTheme, themeModes } from '../theme.ts'
-import { PageUrl } from '../url-state.ts'
-import { SetupFirstVisit } from '../setup-first-visit.ts'
+import { PageThemeHost, ThemeMode, themeModeLabels, themeModes } from '@notrecode/web-plugin/page-theme'
+import { SetupAddress } from './setup-address.ts'
+import { SetupFirstVisit } from './setup-first-visit.ts'
 import { type SetupScreen, SetupScreens } from './setup-screens.ts'
 import { ThemeCardView } from '@notrecode/themes/theme-card-view'
 import { ThemeCard, ThemeCards } from '@notrecode/themes/theme-cards'
@@ -113,7 +104,7 @@ const OnboardingModel = Schema.Struct({
   /** The full-page flow's screen (`?setup=<id>`, `setup-screens.ts`); `''` is the first one. */
   screen: Schema.String,
   /** The scheme the theme screen shows picked. */
-  theme: Schema.Literals(themeModes),
+  theme: ThemeMode,
   /** Every theme the theme screen offers (the built-in ones, then the plugins'), as Settings › Appearance's cards. */
   themes: Schema.Array(ThemeCard),
   /** The theme the theme screen shows picked. */
@@ -142,6 +133,8 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
     features: Schema.optionalKey(Schema.Record(Schema.String, MarketEntry)),
     /** The themes to offer, from `ui.contributions` (absent when it refused: the built-in ones stay). */
     themes: Schema.optionalKey(Schema.Array(ThemeCard)),
+    /** The theme this browser painted last, which the theme screen shows picked. */
+    painted: Schema.optionalKey(Schema.Struct({ mode: ThemeMode, name: Schema.String })),
   },
   Failed: { message: Schema.String },
   Answered: { key: Schema.String, value: Schema.String },
@@ -165,9 +158,9 @@ export const OnboardingMessage = UiSchema.TaggedEnum({
   /** The browser's Back or Forward landed on another screen: the page follows without writing the address again. */
   UrlMoved: { screen: Schema.String },
   Placed: {},
-  ThemePicked: { mode: Schema.Literals(themeModes) },
+  ThemePicked: { mode: ThemeMode },
   ThemeNamePicked: { name: Schema.String },
-  ThemeSaved: { mode: Schema.Literals(themeModes) },
+  ThemeSaved: { mode: ThemeMode },
   /** Skip on a setup screen: every step it still asks is skipped, then the next screen. */
   ScreenSkipped: {},
   ProjectPicked: { project: Schema.String },
@@ -189,7 +182,7 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
  * list written for the card. A generation change means a plugin was enabled or configured, which may complete a step.
  * A catalog refusal keeps the checklist, without the plugins' lines.
  */
-const readReport = (client: Kernel) =>
+const readReport = (client: Kernel, theme: Context.Service.Shape<typeof PageThemeHost>) =>
   Effect.all(
     {
       report: client.invoke(onboardingStatus, {}),
@@ -203,10 +196,13 @@ const readReport = (client: Kernel) =>
     { concurrency: 'unbounded' },
   ).pipe(
     Effect.match({
-      onSuccess: ({ report, catalog, themes }) =>
-        catalog._tag === 'Success'
-          ? OnboardingMessage.Loaded({ report, themes, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
-          : OnboardingMessage.Loaded({ report, themes }),
+      onSuccess: ({ report, catalog, themes }) => {
+        const stored = theme.stored()
+        const painted = { mode: stored.mode, name: stored.name }
+        return catalog._tag === 'Success'
+          ? OnboardingMessage.Loaded({ report, themes, painted, features: Object.fromEntries(catalog.success.entries.map(entry => [entry.id, entry])) })
+          : OnboardingMessage.Loaded({ report, themes, painted })
+      },
       onFailure: error => OnboardingMessage.Failed({ message: describeError(error) }),
     }),
   )
@@ -219,8 +215,9 @@ export class LoadOnboarding extends Command.Service<LoadOnboarding>()('onboardin
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const theme = yield* PageThemeHost
 
-      return () => readReport(client)
+      return () => readReport(client, theme)
     }),
   )
 }
@@ -261,7 +258,7 @@ export class PlaceSetupScreen extends Command.Service<PlaceSetupScreen>()('onboa
 
       return ({ screen }: { readonly screen: string }) =>
         Effect.sync(() => {
-          PageUrl.write({ setup: screen }, 'push')
+          SetupAddress.place({ screen, mode: 'push' })
           const primary = document.querySelector('[data-setup-primary]')
           if (primary instanceof HTMLElement) primary.focus()
         }).pipe(
@@ -287,7 +284,7 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
       const client = yield* KernelClient
 
       return ({ screen }: { readonly screen: string }) =>
-        Effect.sync(() => PageUrl.write({ setup: screen }, 'replace')).pipe(
+        Effect.sync(() => SetupAddress.place({ screen, mode: 'replace' })).pipe(
           Effect.andThen(client.invokeById('accounts.refresh', {}).pipe(Effect.ignore)),
           Effect.as(OnboardingMessage.Done()),
         )
@@ -300,24 +297,22 @@ export class ResumeSetup extends Command.Service<ResumeSetup>()('onboarding/Resu
  * with its colours and picture), and saved as `web.theme` like Settings › Appearance saves it.
  */
 export class SaveSetupTheme extends Command.Service<SaveSetupTheme>()('onboarding/SaveSetupTheme', {
-  args: { mode: Schema.optionalKey(Schema.Literals(themeModes)), name: Schema.optionalKey(Schema.String) },
+  args: { mode: Schema.optionalKey(ThemeMode), name: Schema.optionalKey(Schema.String) },
   success: OnboardingMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const client = yield* KernelClient
+      const host = yield* PageThemeHost
 
-      return (asked: { readonly mode?: (typeof themeModes)[number] | undefined; readonly name?: string | undefined }) => {
-        const stored = PageTheme.stored()
-        const theme = { ...stored, mode: asked.mode ?? stored.mode, name: asked.name ?? stored.name }
-        return Effect.promise(() => import('../theme-painter.ts')).pipe(
-          Effect.flatMap(painter => painter.paintTheme({ theme, current: () => true })),
-          Effect.provideService(KernelClient, client),
-          Effect.andThen(client.invoke(configSet, { key: 'web.theme', value: theme })),
-          Effect.as(OnboardingMessage.ThemeSaved({ mode: theme.mode })),
+      return (asked: { readonly mode?: ThemeMode | undefined; readonly name?: string | undefined }) =>
+        host.paint(asked).pipe(
+          Effect.flatMap(theme =>
+            // By id: config's contracts would make this plugin and config import each other.
+            client.invokeById('config.set', { key: 'web.theme', value: theme }).pipe(Effect.as(OnboardingMessage.ThemeSaved({ mode: theme.mode }))),
+          ),
           Effect.catch(error => failed(error)),
         )
-      }
     }),
   )
 }
@@ -342,7 +337,7 @@ export class LeaveSetup extends Command.Service<LeaveSetup>()('onboarding/LeaveS
           Effect.andThen(client.invoke(onboardingPlace, { screen }).pipe(Effect.ignore)),
           Effect.andThen(
             Effect.sync(() => {
-              PageUrl.go({ setup: null, thread: thread === '' ? null : thread })
+              SetupAddress.leave(thread)
               return OnboardingMessage.Placed()
             }),
           ),
@@ -1142,7 +1137,7 @@ const modeCards = (h: H, model: Model) => {
                     ? [previewHalf(h, swatches.light)]
                     : [previewHalf(h, swatches.light), previewHalf(h, swatches.dark)]),
               ),
-            modeLabels[mode],
+            themeModeLabels[mode],
           ),
       ),
     )
@@ -1571,9 +1566,9 @@ export const OnboardingNoDeps = OnboardingDef.make({
       layout: $.props.page === true ? 'page' : 'steps',
       error: '',
       screen: $.props.screen ?? '',
-      theme: PageTheme.stored().mode,
+      theme: 'system',
       themes: ThemeCards.of([]),
-      themeName: PageTheme.stored().name,
+      themeName: 'default',
       project: '',
       trusted: [],
       cloning: null,
@@ -1583,8 +1578,16 @@ export const OnboardingNoDeps = OnboardingDef.make({
       resumed: ($.props.screen ?? '') !== '',
     }).run(LoadOnboarding.make()),
   update: {
-    Loaded: ($, { report, features, themes }) => {
-      const loaded = $.evolve({ report, features: features ?? {}, running: '', error: '', themes: current => themes ?? current })
+    Loaded: ($, { report, features, themes, painted }) => {
+      const loaded = $.evolve({
+        report,
+        features: features ?? {},
+        running: '',
+        error: '',
+        themes: current => themes ?? current,
+        theme: current => painted?.mode ?? current,
+        themeName: current => painted?.name ?? current,
+      })
       const place = report.resume?.screen ?? ''
       if ($.model.layout !== 'page' || $.model.resumed || place === '') return loaded
       return loaded.evolve({ screen: place, resumed: true }).run(ResumeSetup.make({ screen: place }))
@@ -1657,7 +1660,7 @@ export const OnboardingNoDeps = OnboardingDef.make({
   },
   subscriptions: $ => [
     $.model.layout === 'page'
-      ? Subscription.make('setup-url', PageUrl.changes.pipe(Stream.map(() => OnboardingMessage.UrlMoved({ screen: PageUrl.read().setup }))))
+      ? Subscription.make('setup-url', SetupAddress.changes.pipe(Stream.map(() => OnboardingMessage.UrlMoved({ screen: SetupAddress.screen() }))))
       : false,
     Subscription.make(
       'generations',

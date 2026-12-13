@@ -6603,6 +6603,9 @@ importers:
       '@effect/ui-kit':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@4d6d7ec(@effect/ui@https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7))(effect@4.1.7)
+      '@notrecode/ai-accounts':
+        specifier: workspace:*
+        version: link:../ai-accounts
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
@@ -6639,12 +6642,21 @@ importers:
       '@notrecode/skills':
         specifier: workspace:*
         version: link:../skills
+      '@notrecode/themes':
+        specifier: workspace:*
+        version: link:../themes
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/triggers':
         specifier: workspace:*
         version: link:../triggers
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
+      '@notrecode/workspace-jj':
+        specifier: workspace:*
+        version: link:../workspace-jj
       effect:
         specifier: 'catalog:'
         version: 4.1.7

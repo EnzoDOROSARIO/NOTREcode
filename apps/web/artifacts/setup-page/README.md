@@ -1,6 +1,6 @@
 # Setup page evidence
 
-The full-page first run (`?setup`, `src/web/views/onboarding-component.ts` in its page layout) at 1280×800
+The full-page first run (`?setup`, `plugins/plugin-manager/src/ui/onboarding.ts` in its page layout) at 1280×800
 (`setup-desktop-*`) and 390×844 touch (`setup-phone-*`), one `?setup=<screen>` load per file.
 
 1. `01-welcome`, `07-done`: captured from a scratch instance (`node verification/src/scratch/main.ts up`:
@@ -21,4 +21,4 @@ Enter pressed it (accounts), and the browser's Back returned to theme.
 
 `settings-setup-{desktop,phone}.png`: Settings › Setup on the same instance (`/?settings=setup`; the phone taps the row),
 whose one button opens `?setup`. The first-run card's own `Open setup` link is proven by
-`test/onboarding.effect.test.ts`: the scratch home reports every required step done, so it draws no card to capture.
+`plugins/plugin-manager/test/onboarding.effect.test.ts`: the scratch home reports every required step done, so it draws no card to capture.

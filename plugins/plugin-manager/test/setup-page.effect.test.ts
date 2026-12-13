@@ -2,7 +2,7 @@
 import { HtmlLocator, HtmlScene } from '@effect/ui/html/testing'
 import { Locator } from '@effect/ui/testing'
 import { describe, it } from '@effect/vitest'
-import type { OnboardingReport, OnboardingStepStatus } from '@notrecode/plugin-manager/contracts'
+import type { OnboardingReport, OnboardingStepStatus } from '../src/contracts.ts'
 import { themeCatalog } from '@notrecode/themes'
 import { Effect } from 'effect'
 import {
@@ -15,7 +15,7 @@ import {
   RunOnboardingAction,
   SaveSetupTheme,
   SkipOnboardingStep,
-} from '../src/web/views/onboarding-component.ts'
+} from '../src/ui/onboarding.ts'
 import { ThemeCards } from '@notrecode/themes/theme-cards'
 
 /**

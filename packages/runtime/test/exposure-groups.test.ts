@@ -153,6 +153,8 @@ const movedIslands: ReadonlyArray<string> = [
   'plugins/members/src/ui/members.ts',
   'plugins/memory/src/ui/memory.ts',
   'plugins/models/src/ui/models.ts',
+  'plugins/plugin-manager/src/ui/onboarding.ts',
+  'plugins/plugin-manager/src/ui/setup-first-visit.ts',
   'plugins/portals/src/ui/portals.ts',
   'plugins/presence/src/web/follow.ts',
   'plugins/reviews/src/ui/review.ts',
@@ -199,9 +201,8 @@ const importAliases = (text: string): ReadonlyMap<string, string> => {
  * another read supplied, and the transport still checks it as for any client.
  */
 const runtimeDispatch = (file: string, argument: string) =>
-  // The onboarding step's command runs the id `onboarding.status` named; `RunOnboardingAction` moved from
-  // onboarding-body.ts to onboarding-component.ts when the Effect UI view landed.
-  (file === 'apps/web/src/web/views/onboarding-component.ts' && argument === 'operation') ||
+  // The onboarding step's command runs the id `onboarding.status` named (`RunOnboardingAction`, in plugin-manager's view).
+  (file === 'plugins/plugin-manager/src/ui/onboarding.ts' && argument === 'operation') ||
   // The palette's tool forms: `tools.list` names the operation each form runs, by id and JSON in/out.
   (file === 'apps/web/src/web/views/palette-tools-body.ts' && argument === 'operation') ||
   // A palette form's picker reads the list operation its field's completion source names (`tools.list`, by id).

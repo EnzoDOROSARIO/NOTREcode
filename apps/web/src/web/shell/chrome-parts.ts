@@ -3,7 +3,6 @@ import { viewer } from '@notrecode/web-plugin/viewer'
 import { type Context, Effect, Match, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
-import { PageUrl } from '../url-state.ts'
 import { editable } from './key-sequence.ts'
 
 /**
@@ -101,11 +100,8 @@ export type OnboardingMessage = typeof OnboardingMessage.Type
 const openSetupOnFirstVisit = (client: Context.Service.Shape<typeof KernelClient>, complete: boolean) =>
   complete || viewer.remote
     ? Effect.void
-    : Effect.promise(() => import('../setup-first-visit.ts')).pipe(
-        Effect.flatMap(({ SetupFirstVisit }) =>
-          SetupFirstVisit.check(client, { complete, remote: viewer.remote, owner: SetupFirstVisit.owner(viewer.participant) }),
-        ),
-        Effect.flatMap(opens => (opens ? Effect.sync(() => PageUrl.go({ setup: '' }, 'replace')).pipe(Effect.andThen(Effect.never)) : Effect.void)),
+    : Effect.promise(() => import('@notrecode/plugin-manager/web/setup-first-visit')).pipe(
+        Effect.flatMap(({ SetupFirstVisit }) => SetupFirstVisit.handOver(client, { complete, remote: viewer.remote, participant: viewer.participant })),
       )
 
 /**

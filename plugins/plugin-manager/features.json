@@ -267,7 +267,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/onboarding.effect.test.ts",
+          "file": "plugins/plugin-manager/test/onboarding.effect.test.ts",
           "test": "scene: one question per screen, the next one after an answer, and All steps for the checklist"
         },
         {
@@ -297,7 +297,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/onboarding.effect.test.ts",
+          "file": "plugins/plugin-manager/test/onboarding.effect.test.ts",
           "test": "scene: the recommended plugins step is a row per plugin, ticked by default, and runs with the ones left ticked"
         },
         {

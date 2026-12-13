@@ -1,7 +1,7 @@
-import { configGet, configSet } from '@notrecode/config/contracts'
 import { threadsList } from '@notrecode/threads/contracts'
-import { type Context, Effect, Option } from 'effect'
-import type { KernelClient } from './kernel-client.ts'
+import type { KernelClient } from '@notrecode/web-plugin/client'
+import { type Context, Effect, Option, Schema } from 'effect'
+import { SetupAddress } from './setup-address.ts'
 
 type Kernel = Context.Service.Shape<typeof KernelClient>
 
@@ -12,6 +12,12 @@ type Kernel = Context.Service.Shape<typeof KernelClient>
  * not bring it back.
  */
 const key = 'web.setupOpens'
+
+/**
+ * What `config.get` answers for the key, as much as this check reads. Called by id: config's contracts would make this
+ * plugin and config import each other.
+ */
+const SettingRead = Schema.Struct({ settings: Schema.Array(Schema.Struct({ value: Schema.Json })) })
 
 /**
  * Whether this page speaks for the installation's owner: an invitation's guest (`guest:<invite>:<n>`) never does, and a
@@ -35,20 +41,34 @@ const opens = (options: {
 const check = (client: Kernel, options: { readonly complete: boolean; readonly remote: boolean; readonly owner: boolean }) =>
   options.complete || options.remote || !options.owner
     ? Effect.succeed(false)
-    : Effect.all({ setting: client.invoke(configGet, { key }), threads: client.invoke(threadsList, { limit: 1 }) }, { concurrency: 'unbounded' }).pipe(
+    : Effect.all(
+        {
+          setting: client.invokeById('config.get', { key }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(SettingRead))),
+          threads: client.invoke(threadsList, { limit: 1 }),
+        },
+        { concurrency: 'unbounded' },
+      ).pipe(
         Effect.map(read =>
           opens({ setting: read.setting.settings[0]?.value, complete: false, remote: false, owner: true, threads: read.threads.threads.length }),
         ),
         Effect.orElseSucceed(() => false),
       )
 
+/**
+ * The shell's first status read hands over to the setup page when this visit opens it: the page loads again on
+ * `?setup`, so the shell never draws behind it.
+ */
+const handOver = (client: Kernel, options: { readonly complete: boolean; readonly remote: boolean; readonly participant: Option.Option<string> }) =>
+  check(client, { complete: options.complete, remote: options.remote, owner: owner(options.participant) }).pipe(
+    Effect.flatMap(opens => (opens ? Effect.sync(SetupAddress.open).pipe(Effect.andThen(Effect.never)) : Effect.void)),
+  )
+
 /** Records that the setup page was left: the installation's next first visit stays on the app. */
-const settle = (client: Kernel) => client.invoke(configSet, { key, value: 'never' }).pipe(Effect.asVoid)
+const settle = (client: Kernel) => client.invokeById('config.set', { key, value: 'never' }).pipe(Effect.asVoid)
 
 export class SetupFirstVisit {
-  static readonly key = key
   static readonly owner = owner
   static readonly opens = opens
-  static readonly check = check
+  static readonly handOver = handOver
   static readonly settle = settle
 }
