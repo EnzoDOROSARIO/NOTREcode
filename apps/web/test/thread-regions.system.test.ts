@@ -31,7 +31,7 @@ const looks: ReadonlyArray<{ readonly id: string; readonly viewport: Viewport; r
 const script = JSON.stringify(looks.map(look => ({ text: [`Answered (${look.id}).`] })))
 
 const regions = {
-  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:trail'],
+  'thread.header': ['core:lead', 'core:lead-actions', 'core:title', 'core:actions', 'core:run-state', 'core:replay', 'core:launchers', 'core:trail'],
   'thread.body': ['core:landing', 'core:onboarding', 'core:timeline', 'core:run-control'],
   'thread.composer': ['core:notices', 'core:composer', 'core:reader'],
   'thread.composer.start': ['core:attach', 'core:plan', 'core:folder'],
@@ -72,9 +72,15 @@ const conform = (page: Page, { start }: { readonly start: boolean }) =>
     }, start)
     assert.isNotNull(state, start ? 'the new-thread page draws its panel' : 'a thread tab is open')
     if (state === null) return state
-    // Replay mode's dock is drawn only while a thread replays (`thread-view-replay.test.ts`, `multiplayer.system.test.ts`).
+    // Replay mode's dock is drawn only while a thread replays (`thread-view-replay.test.ts`, `multiplayer.system.test.ts`);
+    // the Working line's region only on an open thread, which has a turn to count; the composer binder is no region of the
+    // panel (the composer island draws its plugin items itself, once it knows the thread).
     const expected: ReadonlyArray<string> = Object.values(ThreadRegions).filter(
-      name => (start || name !== ThreadRegions.start) && name !== ThreadRegions.replay,
+      name =>
+        (start || name !== ThreadRegions.start) &&
+        (!start || name !== ThreadRegions.composerWorking) &&
+        name !== ThreadRegions.replay &&
+        name !== ThreadRegions.composerBinder,
     )
     assert.deepStrictEqual(
       // A phone's new-thread page also holds the shell's landing region (the threads plugin's list): not a thread region.
