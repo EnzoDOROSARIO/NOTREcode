@@ -1,0 +1,979 @@
+{
+  "note": "What one warm run of each read-only command reads on the command-budget fixture: the jj and git processes it spawns and the bytes they print. Recorded with NOTRE_COMMAND_BUDGET=write; a row is what the command spent, never a guess. `targets` holds a row a known slow read must reach rather than the one it measures today (a recorded regression would bless it) and `tolerant` names the dimensions a probe of the machine cannot promise.",
+  "commands": {
+    "status": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "ops explain": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "ops exposed": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "setup": {
+      "spawns": 119,
+      "bytes": 5862
+    },
+    "activity": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config diff": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config search": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config schema": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config export": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "mcp serve": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins discover": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins permissions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins onboarding": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "packs preview": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "packs export": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "review list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "envelopes list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads digest": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "secrets": {
+      "spawns": 1,
+      "bytes": 0
+    },
+    "skills show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads messages": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "servers list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "page tools": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agent children": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "context": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agent tools": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets resolve": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agents list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agents of-thread": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agents read": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "agents templates": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "annotations list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "artifacts list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "artifacts media": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "catch-up recap": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "comments list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "compositions blocks": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "compositions get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "compositions history": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "compositions proposals": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "compositions resolve": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config history": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "config location": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "decide callers": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "decisions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation activity": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "delegation turn-children": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "docklayout presets get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "docklayout presets list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "drafts list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "events recent": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "fork preview": {
+      "spawns": 6,
+      "bytes": 4644
+    },
+    "fork status": {
+      "spawns": 6,
+      "bytes": 4644
+    },
+    "goals show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "goals list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads brief": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "handoff list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "health list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "host editors": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "host metrics": {
+      "spawns": 5,
+      "bytes": 191986
+    },
+    "host processes": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "host targets": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "host where": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "improve patterns": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "improve proposals": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "improve retros": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "improve signals": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "inbox counts": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "inbox list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "inbox": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "doctor": {
+      "spawns": 5,
+      "bytes": 4227
+    },
+    "installation updates": {
+      "spawns": 6,
+      "bytes": 4324
+    },
+    "installation version": {
+      "spawns": 3,
+      "bytes": 4261
+    },
+    "invites audit": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "invites list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "keep-awake": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "leftovers": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "mcp approvals": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "mcp servers config": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "mcp list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members candidates": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members me": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "members requests": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "models list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "models providers": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "models recommend": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "notifications categories": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "notifications preferences": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "operations contracts": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "operations explain": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "operations list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "operations options": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "orgs list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "packs list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "participants get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "participants list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plans from-todos": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plans show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plans list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins catalog": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins isolation": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins recommended": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "plugins whats-new": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presence list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presence visibility": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets install-preview": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets catalog": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "presets preview": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "profiles diff": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "profiles export": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "profiles show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "profiles list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "scripts list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "projects browse": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "projects list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "questions board": {
+      "spawns": 1,
+      "bytes": 40012
+    },
+    "questions get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "questions list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "reviews changes": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads changes": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs children": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs elsewhere": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs show": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs kinds": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs record": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs replay": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs simulate": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs storage": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "runs timeline": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "secrets backends": {
+      "spawns": 1,
+      "bytes": 0
+    },
+    "server clients": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "server history": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "servers suggest": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "skills importable": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "skills list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads access": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads archive-holds": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads diff": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads export": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads housekeeping": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads model": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads purgeable": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads replay": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads search": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads subscriptions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "threads tree": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "todos get": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "toolchain plan": {
+      "spawns": 8,
+      "bytes": 4227
+    },
+    "toolchain requirements": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "toolkit describe": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "tools": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "tools search": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "triggers history": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "triggers list": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "triggers sources": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "trust status": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "tunnel status": {
+      "spawns": 1,
+      "bytes": 28993
+    },
+    "turns summary": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "turns timing": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "ui context-cards": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "ui contributions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "ui status-items": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "usage requests": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "usage thread": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "usage thread-routes": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "usage thread-timing": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web requests": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web providers": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web origin": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web search": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web servers": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "web sessions": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "webmcp pairings": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "workstream asks list": {
+      "spawns": 1,
+      "bytes": 40012
+    },
+    "workstream asks stale": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "workstream backends": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "workstream board": {
+      "spawns": 1,
+      "bytes": 40012
+    },
+    "workstream check": {
+      "spawns": 1,
+      "bytes": 4209
+    },
+    "workstream history": {
+      "spawns": 8,
+      "bytes": 158842
+    },
+    "workstream thread": {
+      "spawns": 0,
+      "bytes": 0
+    }
+  },
+  "targets": {},
+  "knownSlow": {
+    "workstream history": {
+      "row": {
+        "spawns": 2,
+        "bytes": 24576
+      },
+      "since": "2026-12-12",
+      "debt": "the queued l-ws-history-fast bounds the CLI page; the operation at its own limit 100 still widens to the whole window, so the fixture measured 158 KB: once the walk is bounded for a --json call too, move this row to targets"
+    }
+  },
+  "skipped": {
+    "ops": "local action (registry listing (contracts only, no runtime boot)): it names no operation, so the fixture counts nothing",
+    "ops list": "local action (registry listing (contracts only, no runtime boot)): it names no operation, so the fixture counts nothing",
+    "ops describe": "local action (registry + Schema.toJsonSchemaDocument): it names no operation, so the fixture counts nothing",
+    "guide": "local action (static documentation): it names no operation, so the fixture counts nothing",
+    "lkg status": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
+    "lkg list": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
+    "lkg rollback": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
+    "lkg install-shim": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
+    "lkg config": "local action (LKG store under $NOTRECODE_HOME/lkg (works without a kernel, so it works when the main build does not)): it names no operation, so the fixture counts nothing",
+    "assist list": "local action (the sessions are credential files under this installation’s own home, so there is nothing for a server to answer): it names no operation, so the fixture counts nothing",
+    "worker cache clear": "local action (a worker home is a directory on the machine that serves that worker, which no other installation can see or empty): it names no operation, so the fixture counts nothing",
+    "disk": "the first read of the disk snapshot starts a background walk of the home, which spends after the read answers",
+    "": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
+    "repl": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
+    "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
+    "plugins forget": "cannot tell: plugins.forget is not in the shipped exposure snapshot",
+    "logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
+    "acp": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
+    "accounts provision plan": "cannot tell: accounts.provision.plan is not in the shipped exposure snapshot",
+    "accounts provision approve": "cannot tell: accounts.provision.approve is not in the shipped exposure snapshot",
+    "accounts provision send": "cannot tell: accounts.provision.send is not in the shipped exposure snapshot",
+    "accounts provision list": "cannot tell: accounts.provision.list is not in the shipped exposure snapshot",
+    "accounts provision revoke": "cannot tell: accounts.provision.revoke is not in the shipped exposure snapshot",
+    "get-help": "cannot tell: devices.pair, devices.confirm, devices.revoke, relay.serve, pairing.offer, pairing.requests, pairing.decide, assist.deliver is not in the shipped exposure snapshot",
+    "assist": "cannot tell: devices.pair, relay.serve is not in the shipped exposure snapshot",
+    "budgets": "cannot tell: budgets.list, budgets.status is not in the shipped exposure snapshot",
+    "budgets status": "cannot tell: budgets.list, budgets.status is not in the shipped exposure snapshot",
+    "budgets list": "cannot tell: budgets.list is not in the shipped exposure snapshot",
+    "budgets show": "cannot tell: budgets.list, budgets.get is not in the shipped exposure snapshot",
+    "budgets set": "cannot tell: budgets.list, budgets.get, budgets.set is not in the shipped exposure snapshot",
+    "budgets remove": "cannot tell: budgets.list, budgets.remove is not in the shipped exposure snapshot",
+    "budgets override": "cannot tell: budgets.list, budgets.override is not in the shipped exposure snapshot",
+    "budgets resume": "cannot tell: budgets.list, budgets.resume is not in the shipped exposure snapshot",
+    "compute providers": "cannot tell: compute.providers is not in the shipped exposure snapshot",
+    "compute provision": "cannot tell: compute.provision is not in the shipped exposure snapshot",
+    "compute list": "cannot tell: compute.list is not in the shipped exposure snapshot",
+    "compute show": "cannot tell: compute.get is not in the shipped exposure snapshot",
+    "compute release": "cannot tell: compute.release is not in the shipped exposure snapshot",
+    "config edit": "cannot tell: config.write is not in the shipped exposure snapshot",
+    "drafts watch": "cannot tell: drafts.watch is not in the shipped exposure snapshot",
+    "drop": "cannot tell: drop.send is not in the shipped exposure snapshot",
+    "drop send": "cannot tell: drop.send, drop.targets is not in the shipped exposure snapshot",
+    "drop targets": "cannot tell: drop.targets is not in the shipped exposure snapshot",
+    "drop list": "cannot tell: drop.list is not in the shipped exposure snapshot",
+    "drop open": "cannot tell: drop.open is not in the shipped exposure snapshot",
+    "drop watch": "cannot tell: drop.watch is not in the shipped exposure snapshot",
+    "drop accept": "cannot tell: drop.accept is not in the shipped exposure snapshot",
+    "drop decline": "cannot tell: drop.decline is not in the shipped exposure snapshot",
+    "drop revoke": "cannot tell: drop.revoke is not in the shipped exposure snapshot",
+    "threads remote list": "cannot tell: capabilities.list is not in the shipped exposure snapshot",
+    "identity": "cannot tell: installation.info is not in the shipped exposure snapshot",
+    "federation id": "cannot tell: installation.info is not in the shipped exposure snapshot",
+    "share": "cannot tell: installation.info, capabilities.grant is not in the shipped exposure snapshot",
+    "accept": "cannot tell: capabilities.accept is not in the shipped exposure snapshot",
+    "fleet enroll": "cannot tell: fleet.enroll is not in the shipped exposure snapshot",
+    "fleet workers": "cannot tell: fleet.workers is not in the shipped exposure snapshot",
+    "fleet run": "cannot tell: fleet.run is not in the shipped exposure snapshot",
+    "fleet drain": "cannot tell: fleet.drain is not in the shipped exposure snapshot",
+    "tests run": "cannot tell: tests.plan, tests.run is not in the shipped exposure snapshot",
+    "join": "cannot tell: pairing.accept is not in the shipped exposure snapshot",
+    "portals attach": "cannot tell: portals.attach is not in the shipped exposure snapshot",
+    "processes logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
+    "pair": "cannot tell: pairing.offer is not in the shipped exposure snapshot",
+    "devices list": "cannot tell: devices.list is not in the shipped exposure snapshot",
+    "devices confirm": "cannot tell: devices.confirm is not in the shipped exposure snapshot",
+    "devices trust": "cannot tell: devices.trust is not in the shipped exposure snapshot",
+    "devices revoke": "cannot tell: devices.revoke is not in the shipped exposure snapshot",
+    "devices self": "cannot tell: devices.self is not in the shipped exposure snapshot",
+    "relay status": "cannot tell: relay.status is not in the shipped exposure snapshot",
+    "runs watch": "cannot tell: runs.watch is not in the shipped exposure snapshot",
+    "runs follow": "cannot tell: runs.watch is not in the shipped exposure snapshot",
+    "threads tail": "cannot tell: messages.watch is not in the shipped exposure snapshot",
+    "triggers run": "cannot tell: triggers.run is not in the shipped exposure snapshot",
+    "usage": "the fixture cannot answer groupBy",
+    "usage report": "the fixture cannot answer groupBy",
+    "plugins info": "the fixture cannot answer id",
+    "workspaces recipe": "the fixture cannot answer the workspaces.recipe operation (not registered in this boot)",
+    "accounts detect": "the fixture cannot answer the accounts.detect operation (not registered in this boot)",
+    "accounts list": "the fixture cannot answer the accounts.list operation (not registered in this boot)",
+    "accounts models": "the fixture cannot answer the accounts.models operation (not registered in this boot)",
+    "accounts quota": "the fixture cannot answer the accounts.quota operation (not registered in this boot)",
+    "accounts refresh": "the fixture cannot answer the accounts.refresh operation (not registered in this boot)",
+    "accounts status": "the fixture cannot answer the accounts.status operation (not registered in this boot)",
+    "presets show": "the fixture cannot answer id",
+    "agents events": "the fixture cannot answer handle",
+    "agents show": "the fixture cannot answer id",
+    "agents mail": "the fixture cannot answer id",
+    "agents threads": "the fixture cannot answer handle",
+    "approvals get-mode": "the fixture cannot answer the approvals.getMode operation (not registered in this boot)",
+    "artifacts get": "the fixture cannot answer id",
+    "checkpoints diff": "the fixture cannot answer the checkpoints.diff operation (not registered in this boot)",
+    "checkpoints list": "the fixture cannot answer the checkpoints.list operation (not registered in this boot)",
+    "code actions": "the fixture cannot answer the code.actions operation (not registered in this boot)",
+    "code diagnostics": "the fixture cannot answer the code.diagnostics operation (not registered in this boot)",
+    "code rename-preview": "the fixture cannot answer the code.renamePreview operation (not registered in this boot)",
+    "code symbols": "the fixture cannot answer the code.symbols operation (not registered in this boot)",
+    "compositions diff": "the fixture cannot answer from",
+    "config resolve": "the fixture cannot answer key",
+    "delegation running": "the fixture cannot answer threads",
+    "disk headroom": "the fixture cannot answer needBytes",
+    "disk preview": "the fixture cannot answer kind, ids",
+    "docklayout get": "the fixture cannot answer device",
+    "drafts get": "the fixture cannot answer draftId",
+    "envelopes show": "the fixture cannot answer envelopeId",
+    "harness plan fleet": "the fixture cannot answer the harness.fleetPlan operation (not registered in this boot)",
+    "harness grants": "the fixture cannot answer the harness.grants operation (not registered in this boot)",
+    "harness peers": "the fixture cannot answer the harness.peers operation (not registered in this boot)",
+    "harness receipts": "the fixture cannot answer the harness.receipts operation (not registered in this boot)",
+    "harness plan": "the fixture cannot answer the harness.updatePlan operation (not registered in this boot)",
+    "harness versions": "the fixture cannot answer the harness.versions operation (not registered in this boot)",
+    "inbox get": "the fixture cannot answer id",
+    "backup preview": "the fixture cannot answer archive",
+    "instructions list": "the fixture cannot answer the instructions.list operation (not registered in this boot)",
+    "instructions resolve": "the fixture cannot answer the instructions.resolve operation (not registered in this boot)",
+    "invites link": "the fixture cannot answer id",
+    "leftovers inspect": "the fixture cannot answer ids",
+    "leftovers preview": "the fixture cannot answer action, ids",
+    "members invitations": "the fixture cannot answer org",
+    "members list": "the fixture cannot answer org",
+    "memory list": "the fixture cannot answer the memory.list operation (not registered in this boot)",
+    "memory proposals": "the fixture cannot answer the memory.proposals operation (not registered in this boot)",
+    "memory search": "the fixture cannot answer the memory.search operation (not registered in this boot)",
+    "models limits": "the fixture cannot answer model",
+    "models routes": "the fixture cannot answer routes",
+    "notifications route": "the fixture cannot answer kind",
+    "orgs get": "the fixture cannot answer org",
+    "orgs hiring get": "the fixture cannot answer org",
+    "orgs join-policy get": "the fixture cannot answer org",
+    "orgs roles list": "the fixture cannot answer org",
+    "participants avatar": "the fixture cannot answer hash",
+    "participants resolve": "the fixture cannot answer ids",
+    "plans preview-orders": "the fixture cannot answer version, title, landing, base, orders",
+    "plugins anatomy": "the fixture cannot answer id",
+    "plugins asset": "the fixture cannot answer id, file",
+    "plugins conformance": "the fixture cannot answer plugin",
+    "plugins history": "the fixture cannot answer the plugins.history operation (not registered in this boot)",
+    "plugins impact": "the fixture cannot answer id",
+    "processes count": "the fixture cannot answer the processes.count operation (not registered in this boot)",
+    "processes list": "the fixture cannot answer the processes.list operation (not registered in this boot)",
+    "processes probe": "the fixture cannot answer the processes.probe operation (not registered in this boot)",
+    "projects clone-progress": "the fixture cannot answer the projects.cloneProgress operation (not registered in this boot)",
+    "releases verify": "the fixture cannot answer the releases.verify operation (not registered in this boot)",
+    "review show": "the fixture cannot answer reviewId",
+    "reviews mode": "the fixture cannot answer agent, startedBy, project, round",
+    "runs diff-records": "the fixture cannot answer a, b",
+    "servers check": "the fixture cannot answer url",
+    "sessions dsh-get": "the fixture cannot answer the sessions.dshGet operation (not registered in this boot)",
+    "sessions dsh-list": "the fixture cannot answer the sessions.dshList operation (not registered in this boot)",
+    "sessions search": "the fixture cannot answer the sessions.search operation (not registered in this boot)",
+    "sessions settings preview": "the fixture cannot answer the sessions.settings.preview operation (not registered in this boot)",
+    "sessions show": "the fixture cannot answer the sessions.show operation (not registered in this boot)",
+    "sessions sources": "the fixture cannot answer the sessions.sources operation (not registered in this boot)",
+    "terminal list": "the fixture cannot answer the terminal.list operation (not registered in this boot)",
+    "workspaces pr list": "the fixture cannot answer the thread.pullRequest.list operation (not registered in this boot)",
+    "tools describe": "the fixture cannot answer operations",
+    "tools surface": "the fixture cannot answer channel",
+    "triggers show": "the fixture cannot answer id",
+    "tui tools": "the fixture cannot answer pairing",
+    "usage dashboard": "the fixture cannot answer from, to",
+    "vcs diff": "the fixture cannot answer the vcs.diff operation (not registered in this boot)",
+    "vcs log": "the fixture cannot answer the vcs.log operation (not registered in this boot)",
+    "vcs show": "the fixture cannot answer the vcs.show operation (not registered in this boot)",
+    "vision look": "the fixture cannot answer image",
+    "watchtower diff": "the fixture cannot answer the watchtower.diff operation (not registered in this boot)",
+    "watchtower featuremap": "the fixture cannot answer the watchtower.featuremap operation (not registered in this boot)",
+    "watchtower runs": "the fixture cannot answer the watchtower.runs operation (not registered in this boot)",
+    "watchtower sources": "the fixture cannot answer the watchtower.sources operation (not registered in this boot)",
+    "web fetch": "the fixture cannot answer url",
+    "webmcp page": "the fixture cannot answer origin",
+    "workspaces diff": "the fixture cannot answer the workspaces.diff operation (not registered in this boot)",
+    "workspaces forge": "the fixture cannot answer the workspaces.forgeInspection operation (not registered in this boot)",
+    "workspaces path": "the fixture cannot answer the workspaces.get operation (not registered in this boot)",
+    "workspaces list": "the fixture cannot answer the workspaces.list operation (not registered in this boot)",
+    "workspaces project": "the fixture cannot answer the workspaces.project operation (not registered in this boot)",
+    "workspaces start-options": "the fixture cannot answer the workspaces.startOptions operation (not registered in this boot)",
+    "workspaces status": "the fixture cannot answer the workspaces.status operation (not registered in this boot)",
+    "workstream asks get": "the fixture cannot answer id",
+    "workstream changelog": "the fixture cannot answer from",
+    "workstream recap": "the fixture cannot answer from"
+  },
+  "tolerant": {
+    "installation updates": {
+      "dimensions": ["spawns", "bytes"],
+      "why": "it probes the checkout against its remote, so the ref reads it runs (and what they print) depend on the checkout"
+    },
+    "tunnel status": {
+      "dimensions": ["bytes"],
+      "why": "its probe prints machine-dependent text (a resolver answer, host keys), so its byte count moves without the read growing"
+    },
+    "host metrics": {
+      "dimensions": ["bytes"],
+      "why": "it samples the whole process table, whose size is the machine's, not the read's"
+    },
+    "setup": {
+      "dimensions": ["spawns", "bytes"],
+      "why": "it probes every plugin's onboarding, and a probe may or may not need a subprocess on this machine"
+    },
+    "fork preview": {
+      "dimensions": ["bytes"],
+      "why": "it reads the live checkout it runs from (git status, log and diff against the remote), so its bytes follow that repository, not the command"
+    },
+    "fork status": {
+      "dimensions": ["bytes"],
+      "why": "it reads the live checkout it runs from, so its bytes follow that repository, not the command"
+    },
+    "toolchain plan": {
+      "dimensions": ["bytes"],
+      "why": "it probes the toolchains installed on this machine, so its bytes are the host's"
+    },
+    "toolchain requirements": {
+      "dimensions": ["bytes"],
+      "why": "it probes the toolchains installed on this machine, so its bytes are the host's"
+    },
+    "doctor": {
+      "dimensions": ["bytes"],
+      "why": "it probes every installed tool and service on this machine, so its bytes are the host's"
+    }
+  }
+}

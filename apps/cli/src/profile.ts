@@ -1,6 +1,8 @@
 import type { Plugin } from '@notrecode/kernel'
 import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@notrecode/capability-builtins/builtins'
 import { capabilities, type Capability } from './capabilities.ts'
+import { ProfileStorageDrivers } from './profile-storage-drivers.ts'
+import type { StorageDriver } from '@notrecode/storage'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
 import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
@@ -93,6 +95,8 @@ export interface CliRuntimeOptions {
     /** `serve.restart` in this process: the `notre serve` command starts its successor (`apps/cli/src/serve-handoff.ts`). */
     readonly restart?: Effect.Effect<ServeRestarted, ServeRestartFailed> | undefined
   }
+  /** Storage drivers this boot adds beside `sqlite` (`ProfileStorageDrivers`): a counting driver in a budget test. */
+  readonly storageDrivers?: ReadonlyArray<StorageDriver>
 }
 
 /**
@@ -105,6 +109,8 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
     // `platform` to its setup forked into the caller's scope (the shared server's first terminal connection) instead of its
     // generation's, and the turns of every later terminal started no run.
     const platform = Context.pick(FileSystem.FileSystem, Path.Path, ChildProcessSpawner.ChildProcessSpawner)(yield* Effect.context<PlatformServices>())
+    const onlyStorage = yield* ProfileStorageDrivers
+    const storageDrivers: Pick<CliRuntimeOptions, 'storageDrivers'> = onlyStorage.length === 0 ? {} : { storageDrivers: onlyStorage }
     const enabled = new Set<Capability>(options.capabilities ?? capabilities)
     const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
     const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }
@@ -127,6 +133,7 @@ export const cliRuntimeLayer = (options: CliRuntimeOptions) =>
       ...(options.plugins === undefined ? {} : { plugins: options.plugins }),
       ...(options.server === undefined ? {} : { server: options.server }),
       hot: options.hot === true,
+      ...storageDrivers,
     }
     return options.mode === 'server' ? server(profileOptions) : local(profileOptions)
   })
