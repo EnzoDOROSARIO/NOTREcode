@@ -19,6 +19,7 @@
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage-sqlite": "workspace:*",
     "@notrecode/threads": "workspace:*",
+    "@notrecode/web-testing": "workspace:*",
     "@notrecode/workspace-jj": "workspace:*",
     "@notrecode/workstream": "workspace:*",
     "happy-dom": "catalog:"

@@ -64,7 +64,6 @@
     "apps/web/src/web/timeline.ts": 1,
     "apps/web/src/web/views/attachments.ts": 1,
     "apps/web/src/web/views/context-column-component.ts": 1,
-    "apps/web/src/web/views/live-work-component.ts": 2,
     "apps/web/src/web/views/mention-chips.ts": 1,
     "apps/web/src/web/views/mention-labels.ts": 1,
     "apps/web/src/web/views/onboarding-component.ts": 7,

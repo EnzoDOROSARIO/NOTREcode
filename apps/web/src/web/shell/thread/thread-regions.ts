@@ -33,9 +33,9 @@ export const ThreadRegions = {
    */
   composerDock: 'thread.composer.dock',
   /**
-   * The Working row's own line, after its clock (subagents round 4: one running line, "Working 7s · 3 subagents, 1
-   * running ↗"): what else the running turn keeps at work, said where the turn's time is. Drawn only while a turn runs;
-   * `runId` is that turn. It has no core item.
+   * The Working line (subagents round 4: one running line, "Working 7s · 3 subagents, 1 running ↗"): agent-loop's
+   * Working row, then what else the running turn keeps at work. Drawn only while a turn works; `runId` is that turn.
+   * It has no core item.
    */
   composerWorking: 'thread.composer.working',
   /**
@@ -126,7 +126,6 @@ export const threadCoreItems: ReadonlyArray<ThreadSlotItem> = [
   // DSH's order (owner round 5): more actions, the model, the tool running now, the context ring, the send seat.
   coreItem(ThreadRegions.composerEnd, 'core:more', 100),
   coreItem(ThreadRegions.composerEnd, 'core:model', 200),
-  coreItem(ThreadRegions.composerEnd, 'core:running', 300),
   coreItem(ThreadRegions.composerEnd, 'core:context', 400),
   coreItem(ThreadRegions.composerEnd, 'core:send', 500),
   coreItem(ThreadRegions.composerDock, 'core:live', 100),

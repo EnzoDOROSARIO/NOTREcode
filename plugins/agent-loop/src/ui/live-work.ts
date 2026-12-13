@@ -1,27 +1,22 @@
-import { Subscription, UiSchema } from '@effect/ui'
+import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { agentEvents, isAgentProgress } from '@notrecode/agent-loop/contracts'
+import { css } from '@notrecode/design/css'
+import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
+import { ToolViews } from '@notrecode/runtime-contracts/tool-view'
 import { runsGet, runsWatch } from '@notrecode/runs/contracts'
+import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
+import { KernelClient } from '@notrecode/web-plugin/client'
+import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
 import { stackCard, stackIcons, stackReadable, stackRow, stackText } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Option, Schema, Stream } from 'effect'
-import { classes, phoneTargets, srOnly } from '@notrecode/web-plugin/design'
-import { css } from '@notrecode/design/css'
-import { Format } from '../format.ts'
-import { KernelClient } from '../kernel-client.ts'
-import { TextKit, wallSeconds } from '@notrecode/runtime-contracts/text'
+import { agentEvents, isAgentProgress } from '../contracts.ts'
 
 /**
  * DSH's Working row above the composer, the top of its stack: while a turn runs, what it does now (the running tool call
- * or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the steps so far. The
- * background processes the thread started and the subagents it delegated to are the next rows of the stack, each drawn
- * by the plugin that owns them (`processes`, `delegation`) as a slot item of `thread.composer.dock`.
+ * or command, from `agent.events`), how long it has run, and Open in Runs; it unfolds into the steps so far. The first
+ * item of the Working line (`thread.composer.working`), which the thread panel draws only while the turn works (not
+ * parked on a person), with the turn as its `runId` param; the line's other items (subagents) follow it.
  */
-
-/**
- * `runId` and `busy` are the thread view's: the turn that runs now, if one does. `since` is when that turn started as
- * the timeline's "Working for" line reads it (`TimelineRead.workingSince`), so both clocks say the same; 0 when unknown.
- */
-const LiveWorkProps = Schema.Struct({ threadId: Schema.String, runId: Schema.String, busy: Schema.Boolean, since: Schema.Number })
 
 const StepStatus = Schema.Literals(['running', 'approval', 'done', 'failed'])
 
@@ -37,6 +32,8 @@ const Step = Schema.Struct({
 type Step = typeof Step.Type
 
 export const LiveWorkMessage = UiSchema.TaggedEnum({
+  /** The slot item's params: the thread and the turn that works now. */
+  Placed: { threadId: Schema.String, runId: Schema.String },
   /** The running turn's start (`runs.get`), the clock its duration is measured from. */
   TurnStarted: { runId: Schema.String, startedAt: Schema.Number },
   Called: { runId: Schema.String, callId: Schema.String, tool: Schema.String, detail: Schema.String, at: Schema.Number },
@@ -48,9 +45,10 @@ export const LiveWorkMessage = UiSchema.TaggedEnum({
   PressedRuns: {},
 })
 
-export const LiveWorkEvents = UiSchema.TaggedEnum({ Open: { kind: Schema.String, params: Schema.Record(Schema.String, Schema.String) } })
-
 const LiveWorkModel = Schema.Struct({
+  threadId: Schema.String,
+  /** The turn the panel placed this row for; `''` until the params are read. */
+  runId: Schema.String,
   /** The page's last tick: the durations are measured from it, so the view reads no clock. */
   now: Schema.Number,
   /** The running turn as this page saw it: its start and the tool calls so far. */
@@ -58,16 +56,39 @@ const LiveWorkModel = Schema.Struct({
   /** The Working row is unfolded into its steps. */
   working: Schema.Boolean,
 })
+type LiveWorkModel = typeof LiveWorkModel.Type
+
+/** The item's params as the panel hands them over. */
+export class ReadPlace extends Command.Service<ReadPlace>()('agent-loop/live-work/ReadPlace', { args: {}, success: LiveWorkMessage }) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const params = yield* IslandParams
+
+      return () => Effect.succeed(LiveWorkMessage.Placed({ threadId: params.threadId ?? '', runId: params.runId ?? '' }))
+    }),
+  )
+}
 
 /** A shell call's input: its command line is what DSH shows. */
 const ShellInput = Schema.Union([Schema.Struct({ command: Schema.NonEmptyString }), Schema.Struct({ cmd: Schema.NonEmptyString })])
 const decodeShell = Schema.decodeUnknownOption(ShellInput)
 
+const toolLabel = (operationId: string) => ToolViews.label(undefined, operationId)
+
+/** A lone field's value, else `key value` pairs: the one line the timeline's generic row also shows for a call. */
+const argumentsLine = (input: Schema.Json): string => {
+  const scalar = (value: Schema.Json) => (typeof value === 'string' ? value : JSON.stringify(value))
+  if (input === null || typeof input !== 'object' || Array.isArray(input)) return scalar(input)
+  const entries = Object.entries(input)
+  if (entries.length === 1) return scalar(entries[0]?.[1] ?? null)
+  return entries.map(([key, value]) => `${key} ${scalar(value)}`).join(' · ')
+}
+
 /** A shell call's own command line; any other call reads as its tool and its arguments in one line. */
 const detailOf = (operationId: string, input: Schema.Json): string =>
   Option.match(decodeShell(input), {
     onSome: shell => ('command' in shell ? shell.command : shell.cmd),
-    onNone: () => `${Format.toolLabel(operationId)} ${Format.summarizeInput(input, 160)}`.trim(),
+    onNone: () => `${toolLabel(operationId)} ${TextKit.clip({ text: argumentsLine(input), max: 160 })}`.trim(),
   })
 
 /**
@@ -83,10 +104,7 @@ const readTurn = ([runId]: readonly [string]) =>
     ),
   )
 
-/**
- * The thread's tool calls as `agent.events` reports them, each stamped with this page's clock. Watched for as long as the
- * thread is open, as the timeline watches it, so a turn's first call is seen before the panel learns the turn's run.
- */
+/** The thread's tool calls as `agent.events` reports them, each stamped with this page's clock. */
 const watchCalls = ([threadId]: readonly [string]) =>
   Stream.unwrap(KernelClient.use(client => Effect.succeed(client.stream(agentEvents, { threadId })))).pipe(
     Stream.filter(isAgentProgress),
@@ -117,7 +135,7 @@ const readJournal = ([runId]: readonly [string]) =>
       const event = entry.event
       if (event._tag !== 'Progress') return null
       if (event.phase === 'started')
-        return LiveWorkMessage.Called({ runId, callId: event.key, tool: event.label ?? '', detail: Format.toolLabel(event.label ?? ''), at: entry.at })
+        return LiveWorkMessage.Called({ runId, callId: event.key, tool: event.label ?? '', detail: toolLabel(event.label ?? ''), at: entry.at })
       return LiveWorkMessage.Finished({ runId, callId: event.key, failed: event.phase === 'failed', at: entry.at })
     }),
     Stream.filter(message => message !== null),
@@ -162,30 +180,25 @@ const stepMarks = {
   failed: css.class({ flex: 'none', width: '6px', height: '6px', borderRadius: 'round', backgroundColor: 'danger' }),
 } satisfies Record<Step['status'], string>
 
-const LiveWorkDef = Html.component({
-  name: 'LiveWork',
-  props: LiveWorkProps,
-  model: LiveWorkModel,
-  message: LiveWorkMessage,
-  events: LiveWorkEvents,
-})
+const LiveWorkDef = Html.component({ name: 'LiveWork', model: LiveWorkModel, message: LiveWorkMessage, events: IslandEvents })
 
 /** How long a step ran, or has run: a running step counts to the page's last tick. */
 const stepTime = (step: Step, now: number) => TextKit.duration({ millis: (step.endedAt ?? now) - step.startedAt })
 
-/** The Working row on Effect UI: its reads go through the page's connection (`KernelClient`), which the shell provides. */
-export const LiveWork = LiveWorkDef.make({
-  init: $ => $.set({ now: 0, turn: { runId: '', startedAt: 0, steps: [] }, working: false }),
+/** The Working row without its params read: a test places it with `Placed`. */
+export const LiveWorkNoDeps = LiveWorkDef.make({
+  init: $ => $.set({ threadId: '', runId: '', now: 0, turn: { runId: '', startedAt: 0, steps: [] }, working: false }).run(ReadPlace.make()),
   subscriptions: $ => {
-    const running = $.props.busy && $.props.runId !== ''
+    const running = $.model.runId !== ''
     return [
-      Subscription.make('calls', [$.props.threadId] as const, watchCalls),
-      running ? Subscription.make('turn', [$.props.runId] as const, readTurn) : false,
-      running ? Subscription.make('journal', [$.props.runId] as const, readJournal) : false,
+      $.model.threadId === '' ? false : Subscription.make('calls', [$.model.threadId] as const, watchCalls),
+      running ? Subscription.make('turn', [$.model.runId] as const, readTurn) : false,
+      running ? Subscription.make('journal', [$.model.runId] as const, readJournal) : false,
       running ? Subscription.make('tick', ticks) : false,
     ]
   },
   update: {
+    Placed: ($, { threadId, runId }) => $.evolve({ threadId, runId }),
     TurnStarted: ($, { runId, startedAt }) =>
       $.evolve({
         turn: runId === $.model.turn.runId ? { ...$.model.turn, startedAt } : { runId, startedAt, steps: [] },
@@ -196,7 +209,7 @@ export const LiveWork = LiveWorkDef.make({
       const known = turn.steps.find(each => each.callId === step.callId)
       // A call the journal named first carries its tool only: the live event's detail (the command, the file) fills it.
       if (known !== undefined)
-        return known.detail === Format.toolLabel(known.tool) && step.detail !== known.detail
+        return known.detail === toolLabel(known.tool) && step.detail !== known.detail
           ? $.evolve({ turn: { ...turn, steps: withStep(turn.steps, step.callId, each => ({ ...each, detail: step.detail })) } })
           : $
       const next: Step = { callId: step.callId, tool: step.tool, detail: step.detail, startedAt: step.at, endedAt: null, status: 'running' }
@@ -215,28 +228,27 @@ export const LiveWork = LiveWorkDef.make({
         : $,
     Ticked: ($, { now }) => $.evolve({ now }),
     ToggledWorking: $ => $.evolve({ working: !$.model.working }),
-    PressedRuns: $ => $.emit(LiveWorkEvents.Open({ kind: 'runs', params: {} })),
+    PressedRuns: $ => $.emit(IslandEvents.OpenPanel({ kind: 'runs', params: {} })),
   },
-  view: (h, model) => h.div.attr('data-part', 'live-work').children(h.props.busy && workingView(h, model, h.props)),
+  view: (h, model) => h.div.attr('data-part', 'live-work').children(model.runId !== '' && workingView(h, model)),
 })
 
 /**
  * DSH's Working row: the fold, a spinner, what the turn does now (mono, cut to one line, whole on hover), how long the
- * turn has worked, and Open in Runs. Unfolded, the calls so far, each with its mark
- * and time.
+ * turn has worked, and Open in Runs. Unfolded, the calls so far, each with its mark and time.
  */
-const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveWorkModel.Type, props: typeof LiveWorkProps.Type) => {
-  const turn = model.turn.runId === props.runId ? model.turn : undefined
+const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: LiveWorkModel) => {
+  const turn = model.turn.runId === model.runId ? model.turn : undefined
   const steps = turn?.steps ?? []
   const current = currentStep(steps)
-  // The turn's time, never the running call's: the timeline's Working line beside it counts the turn.
-  const since = props.since > 0 ? props.since : (turn?.startedAt ?? 0)
+  // The turn's time, never the running call's.
+  const since = turn?.startedAt ?? 0
   const duration = since > 0 && model.now > 0 ? TextKit.elapsed({ since, now: model.now }) : ''
   return h.div
     .key('working')
     .class(classes(stackCard, stackRow.card))
     .attr('data-part', 'working')
-    .attr('data-run', props.runId)
+    .attr('data-run', model.runId)
     .attr('data-dock-approval', current?.status === 'approval' ? '' : undefined)
     .children(
       h.div.class(classes(stackRow.line, phoneTargets)).children(
@@ -281,7 +293,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
                     .children(
                       h.span.class(stepMarks[step.status]).attr('aria-hidden', 'true'),
                       h.span.class(srOnly).children(step.status),
-                      h.span.class(working.stepTool).children(Format.toolLabel(step.tool)),
+                      h.span.class(working.stepTool).children(toolLabel(step.tool)),
                       h.span.class(classes(stackRow.detail, stackText)).attrs(stackReadable(step.detail)).children(step.detail),
                       h.span.class(stackRow.duration).children(stepTime(step, model.now)),
                     ),
@@ -289,3 +301,7 @@ const workingView = (h: Html.H<typeof LiveWorkMessage.Type>, model: typeof LiveW
           ),
     )
 }
+
+export const LiveWork = LiveWorkNoDeps.pipe(Component.provide([ReadPlace.layer], { local: true }))
+
+export default { component: LiveWork, events: IslandEvents } satisfies IslandModule

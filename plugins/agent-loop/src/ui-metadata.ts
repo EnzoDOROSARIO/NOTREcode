@@ -138,3 +138,29 @@ export const toolTimingMeta = {
   title: 'Tool timing',
   source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/tool-meta' },
 } satisfies UiContribution
+
+/**
+ * DSH's Working row, the top of the stack above the composer: what the running turn does now, its time and its steps.
+ * First on the Working line (`thread.composer.working`), which the thread panel draws only while a turn works, with
+ * that turn as `runId`; what else the turn keeps at work (the delegation plugin's subagents, rank 100) follows it.
+ */
+export const liveWorkItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.working',
+  id: 'agent-loop.live-work',
+  rank: 50,
+  title: 'Working',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/live-work' },
+} satisfies UiContribution
+
+/** The tool the turn runs now, beside the composer's model (DSH's order: more, the model, this, the context ring, Send). */
+export const runningToolItem = {
+  _tag: 'SlotItem',
+  plugin: 'agent-loop',
+  slot: 'thread.composer.end',
+  id: 'agent-loop.running-tool',
+  rank: 300,
+  title: 'Running tool',
+  source: { _tag: 'Island', module: '@notrecode/agent-loop/ui/running-tool' },
+} satisfies UiContribution

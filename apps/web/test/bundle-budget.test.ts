@@ -15,7 +15,6 @@ const lazyComponents = [
   'run-control-component',
   'thread-context-component',
   'turn-rail-component',
-  'live-work-component',
   'setup-notice-component',
   'page-dialog-view',
   'column-handle-component',

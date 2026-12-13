@@ -84,7 +84,7 @@ import { threadListContributions } from './thread-facts.ts'
 import { questionContributions } from './questions.ts'
 import { turnOperations } from './turn-summary-contracts.ts'
 import { turnSummaryContributions } from './turn-summary.ts'
-import { contextUpdatedRow } from './ui-metadata.ts'
+import { contextUpdatedRow, liveWorkItem, runningToolItem } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** How an approved plan reaches the agent: the user's instruction, so the build turn treats it as the task. */
@@ -629,6 +629,8 @@ export const agentLoopPlugin = (options: AgentLoopSettings = {}) =>
         ...turnSummary,
         // The reminder the loop posts when its runtime context changed, drawn as one quiet row in the timeline.
         contributeUi({ plugin: 'agent-loop', part: 'timeline', entries: [contextUpdatedRow] }),
+        // The running turn above and beside the composer: the Working row and the tool it runs now.
+        contributeUi({ plugin: 'agent-loop', part: 'composer', entries: [liveWorkItem, runningToolItem] }),
         ...questions,
         ...(queue?.contributions ?? []),
         failedTurnHold,

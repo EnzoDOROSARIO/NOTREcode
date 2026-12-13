@@ -89,7 +89,6 @@
     "apps/web/test/inbox-scenes.test.ts → ../../../plugins/inbox/ui/scenes.ts",
     "apps/web/test/inbox-scenes.test.ts → ../../../tooling/ui-scenes/discovery.ts",
     "apps/web/test/inbox-scenes.test.ts → ../../../tooling/ui-scenes/kernel.ts",
-    "apps/web/test/live-work.effect.test.ts → ../../../tooling/ui-scenes/kernel.ts",
     "apps/web/test/mention-chips.effect.test.ts → ../../../tooling/ui-scenes/kernel.ts",
     "apps/web/test/paste-restore.test.ts → ../../../tooling/ui-scenes/kernel.ts",
     "apps/web/test/plugin-contributions-drafts.effect.test.ts → ../../../tooling/ui-scenes/kernel.ts",

@@ -32,9 +32,7 @@ import { openThread, pendingCall, type ThreadViewOut, ThreadViewMessage, ThreadV
 
 /** Loaded with the first panel that draws it, as the islands were: the page's entry carries none of them. */
 const Queue = Component.lazy('Queue', () => import('../../views/queue-component.ts').then(module => module.Queue))
-const LiveWork = Component.lazy('LiveWork', () => import('../../views/live-work-component.ts').then(module => module.LiveWork))
 const ComposerMore = Component.lazy('ComposerMore', () => import('../../views/composer-more-component.ts').then(module => module.ComposerMore))
-const RunningTool = Component.lazy('RunningTool', () => import('../../views/running-tool-component.ts').then(module => module.RunningTool))
 const ColumnHandle = Component.lazy('ColumnHandle', () => import('@notrecode/web-plugin/column-handle').then(module => module.ColumnHandle))
 const ProjectPicker = Component.lazy('ProjectPicker', () => import('@notrecode/threads/project-picker').then(module => module.ProjectPicker))
 const StartBar = Component.lazy('StartBar', () => import('../../views/start-bar-component.ts').then(module => module.StartBar))
@@ -963,7 +961,7 @@ const styles = {
     display: 'flex',
     alignItems: 'flex-start',
     minWidth: 0,
-    '& > [data-part="live-work"]': { flex: 1, minWidth: 0 },
+    '& [data-part="live-work"]': { flex: 1, minWidth: 0 },
     '&:has([data-part="working"])': {
       borderWidth: '1px',
       borderStyle: 'solid',
@@ -974,17 +972,15 @@ const styles = {
     '& [data-part="working"]': { borderWidth: 0, borderRadius: 0, backgroundColor: 'transparent' },
     // With an item on the line, it is the line's only arrow-link: "Working 7s  Open in Runs · 3 subagents ↗".
     // Open in Runs keeps its words and drops its arrow; on a phone, where only its arrow fits, the item takes its place.
-    '&:has([data-part="working-items"] button) [data-live-action="runs"] > [aria-hidden="true"]': { display: 'none' },
-    phone: { '&:has([data-part="working-items"] button) [data-live-action="runs"]': { display: 'none' } },
-  }),
-  // As tall as the Working line, so its items centre on the line's words; empty, it takes no room.
-  liveLine: css.class({
-    display: 'flex',
-    flex: 'none',
-    alignItems: 'center',
-    minHeight: '36px',
-    phone: { minHeight: '44px' },
-    '&:not(:has(button))': { display: 'none' },
+    '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"] > [aria-hidden="true"]': { display: 'none' },
+    phone: { '&:has([data-ui-item]:not([data-ui-item="agent-loop.live-work"]) button) [data-live-action="runs"]': { display: 'none' } },
+    // The line's other items centre on the Working row's first line.
+    '& > [data-ui-region] > [data-ui-item]:not([data-ui-item="agent-loop.live-work"]) > *': {
+      alignSelf: 'flex-start',
+      minHeight: '36px',
+      display: 'inline-flex',
+      alignItems: 'center',
+    },
   }),
   // DSH's input dock: the plan, the goal and live work stacked above the card, flush with its edges.
   dock: css.class({
@@ -1281,33 +1277,17 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                               inputs.region(ThreadRegions.composerDock, {
                                 // DSH's stack, top to bottom: what the turn does now, the triggers plugin's automations (`triggers.reminders`), then the queue on the card; the goals plugin's
                                 // row sits between them (`goals.row`, rank 200).
+                                // The Working line (agent-loop's Working row, then what else the turn keeps at work), keyed by the
+                                // turn so a new turn's items read their own. A turn parked on a person shows its approval or
+                                // question card instead (dogfood 2026-12-04 #6).
                                 'core:live': () =>
-                                  model.threadView.threadId === ''
+                                  model.threadView.threadId === '' || !working(model.threadView) || RunControlPart.waitsOnAnswer(model.runControl)
                                     ? null
                                     : h.div
-                                        .key(`live:${inputs.panel}:${model.threadView.threadId}`)
+                                        .key(`working:${inputs.panel}:${model.threadView.runId}`)
                                         .class(styles.live)
-                                        .children(
-                                          LiveWork(h, {
-                                            key: `live:${inputs.panel}:${model.threadView.threadId}`,
-                                            // A turn parked on a person shows its approval card, not a Working row (dogfood 2026-12-04 #6).
-                                            props: {
-                                              threadId: model.threadView.threadId,
-                                              runId: model.threadView.runId,
-                                              busy: working(model.threadView) && !RunControlPart.waitsOnAnswer(model.runControl),
-                                              since: TimelineRead.workingSince(model.threadView),
-                                            },
-                                            onEmit: event => inputs.wrap(ThreadPanelMessage.OpenedPanel({ kind: event.kind, params: event.params })),
-                                          }),
-                                          // One running line (subagents round 4): what else the turn keeps at work sits on the Working
-                                          // row's line, keyed by the turn so a new turn's items read their own.
-                                          working(model.threadView) &&
-                                            h.div
-                                              .key(`working:${model.threadView.runId}`)
-                                              .class(styles.liveLine)
-                                              .attr('data-part', 'working-items')
-                                              .children(inputs.region(ThreadRegions.composerWorking, {})),
-                                        ),
+                                        .attr('data-part', 'working-items')
+                                        .children(inputs.region(ThreadRegions.composerWorking, {})),
                                 // Queued messages: read again when this page queued or changed one, and when the turn starts or ends (the
                                 // turn's end sends the first one). The part stays mounted, so a read never blanks the rows.
                                 'core:queue': () => {
@@ -1424,7 +1404,6 @@ const view = <M, RS = never>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
                                                     },
                                                   }),
                                                 'core:model': () => inputs.model(),
-                                                'core:running': () => runningView(h, model),
                                                 'core:context': () => contextView(h, { panel: inputs.panel, part: 'meter', wrap: inputs.wrap }),
                                                 'core:send': () => h.span.class(styles.host).children(...ComposerBar.send(h, model.threadView, toThreadView)),
                                               },
@@ -1730,34 +1709,8 @@ const columnHandle = <M, RS>(h: Html.H<M>, model: ThreadPanelModel, inputs: Thre
     )
 }
 
-/** A shell call's input, when it names a command line. */
-const decodeCommand = Schema.decodeUnknownOption(Schema.Struct({ command: Schema.String }))
-
-/**
- * The call the turn runs now, as DSH names it beside the model (owner round 5): a shell call by its command's first word
- * (`bash`, `pnpm`), another by its operation's last segment; its whole command or input in the tip.
- */
-const runningCall = (model: ThreadPanelModel) => {
-  const view = model.threadView
-  // A call parked on an approval is not running: the approval card says it waits, so no clock counts beside the model.
-  const call = view.live.calls.findLast(each => view.toolStatus[each.callId] === 'running')
-  if (call === undefined || !view.busy) return null
-  const command = Option.match(decodeCommand(call.input), { onNone: () => '', onSome: found => found.command })
-  const first = command.trim().split(/\s+/u)[0] ?? ''
-  return {
-    callId: call.callId,
-    label: first === '' ? (call.operationId.split('.').at(-1) ?? call.operationId) : first,
-    detail: command === '' ? call.operationId : command,
-  }
-}
-
 /** The turn works: it is busy and not only waiting on a person's approval. */
 const working = (view: ThreadPanelModel['threadView']) => view.busy && view.runId !== '' && !TimelineRead.parked(view.toolStatus)
-
-const runningView = <M>(h: Html.H<M>, model: ThreadPanelModel) => {
-  const call = runningCall(model)
-  return call === null ? null : RunningTool(h, { key: `running:${call.callId}`, props: call })
-}
 
 /** The newest marks the rail draws: past this many turns the earliest ones are reached by scrolling. */
 const railMarks = 60
