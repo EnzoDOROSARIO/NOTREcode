@@ -1,4 +1,5 @@
 /* oxlint-disable antislop/no-export-bag -- this module is the one command table: help, completion, docs, the alias build and their tests read the entries, the groups and the groups’ letters from it. */
+import { contributedGroups } from './contributed-help.gen.ts'
 import { contributedEntries } from './contributed-index.ts'
 
 /**
@@ -89,7 +90,7 @@ interface CommandGroupDescriptions {
   readonly [group: string]: string
 }
 
-export const commandGroups: CommandGroupDescriptions = {
+const coreCommandGroups: CommandGroupDescriptions = {
   threads: 'Threads and their messages.',
   'threads remote': 'Threads another installation shared with a participant whose key lives here.',
   agents: 'Agents: the configured presets with their model, approval mode and tools.',
@@ -150,16 +151,21 @@ export const commandGroups: CommandGroupDescriptions = {
   health: 'Background failures that would otherwise only be logged, each with a recovery hint; dismiss one once fixed.',
 }
 
+/** Every group's summary: the core table above, then each group a shipped plugin declares (`notrecode.cliGroups`). */
+export const commandGroups: CommandGroupDescriptions = {
+  ...coreCommandGroups,
+  ...Object.fromEntries(contributedGroups.map(group => [group.path.join(' '), group.summary])),
+}
+
 /**
  * The one-letter alias of each group that has one, declared beside the group's summary because that is where the group
- * itself is declared (`threads` → `notre t`). A plugin's own group is declared here too when core names its summary, which
- * is where a built-in plugin's group summary already lives; a group a third-party plugin invents takes no alias (its
- * command rows do: `PluginCliCommand.alias`).
+ * itself is declared (`threads` → `notre t`). A plugin declares its own group's letter beside that group's summary in its
+ * manifest (`notrecode.cliGroups`).
  *
  * The rule the table enforces (`command-aliases.ts`): a letter abbreviates at most one word at its level, and never a
  * word that is a command of its own there. Two groups claiming `t` is a build failure, not a winner.
  */
-const groupAliases = {
+const coreGroupAliases = {
   threads: 't',
   runs: 'r',
   plugins: 'p',
@@ -170,18 +176,25 @@ const groupAliases = {
   config: 'c',
   workspaces: 'w',
   drop: 'd',
-}
+} satisfies Readonly<Record<string, string>>
+
+const groupAliases: ReadonlyArray<readonly [string, string]> = [
+  ...Object.entries(coreGroupAliases),
+  ...contributedGroups.flatMap(group => (group.alias === undefined ? [] : [[group.path.join(' '), group.alias] as const])),
+]
 
 /** The letter a group declares beside its summary, when it declares one: `threads` → `t` (absent: none). */
-export const commandGroupAlias = (path: string): string | undefined => Object.entries(groupAliases).find(([group]) => group === path)?.[1]
+export const commandGroupAlias = (path: string): string | undefined => groupAliases.find(([group]) => group === path)?.[1]
 
 /**
- * The hand-written groups `notre --help` lists among the everyday commands. A group is declared here, beside its summary,
- * because this table is where a hand-written group is declared: a plugin's group is everyday when the plugin marks one
- * of its own commands (`PluginCliCommand.featured`, `cli.featured` on an exposure), so no list of plugin groups lives in
- * core. Every group not named here is one entry in the help's GROUPS block.
+ * The groups `notre --help` lists among the everyday commands: the hand-written ones named here, and each group a plugin
+ * marks `everyday` in its manifest (`notrecode.cliGroups`). Every other group is one entry in the help's GROUPS block.
  */
-export const everydayGroups: ReadonlyArray<string> = ['threads', 'plugins']
+export const everydayGroups: ReadonlyArray<string> = [
+  'threads',
+  'plugins',
+  ...contributedGroups.flatMap(group => (group.everyday === true ? [group.path.join(' ')] : [])),
+]
 
 const turnOperations = [
   'threads.create',

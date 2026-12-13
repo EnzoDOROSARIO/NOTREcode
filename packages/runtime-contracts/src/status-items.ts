@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Schema, type Types } from 'effect'
 
 /**
  * A status-bar item as data (`StatusItem`) and the one reader of its text, in a module of its own: the web status bar,
@@ -29,7 +29,8 @@ export const countOf = (answer: Schema.Json, field: string | undefined): number 
  * draw it from the answer of the query `query` names (`PanelBadge`'s read: `input`, a dotted `field`, re-read on each
  * `watch` event or every 30 s on a visible page). `label`'s first template that fills is its text: `{count}` is the
  * count `field` reads (a whole number, or a list's rows), `{path}` a field of the answer; while `field` counts zero, or
- * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view).
+ * the query fails, the item draws nothing. A press runs `command`, a page command (`page.panel.open` a view). `section`
+ * names the block `notre status` prints it under (`Elsewhere`, or a heading of its own); without one it joins `Activity`.
  */
 export const StatusItem = Schema.TaggedStruct('StatusItem', {
   plugin: Schema.NonEmptyString,
@@ -46,6 +47,7 @@ export const StatusItem = Schema.TaggedStruct('StatusItem', {
   command: Schema.optionalKey(Schema.Struct({ command: Schema.String.check(Schema.isPattern(/^page(\.[a-z][a-z0-9]*){2,}$/)), input: JsonObject })),
   rank: Schema.optionalKey(Schema.Number),
   hiddenByDefault: Schema.optionalKey(Schema.Boolean),
+  section: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type StatusItem = typeof StatusItem.Type
 
@@ -80,11 +82,12 @@ const decodeItem = Schema.decodeUnknownOption(StatusItem)
 /** The status items among `ui.contributions`' entries, decoded; every other entry is left out. */
 const of = (entries: ReadonlyArray<unknown>): ReadonlyArray<StatusItem> => entries.flatMap(entry => Option.toArray(decodeItem(entry)))
 
-/** One item with a text now: `plugin.id`, the text, its tone (`ui.statusItems` answers a list of them). */
+/** One item with a text now: `plugin.id`, the text, its tone and `section` (`ui.statusItems` answers a list of them). */
 export const StatusItemText = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   tone: Schema.NullOr(Schema.Literals(['accent', 'warning', 'danger'])),
+  section: Schema.optionalKey(Schema.NonEmptyString),
 })
 export type StatusItemText = typeof StatusItemText.Type
 
@@ -104,7 +107,12 @@ const read = <E>(invoke: (operation: string, input: Schema.Json) => Effect.Effec
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => text({ item, answer })),
             Effect.orElseSucceed(() => null),
-            Effect.map(shown => (shown === null ? [] : [{ id: `${item.plugin}.${item.id}`, text: shown, tone: item.tone ?? null }])),
+            Effect.map(shown => {
+              if (shown === null) return []
+              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: item.tone ?? null }
+              if (item.section !== undefined) row.section = item.section
+              return [row]
+            }),
           ),
         { concurrency: 'unbounded' },
       ),

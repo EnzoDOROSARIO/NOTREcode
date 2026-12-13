@@ -29,6 +29,7 @@ export const surfaceFiles = [
   'apps/cli/src/contributed-entries.gen.ts',
   'apps/tui/src/app/screens.gen.ts',
   'apps/cli/src/replaces.gen.ts',
+  'apps/cli/src/contributed-help.gen.ts',
 ] as const
 
 class InvalidSurface extends Schema.TaggedError<InvalidSurface>()('InvalidSurface', { message: Schema.String }) {}
@@ -182,6 +183,35 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     ),
   ).pipe(Effect.map(groups => groups.flat()))
 
+  const seenGroups = new Set<string>()
+  const groups = yield* Effect.forEach(declared, plugin =>
+    Effect.forEach(plugin.manifest.cliGroups ?? [], group =>
+      Effect.gen(function* () {
+        const route = group.path.join(' ')
+        if (seenGroups.has(route))
+          return yield* new InvalidSurface({ message: `More than one plugin declares the notre ${route} group; give each group its own path.` })
+        seenGroups.add(route)
+
+        return { ...group, plugin: plugin.manifest.id }
+      }),
+    ),
+  ).pipe(Effect.map(rows => rows.flat()))
+
+  const seenChapters = new Set<string>()
+  const guide = yield* Effect.forEach(declared, plugin =>
+    Effect.forEach(plugin.manifest.cliGuide ?? [], chapter =>
+      Effect.gen(function* () {
+        if (seenChapters.has(chapter.chapter))
+          return yield* new InvalidSurface({
+            message: `More than one plugin declares the notre guide ${chapter.chapter} chapter; give each chapter its own name.`,
+          })
+        seenChapters.add(chapter.chapter)
+
+        return { ...chapter, plugin: plugin.manifest.id }
+      }),
+    ),
+  ).pipe(Effect.map(rows => rows.flat()))
+
   const rows = commands.map(({ command, plugin }) => ({ ...command, plugin }))
   const syntax = commands.map(({ route, syntax }) => [route, syntax])
   const loaders = commands.map(({ route, specifier, name }) => `  ['${route}', () => import('${specifier}').then(module => module.${name})],`)
@@ -207,5 +237,6 @@ export const renderPluginSurfaces = Effect.fn('plugin surfaces generate')(functi
     `${header}import type { PluginEntryModule } from '../../../packages/runtime/src/manifest.ts'\n\n// One row per \`notrecode.entries\` module a shipped plugin declares, by the name the manifest gives it.\n// oxfmt-ignore\nexport const contributedEntries = new Map<string, () => Promise<PluginEntryModule>>([\n${entryLoaders.join('\n')}\n])\n`,
     `${header}import type { ContributedScreen } from '@notrecode/cli-plugin/tui'\n\n// oxfmt-ignore\nexport const contributedScreens: ReadonlyArray<ContributedScreen> = [\n${screenLoaders.join('\n')}\n]\n`,
     `${header}// The operation each generated command stands in for, and the command's path: what an invalid input's hint names.\n// oxfmt-ignore\nexport const contributedReplaces: ReadonlyArray<readonly [string, string]> = ${JSON.stringify(replaces)}\n`,
+    `${header}\n// The command groups and guide chapters shipped plugins declare (\`notrecode.cliGroups\`, \`notrecode.cliGuide\`).\n// oxfmt-ignore\nexport const contributedGroups: ReadonlyArray<{ readonly path: ReadonlyArray<string>; readonly summary: string; readonly alias?: string; readonly everyday?: boolean; readonly plugin: string }> = ${JSON.stringify(groups)}\n\n// oxfmt-ignore\nexport const contributedGuide: ReadonlyArray<{ readonly chapter: string; readonly text: string; readonly plugin: string }> = ${JSON.stringify(guide)}\n`,
   ] as const
 })

@@ -59,6 +59,7 @@ describe('the generated list', () => {
       'apps/cli/src/command-aliases.gen.ts',
       'apps/cli/src/contract-loaders.gen.ts',
       'apps/cli/src/contributed-entries.gen.ts',
+      'apps/cli/src/contributed-help.gen.ts',
       'apps/cli/src/contributed-loaders.gen.ts',
       'apps/cli/src/contributed-syntax.gen.ts',
       'apps/cli/src/contributed.gen.ts',

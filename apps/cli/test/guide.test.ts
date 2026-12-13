@@ -31,7 +31,7 @@ describe('notre guide: where to start and how a profile layers', () => {
         const overview = yield* notre('guide')
         assert.isTrue(overview.success, overview.output)
         assert.include(overview.stdout, 'notre guide start')
-        assert.include(overview.stdout, 'Chapters: start overview threads')
+        assert.include(overview.stdout, 'Chapters: start overview profiles threads')
       }),
     boots,
   )

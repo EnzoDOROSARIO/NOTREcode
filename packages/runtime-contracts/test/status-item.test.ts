@@ -69,6 +69,15 @@ describe('reading the status items', () => {
     },
     { _tag: 'StatusItem', plugin: 'demo', id: 'broken', title: 'Broken', query: { operation: 'demo.off' }, label: ['never'] },
     { _tag: 'StatusItem', plugin: 'demo', id: 'idle', title: 'Idle', query: { operation: 'demo.count', field: 'missing' }, label: ['{count} idle'] },
+    {
+      _tag: 'StatusItem',
+      plugin: 'demo',
+      id: 'away',
+      title: 'Away',
+      query: { operation: 'demo.count', field: 'waiting' },
+      label: ['{count} away'],
+      section: 'Elsewhere',
+    },
   ]
   const demo = definePlugin({
     id: 'demo',
@@ -85,7 +94,10 @@ describe('reading the status items', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([demo])
       const read = yield* StatusItems.read((operation, input) => kernel.invokeEncoded(operation, input))
-      assert.deepStrictEqual(read, [{ id: 'demo.waiting', text: '2 waiting', tone: 'warning' }])
+      assert.deepStrictEqual(read, [
+        { id: 'demo.waiting', text: '2 waiting', tone: 'warning' },
+        { id: 'demo.away', text: '2 away', tone: null, section: 'Elsewhere' },
+      ])
       const none = yield* StatusItems.read(() => Effect.fail('unserved'))
       assert.deepStrictEqual(none, [])
       // `ui.statusItems` is that read served by the kernel: one call for a client that knows no plugin's query.

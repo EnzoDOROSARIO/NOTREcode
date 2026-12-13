@@ -448,6 +448,19 @@ const elsewhereLines = (report: ElsewhereReport, probed: boolean) => {
 }
 
 /**
+ * The plugins' status items by the block they print under, in declared order: an item with no `section` joins
+ * `Activity`, and each other heading keeps the order its first item came in.
+ */
+export const statusSections = (items: ReadonlyArray<StatusItemText>): ReadonlyArray<{ readonly title: string; readonly lines: ReadonlyArray<string> }> => {
+  const sections = new Map<string, Array<string>>()
+  for (const item of items) {
+    const title = item.section ?? 'Activity'
+    sections.set(title, [...(sections.get(title) ?? []), `  ${item.text}`])
+  }
+  return [...sections].map(([title, lines]) => ({ title, lines }))
+}
+
+/**
  * One screen a person can read in a glance: a verdict first — can a turn answer, and if not the one command that fixes
  * it — then `Installation` (paths shortened with `~`, the builtins counted, what the plugin setting switches off),
  * `Model & approvals`, `Activity` (what runs on this machine, or one line saying that nothing does) and `Elsewhere`
@@ -599,7 +612,9 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
             activity.push(`  keep awake ${TextKit.plural({ count: count, one: 'holder' })}: ${holders} · ${running.keepAwake.inhibitor}`)
           }
           if (running.leftovers !== null) activity.push(`  leftovers ${running.leftovers.items.length} · notre leftovers`)
-          for (const item of statusItems?.decoded ?? []) activity.push(`  ${item.text}`)
+          const sections = statusSections(statusItems?.decoded ?? [])
+          const sectionLines = (title: string) => sections.find(section => section.title === title)?.lines ?? []
+          activity.push(...sectionLines('Activity'))
 
           yield* out.line('')
           if (activity.length > 0) {
@@ -621,11 +636,17 @@ export const runStatus = (target: RemoteTarget, probe: boolean) =>
           // The places this installation could ask, after what runs here: one row each, and — when `--probe` asked — the
           // block always prints, because "no live scan" and "nobody else runs anything" are answers a person needs to
           // read, and neither is the idle line's business.
-          const places = elsewhere === null ? [] : elsewhereLines(elsewhere.decoded, probe)
+          const places = [...(elsewhere === null ? [] : elsewhereLines(elsewhere.decoded, probe)), ...sectionLines('Elsewhere')]
           if (places.length > 0) {
             yield* out.line('')
             yield* out.line('Elsewhere')
             yield* print(places)
+          }
+
+          for (const section of sections.filter(each => each.title !== 'Activity' && each.title !== 'Elsewhere')) {
+            yield* out.line('')
+            yield* out.line(section.title)
+            yield* print(section.lines)
           }
 
           // Where this command ran, when a turn exported it into an agent's shell.

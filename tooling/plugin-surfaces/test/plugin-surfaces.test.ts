@@ -177,6 +177,35 @@ describe('the plugin surface tables', () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 
+  it.effect('collect declared command groups and guide chapters, and refuse a group or a chapter two plugins claim', () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const scratch = yield* fs.makeTempDirectoryScoped()
+      const one = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(one, 'hello', {
+        id: 'hello',
+        cliGroups: [{ path: ['hello'], summary: 'Greetings.', alias: 'h', everyday: true }],
+        cliGuide: [{ chapter: 'hello', text: 'How greetings work.' }],
+      })
+      const generated = yield* renderPluginSurfaces({ root: one, distribution: ships('@fixture/hello') })
+      const help = generated[surfaceFiles.indexOf('apps/cli/src/contributed-help.gen.ts')]
+      assert.include(help, '{"path":["hello"],"summary":"Greetings.","alias":"h","everyday":true,"plugin":"hello"}')
+      assert.include(help, '{"chapter":"hello","text":"How greetings work.","plugin":"hello"}')
+
+      const groups = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(groups, 'one', { id: 'one', cliGroups: [{ path: ['hello'], summary: 'One.' }] })
+      yield* writePlugin(groups, 'two', { id: 'two', cliGroups: [{ path: ['hello'], summary: 'Two.' }] })
+      const twice = yield* Effect.exit(renderPluginSurfaces({ root: groups, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.include(Exit.isFailure(twice) ? Cause.pretty(twice.cause) : '', 'More than one plugin declares the notre hello group')
+
+      const chapters = yield* fs.makeTempDirectoryScoped({ dir: scratch })
+      yield* writePlugin(chapters, 'one', { id: 'one', cliGuide: [{ chapter: 'hello', text: 'One.' }] })
+      yield* writePlugin(chapters, 'two', { id: 'two', cliGuide: [{ chapter: 'hello', text: 'Two.' }] })
+      const again = yield* Effect.exit(renderPluginSurfaces({ root: chapters, distribution: ships('@fixture/one', '@fixture/two') }))
+      assert.include(Exit.isFailure(again) ? Cause.pretty(again.cause) : '', 'More than one plugin declares the notre guide hello chapter')
+    }).pipe(Effect.provide(NodeServices.layer)),
+  )
+
   it.effect('refuse a screen row that disagrees with its module, naming the field to fix', () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem

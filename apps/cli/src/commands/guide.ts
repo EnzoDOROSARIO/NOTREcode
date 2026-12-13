@@ -1,6 +1,7 @@
 import { Effect } from 'effect'
 import { commandAliases, type AliasConfig } from '../command-aliases.ts'
 import { commandGroups, type CommandEntry, visibleCommands } from '../command-table.ts'
+import { contributedGuide } from '../contributed-help.gen.ts'
 import { cliErrors } from '../errors.ts'
 import { generatedFor } from '../exposed/load.ts'
 import { exposedPlan } from '../exposed/plan.ts'
@@ -11,7 +12,7 @@ interface ChapterTexts {
   readonly [chapter: string]: string
 }
 
-export const chapters: ChapterTexts = {
+const coreChapters: ChapterTexts = {
   start: `Getting started, five minutes, no account needed to look around: a first message names how to connect a model.
 
   notre setup                          trust, a login or API key, the default model, approvals (--yes unattended)
@@ -34,10 +35,7 @@ operations and renders what comes back.
   notre chat "<prompt>"     one turn on a new thread, streamed here
   notre -p "<prompt>"       one headless turn (text, json or stream-json)
   notre <group> <command>   one-shot commands; \`notre guide commands\` lists them all
-  notre ops describe <id>   the exact input/output/error schema of any operation
-
-Chapters: ${'start overview threads runs agents models workspaces plugins profiles ops mcp config serve page fleet federation json headless repl env completions'}.
-Read one with \`notre guide <chapter>\`.`,
+  notre ops describe <id>   the exact input/output/error schema of any operation`,
   profiles: `A profile is one person's saved settings and plugin switches, with a name. \`minimal\` is the defaults every
 installation runs; \`full\` turns on every first-party plugin that makes sense for one person; your own (\`mine\`) is what
 that person saved. Layers: defaults → installation → profile → project → thread.
@@ -160,7 +158,19 @@ so operation ids, thread ids, run ids and enum values stay live. Install: \`notr
 \`notre completions fish > ~/.config/fish/completions/notre.fish\`.`,
 }
 
-export const chapterNames = ['commands', ...Object.keys(chapters)]
+/** The core chapters, then each one a shipped plugin declares (`notrecode.cliGuide`). */
+const declared: ChapterTexts = { ...coreChapters, ...Object.fromEntries(contributedGuide.map(chapter => [chapter.chapter, chapter.text])) }
+
+export const chapterNames = ['commands', ...Object.keys(declared)]
+
+/** The overview ends with every chapter there is, so a plugin's chapter is listed without core naming it. */
+const chapters: ChapterTexts = {
+  ...declared,
+  overview: `${declared.overview ?? ''}
+
+Chapters: ${Object.keys(declared).join(' ')}.
+Read one with \`notre guide <chapter>\`.`,
+}
 
 const groupOf = (entry: CommandEntry) => entry.path.split(' ')[0] ?? ''
 
