@@ -5,7 +5,8 @@ import { IslandInstance } from '@notrecode/web-plugin'
 import { isNotExposed, KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
-import { UsageDashboard, usageDashboard, UsageDimension, UsageEntry, UsageGrain, usageRequests } from '../contracts.ts'
+import { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import { UsageDashboard, usageDashboard, UsageDimension, UsageGrain, usageRequests } from '../usage-contracts.ts'
 import { TableSort } from './usage-sort.ts'
 
 /**

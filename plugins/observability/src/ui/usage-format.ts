@@ -1,4 +1,4 @@
-import type { UsageGrain } from '../contracts.ts'
+import type { UsageGrain } from '../usage-contracts.ts'
 
 /**
  * How the Usage page writes its numbers, after dshfiles' Usage page: dollars without cents past $100, compact token

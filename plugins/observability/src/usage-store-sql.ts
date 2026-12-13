@@ -2,7 +2,8 @@ import { Effect, Layer, Schema } from 'effect'
 import { SqlClient, SqlSchema } from 'effect/sql'
 import type { SqlError } from 'effect/sql/SqlError'
 import { type Migration, migrate } from '@notrecode/storage'
-import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, type UsageRequestsQuery, UsageStoreError } from './contracts.ts'
+import { type UsageEntry, UsageGroup, UsageOutcome, UsagePurpose, UsageQuery, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import type { UsageRequestsQuery } from './usage-contracts.ts'
 import { defaultRequestsLimit, UsageStore } from './usage-store.ts'
 
 const migrations: ReadonlyArray<Migration> = [

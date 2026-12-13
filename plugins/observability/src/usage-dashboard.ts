@@ -1,5 +1,5 @@
 import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
-import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './contracts.ts'
+import type { UsageBucket, UsageDashboard, UsageDashboardQuery, UsageDimension, UsageGrain, UsageShare, UsageTotals } from './usage-contracts.ts'
 
 /**
  * `usage.dashboard`'s fold: one pass over the calls of the window and the one before it, so the memory and the SQL

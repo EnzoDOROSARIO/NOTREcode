@@ -50,7 +50,7 @@ const side = (name: string, options: { readonly owners: boolean } = { owners: tr
     const kernel = yield* makeKernel(
       [
         layoutPlugin(),
-        skillsPlugin({ installed: path.join(home, 'skills'), harnessHome: home, expose: false, slash: false }),
+        skillsPlugin({ installed: path.join(home, 'skills'), harnessHome: home, slash: false }),
         greeter,
         compositionsPlugin({ home, project: null }),
       ],

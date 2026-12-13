@@ -1,7 +1,7 @@
 import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html, HtmlSubscription } from '@effect/ui/html'
 import { Menu } from '@effect/ui-kit'
-import { usageThreadRoutes } from '@notrecode/observability/contracts'
+import { usageThreadRoutes } from '@notrecode/observability/usage'
 import { messagesWatch, threadsModel } from '@notrecode/threads/contracts'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'

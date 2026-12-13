@@ -1,1 +1,1 @@
-export { launcherPlugin } from './plugin.ts'
+export {}

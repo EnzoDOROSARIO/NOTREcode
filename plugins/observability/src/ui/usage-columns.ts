@@ -1,4 +1,5 @@
-import type { UsageDashboard, UsageEntry } from '../contracts.ts'
+import type { UsageEntry } from '@notrecode/runtime-contracts/usage'
+import type { UsageDashboard } from '../usage-contracts.ts'
 import type { OperationRow, QuotaAccount } from './usage-model.ts'
 import type { SortColumn } from './usage-sort.ts'
 

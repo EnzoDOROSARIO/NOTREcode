@@ -5,7 +5,7 @@ import type { fleetRun } from '@notrecode/fleet/contracts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
-import { poolsCreate, poolsJoin, poolsOffer } from '../src/index.ts'
+import { poolsCreate, poolsJoin, poolsOffer } from '../src/contracts.ts'
 import { FleetRunOutput } from '../src/plugin.ts'
 import { as, human, localInstallation } from './harness.ts'
 

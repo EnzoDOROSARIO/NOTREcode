@@ -1,6 +1,6 @@
 import { agentsList } from '@notrecode/agent-loop/contracts'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { usageReport } from '@notrecode/observability/contracts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { messagesList, threadsCreate, threadsGet, threadsList, ThreadTitles } from '@notrecode/threads/contracts'
 import { approvalsSetMode } from '@notrecode/tools-core/contracts'
 import { Clock, Effect, FileSystem, Option, Schema, SchemaRepresentation, Stdio, Stream } from 'effect'

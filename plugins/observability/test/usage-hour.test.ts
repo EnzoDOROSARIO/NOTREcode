@@ -3,17 +3,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  memoryUsageStore,
-  UsageQuery,
-  type UsageRecordInput,
-  type UsageReport,
-  type UsageStore,
-  sqlUsageStore,
-  usagePlugin,
-  usageRecord,
-  usageReport,
-} from '../src/index.ts'
+import { UsageQuery, type UsageRecordInput, type UsageReport, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, type UsageStore, sqlUsageStore, usagePlugin } from '../src/index.ts'
 import { usageLine } from '../src/usage-lines.ts'
 
 /**

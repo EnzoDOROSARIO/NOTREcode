@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./exposures": "./src/exposures.ts",
+    "./builtin": "./src/builtin.ts",
     "./worker-hold": "./src/worker-hold.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/chip": "./src/ui/chip.ts",
@@ -19,6 +19,7 @@
     "@notrecode/design": "workspace:*",
     "@notrecode/host": "workspace:*",
     "@notrecode/kernel": "workspace:*",
+    "@notrecode/mcp": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/web-plugin": "workspace:*",

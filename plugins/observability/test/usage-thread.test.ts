@@ -7,17 +7,9 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { activity, runKind, runsPlugin, runsStart } from '@notrecode/runs'
 import { Effect, Layer, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  memoryUsageStore,
-  sqlUsageStore,
-  type UsageRecordInput,
-  UsageStore,
-  usagePlugin,
-  usageRecord,
-  usageThread,
-  usageThreadRoutes,
-  usageThreadTiming,
-} from '../src/index.ts'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { usageThread, usageThreadRoutes, usageThreadTiming } from '../src/usage-contracts.ts'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
 import { asBuilder } from './fixtures.ts'
 
 /**

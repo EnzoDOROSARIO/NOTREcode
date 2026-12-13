@@ -33,7 +33,6 @@ import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
-import { ContentRuntime } from './content-builtins.ts'
 import { plansBuiltin } from './plans-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
 import { workflowsBuiltin } from './workflows-builtin.ts'
@@ -44,8 +43,6 @@ import { doctorBuiltin } from './doctor-builtin.ts'
 import { secretsBuiltin } from './secrets-builtin.ts'
 import { secretStoresBuiltin } from './secret-stores-builtin.ts'
 import { secretVaultsBuiltin } from './secret-vaults-builtin.ts'
-import { prStewardBuiltin } from './pr-steward-builtin.ts'
-import { poolsBuiltin } from './pools-builtin.ts'
 import { discoveryBuiltin } from './discovery-builtin.ts'
 import { membersBuiltin } from './members-builtin.ts'
 import { RelayPortals } from '@notrecode/relay/config'
@@ -72,7 +69,6 @@ import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
 import { DshPortsRuntime } from './dsh-ports-builtins.ts'
 import { healthBuiltin, tracingBuiltin } from './observability-builtin.ts'
 import { selfImproveBuiltin } from './self-improve-builtin.ts'
-import { keepAwakeBuiltin } from './keep-awake-builtin.ts'
 import { startersBuiltin } from './starters-builtin.ts'
 import { leftoversBuiltin } from './leftovers-builtin.ts'
 import { sideChatBuiltin } from './side-chat-builtin.ts'
@@ -769,7 +765,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   cacheBuiltin(),
   // On by default: a workflow runs only when someone asks for one, and nothing starts on its own.
   workflowsBuiltin(),
-  ...ContentRuntime.builtins(),
   webToolsBuiltin(),
   // After threads: it stores messages.send attachments in a prepare step.
   artifactsBuiltin(),
@@ -790,9 +785,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   secretStoresBuiltin(),
   // Off by default: each vault is another program that must already hold the value, and v1 only reads it.
   secretVaultsBuiltin(),
-  prStewardBuiltin(),
-  // Bounds calls made under a lease (models.invoke, fleet.run) through contributions that apply only when those load.
-  poolsBuiltin(),
   // Off by default: an installation opts in per kind and names the peers it searches (nothing is published by default).
   discoveryBuiltin(),
   // On by default: the thread composer binds to a shared draft once two people watch a thread (invite-collab C7).
@@ -890,9 +882,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   // After runs and threads: its collectors wrap runs.reject, runs.retry and messages.send when those load.
   selfImproveBuiltin(),
   // After every owner: leftovers.list fans out over the kinds processes, workspace-jj, runs and artifacts contribute.
-  // On by default: setup does no I/O and starts no child until work begins. One OS sleep inhibitor, reference-counted
-  // over the operations that mean work is in flight here (runs.drive, fleet.run, fleet.exec, tests.run).
-  keepAwakeBuiltin(),
   startersBuiltin(),
   // After threads and agent-loop: its three operations create and read a child thread and run its turn.
   sideChatBuiltin(),

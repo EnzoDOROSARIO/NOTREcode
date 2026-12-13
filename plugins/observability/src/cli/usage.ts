@@ -1,6 +1,6 @@
 import { Caller, cellWidth, defineCliCommand, failure, Output, padToWidth, render } from '@notrecode/cli-plugin'
 import { Clock, Effect, Schema } from 'effect'
-import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '../contracts.ts'
+import { type UsageGroup, type UsageGroupBy, UsageQuery, usageReport } from '@notrecode/runtime-contracts/usage'
 import { emptyUsageLine, usageLine } from '../usage-lines.ts'
 
 /** The groups `notre usage --by` takes, in the order the contract lists them. */

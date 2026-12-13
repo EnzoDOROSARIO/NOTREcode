@@ -17,7 +17,7 @@ const allowedPackages = new Set(['@notrecode/kernel', '@notrecode/host'])
 /** Packages that hold contracts and nothing else (Schemas and operation declarations over the kernel): any subpath is one. */
 const contractPackages = new Set(['@notrecode/runtime-contracts'])
 
-/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `content-builtins.ts`). */
+/** `builtins.ts`, `*-builtin.ts` and `*-builtins.ts` (one module may hold a family, like `dsh-ports-builtins.ts`). */
 const entryFile = /(?:^|\/)(?:builtins|[\w-]+-builtins?)\.ts$/u
 const comment = /\/\*[\s\S]*?\*\/|\/\/.*$/gmu
 const staticImport = /^import\s+(?!type\b)([^'"]*?)\s*from\s*['"]([^'"]+)['"]/gmu

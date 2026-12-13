@@ -9,7 +9,8 @@
  */
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { memoryUsageStore, usagePlugin, usageReport } from '@notrecode/observability'
+import { memoryUsageStore, usagePlugin } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Config, Console, Effect, Layer, Option, Stream } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import {

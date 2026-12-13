@@ -6,15 +6,17 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./contracts": "./src/contracts.ts",
+    "./decisions": "./src/decisions-contracts.ts",
     "./decisions-sql": "./src/decisions-sql.ts",
     "./health": "./src/health-contracts.ts",
     "./notification": "./src/notification.ts",
+    "./settings": "./src/settings.ts",
     "./traces": "./src/traces-contracts.ts",
     "./traces-schemas": "./src/traces-schemas.ts",
     "./tracing": "./src/tracing-entry.ts",
     "./tui/decisions": "./src/tui/decisions.ts",
     "./tui/traces": "./src/tui/traces.ts",
+    "./usage": "./src/usage-contracts.ts",
     "./usage-lines": "./src/usage-lines.ts",
     "./usage-store-sql": "./src/usage-store-sql.ts",
     "./cli/usage": "./src/cli/usage.ts",
@@ -50,6 +52,10 @@
   },
   "notrecode": {
     "id": "observability",
+    "extends": [
+      "./usage",
+      "./decisions"
+    ],
     "cli": [
       {
         "path": [

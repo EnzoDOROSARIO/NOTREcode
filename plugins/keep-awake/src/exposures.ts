@@ -1,7 +1,6 @@
 /**
- * What `keepAwake.status` offers each channel, as data: the exposure entry the runtime built-in turns into a
- * contribution when the mcp built-in is active. It lives here, next to the operation it shows, so the plugin package
- * never imports mcp or docklayout (the runtime built-in already depends on both).
+ * What `keepAwake.status` offers each channel, as data: the plugin contributes it with `whenLoaded`, so a generation
+ * without the mcp plugin skips it.
  */
 
 /** One exposure entry: a tool every channel gets, with the CLI spelling and the human rendering. */

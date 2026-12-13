@@ -1,8 +1,7 @@
 import { Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
 
-const PoolsConfig = Schema.Struct({
+/** What `plugins.builtin.pools.config` holds: the decoded value is the plugin's `PoolsOptions`. */
+export const PoolsSettings = Schema.Struct({
   /** Units per model token and per compute slot-second, so a token and a CPU-second sit in one ledger. Default 1 and 1000. */
   rates: Schema.optionalKey(
     Schema.Struct({
@@ -25,18 +24,4 @@ const PoolsConfig = Schema.Struct({
     description: "How long a pool invitation and an offer's execute grant stay valid. Default 30 days.",
   }),
 })
-
-/**
- * Compute and model capacity pools (`pools.*`). Off by default: nothing is shared until someone asks for it (axiom 4).
- * Enable it with `notre plugins enable pools`; sharing with peers also needs federation (`federation.enabled`).
- */
-export const poolsBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'pools',
-    description:
-      'Compute and model capacity pools: members offer capacity, leases bound its use, signed receipts feed a given/taken ledger with a reciprocity guard.',
-    enabledByDefault: false,
-    config: PoolsConfig,
-    manifest: { tags: ['remote', 'experimental'], area: 'advanced', name: 'Pools', capabilities: { operations: ['pools.*'] } },
-    load: async config => [(await loadPlugin('@notrecode/pools')).poolsPlugin(config)],
-  })
+export type PoolsSettings = typeof PoolsSettings.Type

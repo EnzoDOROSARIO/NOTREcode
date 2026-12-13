@@ -3,26 +3,10 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave } from './contracts.ts'
+import { maxLibraryCharacters, maxPrompts, promptsList, promptsRemove, promptsSave, PromptStashOptions } from './contracts.ts'
 import { makeLibrary } from './library.ts'
 import { migrations } from './store.ts'
 import { promptsPanel, savedPromptsCommand } from './ui-metadata.ts'
-
-/**
- * The plugin configuration (`plugins.builtin.prompt-stash.config` once a runtime lists it). Both bounds default to the
- * values the DSH plugin shipped, so installing the plugin changes nothing until a configuration narrows them.
- */
-export const PromptStashOptions = Schema.Struct({
-  /** Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50. */
-  maxPrompts: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1_000 }))).annotate({
-    description: 'Rows the library keeps; a write past it returns `limit` and changes nothing. Default 50.',
-  }),
-  /** Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000. */
-  maxLibraryCharacters: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 10_000_000 }))).annotate({
-    description: 'Total title + body characters the library keeps; a write past it returns `limit` and changes nothing. Default 450 000.',
-  }),
-})
-export type PromptStashOptions = typeof PromptStashOptions.Type
 
 /**
  * Saved prompts over SQLite, migrated from `@dshfiles/prompt-stash` (MIT). Setup needs the `SqlClient` the entry point

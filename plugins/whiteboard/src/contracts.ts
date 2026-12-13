@@ -112,7 +112,7 @@ export type Shape = typeof Shape.Type
 
 const boardHint = 'list the boards with `notre whiteboard list` (or the whiteboard_list tool) and pick an existing id'
 
-export class BoardNotFound extends Schema.TaggedError<BoardNotFound>()('BoardNotFound', { message: Schema.String, hint: Schema.String }) {}
+class BoardNotFound extends Schema.TaggedError<BoardNotFound>()('BoardNotFound', { message: Schema.String, hint: Schema.String }) {}
 export class BoardDeleted extends Schema.TaggedError<BoardDeleted>()('BoardDeleted', { message: Schema.String, hint: Schema.String }) {}
 export class StaleBoardRevision extends Schema.TaggedError<StaleBoardRevision>()('StaleBoardRevision', {
   currentRevision: Revision,
@@ -254,3 +254,11 @@ export const whiteboardOperations = [
   whiteboardRemove,
   whiteboardRestore,
 ] as const
+
+/** The plugin configuration (`plugins.builtin.whiteboard.config`). */
+export const WhiteboardOptions = Schema.Struct({
+  maxSceneBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64 * 1024, maximum: 64 * 1024 * 1024 }))).annotate({
+    description: 'Largest serialized scene (elements, images, background) one board stores, in bytes. Default 921 600 (900 KiB).',
+  }),
+})
+export type WhiteboardOptions = typeof WhiteboardOptions.Type

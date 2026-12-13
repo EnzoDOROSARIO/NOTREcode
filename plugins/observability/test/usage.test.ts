@@ -5,7 +5,9 @@ import { makeKernel } from '@notrecode/kernel/kernel'
 import { Effect, Layer } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
-import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin, type UsageRecordInput, usageRecord, usageReport, usageRequests } from '../src/index.ts'
+import { type UsageRecordInput, usageRecord, usageReport } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, sqlUsageStore, UsageStore, usagePlugin } from '../src/index.ts'
+import { usageRequests } from '../src/usage-contracts.ts'
 import { agent } from '@notrecode/kernel-test/invocation'
 
 const call = (overrides: Partial<UsageRecordInput>): UsageRecordInput => ({

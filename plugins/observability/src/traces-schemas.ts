@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
-import { DecisionEntry, UsageGroup } from './contracts.ts'
+import { UsageGroup } from '@notrecode/runtime-contracts/usage'
+import { DecisionEntry } from './decisions-contracts.ts'
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 

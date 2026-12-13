@@ -5,7 +5,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { fleetAcquire, fleetAwaitWorker, fleetDrain, FleetFailure, fleetEnroll, fleetRun, fleetWorkers, testsRun } from '@notrecode/fleet/contracts'
 import { exposeTools } from '@notrecode/mcp/contracts'
-import { usageRecord } from '@notrecode/observability/contracts'
+import { usageRecord } from '@notrecode/runtime-contracts/usage'
 import { activity, runKind, runsCancel, runsStart } from '@notrecode/runs'
 import { Clock, Duration, Effect, Option, Random, Redacted, Schema } from 'effect'
 import {

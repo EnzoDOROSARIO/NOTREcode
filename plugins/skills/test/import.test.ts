@@ -49,7 +49,7 @@ const scratch = Effect.gen(function* () {
 })
 
 const kernelOn = (dirs: { readonly harness: string; readonly installed: string }, platform = 'linux') =>
-  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, platform, expose: false })])
+  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, platform })])
 
 /** The single summary an import returns, without reading a possibly missing index. */
 const one = <A>(values: ReadonlyArray<A>, what: string) => {

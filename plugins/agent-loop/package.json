@@ -38,7 +38,6 @@
     "@notrecode/mcp": "workspace:*",
     "@notrecode/memory": "workspace:*",
     "@notrecode/models": "workspace:*",
-    "@notrecode/observability": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/storage": "workspace:*",

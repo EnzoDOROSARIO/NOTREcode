@@ -81,7 +81,7 @@ export class SkillsStorageFailure extends Schema.TaggedError<SkillsStorageFailur
   hint: Schema.String,
 }) {}
 
-export const SkillsError = Schema.Union([SkillNotFound, SkillConflict, SkillsStorageFailure])
+const SkillsError = Schema.Union([SkillNotFound, SkillConflict, SkillsStorageFailure])
 
 export const skillsList = defineOperation({
   id: 'skills.list',

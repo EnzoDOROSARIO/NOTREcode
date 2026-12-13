@@ -1,6 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Effect, Schema } from 'effect'
-import { decisionsRecent, usageReport } from './contracts.ts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
+import { decisionsRecent } from './decisions-contracts.ts'
 import type { TraceListQuery } from './trace-store.ts'
 import { InspectorEvent, type RunInspection, type TraceDetail, type TraceNotFound, type TraceStoreError, type TraceSummary } from './traces-contracts.ts'
 

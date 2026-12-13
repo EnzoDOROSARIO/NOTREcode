@@ -3,9 +3,10 @@ import { assert, describe, it } from '@effect/vitest'
 import { startInstallation } from '@notrecode/federation/node'
 import type { Participant } from '@notrecode/kernel/invocation'
 import { modelsPlugin } from '@notrecode/models'
-import { usageReport } from '@notrecode/observability'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Effect, Exit, FileSystem, Path } from 'effect'
-import { poolsCreate, poolsInvite, poolsJoin, poolsLease, poolsLedger, poolsList, poolsOffer, poolsPlugin, poolsReceipts, poolsUse } from '../src/index.ts'
+import { poolsCreate, poolsInvite, poolsJoin, poolsLease, poolsLedger, poolsList, poolsOffer, poolsReceipts, poolsUse } from '../src/contracts.ts'
+import { poolsPlugin } from '../src/index.ts'
 import { as, ask, memoryUsage, scripted } from './harness.ts'
 
 const scriptedOffer = { capacity: { _tag: 'Model' as const, provider: 'scripted', model: 'scripted/*', billing: 'api' as const } }

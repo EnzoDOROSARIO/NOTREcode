@@ -1,28 +1,15 @@
 import { contribute, contributeEach, type EachContribution } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { Context, Effect, Layer, Option, Schema } from 'effect'
 import { keepAwakeStatus } from './contracts.ts'
 import { type KeepAwakeShape, makeKeepAwake } from './counter.ts'
+import { keepAwakeExposureEntries } from './exposures.ts'
 import { type InhibitorCommands, SleepInhibitor, systemInhibitorLayer } from './inhibitor.ts'
+import { defaultWatched, type KeepAwakeWatch } from './settings.ts'
 import { keepAwakeChip } from './ui-metadata.ts'
-
-/** One operation whose call means this machine is doing work, and the words the status uses for it. */
-interface KeepAwakeWatch {
-  readonly operation: string
-  readonly label: string
-}
-
-/** What makes a machine stay awake: a run driven here, and work fanned out to fleet workers. */
-const defaultWatched: ReadonlyArray<KeepAwakeWatch> = [
-  // Every durable run this process drives: an agent turn (`agent.turn`), a `notre serve` run resumed after a restart.
-  { operation: 'runs.drive', label: 'a run in flight' },
-  // A command on a fleet worker, a program streamed on one: the controller waits while the worker runs.
-  { operation: 'fleet.run', label: 'a command on a fleet worker' },
-  { operation: 'fleet.exec', label: 'a program streamed on a fleet worker' },
-  // A test run split across workers, and the shards it waits on.
-  { operation: 'tests.run', label: 'a test run across workers' },
-]
 
 /**
  * `auto`: hold only while watched work runs, so a one-shot query holds nothing while a run, a fleet command or a test
@@ -119,6 +106,7 @@ export const keepAwakePlugin = (options: KeepAwakeOptions = {}) =>
         contribute(keepAwakeStatus).impl({ name: 'status', run: () => keepAwake.status }),
         // The status-bar chip (`statusbar.items`): a kernel without the layout plugin skips the declaration and still loads.
         contributeUi({ plugin: 'keep-awake', entries: [keepAwakeChip] }),
+        whenLoaded(exposeTools({ name: 'keep-awake', entries: keepAwakeExposureEntries })),
         ...(options.watched ?? defaultWatched).map(watch => observe({ watch, keepAwake })),
         // The doctor is another plugin: `contributeEach` selects it by id, so this plugin loads without it (no cycle).
         contributeEach({

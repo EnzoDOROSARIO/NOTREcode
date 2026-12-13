@@ -84,7 +84,7 @@ describe('the skills screen on an invalid candidate', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
-          plugins: [skillsPlugin({ installed, project: [], harnessHome: harness, expose: false })],
+          plugins: [skillsPlugin({ installed, project: [], harnessHome: harness })],
         })
         yield* Effect.addFinalizer(() => inner.close)
         const connection = recorded(inner, calls)
@@ -193,7 +193,7 @@ describe('the skills screen on a valid candidate', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
-          plugins: [skillsPlugin({ installed, project: [], harnessHome: harness, expose: false })],
+          plugins: [skillsPlugin({ installed, project: [], harnessHome: harness })],
         })
         yield* Effect.addFinalizer(() => inner.close)
         const connection = recorded(inner, calls)

@@ -11,7 +11,7 @@ import { iconMasks } from '@notrecode/web-plugin/icons'
 import { ScrollToTurn } from '@notrecode/web-plugin/scroll-to-turn'
 import { TurnRef, turnList, turnName } from '@notrecode/web-plugin/turn-list'
 import { Effect, Schema, Stream } from 'effect'
-import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../contracts.ts'
+import { ThreadTiming, ThreadUsage, usageThread, usageThreadTiming } from '../usage-contracts.ts'
 
 /**
  * dshfiles' composer statistics (`@dshfiles/chat` `StatsPills`, MIT), on the meter line under the composer card

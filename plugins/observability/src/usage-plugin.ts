@@ -14,7 +14,7 @@ import {
   usageThread,
   usageThreadRoutes,
   usageThreadTiming,
-} from './contracts.ts'
+} from './usage-contracts.ts'
 import { foldDashboard } from './usage-dashboard.ts'
 import { threadMeter, usageCommand, usagePanel, usageSettingsSection } from './ui-metadata.ts'
 import { type UsageCall, UsageStore, type UsageTimingSums } from './usage-store.ts'

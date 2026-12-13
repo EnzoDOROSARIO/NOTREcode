@@ -7,7 +7,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { IslandInstance, IslandParams } from '@notrecode/web-plugin'
 import { KernelClient } from '@notrecode/web-plugin/client'
 import { Effect, Layer, Schema, Stream } from 'effect'
-import { memoryUsageStore, type UsageRecordInput, usagePlugin, usageRecord } from '../src/index.ts'
+import { type UsageRecordInput, usageRecord } from '@notrecode/runtime-contracts/usage'
+import { memoryUsageStore, usagePlugin } from '../src/index.ts'
 import { ThreadMeter } from '../src/ui/thread-meter.ts'
 
 /**

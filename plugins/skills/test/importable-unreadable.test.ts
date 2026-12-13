@@ -38,7 +38,7 @@ const scratch = Effect.gen(function* () {
 })
 
 const kernelOn = (dirs: { readonly harness: string; readonly installed: string }) =>
-  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness, expose: false })])
+  makeKernel([skillsPlugin({ installed: dirs.installed, harnessHome: dirs.harness })])
 
 describe('skills importable with an unreadable entry', () => {
   it.live(

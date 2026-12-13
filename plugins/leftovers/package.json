@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./contracts": "./src/contracts.ts",
     "./exposures": "./src/exposures.ts",
+    "./settings": "./src/settings.ts",
     "./tui/leftovers": "./src/tui/leftovers.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./ui/leftovers": "./src/ui/leftovers.ts",

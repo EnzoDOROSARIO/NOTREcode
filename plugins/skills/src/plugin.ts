@@ -1,6 +1,8 @@
 import { slashSkills } from './slash.ts'
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { whenLoaded } from '@notrecode/kernel/when-loaded'
+import { RuntimeLocations } from '@notrecode/runtime-contracts/profile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { skillsMentionSource, skillsSettingsSection } from './ui-metadata.ts'
 import { exposeTools } from '@notrecode/mcp/contracts'
@@ -26,14 +28,13 @@ import {
 } from './contracts.ts'
 import { Frontmatter } from './frontmatter.ts'
 import { makeHarnessSkills, type HarnessSkill } from './harness-skills.ts'
+import type { SkillsSettings } from './settings.ts'
 
 export interface SkillsOptions {
   /** Installed skills: `<home>/skills`. */
   readonly installed: string
   /** Project skill roots, searched in order; a name found earlier wins. Default: none. */
   readonly project?: ReadonlyArray<string>
-  /** Mark the operations as agent and MCP tools (needs the mcp plugin in the generation). Default true. */
-  readonly expose?: boolean
   /** The other harnesses' home, for `skills.importable` and `skills.import` (tests pass a temp folder). Default `HOME`. */
   readonly harnessHome?: string | undefined
   /** The OS whose layout those homes follow. Default: this runtime's `Host`; a test passes it. */
@@ -321,6 +322,31 @@ export const skillsPlugin = (options: SkillsOptions) =>
       ]
       const slash = options.slash === false ? [] : yield* slashSkills(skills.get)
 
-      return options.expose === false ? [...contributions, ...slash] : [...contributions, ...slash, exposures]
+      return [...contributions, ...slash, whenLoaded(exposures)]
+    }),
+  })
+
+/**
+ * The plugin over this boot's folders: `<home>/skills` and the configured roots of the project it serves, as the
+ * runtime's `RuntimeLocations` names them. What the `skills` built-in loads.
+ */
+export const installedSkillsPlugin = (settings: SkillsSettings) =>
+  definePlugin({
+    id: 'skills',
+    version: '0.1.0',
+    operations,
+    setup: Effect.gen(function* () {
+      const path = yield* Path.Path
+      const locations = Option.getOrNull(yield* Effect.serviceOption(RuntimeLocations))
+      if (locations === null)
+        return yield* new SkillsStorageFailure({
+          message: 'the skills built-in has no installation home to read <home>/skills from',
+          hint: 'Boot it through @notrecode/runtime, or load skillsPlugin with its folders.',
+        })
+      const project = locations.project
+      return yield* skillsPlugin({
+        installed: path.join(locations.home, 'skills'),
+        project: project === null ? [] : (settings.projectRoots ?? ['.agents/skills', '.claude/skills']).map(root => path.resolve(project, root)),
+      }).setup
     }),
   })

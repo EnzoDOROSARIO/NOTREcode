@@ -73,7 +73,7 @@ describe('the skills screen', () => {
           project: null,
           capabilities: ['models', 'agent-loop'],
           scripted: [{ text: ['Ready.'] }],
-          plugins: [skillsPlugin({ installed: dirs.installed, project: [], harnessHome: dirs.harness, expose: false })],
+          plugins: [skillsPlugin({ installed: dirs.installed, project: [], harnessHome: dirs.harness })],
         })
         yield* Effect.addFinalizer(() => connection.close)
 

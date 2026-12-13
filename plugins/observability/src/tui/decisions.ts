@@ -1,5 +1,5 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
-import { decisionsRecent } from '@notrecode/observability/contracts'
+import { decisionsRecent } from '../decisions-contracts.ts'
 import { Schema } from 'effect'
 import { TextKit } from '@notrecode/runtime-contracts/text'
 

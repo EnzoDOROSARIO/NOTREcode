@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
-import { poolsCreate, poolsJoin, poolsLease, poolsLedger, poolsOffer, poolsRank, poolsRelease, poolsUse } from '../src/index.ts'
+import { poolsCreate, poolsJoin, poolsLease, poolsLedger, poolsOffer, poolsRank, poolsRelease, poolsUse } from '../src/contracts.ts'
 import { as, ask, human, localInstallation } from './harness.ts'
 
 const alice = human('alice')

@@ -1,7 +1,7 @@
 import { agentRun } from '@notrecode/agent-loop/contracts'
 import { CurrentInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { usageReport } from '@notrecode/observability/contracts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { DecisionAdvice } from '@notrecode/runtime-contracts/decision-advice'
 import { runsGet } from '@notrecode/runs'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'

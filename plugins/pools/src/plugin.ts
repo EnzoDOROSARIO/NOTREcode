@@ -67,7 +67,7 @@ export interface PoolsOptions {
   readonly grantTtlMs?: number
 }
 
-export const defaultBoundedOperations = ['models.invoke', 'fleet.run'] as const
+const defaultBoundedOperations = ['models.invoke', 'fleet.run'] as const
 
 const cryptoLayer = KeyIdentities.layer.pipe(Layer.provide(Signature.layerWebCrypto), Layer.provideMerge(SecureRandom.layerWebCrypto))
 

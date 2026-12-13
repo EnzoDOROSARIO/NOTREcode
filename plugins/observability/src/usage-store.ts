@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from 'effect'
-import type { UsageEntry, UsageGroup, UsagePurpose, UsageQuery, UsageReport, UsageRequests, UsageRequestsQuery, UsageStoreError } from './contracts.ts'
+import type { UsageEntry, UsageGroup, UsagePurpose, UsageQuery, UsageReport, UsageStoreError } from '@notrecode/runtime-contracts/usage'
+import type { UsageRequests, UsageRequestsQuery } from './usage-contracts.ts'
 
 /** One recorded call as a thread's route list reads it: who paid, which model, when. */
 export interface UsageCall {

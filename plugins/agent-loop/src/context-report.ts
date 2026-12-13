@@ -1,6 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { modelsLimits } from '@notrecode/models'
-import { usageReport } from '@notrecode/observability/contracts'
+import { usageReport } from '@notrecode/runtime-contracts/usage'
 import type { Message } from '@notrecode/threads/contracts'
 import { Effect } from 'effect'
 import type { Prompt } from './context.ts'

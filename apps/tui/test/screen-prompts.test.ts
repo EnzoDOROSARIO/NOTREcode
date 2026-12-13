@@ -39,7 +39,7 @@ const shows = (seen: Seen, operation: string) => seen.model.overlay._tag === 'Op
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout: number) =>
   it.live(name, () => test().pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie), timeout)
 
-/** The prompt library is off by default (`content-builtins.ts`): this installation turns it on, as a pack with prompts does. */
+/** The prompt library is off by default (`plugins/prompt-stash/src/builtin.ts`): this installation turns it on, as a pack with prompts does. */
 const config = { plugins: { builtin: { inbox: { enabled: false }, 'prompt-stash': { enabled: true } } } }
 
 const reviewText = 'Review the diff before merging.\nCheck the edge cases a test would catch.'

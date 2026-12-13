@@ -2,7 +2,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect } from 'effect'
 import { decisionsActivity } from './activity.ts'
-import { decisionsRecent } from './contracts.ts'
+import { decisionsRecent } from './decisions-contracts.ts'
 import { type AllowedPolicy, DecisionRing } from './decisions.ts'
 
 export interface DecisionsOptions {

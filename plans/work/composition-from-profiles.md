@@ -155,6 +155,9 @@ Codemods touching > 50 files are **lead scripts in a quiet window** ([repo-layou
 1. S1 service tags → `packages/runtime-contracts/src/services.ts` (8 tags, R4); rewrite importers. M.
 2. S2 exposure SDK (`Exposure`, `exposeTools`, `toolsList`, `ToolDescriptor`) `plugins/mcp/src/contracts.ts` →
    `packages/runtime-contracts/src/exposure.ts`; codemod the 124 importers; drop mcp from ≈80 manifests. M.
+   1. Then move the leftovers exposure out of `packages/runtime/src/leftovers-builtin.ts` into
+      `plugins/leftovers/src/plugin.ts` (`whenLoaded(exposeTools(...))`). 1c kept it in the runtime because importing
+      `@notrecode/mcp/contracts` from the plugin grew G15 fan-in by 4 (mcp contracts → cli-naming, render, settings).
 3. S3 `packages/docklayout/src/{serve-ui,embedded-ui}.ts` + `ui.contributions/statusItems/contextCards/module` base →
    `packages/runtime-contracts/src/ui-host.ts` with manifest `ui.root`; then the `docklayout` →
    `plugins/docklayout` move (§10.3). L.

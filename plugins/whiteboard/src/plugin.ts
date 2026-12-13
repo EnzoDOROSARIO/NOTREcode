@@ -13,18 +13,11 @@ import {
   whiteboardRemove,
   whiteboardRestore,
   whiteboardUpdate,
+  WhiteboardOptions,
 } from './contracts.ts'
 import { renderPng, renderSvg } from './export.ts'
 import { makeBoards, migrations } from './store.ts'
 import { boardsPanel } from './ui-metadata.ts'
-
-/** The plugin configuration (`plugins.builtin.whiteboard.config`). */
-export const WhiteboardOptions = Schema.Struct({
-  maxSceneBytes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 64 * 1024, maximum: 64 * 1024 * 1024 }))).annotate({
-    description: 'Largest serialized scene (elements, images, background) one board stores, in bytes. Default 921 600 (900 KiB).',
-  }),
-})
-export type WhiteboardOptions = typeof WhiteboardOptions.Type
 
 /**
  * Excalidraw whiteboards over SQLite, ported from `@dshfiles/whiteboard` (MIT). Setup needs the `SqlClient` the entry
