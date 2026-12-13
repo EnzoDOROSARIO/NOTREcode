@@ -1,8 +1,13 @@
-import { contribute, CurrentInvocation, definePlugin, Kernel, whenLoaded } from '@notrecode/kernel'
+import { contribute, CurrentInvocation, definePlugin, Kernel, type KernelShape, whenLoaded } from '@notrecode/kernel'
 import { exposeTools } from '@notrecode/mcp/contracts'
+import { activity, runKind, RunScope } from '@notrecode/runs/authoring'
+import { runsFence, runsStart } from '@notrecode/runs/contracts'
+import { Written } from '@notrecode/sync/contracts'
+import { SyncStore } from '@notrecode/sync/store'
+import { SyncReconcile } from '@notrecode/sync/reconcile'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { migrate } from '@notrecode/storage'
-import { Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Array, Clock, Effect, FileSystem, Option, Path, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { SqlClient } from 'effect/sql'
 import { WorkstreamCheck } from './check.ts'
@@ -16,7 +21,9 @@ import {
   workstreamAsksMerge,
   workstreamAsksStale,
   type ThreadWork,
-  workstreamBackendApply,
+  type WorkBackend,
+  workstreamBackendPull,
+  workstreamBackendWrite,
   workstreamBackends,
   workstreamBoard,
   workstreamChangelog,
@@ -24,15 +31,23 @@ import {
   WorkstreamFailure,
   type HistoryEntry,
   workstreamHistory,
+  workstreamIntake,
+  workstreamProposals,
+  workstreamSyncAfterLanding,
   workstreamRestore,
   workstreamLink,
   WorkstreamOptions,
   workstreamRecap,
+  SyncPassInput,
+  SyncPassResult,
   workstreamSync,
   workstreamThread,
   workstreamUnlink,
 } from './contracts.ts'
 import { projectionsOf } from './backend.ts'
+import { localEntitiesOf, workstreamNormalizers, workstreamOwnership } from './sync-entities.ts'
+import { migrationsWithSyncState, openSyncState } from './sync-state.ts'
+import { Intake } from './intake.ts'
 import { questionBoardOf } from '@notrecode/agent-loop/question-board'
 import { Question, questionsBoard } from '@notrecode/agent-loop/questions'
 import { WorkstreamBoard } from './board.ts'
@@ -177,18 +192,24 @@ const exposures = exposeTools({
       render: {
         _tag: 'Text',
         lines: [
-          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s) · {calls|count} call(s)',
+          '{from|head:8}..{to|head:8}  {backends|count} backend(s) · {projections|count} changed node(s)',
+          {
+            each: 'passes',
+            lines: [
+              '  {backend.id}  {plan.creates|count} create(s) · {plan.updates|count} update(s) · {plan.archives|count} archive(s) · {plan.proposals|count} proposal(s)[[ · run {runId|head:8}]]',
+            ],
+            empty: 'no tracker backend is registered: enable one (`notre plugins list`).',
+          },
           {
             each: 'projections',
             lines: ['  {nodeId}  {status|pad:8}{title|brief:52|pad:54}{checklist|count:checked}/{checklist|count} done'],
             empty: 'nothing changed in this window: widen it with --from <rev>.',
           },
-          { each: 'calls', lines: ['  {backend}  {action|pad:9}{nodeId}[[ {remoteId}]]'], empty: 'no backend to call.' },
           {
             when: '{dryRun|map:true=1,false=}',
             lines: ['[[preview: nothing was written. Run `notre workstream sync --from {from|head:8} --no-dry-run` to write.]]'],
           },
-          { when: '{dryRun|map:true=,false=1}', lines: ['[[written: {calls|count} call(s).]]'] },
+          { when: '{dryRun|map:true=,false=1}', lines: ['[[written: each pass ran as a durable run (`notre runs list`).]]'] },
         ],
       },
     },
@@ -346,7 +367,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       const settings = yield* Schema.decodeUnknownEffect(WorkstreamOptions)(options)
       const roots = settings.roots ?? ['plans']
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'workstream', migrations })
+      yield* migrate({ plugin: 'workstream', migrations: migrationsWithSyncState(migrations) })
       const store = makeLinkStore(sql)
       const history = WorkstreamHistory.makeStore(sql)
       const boardCache = makeBoardCacheStore(sql)
@@ -364,6 +385,107 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           return { from, to, before, after, ...WorkstreamRecap.compute({ history, before, after }) }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream recap'))
 
+      /** Every failure a sync can raise, as the one typed failure the operation declares. */
+      const failureOf = (error: { readonly message?: string | undefined; readonly hint?: string | undefined; readonly _tag?: string | undefined }) =>
+        error instanceof WorkstreamFailure
+          ? error
+          : new WorkstreamFailure({
+              message: error.message ?? `${error._tag ?? 'the sync'} failed`,
+              hint: error.hint ?? 'Run the sync again; if it repeats, `notre runs list` shows the pass it started.',
+            })
+
+      /**
+       * One pass's read: the work files at the scanned tip, the tracker's first page, and the plan the engine makes of
+       * them. A preview stops here; a real pass records the plan and sends it, each write fenced on the drive that holds
+       * the run.
+       */
+      const passOf = (input: { readonly root: string; readonly backend: WorkBackend; readonly from: string; readonly to: string }) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const state = openSyncState({ sql, backend: input.backend.id })
+          const window = yield* readWindow({ root: input.root, from: input.from, to: input.to })
+          const local = localEntitiesOf({ files: window.after, states: new Map(window.items.map(item => [item.id, item.state])) })
+          const page = yield* kernel.invoke(workstreamBackendPull, {
+            backend: input.backend.id,
+            kind: input.backend.kind,
+            cursor: Option.getOrNull(yield* state.cursor),
+          })
+          const plan = SyncReconcile.plan({
+            ownership: workstreamOwnership,
+            local,
+            links: yield* state.links,
+            remote: page.items,
+            blocked: yield* state.blocked,
+            normalizers: workstreamNormalizers,
+            localComplete: true,
+            remoteComplete: page.complete,
+          })
+
+          return { window, state, plan, cursor: page.cursor, considered: new Set(local.map(entity => entity.id)) }
+        })
+
+      /**
+       * The fence every write of this drive passes: `runs.fence` answers inside the write's own transaction, so a drive
+       * another process superseded writes nothing.
+       */
+      const fenceOf = (kernel: KernelShape, claim: { readonly runId: string; readonly epoch: number }) =>
+        kernel.invoke(runsFence, claim).pipe(
+          Effect.map(held => held.held),
+          Effect.mapError(error => ({ message: error.message })),
+        )
+
+      /** The durable pass: read, record the plan, send every frozen write as its own activity, confirm each one. */
+      const syncPass = (input: typeof SyncPassInput.Type) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const scope = yield* RunScope
+          const guard = fenceOf(kernel, { runId: scope.runId, epoch: scope.epoch })
+          const root = yield* rootOf(input.root)
+          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
+          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const pass = yield* passOf({ root, backend: { id: input.backend, kind: input.kind }, from, to })
+          const now = yield* Clock.currentTimeMillis
+          yield* pass.state.record({
+            plan: pass.plan,
+            commit: to,
+            now,
+            cursor: pass.cursor ?? undefined,
+            guard,
+            considered: pass.considered,
+            label: input.backend,
+          })
+          const pending = (yield* pass.state.intents).filter(intent => intent.state === 'pending')
+          const answers = yield* Effect.forEach(
+            pending,
+            intent =>
+              Effect.gen(function* () {
+                const remote = yield* activity(
+                  SyncStore.activityName(intent),
+                  () =>
+                    kernel.invoke(workstreamBackendWrite, {
+                      backend: input.backend,
+                      kind: input.kind,
+                      request: { op: intent.op, remoteId: intent.remoteId, idempotencyKey: intent.idempotencyKey, patch: intent.patch },
+                    }),
+                  { output: Written },
+                )
+                yield* pass.state.confirm({ id: intent.id, generation: intent.generation, remote, guard })
+
+                return remote
+              }),
+            { concurrency: 1 },
+          )
+
+          return {
+            backend: input.backend,
+            creates: pass.plan.creates.length,
+            updates: pass.plan.updates.length,
+            archives: pass.plan.archives.length,
+            proposals: pass.plan.proposals.length,
+            written: answers.length,
+          }
+        }).pipe(Effect.provideContext(services), Effect.withSpan('workstream sync pass'))
+
       const sync = (input: {
         readonly root?: string | undefined
         readonly from: string
@@ -372,33 +494,39 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         readonly dryRun?: boolean | undefined
       }) =>
         Effect.gen(function* () {
-          const window = yield* readWindow(input)
-          const projections = projectionsOf({ from: window.before, to: window.after, changed: window.items })
+          const root = yield* rootOf(input.root)
           const kernel = yield* Kernel
           const registered = yield* kernel.invoke(workstreamBackends, {})
           const selected = input.backend === undefined ? registered : registered.filter(backend => backend.id === input.backend)
-          if (input.backend !== undefined && selected.length === 0)
+          if (input.backend !== undefined && Array.isReadonlyArrayEmpty(selected))
             return yield* new WorkstreamFailure({
-              message: `no tracker backend \`${input.backend}\`: ${registered.length === 0 ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
+              message: `no tracker backend \`${input.backend}\`: ${Array.isReadonlyArrayEmpty(registered) ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
               hint: 'Run `notre workstream backends` to list them, and `notre plugins list` to see which backend plugin is on.',
             })
+          const from = yield* WorkstreamRepo.commitOf({ root, revision: input.from })
+          const to = yield* WorkstreamRepo.commitOf({ root, revision: input.to ?? 'trunk()' })
+          const window = yield* readWindow({ root, from, to })
+          const projections = projectionsOf({ from: window.before, to: window.after, changed: window.items })
           const dryRun = input.dryRun ?? true
-          const answers = yield* Effect.forEach(
+          const passes = yield* Effect.forEach(
             selected,
-            backend => kernel.invoke(workstreamBackendApply, { backend: backend.id, kind: backend.kind, projections, dryRun }),
+            backend =>
+              Effect.gen(function* () {
+                const pass = yield* passOf({ root, backend, from, to })
+                if (dryRun) return { backend, plan: pass.plan, runId: null }
+                const started = yield* kernel.invoke(runsStart, {
+                  kind: 'workstream.sync',
+                  input: { root, backend: backend.id, kind: backend.kind, from, to },
+                  exclusiveKey: `workstream.sync:${backend.id}`,
+                })
+
+                return { backend, plan: pass.plan, runId: started.runId }
+              }),
             { concurrency: 1 },
           )
 
-          return {
-            from: window.from,
-            to: window.to,
-            dryRun,
-            backends: selected,
-            projections,
-            calls: answers.flatMap(answer => answer.calls),
-            remote: answers.flatMap(answer => answer.remote),
-          }
-        }).pipe(Effect.withSpan('workstream sync'))
+          return { from: window.from, to: window.to, dryRun, backends: selected, projections, passes }
+        }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream sync'))
 
       const resolve = (root: string, ids: ReadonlyArray<string>, now: number) =>
         Effect.gen(function* () {
@@ -776,8 +904,95 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
           }
         }).pipe(Effect.provideContext(services), Effect.withSpan('workstream board'))
 
+      /** The selected backends, refusing an unknown id with the list of the ones that are on. */
+      const selectedBackends = (selected: string | undefined) =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const registered = yield* kernel.invoke(workstreamBackends, {})
+          const chosen = selected === undefined ? registered : registered.filter(backend => backend.id === selected)
+          if (selected !== undefined && chosen.length === 0)
+            return yield* new WorkstreamFailure({
+              message: `no tracker backend \`${selected}\`: ${registered.length === 0 ? 'none is registered' : `registered: ${registered.map(backend => backend.id).join(', ')}`}`,
+              hint: 'Run `notre workstream backends` to list them, and `notre plugins list` to see which backend plugin is on.',
+            })
+
+          return chosen
+        })
+
+      const proposals = (input: { readonly root?: string | undefined; readonly backend?: string | undefined }) =>
+        Effect.gen(function* () {
+          const chosen = yield* selectedBackends(input.backend)
+          const all = yield* Effect.forEach(
+            chosen,
+            backend =>
+              Effect.map(openSyncState({ sql, backend: backend.id }).proposals, rows =>
+                rows.map(row => ({
+                  backend: backend.id,
+                  id: row.id,
+                  localId: row.localId,
+                  remoteId: row.remoteId,
+                  field: row.field,
+                  from: row.from,
+                  to: row.to,
+                  remoteVersion: row.remoteVersion,
+                  state: row.state,
+                  generation: row.generation,
+                })),
+              ),
+            { concurrency: 1 },
+          )
+
+          return all.flat()
+        }).pipe(Effect.mapError(failureOf), Effect.withSpan('workstream proposals'))
+
+      const intake = (input: { readonly root?: string | undefined; readonly backend?: string | undefined; readonly windowMillis?: number | undefined }) =>
+        Effect.gen(function* () {
+          const root = yield* rootOf(input.root)
+          const chosen = yield* selectedBackends(input.backend)
+          const files = workFiles(yield* WorkstreamRepo.workingFiles({ root, roots }))
+          const pathOf = new Map(files.map(file => [file.id, file.path]))
+          return yield* Intake.intakeProposals({
+            root,
+            states: chosen.map(backend => ({ backend: backend.id, state: openSyncState({ sql, backend: backend.id }) })),
+            now: yield* Clock.currentTimeMillis,
+            windowMillis: input.windowMillis ?? Intake.defaultIntakeWindowMillis,
+            paths: localId => pathOf.get(localId),
+          })
+        }).pipe(Effect.provideContext(services), Effect.mapError(failureOf), Effect.withSpan('workstream intake'))
+
+      /**
+       * A landing's sync (B8): the same pass, started for the window the push landed, with every failure turned into a
+       * warning. A landing that already pushed is never failed by its tracker.
+       */
+      const afterLanding = (input: {
+        readonly root?: string | undefined
+        readonly from: string
+        readonly to?: string | undefined
+        readonly backend?: string | undefined
+      }) =>
+        Effect.gen(function* () {
+          const outcome = yield* Effect.result(sync({ ...input, dryRun: false }))
+          if (outcome._tag === 'Failure')
+            return {
+              from: input.from,
+              to: input.to ?? 'trunk()',
+              started: [],
+              warnings: [{ backend: input.backend ?? 'all', message: outcome.failure.message }],
+            }
+
+          return {
+            from: outcome.success.from,
+            to: outcome.success.to,
+            started: outcome.success.passes.map(pass => ({ backend: pass.backend.id, runId: pass.runId })),
+            warnings: [],
+          }
+        }).pipe(Effect.withSpan('workstream sync after landing'))
+
       return [
         contribute(workstreamBoard).impl({ name: 'jj', strength: 'default', run: readBoard }),
+        contribute(workstreamSyncAfterLanding).impl({ name: 'jj', strength: 'default', run: afterLanding }),
+        contribute(workstreamProposals).impl({ name: 'jj', strength: 'default', run: proposals }),
+        contribute(workstreamIntake).impl({ name: 'jj', strength: 'default', run: intake }),
         contribute(workstreamAsksList).impl({
           name: 'jj',
           strength: 'default',
@@ -829,6 +1044,20 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         }),
         contribute(workstreamBackends).impl({ name: 'registry', strength: 'default', run: () => Effect.succeed([]) }),
         contribute(workstreamSync).impl({ name: 'jj', strength: 'default', run: sync }),
+        /**
+         * The durable pass `workstream.sync` starts when it may write: one run per binding, exclusive by key, each write
+         * fenced on the claim the drive holds (B4/B8). A failed pass fails its run and leaves the tracker as it was; the
+         * caller that asked for the sync reads it with `runs.get`.
+         */
+        ...runKind({
+          kind: 'workstream.sync',
+          description:
+            'One tracker sync pass: read the tracker, reconcile it against the work files with per-field ownership, record the plan and send its writes, each fenced on the drive that holds the run. preview() shows the same plan without writing.',
+          input: SyncPassInput,
+          output: SyncPassResult,
+          startOperation: 'workstream.sync',
+          run: syncPass,
+        }).map(whenLoaded),
         contribute(workstreamCheck).impl({
           name: 'jj',
           strength: 'default',

@@ -78,6 +78,14 @@ Each is an agent tool, an MCP tool, a `notre workstream …` command and a palet
 (`src/repo.ts`, read-only): `vcs.log` and `vcs.show` give first lines and changed paths, not whole descriptions of many
 revisions or file contents at a revision.
 
+## Sync after a landing
+
+`workstream.syncAfterLanding` is the sync a landing runs (plans/work/workstream-backends.md B8): every registered
+tracker backend gets its pass for the landed window, started as a durable run, and a backend that fails comes back as a
+warning in the answer instead of failing the landing. With no backend registered it starts nothing. The lander's
+after-land hook calls it (`notre ops run workstream.syncAfterLanding --from <the base it moved from>`), so a push that
+already happened is never failed by its tracker.
+
 ## Trackers
 
 The work files are the one source of truth; a tracker (GitHub Issues first, Linear later) is a **projection** of them with

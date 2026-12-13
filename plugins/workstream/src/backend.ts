@@ -1,13 +1,14 @@
 import { contribute, type Contribution, type Kernel } from '@notrecode/kernel'
+import type { Written, WriteRequest } from '@notrecode/sync/contracts'
 import { Effect } from 'effect'
 import {
-  type BackendApplyInput,
-  type BackendSync,
+  type BackendPull,
   type Projection,
   type RecapItem,
   WorkBackend,
   WorkstreamFailure,
-  workstreamBackendApply,
+  workstreamBackendPull,
+  workstreamBackendWrite,
   workstreamBackends,
 } from './contracts.ts'
 import type { WorkFile, WorkId } from './markdown.ts'
@@ -56,21 +57,27 @@ export const projectionsOf = (input: {
 }
 
 /**
- * Registers a tracker backend: put the result in its plugin's setup. `workstream.backends` lists the descriptor, and
- * `workstream.sync` hands the window's projections to `run`; the backend writes only when it gets `dryRun: false`, which
- * only a sync a person asked for sends.
+ * Registers a tracker backend: put the result in its plugin's setup. `workstream.backends` lists the descriptor; the
+ * engine's pass reads through `pull` and writes through `write`, so the backend only speaks its tracker's protocol and
+ * every remote call is an operation a guard, an approval or an observer sees.
  */
 export const defineWorkBackend = (definition: {
   readonly backend: WorkBackend
-  readonly run: (input: BackendApplyInput) => Effect.Effect<BackendSync, WorkstreamFailure, Kernel>
+  readonly pull: (input: { readonly cursor: string | null }) => Effect.Effect<BackendPull, WorkstreamFailure, Kernel>
+  readonly write: (input: { readonly request: WriteRequest }) => Effect.Effect<Written, WorkstreamFailure, Kernel>
 }): ReadonlyArray<Contribution> => [
   contribute(workstreamBackends).finalize({
     name: definition.backend.id,
     map: backends => Effect.succeed([...backends.filter(each => each.id !== definition.backend.id), definition.backend]),
   }),
-  contribute(workstreamBackendApply).impl({
+  contribute(workstreamBackendPull).impl({
     name: definition.backend.id,
     match: { keys: [definition.backend.id] },
-    run: definition.run,
+    run: input => definition.pull({ cursor: input.cursor }),
+  }),
+  contribute(workstreamBackendWrite).impl({
+    name: definition.backend.id,
+    match: { keys: [definition.backend.id] },
+    run: input => definition.write({ request: input.request }),
   }),
 ]

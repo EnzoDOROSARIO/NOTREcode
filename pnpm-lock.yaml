@@ -9465,12 +9465,18 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
+      '@notrecode/sync':
+        specifier: workspace:*
+        version: link:../../packages/sync
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin

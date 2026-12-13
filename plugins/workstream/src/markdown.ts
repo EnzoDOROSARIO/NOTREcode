@@ -1,4 +1,4 @@
-import { Result, Schema } from 'effect'
+import { Array, Result, Schema } from 'effect'
 
 /**
  * A work file in the repository (plans/work/work-hierarchy.md §3): front matter with `work: workstream | phase | plan`,
@@ -55,13 +55,20 @@ const ShortLabel = Schema.String.check(
 
 /** Each kind's own keys: only a plan names phases, and only a workstream names no workstream. Unknown keys are refused. */
 const FrontMatter = Schema.Union([
-  Schema.Struct({ work: Schema.Literal('workstream'), id: WorkId, audience: Schema.optionalKey(Audience), links: Schema.optionalKey(TrackerLinks) }),
+  Schema.Struct({
+    work: Schema.Literal('workstream'),
+    id: WorkId,
+    audience: Schema.optionalKey(Audience),
+    links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.Struct({
     work: Schema.Literal('phase'),
     id: WorkId,
     workstream: WorkId,
     audience: Schema.optionalKey(Audience),
     links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   Schema.Struct({
     work: Schema.Literal('plan'),
@@ -71,6 +78,7 @@ const FrontMatter = Schema.Union([
     short: Schema.optionalKey(ShortLabel),
     audience: Schema.optionalKey(Audience),
     links: Schema.optionalKey(TrackerLinks),
+    proposals: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
 ])
 
@@ -250,6 +258,22 @@ export const frontMatterOf = (
     if (key !== undefined) fields[key] = key === 'phases' ? listOf(value) : value
   }
   return { fields, bodyStart: end + 1 }
+}
+
+const proposalsLine = /^proposals:\s*$/u
+
+/** The `proposals:` block the intake writes: free-form lines, kept as written so a person reads them in the file. */
+const proposalLinesOf = (lines: ReadonlyArray<string>, front: { readonly bodyStart: number }): ReadonlyArray<string> => {
+  const at = lines.findIndex((line, index) => index > 0 && index < front.bodyStart - 1 && proposalsLine.test(line))
+  if (at === -1) return []
+  const found: Array<string> = []
+  for (let index = at + 1; index < front.bodyStart - 1; index += 1) {
+    const raw = lines[index] ?? ''
+    if (raw.trim() === '') break
+    if (!/^\s{2,}\S/u.test(raw)) break
+    found.push(raw.trim())
+  }
+  return found
 }
 
 const decodeLinks = Schema.decodeUnknownResult(TrackerLinks)
@@ -552,7 +576,9 @@ const read = (input: { readonly path: string; readonly text: string }): Markdown
   if (front === undefined || !('work' in front.fields)) return { _tag: 'NotWork' }
   const links = linkBlockOf(lines, front)
   if (Result.isFailure(links)) return { _tag: 'Malformed', path: input.path, issues: [links.failure] }
-  const decoded = decodeFrontMatter(links.success === undefined ? front.fields : { ...front.fields, links: links.success }, decodeOptions)
+  const proposals = proposalLinesOf(lines, front)
+  const withLinks = links.success === undefined ? front.fields : { ...front.fields, links: links.success }
+  const decoded = decodeFrontMatter(Array.isReadonlyArrayEmpty(proposals) ? withLinks : { ...withLinks, proposals }, decodeOptions)
   if (Result.isFailure(decoded)) return { _tag: 'Malformed', path: input.path, issues: [{ line: 1, message: decoded.failure.message }] }
   const meta = decoded.success
   const body = lines.slice(front.bodyStart)
