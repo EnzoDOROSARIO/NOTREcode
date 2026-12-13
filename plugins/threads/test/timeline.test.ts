@@ -1,8 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '@notrecode/threads/contracts'
-import { Format } from '../src/web/format.ts'
+import type { Message as ThreadMessage, MessagePart, ModelChange, ParticipantRef } from '../src/contracts.ts'
 import { parseBlocks } from '@notrecode/runtime-contracts/markdown'
-import { type AuthorName, CallGroups, type Item, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/web/timeline.ts'
+import { type AuthorName, CallGroups, type Item, timelineItems, timelinePage, windowItems, type TimelineInput } from '../src/ui/timeline.ts'
 
 const message = (seq: number, author: ThreadMessage['author'], parts: ReadonlyArray<MessagePart>, chain?: ReadonlyArray<ParticipantRef>): ThreadMessage => {
   const base: ThreadMessage = {
@@ -293,14 +292,6 @@ describe('markdown', () => {
       { _tag: 'Paragraph', text: 'After' },
       { _tag: 'Code', language: 'sh', text: 'echo', open: true },
     ])
-  })
-})
-
-describe('format', () => {
-  it('tool names and argument summaries', () => {
-    assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
-    assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
-    assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')
   })
 })
 

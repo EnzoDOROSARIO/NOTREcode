@@ -361,7 +361,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "draws the first model and each change as a notice inside the run, old → new with the reason"
         },
         {

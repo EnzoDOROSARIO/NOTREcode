@@ -1,7 +1,7 @@
 import type { Quote } from '@notrecode/threads/contracts'
 import { type CopiedFile, type CopiedMessage, CopiedMessages, type CopiedQuote } from '@notrecode/web-plugin/clipboard'
 import type { Types } from 'effect'
-import type { FileRef } from '../timeline.ts'
+import type { FileRef } from '@notrecode/threads/timeline'
 
 /**
  * What a message's Copy puts on the clipboard: its text, then the passages it quotes with the person's comments

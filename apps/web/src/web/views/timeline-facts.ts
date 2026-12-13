@@ -1,6 +1,6 @@
 import { Schema } from 'effect'
 import { makePanelChannels } from '../effect-ui/panel-channel.ts'
-import { TimelineItem } from '../timeline.ts'
+import { TimelineItem } from '@notrecode/threads/timeline'
 
 /**
  * What the thread view tells its timeline (`timeline-component.ts`) on every draw: the rows it would draw, already

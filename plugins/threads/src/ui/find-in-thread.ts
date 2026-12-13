@@ -1,4 +1,4 @@
-import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
+import type { Message as ThreadMessage } from '../contracts.ts'
 import { Schema } from 'effect'
 
 /**

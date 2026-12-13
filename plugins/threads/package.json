@@ -23,6 +23,8 @@
     "./ui/thread-list": "./src/ui/thread-list.ts",
     "./thread-row": "./src/ui/thread-list-helpers.ts",
     "./ui/thread-list-landing": "./src/ui/thread-list-landing.ts",
+    "./timeline": "./src/ui/timeline.ts",
+    "./find-in-thread": "./src/ui/find-in-thread.ts",
     "./list-url": "./src/ui/list-url.ts",
     "./thread-list-helpers": "./src/ui/thread-list-helpers.ts",
     "./project-picker": "./src/ui/project-picker.ts"

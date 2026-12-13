@@ -108,22 +108,22 @@
       "proof": [
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "draws settled calls side by side as one closed group keyed by its first call, and a lone call as its row"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "keeps a call waiting on a person out of the group, which it ends"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "takes a running call into its burst, so the burst is one row from its first call to its last"
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "opens on its own key, and stays open while a call in it is open"
         },
         {
@@ -153,7 +153,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "takes the thoughts before and between its calls into the group, in order, and leaves a trailing thought its row"
         },
         {

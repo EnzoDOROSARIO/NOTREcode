@@ -40,6 +40,7 @@
     "apps/web/src/web/replay/scrubber.ts": 1,
     "apps/web/src/web/replay/thread-replay.ts": 1,
     "apps/web/src/web/setup-first-visit.ts": 2,
+    "apps/web/src/web/shell-actions.ts": 2,
     "apps/web/src/web/shell/children.ts": 1,
     "apps/web/src/web/shell/chrome-parts.ts": 1,
     "apps/web/src/web/shell/plugin-contributions.ts": 1,
@@ -56,10 +57,9 @@
     "apps/web/src/web/shell/thread/paste-restore.ts": 1,
     "apps/web/src/web/shell/thread/queue-change-run.ts": 1,
     "apps/web/src/web/shell/thread/run-control-part.ts": 2,
-    "apps/web/src/web/shell/thread/thread-panel-part.ts": 4,
-    "apps/web/src/web/shell/thread/thread-view-part.ts": 11,
+    "apps/web/src/web/shell/thread/thread-panel-part.ts": 5,
+    "apps/web/src/web/shell/thread/thread-view-part.ts": 13,
     "apps/web/src/web/shell/turn-steps.ts": 3,
-    "apps/web/src/web/timeline.ts": 1,
     "apps/web/src/web/views/attachments.ts": 1,
     "apps/web/src/web/views/context-column-component.ts": 1,
     "apps/web/src/web/views/mention-chips.ts": 1,
@@ -71,7 +71,8 @@
     "apps/web/src/web/views/run-control-component.ts": 2,
     "apps/web/src/web/views/run-control-facts.ts": 1,
     "apps/web/src/web/views/thread-context-component.ts": 3,
-    "apps/web/src/web/views/timeline-component.ts": 1,
+    "apps/web/src/web/views/timeline-component.ts": 2,
+    "apps/web/src/web/views/timeline-facts.ts": 1,
     "apps/web/src/web/web-settings.ts": 1
   }
 }

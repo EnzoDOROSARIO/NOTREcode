@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage, MessagePart } from '@notrecode/threads/contracts'
-import { type Item, timelineItems, type TimelineInput } from '../src/web/timeline.ts'
+import type { Message as ThreadMessage, MessagePart } from '../src/contracts.ts'
+import { type Item, timelineItems, type TimelineInput } from '../src/ui/timeline.ts'
 
 /**
  * A tool row's key is what the timeline draws by: the same call keeps one row, and therefore one open disclosure and

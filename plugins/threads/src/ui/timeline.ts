@@ -9,7 +9,7 @@ import {
   Quotes,
   RemoteStalls,
   remoteStallPartKind,
-} from '@notrecode/threads/contracts'
+} from '../contracts.ts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 

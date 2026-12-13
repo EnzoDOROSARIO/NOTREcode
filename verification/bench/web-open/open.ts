@@ -26,7 +26,7 @@ import { Console, Effect, FileSystem, Option, Path, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { connectLocal } from '../../../packages/sdk/src/index.ts'
 import type { Message } from '@notrecode/threads/contracts'
-import { timelineItems, windowItems } from '../../../apps/web/src/web/timeline.ts'
+import { timelineItems, windowItems } from '@notrecode/threads/timeline'
 
 interface PageLike {
   readonly goto: (url: string) => Promise<void>

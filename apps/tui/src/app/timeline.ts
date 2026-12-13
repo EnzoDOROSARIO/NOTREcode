@@ -1,4 +1,4 @@
-// Ported from apps/web/src/web/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
+// Ported from plugins/threads/src/ui/timeline.ts (this repository, MIT): the TUI and the web build the same rows from a thread.
 import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
 import {
   Interrupts,

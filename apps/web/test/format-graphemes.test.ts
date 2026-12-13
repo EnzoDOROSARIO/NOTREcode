@@ -49,6 +49,10 @@ describe('a tool summary cut at its budget', () => {
     }
   })
 
+  it('names a tool in words', () => {
+    assert.strictEqual(Format.toolLabel('demo.write'), 'Demo write')
+  })
+
   it('leaves a short summary alone', () => {
     assert.strictEqual(Format.summarizeInput({ text: 'hello' }), 'hello')
     assert.strictEqual(Format.summarizeInput({ path: 'a.ts', line: 3 }), 'path a.ts · line 3')

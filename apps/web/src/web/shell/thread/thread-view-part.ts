@@ -53,9 +53,9 @@ import {
   TimelineRead,
   windowItems,
   type ToolRow,
-} from '../../timeline.ts'
+} from '@notrecode/threads/timeline'
 import type { MarkOwner } from '@notrecode/web-plugin/find-marks'
-import { FindInThread, FindKind, FindMatch } from '../../find-in-thread.ts'
+import { FindInThread, FindKind, FindMatch } from '@notrecode/threads/find-in-thread'
 import { Attachments, maxPending, Pending, PickedFile } from '../../views/attachments.ts'
 import type { ComposerEvents } from '../../views/composer-component.ts'
 import type { ComposerTrayEvents } from '../../views/composer-tray-component.ts'

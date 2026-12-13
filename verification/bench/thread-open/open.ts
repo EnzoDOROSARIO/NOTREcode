@@ -21,7 +21,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, Schema, Stream } from 'effect'
 import { FileSystem, Path } from 'effect'
-import { timelineItems } from '../../../apps/web/src/web/timeline.ts'
+import { timelineItems } from '@notrecode/threads/timeline'
 import { localConnection } from '../../../packages/sdk/src/local.ts'
 import { messagesSend, messagesWatch } from '../../../plugins/threads/src/contracts.ts'
 

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
-import type { Message as ThreadMessage } from '@notrecode/threads/contracts'
-import { FindInThread } from '../src/web/find-in-thread.ts'
+import type { Message as ThreadMessage } from '../src/contracts.ts'
+import { FindInThread } from '../src/ui/find-in-thread.ts'
 
 /**
  * Find in thread's rules on their own: which messages and occurrences a query matches (the thread's own text always,

@@ -224,7 +224,7 @@
         },
         {
           "kind": "unit",
-          "file": "apps/web/test/timeline.test.ts",
+          "file": "plugins/threads/test/timeline.test.ts",
           "test": "stands for its message, whose text is left out"
         },
         {

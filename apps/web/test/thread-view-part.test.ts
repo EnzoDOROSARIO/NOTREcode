@@ -3,7 +3,7 @@ import { assert, describe, it } from '@effect/vitest'
 import type { Message as ThreadMessage, MessagesEvent } from '@notrecode/threads/contracts'
 import { Schema } from 'effect'
 import { openThread, Recording, ThreadViewMessage, type ThreadViewModel, ThreadViewPart } from '../src/web/shell/thread/thread-view-part.ts'
-import { timelinePage } from '../src/web/timeline.ts'
+import { timelinePage } from '@notrecode/threads/timeline'
 
 const threadViewInitial = (threadId: string, title: string) => openThread(ThreadViewPart.init().model, threadId, title, undefined)
 
