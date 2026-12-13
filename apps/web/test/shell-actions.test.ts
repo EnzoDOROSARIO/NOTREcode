@@ -6,6 +6,7 @@ import { Effect } from 'effect'
 import { emptyLayout, Layouts } from '@notrecode/docklayout/tree'
 import { pageRegistry as registry } from '../src/web/shell/page-registry.ts'
 import { PanelActions } from '../src/web/shell/panel-actions.ts'
+import { PanelPlacesStore } from '../src/web/shell/panel-places.ts'
 import { ShellMessage } from '../src/web/shell/shell-model.ts'
 import { loadShellActions } from '../src/web/views/palette.ts'
 import { PaletteRows } from '../src/web/views/palette-rows.ts'
@@ -198,6 +199,76 @@ describe('shell actions: one list for the palette and WebMCP', () => {
       assert.deepStrictEqual(goToFile(shell), [
         ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.files', params: { threadId: 't1' } } }),
       ])
+    } finally {
+      remove()
+    }
+  })
+
+  // The VCS graph's rail tab opens with no thread and follows the focused one. Its thread header icon and the Changes
+  // card open it on the focused thread: they showed a second VCS graph beside the rail's (owner, 2026-12-13).
+  it('an open on the focused thread shows the panel that follows focus instead of adding one beside it', async () => {
+    const actions = (await Effect.runPromise(loadShellActions))()
+    const remove = registry.registerKind({
+      id: 'test.graph',
+      title: 'Graph',
+      plugin: 'test',
+      multiple: true,
+      rail: true,
+      threadLauncher: true,
+    })
+    try {
+      const opener = actions.find(action => action.name === 'panel.open')
+      const shell = withThread('')
+      const layout = Layouts.openPanel(shell.panels.layout, { kind: 'test.graph', params: {}, to: { _tag: 'Dock', side: 'left', index: 0 } })
+      const rail = Object.values(layout.panels).find(panel => panel.kind === 'test.graph')?.id ?? ''
+      const railed = { ...shell, panels: { ...shell.panels, layout } }
+      const open = (model: ReturnType<typeof withThread>, params: Record<string, string>) =>
+        opener?.run({ m: ShellMessage, model, input: { kind: 'test.graph', params }, correlationId: '' })
+      assert.deepStrictEqual(
+        open(railed, { threadId: 't1' }),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: {}, panel: rail } })],
+        'the rail tab is shown and keeps following: it is not pinned to the thread',
+      )
+      assert.deepStrictEqual(
+        open(railed, { threadId: 't1', revision: 'abc' }),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { revision: 'abc' }, panel: rail } })],
+        'it takes what else the opener names',
+      )
+      // The Changes card's places chevron: a pick reuses only a panel already there, so the rail tab stays in the rail.
+      const pick = (to: 'main' | 'left') =>
+        opener?.run({ m: ShellMessage, model: railed, input: { kind: 'test.graph', params: { threadId: 't1' }, to }, correlationId: '' })
+      const main = Layouts.mainGroups(layout)[0] ?? ''
+      assert.deepStrictEqual(
+        pick('main'),
+        [
+          ShellMessage.GotPanelsMessage({
+            message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't1' }, to: { _tag: 'Center', group: main }, move: true },
+          }),
+        ],
+        'Main area opens one there and leaves the rail tab where it is',
+      )
+      assert.deepStrictEqual(
+        pick('left'),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: {}, panel: rail } })],
+        'Left sidebar is where the rail tab sits: it is shown',
+      )
+      PanelPlacesStore.forget('test.graph')
+      assert.deepStrictEqual(
+        open(railed, { threadId: 't2' }),
+        [
+          ShellMessage.GotPanelsMessage({
+            message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't2' }, to: { _tag: 'Dock', side: 'left', index: 0 } },
+          }),
+        ],
+        'another thread than the focused one gets its own, where the kind sits',
+      )
+      const pinned = Layouts.openPanel(layout, { kind: 'test.graph', params: { threadId: 't1' } })
+      const pinnedId = Object.values(pinned.panels).find(panel => panel.kind === 'test.graph' && panel.params['threadId'] === 't1')?.id ?? ''
+      assert.deepStrictEqual(
+        open({ ...shell, panels: { ...shell.panels, layout: pinned } }, { threadId: 't1' }),
+        [ShellMessage.GotPanelsMessage({ message: { _tag: 'OpenedPanel', kind: 'test.graph', params: { threadId: 't1' }, panel: pinnedId } })],
+        'one pinned to the thread (a pick of Main area) wins, and a second click shows it instead of a third',
+      )
     } finally {
       remove()
     }

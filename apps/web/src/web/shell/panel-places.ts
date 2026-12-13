@@ -51,6 +51,9 @@ export class PanelPlacesStore {
     return shown === undefined ? undefined : placeIn(layout, shown.id)
   }
 
+  /** Where one open panel sits: a dock side, the bottom panel, the main area or its split; `undefined` when floating. */
+  static readonly placeOf = placeIn
+
   /** Puts `kind` in `place`, every other kind's own place untouched (two kinds never share a row). */
   static readonly remember = (input: { readonly kind: string; readonly place: PanelPlacement }): void => {
     PanelPlacesStore.store.write({ ...PanelPlacesStore.store.read(), [input.kind]: input.place })
