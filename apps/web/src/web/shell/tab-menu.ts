@@ -5,7 +5,7 @@ import { Bodies } from '@notrecode/docklayout/ui/body'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { pageMenuItems } from '@notrecode/web-plugin/menu-items'
 import { toasts } from '@notrecode/web-plugin/toast'
-import { Effect, Layer, Schema } from 'effect'
+import { Effect, Layer, Match, Schema } from 'effect'
 import { describeError } from '../errors.ts'
 import { css } from '@notrecode/design/css'
 import { KernelClient } from '../kernel-client.ts'
@@ -92,14 +92,11 @@ const view = (h: H, model: ShellModel, options: { readonly chips: (panel: string
     props: { facts, submenu: model.tabSubmenu, header: fromHeader },
     slots: fromHeader ? { chips: options.chips(facts.panel, facts.threadId) } : {},
     onEmit: event => {
-      switch (event._tag) {
-        case 'Ran':
-          return ShellMessage.RanTabMenu({ panel: facts.panel, command: event.command })
-        case 'ToggledSubmenu':
-          return ShellMessage.ToggledTabSubmenu({ submenu: event.value })
-        case 'Closed':
-          return ShellMessage.ClosedTabMenu({ panel: facts.panel })
-      }
+      return Match.valueTags(event, {
+        Ran: event => ShellMessage.RanTabMenu({ panel: facts.panel, command: event.command }),
+        ToggledSubmenu: event => ShellMessage.ToggledTabSubmenu({ submenu: event.value }),
+        Closed: () => ShellMessage.ClosedTabMenu({ panel: facts.panel }),
+      })
     },
   })
 }

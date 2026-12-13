@@ -9,7 +9,7 @@ import type { Registry } from '@notrecode/docklayout/ui/body'
 import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { layoutCommands, makeLayoutPart, type SourceDrop } from '@notrecode/docklayout/ui/update'
 import { IslandEvents } from '@notrecode/web-plugin'
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Match, Option, Record, Schema } from 'effect'
 import { BuildSkew } from '../build-skew.ts'
 import { promptInstall } from '../install.ts'
 import { KernelClient } from '../kernel-client.ts'
@@ -454,18 +454,17 @@ const openPalette = (model: ShellModel, from: string): ShellModel => ({
 
 /** What a thread panel asked the shell for (`main.ts`'s `onOut` for `threads`). */
 const threadPanelAsked = (model: ShellModel, out: ThreadPanelOut, key: string): ShellModel => {
-  switch (out._tag) {
-    case 'OpenPanel':
-      return model
-    case 'Created': {
+  return Match.valueTags(out, {
+    OpenPanel: (): ShellModel => model,
+    Created: (out): ShellModel => {
       // The panel created its thread: its tab follows, and the new-thread page's model choice moves to the thread.
       const request = { threadId: out.threadId, title: out.title, newTab: false, panel: key }
       const choice = model.agentChoices[newThreadChoiceKey] ?? ShellLayout.agentOf(model.panels.layout.panels[key]) ?? model.newThreadModel ?? undefined
       if (choice === undefined) return { ...model, threadPanelRequest: request }
       const { [newThreadChoiceKey]: _draft, ...rest } = model.agentChoices
       return { ...model, threadPanelRequest: request, agentChoices: { ...rest, [out.threadId]: choice } }
-    }
-  }
+    },
+  })
 }
 
 const toThreads = (key: string) => (message: ThreadPanelMessage) => ShellMessage.GotThreadsMessage({ key, message })
@@ -507,7 +506,7 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
   const syncThreads = (model: ShellModel): ShellStep => {
     const panels = ShellRead.threadPanelsOf(model.panels.layout)
     const open = new Set(panels.map(panel => panel.id))
-    const threads = Object.fromEntries(Object.entries(model.threads).filter(([key]) => open.has(key)))
+    const threads = Record.filter(model.threads, (_, key) => open.has(key))
     const commands: Array<ShellCommand> = []
     for (const panel of panels) {
       const threadId = ShellLayout.threadOf(panel)
@@ -710,30 +709,35 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
    * dialog, makes way for what it opens, as a palette row does), a read of what it wrote again, or a look to apply.
    */
   const bodyAsked = (model: ShellModel, event: Schema.Json): ShellStep | undefined => {
-    const decoded = Option.getOrUndefined(decodeIslandEvent(event))
-    switch (decoded?._tag) {
+    const decoded = decodeIslandEvent(event)
+    if (Option.isNone(decoded)) return undefined
+    return Match.value(decoded.value).pipe(
       // A composer popover's own command (Manage, a panel it opens) makes way for what it opens as well; the model
       // picker's own reports (`picker.applied`, `picker.newthreads`) leave it to say whether it closes.
-      case 'RunCommand':
-        return runCommand(
-          {
-            ...model,
-            settings: { ...model.settings, isOpen: false },
-            composerPopover: decoded.command === 'composer.popover' || keepsPicker(decoded.command) ? model.composerPopover : '',
-          },
-          { id: pageCommandId(decoded.command), input: decoded.input },
-        )
-      case 'LookAsked':
-        return step({ ...model, look: { owner: decoded.owner, theme: decoded.theme, layout: decoded.layout } })
+      Match.tag(
+        'RunCommand',
+        (asked): ShellStep =>
+          runCommand(
+            {
+              ...model,
+              settings: { ...model.settings, isOpen: false },
+              composerPopover: asked.command === 'composer.popover' || keepsPicker(asked.command) ? model.composerPopover : '',
+            },
+            { id: pageCommandId(asked.command), input: asked.input },
+          ),
+      ),
+      Match.tag('LookAsked', (asked): ShellStep => step({ ...model, look: { owner: asked.owner, theme: asked.theme, layout: asked.layout } })),
       // A plugin list's row pressed: the layout takes it, and past the drag threshold drags it over its drop targets.
-      case 'PressedSource':
-        return update(
-          model,
-          toPanels(LayoutMessage.PressedSource({ source: { kind: decoded.kind, params: decoded.params, title: decoded.title }, x: decoded.x, y: decoded.y })),
-        )
-      default:
-        return undefined
-    }
+      Match.tag(
+        'PressedSource',
+        (asked): ShellStep =>
+          update(
+            model,
+            toPanels(LayoutMessage.PressedSource({ source: { kind: asked.kind, params: asked.params, title: asked.title }, x: asked.x, y: asked.y })),
+          ),
+      ),
+      Match.orElse(() => undefined),
+    )
   }
 
   /** Before the actions' chunk arrives (the first moments after boot), the keys answer as the frame would bind them. */
@@ -770,8 +774,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     ({ webmcpRequested: false, webmcpPairing: null, webmcpAuto: model.webmcpAuto === 'pairing' ? 'unchecked' : model.webmcpAuto }) satisfies Partial<ShellModel>
 
   const update = (model: ShellModel, message: ShellMessage): ShellStep => {
-    switch (message._tag) {
-      case 'ReceivedStatus': {
+    return Match.valueTags(message, {
+      ReceivedStatus: (message): ShellStep => {
         // A drop ends the pairing; an automatic one pairs again once the page is back.
         if (message.status !== 'connected') return step({ ...model, ...unpaired(model), status: message.status, reconnected: false })
         // Back after a drop: the views whose code failed to load while it was down ask for it again.
@@ -789,25 +793,20 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
           [...lifted(retried.commands, toPanels), ReadInstallationRoute.make({}), ...(reconnected ? [CheckBuild.make()] : [])],
         )
-      }
-      case 'ReceivedNextAttempt':
-        return step({ ...model, nextAttempt: message.next })
-      case 'ConnectionTicked':
-        return step({ ...model, connectionNow: message.now })
-      case 'RetriedConnection':
+      },
+      ReceivedNextAttempt: (message): ShellStep => step({ ...model, nextAttempt: message.next }),
+      ConnectionTicked: (message): ShellStep => step({ ...model, connectionNow: message.now }),
+      RetriedConnection: (): ShellStep => {
         // The bar's button: Retry now while reconnecting, Reload once closed or once a newer build asks for it.
         if (model.updateReady) return step(model, [ReloadPage.make()])
         if (model.status === 'connected') return step(model)
         return step({ ...model, nextAttempt: null }, [model.status === 'closed' ? ReloadPage.make() : RetryConnection.make()])
-      case 'SettledReconnect':
-        return step({ ...model, reconnected: false })
-      case 'OfflineLasted':
-        return step({ ...model, offlineShown: model.status !== 'connected' })
-      case 'DismissedUpdate':
-        return step({ ...model, updateReady: false })
-      case 'ReceivedUpdate':
-        return step({ ...model, updateReady: true })
-      case 'UndidRailHide': {
+      },
+      SettledReconnect: (): ShellStep => step({ ...model, reconnected: false }),
+      OfflineLasted: (): ShellStep => step({ ...model, offlineShown: model.status !== 'connected' }),
+      DismissedUpdate: (): ShellStep => step({ ...model, updateReady: false }),
+      ReceivedUpdate: (): ShellStep => step({ ...model, updateReady: true }),
+      UndidRailHide: (): ShellStep => {
         const undo = model.railUndo
         if (undo === null) return step(model)
         // The side the view was the last of opens again with it.
@@ -820,21 +819,16 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { id: pageCommandId('rail.hide'), input: { panel: undo.panel, hidden: false } },
         )
         return step(ran.model, [...lifted(reopened.commands, toPanels), ...ran.commands])
-      }
-      case 'SettledRailUndo':
-        return step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model)
-      case 'Followed':
-        return step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } })
+      },
+      SettledRailUndo: (message): ShellStep => step(model.railUndo?.panel === message.panel ? { ...model, railUndo: null } : model),
+      Followed: (message): ShellStep => step({ ...model, follow: { participant: message.participant, name: message.name, color: message.color ?? null, folded: false } }),
       // A tucked tag still follows: only the frame's tag goes, into the status bar's chip.
-      case 'FoldedFollow':
-        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } })
-      case 'RestoredFollow':
-        return step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } })
-      case 'Unfollowed':
-      case 'InterruptedFollow':
-        return step(model.follow === null ? model : { ...model, follow: null })
+      FoldedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: true } }),
+      RestoredFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: { ...model.follow, folded: false } }),
+      Unfollowed: (): ShellStep => step(model.follow === null ? model : { ...model, follow: null }),
+      InterruptedFollow: (): ShellStep => step(model.follow === null ? model : { ...model, follow: null }),
       // D2: the thread and the scroll follow, the layout never does; a thread the follower cannot read never arrives.
-      case 'FollowMoved': {
+      FollowMoved: (message): ShellStep => {
         const follow = model.follow
         if (follow === null || message.thread === null) return step(model)
         const switched =
@@ -849,90 +843,73 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           return step(switched.model, [...switched.commands, PresentTool.make({ callId: message.anchor })])
         const revealed = message.anchor === null ? [] : [RevealFollowed.make({ messageId: message.anchor })]
         return step(switched.model, [...switched.commands, ...revealed])
-      }
-      case 'FollowToolShown': {
+      },
+      FollowToolShown: (message): ShellStep => {
         if (model.follow === null || model.threads[model.currentPanel] === undefined) return step(model)
         const revealed = ThreadViewMessage.RevealedTool({ callId: message.callId, root: 'thread-scroll' })
         return update(model, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: revealed }))
-      }
+      },
       // The presenter's playhead, for the tab that follows them: it opens the replay there, or moves it (thread-replay.ts).
-      case 'FollowReplayed': {
+      FollowReplayed: (message): ShellStep => {
         if (model.follow === null || model.threads[model.currentPanel] === undefined) return step(model)
         const presented = ThreadViewMessage.Replay({
           event: ThreadReplayEvent.Presented({ participant: message.participant, name: message.name, at: message.at }),
         })
         return update(model, toThreads(model.currentPanel)({ _tag: 'GotThreadViewMessage', message: presented }))
-      }
-      case 'ReceivedThreadTitles':
-        return step({ ...model, threadTitles: message.threads })
-      case 'ReceivedThreadOrder':
-        return step({ ...model, threadOrder: message.threads })
-      case 'FocusedThreadSearch':
-        return step(model, [MoveFocus.make({ selector: '#thread-search' })])
-      case 'LocatedUi':
-        return step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })])
+      },
+      ReceivedThreadTitles: (message): ShellStep => step({ ...model, threadTitles: message.threads }),
+      ReceivedThreadOrder: (message): ShellStep => step({ ...model, threadOrder: message.threads }),
+      FocusedThreadSearch: (): ShellStep => step(model, [MoveFocus.make({ selector: '#thread-search' })]),
+      LocatedUi: (message): ShellStep => step(model, [LocateUiItem.make({ slot: message.slot, item: message.item ?? '' })]),
       // The browser landed on another URL: Back, Forward, a reload, a link. The page follows the address bar.
-      case 'ChangedUrl':
-        return appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search))
-      case 'RequestedUrl':
-        return message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search))
-      case 'WebMcpPairRequested':
-        return step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
-      case 'WebMcpAutoChecked':
+      ChangedUrl: (message): ShellStep => appliedUrl({ ...model, followedUrl: message.search }, PageUrl.decode(message.search)),
+      RequestedUrl: (message): ShellStep => message.external ? step(model) : appliedUrl(model, PageUrl.decode(message.search)),
+      WebMcpPairRequested: (): ShellStep => step({ ...model, webmcpRequested: true, webmcpAuto: 'checked', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
+      WebMcpAutoChecked: (message): ShellStep => {
         // Turning auto-pair off is still writing the setting: an answer from before the write changes nothing.
         if (model.webmcpAuto === 'off') return step(model)
         if (model.webmcpAuto !== 'unchecked' || model.webmcpRequested || !message.pair) return step({ ...model, webmcpAuto: 'checked' })
         return step({ ...model, webmcpRequested: true, webmcpAuto: 'pairing', webmcpError: '', webmcpHidden: message.folded, webmcpMenuOpen: false })
-      case 'WebMcpAutoPairOff':
-        return step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpAuto: 'off', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false })
-      case 'WebMcpAutoPairSaved':
-        return step({ ...model, webmcpAuto: 'checked', webmcpError: message.error })
-      case 'WebMcpPaired':
-        return step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model)
-      case 'WebMcpPairEnded':
-        return step({
-          ...model,
-          webmcpRequested: false,
-          webmcpAuto: 'checked',
-          webmcpPairing: null,
-          webmcpError: message.error,
-          webmcpHidden: false,
-          webmcpMenuOpen: false,
-        })
-      case 'WebMcpHid':
-        return step({ ...model, webmcpHidden: true, webmcpMenuOpen: false })
-      case 'WebMcpShown':
-        return step({ ...model, webmcpHidden: false, webmcpMenuOpen: false })
-      case 'WebMcpMenuToggled':
-        return step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen })
-      case 'ToggledSidebar':
-        return step({ ...model, sidebarOpen: !model.sidebarOpen }, [
-          MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
-        ])
-      case 'ClosedSidebar':
-        return model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model)
-      case 'MovedFocus':
-        return step(model)
-      case 'ReceivedBadge': {
+      },
+      WebMcpAutoPairOff: (): ShellStep => step({ ...model, webmcpRequested: false, webmcpPairing: null, webmcpAuto: 'off', webmcpError: '', webmcpHidden: false, webmcpMenuOpen: false }),
+      WebMcpAutoPairSaved: (message): ShellStep => step({ ...model, webmcpAuto: 'checked', webmcpError: message.error }),
+      WebMcpPaired: (message): ShellStep => step(model.webmcpRequested ? { ...model, webmcpPairing: { id: message.id, origin: message.origin, participant: message.participant } } : model),
+      WebMcpPairEnded: (message): ShellStep => step({
+        ...model,
+        webmcpRequested: false,
+        webmcpAuto: 'checked',
+        webmcpPairing: null,
+        webmcpError: message.error,
+        webmcpHidden: false,
+        webmcpMenuOpen: false,
+      }),
+      WebMcpHid: (): ShellStep => step({ ...model, webmcpHidden: true, webmcpMenuOpen: false }),
+      WebMcpShown: (): ShellStep => step({ ...model, webmcpHidden: false, webmcpMenuOpen: false }),
+      WebMcpMenuToggled: (): ShellStep => step({ ...model, webmcpMenuOpen: !model.webmcpMenuOpen }),
+      ToggledSidebar: (): ShellStep => step({ ...model, sidebarOpen: !model.sidebarOpen }, [
+        MoveFocus.make({ selector: model.sidebarOpen ? '#open-sidebar' : '#sidebar button, #new-thread' }),
+      ]),
+      ClosedSidebar: (): ShellStep => model.sidebarOpen ? step({ ...model, sidebarOpen: false }, [MoveFocus.make({ selector: '#open-sidebar' })]) : step(model),
+      MovedFocus: (): ShellStep => step(model),
+      ReceivedBadge: (message): ShellStep => {
         const known = model.badges[message.kind]
         if (known?.count === message.count && known.tone === message.tone) return step(model)
         const badges = { ...model.badges, [message.kind]: { count: message.count, tone: message.tone } }
         return step({ ...model, badges }, [RememberBadges.make({ badges })])
-      }
-      case 'LoadedPluginUi': {
+      },
+      LoadedPluginUi: (message): ShellStep => {
         const loaded = { ...model, enabledPlugins: message.enabled, pluginsLoaded: true }
         return rememberKinds(pluginsLoaded(model, loaded))
-      }
-      case 'RequestedThreadPanel':
-        return step({ ...model, threadPanelRequest: null }, [
-          OpenThreadPanel.make({
-            threadId: message.request.threadId,
-            title: message.request.title,
-            replace: !message.request.newTab,
-            panel: message.request.panel,
-          }),
-        ])
-      case 'ClosedThreadTabs': {
+      },
+      RequestedThreadPanel: (message): ShellStep => step({ ...model, threadPanelRequest: null }, [
+        OpenThreadPanel.make({
+          threadId: message.request.threadId,
+          title: message.request.title,
+          replace: !message.request.newTab,
+          panel: message.request.panel,
+        }),
+      ]),
+      ClosedThreadTabs: (message): ShellStep => {
         const panels = Object.values(model.panels.layout.panels).filter(
           candidate => candidate.kind === shellKinds.thread && message.threads.includes(ShellLayout.threadOf(candidate)),
         )
@@ -940,81 +917,64 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           { ...model, closedThreads: model.closedThreads.filter(thread => !message.threads.includes(thread)) },
           panels.map(panel => CloseThreadTab.make({ panel: panel.id })),
         )
-      }
-      case 'SyncedThreadPanels':
-        return syncThreads(model)
-      case 'ChangedInstall':
-        return step({ ...model, installable: message.event === 'available' })
-      case 'PressedInstall':
-        return step({ ...model, installable: false }, [PromptInstall.make({})])
-      case 'AnsweredInstall':
-        return step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable })
-      case 'OpenedSettings':
-        return openSettings({ ...model, sidebarOpen: false })
-      case 'ReceivedSettingsPlacement': {
+      },
+      SyncedThreadPanels: (): ShellStep => syncThreads(model),
+      ChangedInstall: (message): ShellStep => step({ ...model, installable: message.event === 'available' }),
+      PressedInstall: (): ShellStep => step({ ...model, installable: false }, [PromptInstall.make({})]),
+      AnsweredInstall: (message): ShellStep => step({ ...model, installable: message.outcome === 'unavailable' ? false : model.installable }),
+      OpenedSettings: (): ShellStep => openSettings({ ...model, sidebarOpen: false }),
+      ReceivedSettingsPlacement: (message): ShellStep => {
         const placed = { ...model, settingsOpensIn: message.opensIn, settingsRestoring: false }
         return model.settingsRestoring ? openSettings(placed) : step(placed)
-      }
-      case 'ReceivedSettingsIndex':
-        return step({ ...model, settingsIndex: message.index })
-      case 'ReceivedRegionLayout':
-        return step({ ...model, regionLayout: message.layout })
-      case 'MovedStatusItem': {
+      },
+      ReceivedSettingsIndex: (message): ShellStep => step({ ...model, settingsIndex: message.index }),
+      ReceivedRegionLayout: (message): ShellStep => step({ ...model, regionLayout: message.layout }),
+      MovedStatusItem: (message): ShellStep => {
         const slot = StatusItems.slot
         const prefs = model.regionLayout[slot]
         const drawn = Regions.drawnIds(options.registry.slotItems(slot), prefs)
         const layout = { ...model.regionLayout, [slot]: StatusItems.moved({ prefs, drawn, item: message.item, before: message.before }) }
         return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
-      }
-      case 'HidStatusItem': {
+      },
+      HidStatusItem: (message): ShellStep => {
         const slot = StatusItems.slot
         const entry = options.registry.slotItems(slot).find(item => item.id === message.item) ?? { id: message.item }
         const layout = { ...model.regionLayout, [slot]: StatusItems.toggled({ prefs: model.regionLayout[slot], entry, hidden: message.hidden }) }
         return step({ ...model, regionLayout: layout }, [StatusItems.save.make({ layout })])
-      }
-      case 'ToggledStatusMenu':
-        return step({ ...model, statusMenu: message.open })
-      case 'ToggledContextColumn': {
+      },
+      ToggledStatusMenu: (message): ShellStep => step({ ...model, statusMenu: message.open }),
+      ToggledContextColumn: (message): ShellStep => {
         const contextColumn = { ...model.contextColumn, open: message.open }
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
-      }
-      case 'FoldedContextCard': {
+      },
+      FoldedContextCard: (message): ShellStep => {
         const contextColumn = foldedCard(model.contextColumn, message)
         return step({ ...model, contextColumn }, [RememberContextColumn.make({ state: contextColumn })])
-      }
-      case 'RanStatusMenu':
-        return runCommand({ ...model, statusMenu: false }, message.command)
-      case 'ReceivedPanelNames':
-        return rememberKinds(step({ ...model, panelNames: message.names }))
-      case 'RenamedPanel': {
+      },
+      RanStatusMenu: (message): ShellStep => runCommand({ ...model, statusMenu: false }, message.command),
+      ReceivedPanelNames: (message): ShellStep => rememberKinds(step({ ...model, panelNames: message.names })),
+      RenamedPanel: (message): ShellStep => {
         const { [message.kind]: _previous, ...others } = model.panelNames
         const declared = options.registry.declaredTitle(message.kind)
         const names = message.title === '' || message.title === declared ? others : { ...others, [message.kind]: message.title }
         return step({ ...model, panelNames: names }, [TabMenu.saveNames.make({ names })])
-      }
-      case 'OpenedSettingsTab':
-        return step(closeSettings(model), [OpenSettingsTab.make(settingsTabArgs(model)), ...loadingSettings()])
-      case 'ToggledSettingsSize':
-        return step({ ...model, settingsExpanded: !model.settingsExpanded })
-      case 'DialogChanged':
-        return step({ ...model, dialog: message.dialog, dialogDrawn: message.dialog ?? model.dialogDrawn })
-      case 'AnsweredDialog':
-        return model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model)
-      case 'DialogAnswered':
-        return step(model)
+      },
+      OpenedSettingsTab: (): ShellStep => step(closeSettings(model), [OpenSettingsTab.make(settingsTabArgs(model)), ...loadingSettings()]),
+      ToggledSettingsSize: (): ShellStep => step({ ...model, settingsExpanded: !model.settingsExpanded }),
+      DialogChanged: (message): ShellStep => step({ ...model, dialog: message.dialog, dialogDrawn: message.dialog ?? model.dialogDrawn }),
+      AnsweredDialog: (message): ShellStep => model.dialog?.id === message.id ? step(model, [AnswerDialog.make({ id: message.id, choice: message.choice, by: message.by })]) : step(model),
+      DialogAnswered: (): ShellStep => step(model),
       // The models plugin's picker hangs above the card as a composer popover; closing it hands the focus back to the chip.
-      case 'ToggledPicker':
-        return model.composerPopover === modelPickerItem
-          ? step({ ...model, composerPopover: '' }, [focusChip(model)])
-          : step({ ...model, composerPopover: modelPickerItem, palette: paletteInitial })
+      ToggledPicker: (): ShellStep => model.composerPopover === modelPickerItem
+        ? step({ ...model, composerPopover: '' }, [focusChip(model)])
+        : step({ ...model, composerPopover: modelPickerItem, palette: paletteInitial }),
       // One popover at a time over the card, the picker included; closing it gives the caret back to the draft (the
       // picker's, to its chip). Only the close that found it open moves the caret.
-      case 'OpenedComposerPopover':
-        return message.item === ''
-          ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
-          : step({ ...model, composerPopover: message.item, palette: paletteInitial })
+      OpenedComposerPopover: (message): ShellStep => message.item === ''
+        ? step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
+        : step({ ...model, composerPopover: message.item, palette: paletteInitial }),
       // The picker wrote the thread's route (a new thread takes it with its first message): the chip shows the pick.
-      case 'PickerApplied': {
+      PickerApplied: (message): ShellStep => {
         const item = ShellRead.currentThread(model)
         const effort = Option.getOrNull(pickedEffort(message.effort))
         const route = Option.getOrNull(readRoute({ model: message.model, account: message.account === '' ? null : message.account, effort }))
@@ -1054,10 +1014,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
           [forNew.command, ...(message.close ? [focusChip(model)] : [])],
         )
-      }
+      },
       // The composer's agent select (owner, d22 message 1099): the role sits beside the model route and never replaces it, nor the
       // other way round. An open thread stores it; a new thread drafts it for the thread its first message makes.
-      case 'PickerAgent': {
+      PickerAgent: (message): ShellStep => {
         const item = ShellRead.currentThread(model)
         if (item === undefined) return step(model)
         const view = item.threadView
@@ -1075,16 +1035,13 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
           threadId === '' ? [] : [KeepThreadAgent.make({ thread: threadId, agent: role })],
         )
-      }
-      case 'PickerSaved':
-        return step(model)
+      },
+      PickerSaved: (): ShellStep => step(model),
       // Use for new threads names what new threads start on: the model this browser kept for new threads gives way to it.
-      case 'InstallationRouteSaved':
-        return step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })])
-      case 'ReceivedInstallationRoute':
-        return step({ ...model, installationRoute: message.route })
+      InstallationRouteSaved: (): ShellStep => step({ ...model, newThreadModel: null }, [ReadInstallationRoute.make({}), RememberNewThreadModel.make({ pick: null })]),
+      ReceivedInstallationRoute: (message): ShellStep => step({ ...model, installationRoute: message.route }),
       // The effort row keeps the picker open: the model is the next thing a person often changes.
-      case 'PickerEffort': {
+      PickerEffort: (message): ShellStep => {
         const item = ShellRead.currentThread(model)
         if (item === undefined) return step(model)
         const threadId = item.threadView.threadId
@@ -1107,56 +1064,44 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             ...(forNew === undefined ? [] : [forNew.command]),
           ],
         )
-      }
-      case 'OpenedPalette':
-        return step(model.palette.open ? model : openPalette(model, message.from))
-      case 'OpenedObjectPalette':
-        return step({ ...model, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) })
-      case 'SteppedHistory':
-        return step(model, [StepHistory.make({ delta: message.delta })])
+      },
+      OpenedPalette: (message): ShellStep => step(model.palette.open ? model : openPalette(model, message.from)),
+      OpenedObjectPalette: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { object: message.object, objectOnly: true }) }),
+      SteppedHistory: (message): ShellStep => step(model, [StepHistory.make({ delta: message.delta })]),
       // The place the page landed on is one entry of the arrows' history: the list beside them reads it.
-      case 'VisitedPlace': {
+      VisitedPlace: (message): ShellStep => {
         const place = { thread: message.thread, panel: message.panel, view: message.view, settings: message.settings }
         const label = HistoryMenu.labelOf(model, place, kind => registry.kind(kind)?.title)
         if (label === '' || message.search === '') return step(model)
         return step({ ...model, history: HistoryMenu.visited(model.history, { search: message.search, label }) })
-      }
-      case 'ToggledHistoryMenu':
-        return step(model.historyMenu === message.open ? model : { ...model, historyMenu: message.open })
+      },
+      ToggledHistoryMenu: (message): ShellStep => step(model.historyMenu === message.open ? model : { ...model, historyMenu: message.open }),
       // A row of the list: the page goes back to that place, as following a link to it would (and closes the list).
-      case 'PickedVisit':
-        return appliedUrl({ ...model, historyMenu: false }, PageUrl.decode(message.search))
-      case 'ClosedPalette':
-        return closePalette(model)
-      case 'PressedShortcut':
-        return pressedKey(model, message.keys, message.from, message.row)
-      case 'DismissedOverlays':
+      PickedVisit: (message): ShellStep => appliedUrl({ ...model, historyMenu: false }, PageUrl.decode(message.search)),
+      ClosedPalette: (): ShellStep => closePalette(model),
+      PressedShortcut: (message): ShellStep => pressedKey(model, message.keys, message.from, message.row),
+      DismissedOverlays: (): ShellStep => {
         if (model.palette.open) return closePalette(model)
         if (model.composerPopover !== '') return step({ ...model, composerPopover: '' }, closedPopoverFocus(model))
         return step(model)
+      },
       // The palette's highlight moved onto a row that previews what it would run, or off it (the theme quick pick).
-      case 'PalettePreviewed':
-        return previewRow(model, message.command, message.ends)
+      PalettePreviewed: (message): ShellStep => previewRow(model, message.command, message.ends),
       // A command typed into the palette (`page.palette.open`): the body mounts again with the query as its seed.
-      case 'PaletteTyped':
-        return step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) })
-      case 'PaletteAnswered':
-        return step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model))
+      PaletteTyped: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { query: message.value }) }),
+      PaletteAnswered: (): ShellStep => step({ ...model, palette: paletteInitial, paletteRequest: null }, focusComposer(model)),
       // A refused approval, rejection, interrupt or resume reopens the palette with the reason.
-      case 'PaletteFailed':
-        return step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null })
+      PaletteFailed: (message): ShellStep => step({ ...model, palette: Palette.seeded(model.palette, { error: message.message }), paletteRequest: null }),
       // A palette open before the chunk arrived lists the actions now; a palette row's action waiting on it runs.
-      case 'LoadedShellActions': {
+      LoadedShellActions: (): ShellStep => {
         const listed = { ...model, palette: { ...model.palette } }
         const loaded = options.shellActions.loaded()
         return loaded === undefined ? step(listed) : ranPage(listed, loaded)
-      }
-      case 'FinishedPageRun':
-        return step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) })
-      case 'PaletteRan':
-        return paletteRan(model, message.action)
+      },
+      FinishedPageRun: (message): ShellStep => step({ ...model, pageRun: null, palette: message.error === '' ? model.palette : Palette.seeded(model.palette, { error: message.error }) }),
+      PaletteRan: (message): ShellStep => paletteRan(model, message.action),
       // A New thread asked for in the same command opens first, so the text lands in its message box, not the old tab's.
-      case 'WroteDraft': {
+      WroteDraft: (message): ShellStep => {
         const shown = shownNow(step(model))
         const key = shown.model.currentPanel
         const drafted = update(
@@ -1164,10 +1109,10 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           ShellMessage.GotThreadsMessage({ key, message: { _tag: 'GotThreadViewMessage', message: { _tag: 'UpdatedDraft', value: message.text } } }),
         )
         return step(drafted.model, [...shown.commands, ...drafted.commands])
-      }
+      },
       // A palette row names the command it runs; the palette makes way for what it asked for. The revision carries on, so a
       // command that reopens it (a second tool's form) mounts a fresh body instead of keeping the one keyed like it.
-      case 'PaletteCommandRan': {
+      PaletteCommandRan: (message): ShellStep => {
         const ran = runCommand(
           // The row the palette opened on stays with a form its action opens, so the form fills the row's id.
           {
@@ -1179,12 +1124,11 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         return ran.model.palette.open
           ? ran
           : step({ ...ran.model, palette: { ...ran.model.palette, object: null, objectOnly: false } }, [...ran.commands, ...focusComposer(model)])
-      }
+      },
       // A control's press keeps the focus where it was (a dialog it opens gives it back there); the phone's menu holding the
       // control makes way for what it opened.
-      case 'PressedCommand':
-        return runCommand({ ...model, sidebarOpen: false }, message.command)
-      case 'GotThreadsMessage': {
+      PressedCommand: (message): ShellStep => runCommand({ ...model, sidebarOpen: false }, message.command),
+      GotThreadsMessage: (message): ShellStep => {
         const item = model.threads[message.key]
         if (item === undefined) return step(model)
         const next = ThreadPanelPart.update(item, message.message)
@@ -1194,36 +1138,32 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const opening =
           next.model.outbox?._tag === 'OpenPanel' ? [OpenedIslandPanel.make({ kind: next.model.outbox.kind, params: next.model.outbox.params })] : []
         return step(asked, [...lifted(next.commands, toThreads(message.key)), ...opening])
-      }
+      },
       // An archived thread's tab closes (QA #13): it is read-only now. A batch archives several in one go: each joins the
       // list, so none overwrites another before the tabs close.
-      case 'ThreadLeftList':
-        return step({ ...model, closedThreads: [...model.closedThreads, message.threadId] })
-      case 'GotConfigMessage':
-        return step(model)
-      case 'GotSettingsMessage':
-        return step({
-          ...model,
-          settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
-          settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
-          settingsOpening: false,
-        })
-      case 'GotOnboardingMessage':
-        return step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) })
-      case 'GotShortcutsMessage': {
+      ThreadLeftList: (message): ShellStep => step({ ...model, closedThreads: [...model.closedThreads, message.threadId] }),
+      GotConfigMessage: (): ShellStep => step(model),
+      GotSettingsMessage: (message): ShellStep => step({
+        ...model,
+        settings: { ...model.settings, isOpen: message.message._tag === 'RequestedOpen' },
+        settingsShown: model.settingsShown || message.message._tag === 'RequestedOpen',
+        settingsOpening: false,
+      }),
+      GotOnboardingMessage: (message): ShellStep => step({ ...model, onboarding: ChromeParts.onboardingUpdate(model.onboarding, message.message) }),
+      GotShortcutsMessage: (message): ShellStep => {
         const shortcuts = ChromeParts.shortcutsUpdate(model.shortcuts, message.message)
         // The sheet closing gives the focus back the way the palette does: to what `?` was pressed on, else the composer.
         const closing = model.shortcuts.open && !shortcuts.open
         return step({ ...model, shortcuts }, closing ? [ReturnFocus.make({ launcher: model.shortcuts.from, fallback: composerFallback(model) })] : [])
-      }
-      case 'GotThemeMessage': {
+      },
+      GotThemeMessage: (message): ShellStep => {
         const next = ThemePart.update(model.theme, message.message)
         return step(
           { ...model, theme: next.model },
           lifted(next.commands, inner => ShellMessage.GotThemeMessage({ message: inner })),
         )
-      }
-      case 'GotPanelsMessage': {
+      },
+      GotPanelsMessage: (message): ShellStep => {
         const drop = layout.helpers.droppedSource(model.panels, message.message)
         if (drop !== undefined && drop.source.kind === shellKinds.thread) return droppedThread(model, drop)
         // A strip's `+` is a new tab in that group: a plugin's launcher of views when one is on, else New thread.
@@ -1271,8 +1211,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           },
           [...lifted(next.commands, toPanels), ...(offerSaved ? [RememberRailOffered.make({ kinds: model.railOffered })] : [])],
         )
-      }
-      case 'RanTabMenu': {
+      },
+      RanTabMenu: (message): ShellStep => {
         // The caret goes back to the tab first; a command that moves it (a closed tab, an edited title) runs after.
         const closed = layout.layoutUpdate(model.panels, LayoutMessage.ToggledMenu({ menu: null }))
         const ran = runCommand({ ...model, panels: closed.model, tabSubmenu: '' }, message.command)
@@ -1280,8 +1220,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
         const fieldOpened = ran.model.tabTitle !== null && model.tabTitle === null
         const back = fieldOpened ? [] : [MoveFocus.make({ selector: `#wb-tab-${message.panel}` })]
         return step(ran.model, [...lifted(closed.commands, toPanels), ...back, ...ran.commands])
-      }
-      case 'ClosedTabMenu': {
+      },
+      ClosedTabMenu: (message): ShellStep => {
         if (TabMenu.openFor(model.panels.menu) !== message.panel) return step(model)
         // Back to what opened it: the tab, or the thread's ⋯ (owner round 22: every popover gives its trigger the focus back).
         const anchor = TabMenu.anchorFor(model.panels.menu) ?? `wb-tab-${message.panel}`
@@ -1290,32 +1230,27 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
           ...lifted(closed.commands, toPanels),
           MoveFocus.make({ selector: `[id="${anchor}"]` }),
         ])
-      }
-      case 'ToggledTabSubmenu':
-        return step({ ...model, tabSubmenu: message.submenu })
-      case 'BeganTabTitle': {
+      },
+      ToggledTabSubmenu: (message): ShellStep => step({ ...model, tabSubmenu: message.submenu }),
+      BeganTabTitle: (message): ShellStep => {
         const panel = model.panels.layout.panels[message.panel]
         if (panel === undefined) return step(model)
         return step({ ...model, tabTitle: { panel: panel.id, value: shownTitle(model, panel) } })
-      }
-      case 'TypedTabTitle':
-        return model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } })
-      case 'CommittedTabTitle':
-        return committedTitle(model)
-      case 'CancelledTabTitle':
-        return model.tabTitle === null ? step(model) : step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${model.tabTitle.panel}` })])
+      },
+      TypedTabTitle: (message): ShellStep => model.tabTitle === null ? step(model) : step({ ...model, tabTitle: { ...model.tabTitle, value: message.value } }),
+      CommittedTabTitle: (): ShellStep => committedTitle(model),
+      CancelledTabTitle: (): ShellStep => model.tabTitle === null ? step(model) : step({ ...model, tabTitle: null }, [MoveFocus.make({ selector: `#wb-tab-${model.tabTitle.panel}` })]),
       // A new title shows at once: the thread list's titles are what a thread tab reads, and `threads.watch` confirms it.
-      case 'ActedOnThread': {
+      ActedOnThread: (message): ShellStep => {
         const act = message.act
         const threadTitles =
           act._tag === 'Rename'
             ? model.threadTitles.map(thread => (thread.threadId === message.threadId ? { ...thread, title: act.title } : thread))
             : model.threadTitles
         return step({ ...model, threadTitles }, [TabMenu.act.make({ threadId: message.threadId, act })])
-      }
-      case 'GotIslandHostMessage':
-        return islandAsked(model, message.message)
-      case 'GotSettingsSectionsMessage': {
+      },
+      GotIslandHostMessage: (message): ShellStep => islandAsked(model, message.message),
+      GotSettingsSectionsMessage: (message): ShellStep => {
         const next = SettingsSectionsPart.update(model.settingsSections, message.message)
         return step(
           { ...model, settingsSections: next.model, settingsTab: next.selected ?? model.settingsTab },
@@ -1324,8 +1259,8 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
             isSettingsSectionsMessage(inner) ? ShellMessage.GotSettingsSectionsMessage({ message: inner }) : ShellMessage.GotPanelsMessage({ message: inner }),
           ),
         )
-      }
-    }
+      },
+    })
   }
 
   /**
@@ -1366,39 +1301,36 @@ export const makeShellUpdate = (options: ShellUpdateOptions) => {
     message._tag === 'OpenPanel' ? step(model, [OpenedIslandPanel.make({ kind: message.kind, params: message.params })]) : step(model)
 
   const paletteRan = (model: ShellModel, action: Extract<ShellMessage, { readonly _tag: 'PaletteRan' }>['action']): ShellStep => {
-    switch (action._tag) {
-      // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
-      case 'OpenTool':
-      case 'RunTool':
-        return step({
-          ...model,
-          palette: Palette.seeded(model.palette, { tool: action.operation, objectOnly: model.palette.object !== null }),
-        })
-      case 'Page':
-        return step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model))
-      case 'Approve':
-      case 'Reject':
-      case 'Interrupt':
-      case 'Operation':
-        return step({ ...model, paletteRequest: action, palette: paletteInitial })
+    // A command opening a tool's form (`page.palette.tool`): the body mounts on it and runs it itself.
+    const toolForm = (tool: Extract<typeof action, { readonly _tag: 'OpenTool' | 'RunTool' }>): ShellStep =>
+      step({
+        ...model,
+        palette: Palette.seeded(model.palette, { tool: tool.operation, objectOnly: model.palette.object !== null }),
+      })
+    return Match.valueTags(action, {
+      OpenTool: toolForm,
+      RunTool: toolForm,
+      Page: (action): ShellStep => step({ ...model, palette: paletteInitial, pageRun: { id: pageCommandId(action.name), input: action.input } }, focusComposer(model)),
+      Approve: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      Reject: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      Interrupt: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
+      Operation: (action): ShellStep => step({ ...model, paletteRequest: action, palette: paletteInitial }),
       // The drawer's own row opens it: the page it opens is behind the drawer, so the drawer closes here too.
       // DSH's New thread opens a tab of its own beside the thread on screen (owner round 9); a tab already on the
       // new-thread page is reused rather than doubled.
-      case 'NewThread': {
+      NewThread: (): ShellStep => {
         const fresh = ShellRead.focusedUrlState(model).thread === ''
         const opened = openThreadFrom(model, '', '')
         return step({ ...opened, sidebarOpen: false, threadPanelRequest: { threadId: '', title: '', newTab: !fresh, panel: '' } }, [
           MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') }),
         ])
-      }
-      case 'SwitchThread':
-        return step(
-          openThreadFrom(model, action.threadId, action.title),
-          action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
-        )
-      case 'ChangeModel':
-        return step({ ...model, palette: paletteInitial, composerPopover: modelPickerItem })
-    }
+      },
+      SwitchThread: (action): ShellStep => step(
+        openThreadFrom(model, action.threadId, action.title),
+        action.focus === true ? [MoveFocus.make({ selector: ShellRead.inCurrent(model, '#message-draft') })] : focusComposer(model),
+      ),
+      ChangeModel: (): ShellStep => step({ ...model, palette: paletteInitial, composerPopover: modelPickerItem }),
+    })
   }
 
   /**

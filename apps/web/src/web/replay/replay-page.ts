@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import type { ReplayMarker } from '@notrecode/threads/contracts'
-import { Duration, Effect, Schema, Stream } from 'effect'
+import { Duration, Effect, Match, Schema, Stream } from 'effect'
 import { copyText } from '@notrecode/web-plugin/clipboard'
 import { classes, phoneTargets } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
@@ -228,20 +228,14 @@ export const ReplayPageNoDeps = ReplayDef.make({
                 timeline: false,
                 follow: null,
               },
-              onEmit: event => {
-                switch (event._tag) {
-                  case 'Sought':
-                    return ReplayMessage.Sought({ index: Number.parseInt(event.at, 10) })
-                  case 'Stepped':
-                    return ReplayMessage.Stepped({ by: event.by })
-                  case 'Played':
-                    return event.playing ? ReplayMessage.Played() : ReplayMessage.Paused()
-                  case 'Sped':
-                    return ReplayMessage.Sped({ speed: event.speed })
-                  default:
-                    return undefined
-                }
-              },
+              onEmit: event =>
+                Match.value(event).pipe(
+                  Match.tag('Sought', sought => ReplayMessage.Sought({ index: Number.parseInt(sought.at, 10) })),
+                  Match.tag('Stepped', stepped => ReplayMessage.Stepped({ by: stepped.by })),
+                  Match.tag('Played', played => (played.playing ? ReplayMessage.Played() : ReplayMessage.Paused())),
+                  Match.tag('Sped', sped => ReplayMessage.Sped({ speed: sped.speed })),
+                  Match.orElse(() => undefined),
+                ),
             }),
             Button(h, { props: { type: 'button' }, onPress: ReplayMessage.CopyAsked() })
               .attrs({ id: 'replay-copy', title: 'Copy this replay, to attach it to a bug report' })

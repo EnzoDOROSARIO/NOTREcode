@@ -7,7 +7,7 @@ import { SettingsGroups } from '../settings-groups.ts'
 import type { LayoutH, makeLayoutView } from '@notrecode/docklayout/ui/view'
 import { ModelChanges } from '@notrecode/threads/contracts'
 import { contextPlace } from '@notrecode/threads/header-measures'
-import { Option, Schema } from 'effect'
+import { Match, Option, Schema } from 'effect'
 import { IslandEvents } from '@notrecode/web-plugin'
 import { classes, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -668,18 +668,13 @@ export const makeShellView = (options: ShellViewOptions) => {
             auto: model.webmcpAuto === 'pairing',
           },
           onEmit: event => {
-            switch (event._tag) {
-              case 'Ended':
-                return ShellMessage.WebMcpPairEnded({ error: event.error })
-              case 'Hid':
-                return ShellMessage.WebMcpHid()
-              case 'Shown':
-                return ShellMessage.WebMcpShown()
-              case 'MenuToggled':
-                return ShellMessage.WebMcpMenuToggled()
-              case 'AutoPairOff':
-                return ShellMessage.WebMcpAutoPairOff()
-            }
+            return Match.valueTags(event, {
+              Ended: event => ShellMessage.WebMcpPairEnded({ error: event.error }),
+              Hid: () => ShellMessage.WebMcpHid(),
+              Shown: () => ShellMessage.WebMcpShown(),
+              MenuToggled: () => ShellMessage.WebMcpMenuToggled(),
+              AutoPairOff: () => ShellMessage.WebMcpAutoPairOff(),
+            })
           },
         })
       : null
@@ -949,16 +944,12 @@ export const makeShellView = (options: ShellViewOptions) => {
                       props: { id: model.settings.id, open: model.settings.isOpen, expanded: model.settingsExpanded },
                       slots: { sections: settingsSections(h, model, '') },
                       onEmit: event => {
-                        switch (event._tag) {
-                          case 'RequestedOpen':
-                            return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() })
-                          case 'RequestedClose':
-                            return ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() })
-                          case 'ToggledSize':
-                            return ShellMessage.ToggledSettingsSize()
-                          case 'OpenedTab':
-                            return ShellMessage.OpenedSettingsTab()
-                        }
+                        return Match.valueTags(event, {
+                          RequestedOpen: () => ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedOpen() }),
+                          RequestedClose: () => ShellMessage.GotSettingsMessage({ message: SettingsDialogMessage.RequestedClose() }),
+                          ToggledSize: () => ShellMessage.ToggledSettingsSize(),
+                          OpenedTab: () => ShellMessage.OpenedSettingsTab(),
+                        })
                       },
                     })
                   : null,

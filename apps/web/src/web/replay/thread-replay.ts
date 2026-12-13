@@ -1,6 +1,6 @@
 import { UiSchema } from '@effect/ui'
 import { Message, ReplayMarker, ThreadReplay } from '@notrecode/threads/contracts'
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 import { Scrub, ScrubberEvents } from './scrub.ts'
 
 /**
@@ -106,30 +106,22 @@ const moveTo = (state: ThreadReplayState, at: string, options: { readonly playin
 }
 
 const scrubbed = (state: ThreadReplayState, event: typeof ScrubberEvents.Type): ReplayStep => {
-  switch (event._tag) {
-    case 'Sought':
-      return moveTo(state, event.at, { local: true })
-    case 'Stepped': {
+  return Match.valueTags(event, {
+    Sought: (event): ReplayStep => moveTo(state, event.at, { local: true }),
+    Stepped: (event): ReplayStep => {
       const target = Scrub.step({ markers: state.markers, at: state.at, by: event.by, filter: state.filter })
       return target === undefined ? { state: { ...state, playing: false }, effects: [] } : moveTo(state, target.id, { local: true })
-    }
-    case 'Played':
-      return { state: { ...state, playing: event.playing }, effects: [] }
-    case 'Sped':
-      return { state: { ...state, speed: event.speed }, effects: [] }
-    case 'Zoomed':
-      return { state: { ...state, zoom: { from: event.from, to: event.to } }, effects: [] }
-    case 'Filtered':
-      return { state: { ...state, filter: { actor: event.actor, file: event.file } }, effects: [] }
-    case 'SkippedIdle':
-      return { state: { ...state, skipIdle: event.on }, effects: [] }
-    case 'Rejoined':
-      return state.follow === null
-        ? { state, effects: [] }
-        : moveTo({ ...state, follow: { ...state.follow, detached: false } }, state.follow.at, { local: false })
-    case 'Closed':
-      return { state: null, effects: [{ _tag: 'Url', at: null }] }
-  }
+    },
+    Played: (event): ReplayStep => ({ state: { ...state, playing: event.playing }, effects: [] }),
+    Sped: (event): ReplayStep => ({ state: { ...state, speed: event.speed }, effects: [] }),
+    Zoomed: (event): ReplayStep => ({ state: { ...state, zoom: { from: event.from, to: event.to } }, effects: [] }),
+    Filtered: (event): ReplayStep => ({ state: { ...state, filter: { actor: event.actor, file: event.file } }, effects: [] }),
+    SkippedIdle: (event): ReplayStep => ({ state: { ...state, skipIdle: event.on }, effects: [] }),
+    Rejoined: (): ReplayStep => state.follow === null
+      ? { state, effects: [] }
+      : moveTo({ ...state, follow: { ...state.follow, detached: false } }, state.follow.at, { local: false }),
+    Closed: (): ReplayStep => ({ state: null, effects: [{ _tag: 'Url', at: null }] }),
+  })
 }
 
 const step = (state: ThreadReplayState | null, event: ThreadReplayEvent): ReplayStep => {
@@ -145,8 +137,8 @@ const step = (state: ThreadReplayState | null, event: ThreadReplayEvent): Replay
     return moveTo(followed, event.at, { local: false })
   }
   if (state === null) return { state, effects: [] }
-  switch (event._tag) {
-    case 'Loaded': {
+  return Match.valueTags(event, {
+    Loaded: (event): ReplayStep => {
       const wanted = event.replay.markers.find(marker => marker.id === state.at) ?? event.replay.markers.at(-1)
       const ready: ThreadReplayState = {
         ...state,
@@ -157,21 +149,17 @@ const step = (state: ThreadReplayState | null, event: ThreadReplayEvent): Replay
         messages: event.messages,
       }
       return { state: ready, effects: wanted === undefined ? [] : [{ _tag: 'Url', at: wanted.id }] }
-    }
-    case 'Paged':
-      return { state: { ...state, messages: event.messages }, effects: [] }
-    case 'Failed':
-      return { state: { ...state, status: 'failed', reason: event.reason }, effects: [] }
-    case 'Scrubbed':
-      return scrubbed(state, event.event)
-    case 'Ticked': {
+    },
+    Paged: (event): ReplayStep => ({ state: { ...state, messages: event.messages }, effects: [] }),
+    Failed: (event): ReplayStep => ({ state: { ...state, status: 'failed', reason: event.reason }, effects: [] }),
+    Scrubbed: (event): ReplayStep => scrubbed(state, event.event),
+    Ticked: (): ReplayStep => {
       if (!state.playing) return { state, effects: [] }
       const next = Scrub.step({ markers: state.markers, at: state.at, by: 1, filter: state.filter })
       return next === undefined ? { state: { ...state, playing: false }, effects: [] } : moveTo(state, next.id, { playing: true, local: false })
-    }
-    case 'Settled':
-      return { state, effects: [] }
-  }
+    },
+    Settled: (): ReplayStep => ({ state, effects: [] }),
+  })
 }
 
 /** The messages the transcript draws: everything loaded up to the playhead, never a message posted after it. */

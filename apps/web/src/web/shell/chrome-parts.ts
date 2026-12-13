@@ -1,6 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { viewer } from '@notrecode/web-plugin/viewer'
-import { type Context, Effect, Schema, Stream } from 'effect'
+import { type Context, Effect, Match, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { PageUrl } from '../url-state.ts'
@@ -37,14 +37,11 @@ export const ShortcutsMessage = UiSchema.TaggedEnum({ Toggled: { from: Schema.St
 export type ShortcutsMessage = typeof ShortcutsMessage.Type
 
 const shortcutsUpdate = (model: ShortcutsModel, message: ShortcutsMessage): ShortcutsModel => {
-  switch (message._tag) {
-    case 'Toggled':
-      return { open: !model.open, from: model.open ? model.from : message.from }
-    case 'Opened':
-      return { open: true, from: model.open ? model.from : '' }
-    case 'Closed':
-      return { ...model, open: false }
-  }
+  return Match.valueTags(message, {
+    Toggled: (message): ShortcutsModel => ({ open: !model.open, from: model.open ? model.from : message.from }),
+    Opened: (): ShortcutsModel => ({ open: true, from: model.open ? model.from : '' }),
+    Closed: (): ShortcutsModel => ({ ...model, open: false }),
+  })
 }
 
 /** `?` anywhere outside a field, and Escape while the sheet is open (also from its own search field). */
@@ -141,24 +138,20 @@ class LoadOnboarding extends Command.Service<LoadOnboarding>()('LoadOnboarding',
 }
 
 const onboardingUpdate = (model: OnboardingModel, message: OnboardingMessage): OnboardingModel => {
-  switch (message._tag) {
-    case 'Loaded':
-      return {
-        ...model,
-        report: message.report,
-        blocking: message.blocking,
-        visible: model.dismissed ? false : message.blocking !== null,
-        placed: model.placed + 1,
-      }
-    case 'Failed':
-      return { ...model, error: message.message }
-    case 'Dismissed':
-      return { ...model, dismissed: true, visible: false }
-    case 'Refresh':
-    case 'Refreshed':
-    case 'Placed':
-      return model
-  }
+  return Match.valueTags(message, {
+    Loaded: (message): OnboardingModel => ({
+      ...model,
+      report: message.report,
+      blocking: message.blocking,
+      visible: model.dismissed ? false : message.blocking !== null,
+      placed: model.placed + 1,
+    }),
+    Failed: (message): OnboardingModel => ({ ...model, error: message.message }),
+    Dismissed: (): OnboardingModel => ({ ...model, dismissed: true, visible: false }),
+    Refresh: (): OnboardingModel => model,
+    Refreshed: (): OnboardingModel => model,
+    Placed: (): OnboardingModel => model,
+  })
 }
 
 /**

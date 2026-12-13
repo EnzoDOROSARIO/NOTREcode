@@ -9,7 +9,7 @@ import {
   RemoteStalls,
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
-import { Option, Schema } from 'effect'
+import { Match, Option, Schema } from 'effect'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
 import { markdownLines, type Line, type Span } from './markdown.ts'
@@ -323,8 +323,8 @@ const itemRows = (
 ): ReadonlyArray<Line> => {
   const mark = selected ? '›' : ' '
   const rows: Array<Line> = []
-  switch (item._tag) {
-    case 'User': {
+  return Match.valueTags(item, {
+    User: item => {
       if (above) rows.push({ spans: [] })
       const steer = item.steer === undefined ? '' : ` · steer ${item.steer.mode} · ${item.steer.state}`
       rows.push({
@@ -343,8 +343,8 @@ const itemRows = (
       if (item.text !== '') for (const row of Text.wrap(item.text, Math.max(1, width - 3))) rows.push({ spans: [{ text: `  ${row}`, style: theme.text }] })
       previous.speaker = 'user'
       return rows
-    }
-    case 'Prose': {
+    },
+    Prose: item => {
       const speaker = item.author ?? 'agent'
       if (speaker !== previous.speaker) {
         if (above) rows.push({ spans: [] })
@@ -361,8 +361,8 @@ const itemRows = (
       const body = markdownLines(item.text + (item.live ? '▍' : ''), Math.max(1, width - 3), theme)
       for (const line of body) rows.push({ spans: [{ text: '  ', style: theme.text }, ...line.spans], ...(line.fill === undefined ? {} : { fill: line.fill }) })
       return rows
-    }
-    case 'Tool': {
+    },
+    Tool: item => {
       const open = expanded.includes(item.callId)
       const glyph = statusGlyph(item.status, theme)
       const head = `${mark} ${open ? '▾' : '▸'} ${item.tool} `
@@ -385,12 +385,13 @@ const itemRows = (
         }
       }
       return rows
-    }
-    case 'Notice':
+    },
+    Notice: item => {
       // A notice wraps inside the pane like any other row: a failover's reason is longer than a narrow transcript.
       for (const row of Text.wrap(`── ${item.text} ──`, Math.max(1, width - 2))) rows.push({ spans: [{ text: `  ${row}`, style: theme.faint }] })
       return rows
-    case 'Failure': {
+    },
+    Failure: item => {
       if (above) rows.push({ spans: [] })
       for (const [index, row] of Text.wrap(item.reason, Math.max(1, width - 5)).entries())
         rows.push({
@@ -408,9 +409,8 @@ const itemRows = (
             ],
           })
       return rows
-    }
-  }
-  return rows
+    },
+  })
 }
 
 /** The inline card under the transcript: the agent's question, else a parked approval. */

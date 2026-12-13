@@ -3,7 +3,7 @@ import type { Html } from '@effect/ui/html'
 import { agentInterrupt } from '@notrecode/agent-loop/contracts'
 import { PendingApproval, PendingWait, RunEvent, runsApprove, runsReject, runsRetry, runsSignal, runsWatch } from '@notrecode/runs/contracts'
 import { Intent } from '@notrecode/web-plugin/client'
-import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { explainError } from '../../errors.ts'
 import { scopedId } from '../../id-scope.ts'
 import { KernelClient } from '../../kernel-client.ts'
@@ -349,8 +349,8 @@ const answer = (model: RunControlModel, approve: boolean, remember = false): Run
       }
 
 const update = (model: RunControlModel, message: RunControlMessage): RunControlStep => {
-  switch (message._tag) {
-    case 'ReceivedRunEvent': {
+  return Match.valueTags(message, {
+    ReceivedRunEvent: (message): RunControlStep => {
       const event = message.event.event
       if (event._tag !== 'Lifecycle') return { model, commands: [] }
       const moved = {
@@ -388,42 +388,32 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
         }
       }
       return { model: { ...read.model, decided: event.pendingApproval === null ? model.decided : null }, commands: read.commands }
-    }
-    case 'ApprovalViewsChanged': {
-      return readQuestion(model)
-    }
-    case 'NamedDecider':
-      return model.decided !== null && model.decided.name === message.by
-        ? { model: { ...model, decided: { ...model.decided, name: message.name } }, commands: [] }
-        : { model, commands: [] }
-    case 'Approve':
-      return answer(model, true)
-    case 'ApproveForThread':
-      return answer(model, true, true)
-    case 'Reject':
-      return answer(model, false)
-    case 'Retry':
-      return model.state !== 'failed' || model.answering || model.runId === ''
-        ? { model, commands: [] }
-        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] }
-    case 'Answered':
-      return {
-        model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' },
-        commands: [],
-      }
-    case 'Retried':
-      return { model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' }, commands: [] }
-    case 'RetryNow': {
+    },
+    ApprovalViewsChanged: (): RunControlStep => readQuestion(model),
+    NamedDecider: (message): RunControlStep => model.decided !== null && model.decided.name === message.by
+      ? { model: { ...model, decided: { ...model.decided, name: message.name } }, commands: [] }
+      : { model, commands: [] },
+    Approve: (): RunControlStep => answer(model, true),
+    ApproveForThread: (): RunControlStep => answer(model, true, true),
+    Reject: (): RunControlStep => answer(model, false),
+    Retry: (): RunControlStep => model.state !== 'failed' || model.answering || model.runId === ''
+      ? { model, commands: [] }
+      : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [RetryRun.make({ runId: model.runId })] },
+    Answered: (message): RunControlStep => ({
+      model: { ...model, state: message.state, pendingApproval: null, answering: false, decided: message.decided ?? model.decided, error: '', errorTag: '' },
+      commands: [],
+    }),
+    Retried: (message): RunControlStep => ({ model: { ...model, state: message.state, reason: '', answering: false, decided: null, error: '', errorTag: '' }, commands: [] }),
+    RetryNow: (): RunControlStep => {
       const event = model.pendingWait?.reason?.retryNow ?? null
       return event === null || model.answering || model.runId === ''
         ? { model, commands: [] }
         : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [SignalRun.make({ runId: model.runId, event })] }
-    }
-    case 'Stop':
-      return model.pendingWait === null || model.answering || model.runId === ''
-        ? { model, commands: [] }
-        : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] }
-    case 'RanDeclared':
+    },
+    Stop: (): RunControlStep => model.pendingWait === null || model.answering || model.runId === ''
+      ? { model, commands: [] }
+      : { model: { ...model, answering: true, error: '', errorTag: '' }, commands: [StopRun.make({ runId: model.runId })] },
+    RanDeclared: (message): RunControlStep => {
       if (model.pendingApproval === null || model.answering) return { model, commands: [] }
       return message.command.startsWith('page.')
         ? { model, commands: [RunDeclaredPage.make({ command: message.command, input: message.input })] }
@@ -431,10 +421,10 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
             model: { ...model, answering: true, error: '', errorTag: '' },
             commands: [InvokeDeclared.make({ operation: message.command, input: message.input })],
           }
-    case 'ReadQuestion':
-      // A read for a wait that already moved on (answered, or the next question) is dropped.
-      return { model: { ...model, question: model.pendingApproval?.key === message.approval ? message.question : null }, commands: [] }
-    case 'AnswerQuestion':
+    },
+    // A read for a wait that already moved on (answered, or the next question) is dropped.
+    ReadQuestion: (message): RunControlStep => ({ model: { ...model, question: model.pendingApproval?.key === message.approval ? message.question : null }, commands: [] }),
+    AnswerQuestion: (message): RunControlStep => {
       if (model.question === null || model.answering) return { model, commands: [] }
       return {
         model: {
@@ -454,13 +444,11 @@ const update = (model: RunControlModel, message: RunControlMessage): RunControlS
           }),
         ],
       }
-    case 'Delivered':
-      return { model: { ...model, answering: false }, commands: [] }
-    case 'AnsweredQuestion':
-      return { model: { ...model, answering: false, answeredWait: message.approval, answeredWith: message.answer }, commands: [] }
-    case 'Failed':
-      return { model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }
-  }
+    },
+    Delivered: (): RunControlStep => ({ model: { ...model, answering: false }, commands: [] }),
+    AnsweredQuestion: (message): RunControlStep => ({ model: { ...model, answering: false, answeredWait: message.approval, answeredWith: message.answer }, commands: [] }),
+    Failed: (message): RunControlStep => ({ model: { ...model, answering: false, error: message.message, errorTag: message.tag }, commands: [] }),
+  })
 }
 
 /** This tab's stream outlives the shell's Subscription restarts (`kept-streams.ts`, plans/17 WB5). */
@@ -515,24 +503,16 @@ interface RunControlInputs<M> {
 }
 
 const answerOf = (event: typeof RunControlEvents.Type, threadId: string): RunControlMessage => {
-  switch (event._tag) {
-    case 'AnsweredQuestion':
-      return RunControlMessage.AnswerQuestion({ selected: event.selected, custom: event.custom, threadId })
-    case 'Declared':
-      return RunControlMessage.RanDeclared({ command: event.command, input: event.input })
-    case 'Approve':
-      return RunControlMessage.Approve()
-    case 'ApproveForThread':
-      return RunControlMessage.ApproveForThread()
-    case 'Reject':
-      return RunControlMessage.Reject()
-    case 'Retry':
-      return RunControlMessage.Retry()
-    case 'RetryNow':
-      return RunControlMessage.RetryNow()
-    case 'Stop':
-      return RunControlMessage.Stop()
-  }
+  return Match.valueTags(event, {
+    AnsweredQuestion: (event): RunControlMessage => RunControlMessage.AnswerQuestion({ selected: event.selected, custom: event.custom, threadId }),
+    Declared: (event): RunControlMessage => RunControlMessage.RanDeclared({ command: event.command, input: event.input }),
+    Approve: (): RunControlMessage => RunControlMessage.Approve(),
+    ApproveForThread: (): RunControlMessage => RunControlMessage.ApproveForThread(),
+    Reject: (): RunControlMessage => RunControlMessage.Reject(),
+    Retry: (): RunControlMessage => RunControlMessage.Retry(),
+    RetryNow: (): RunControlMessage => RunControlMessage.RetryNow(),
+    Stop: (): RunControlMessage => RunControlMessage.Stop(),
+  })
 }
 
 /** The card's host: this draw's run, published on the tab's channel the card reads (`run-control-facts.ts`). */

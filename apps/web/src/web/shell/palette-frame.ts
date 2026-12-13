@@ -1,5 +1,6 @@
 import type { View } from '@effect/ui'
 import type { Html } from '@effect/ui/html'
+import { Match } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { overlayStyles } from '../views/overlay-styles.ts'
@@ -88,15 +89,12 @@ export const paletteFrame = <M, R>(h: Html.H<M>, inputs: PaletteFrameInputs<M, R
                   sheet: inputs.palette.objectOnly && inputs.phone,
                 },
                 onEmit: event => {
-                  switch (event._tag) {
-                    case 'Closed':
-                      return inputs.onClose
-                    case 'Ran':
-                      return inputs.onRan(event.command)
-                    case 'Previewed':
-                    case 'Unpreviewed':
-                      return inputs.onPreview(event)
-                  }
+                  return Match.valueTags(event, {
+                    Closed: () => inputs.onClose,
+                    Ran: event => inputs.onRan(event.command),
+                    Previewed: event => inputs.onPreview(event),
+                    Unpreviewed: event => inputs.onPreview(event),
+                  })
                 },
               }),
             ),

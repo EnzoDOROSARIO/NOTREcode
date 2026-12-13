@@ -5,7 +5,7 @@ import type {
   WebSocket as WorkerWebSocket,
   WebSocketPair as WorkerWebSocketPair,
 } from '@cloudflare/workers-types'
-import { Effect, ManagedRuntime, Redacted, Schema } from 'effect'
+import { Effect, ManagedRuntime, Match, Redacted, Schema } from 'effect'
 import { FetchHttpClient } from 'effect/http'
 import { answerInteraction, discordApi, pageSize, readPage } from './discord.ts'
 import { routeInteraction } from './interactions.ts'
@@ -198,30 +198,30 @@ export class ChatBridgeObject {
   /** One server request, from the socket or HTTP. `Hello` is handled by the socket only. */
   async #handle(request: RelayRequest) {
     const sql = this.#state.storage.sql
-    switch (request._tag) {
-      case 'Hello':
-        return
-      case 'Ack':
-        sql.exec('DELETE FROM outbox WHERE seq <= ?', request.seq)
-        return
-      case 'Choices':
-        this.#setMeta(`choices:${request.name}`, JSON.stringify(request.choices))
-        return
-      case 'Touch':
-        this.#touch(request.place)
+    return Match.valueTags(request, {
+      Hello: () => undefined,
+      Ack: ack => {
+        sql.exec('DELETE FROM outbox WHERE seq <= ?', ack.seq)
+      },
+      Choices: choices => {
+        this.#setMeta(`choices:${choices.name}`, JSON.stringify(choices.choices))
+      },
+      Touch: touch => {
+        this.#touch(touch.place)
         return this.#arm()
-      case 'Watch': {
+      },
+      Watch: watch => {
         const now = Date.now()
         const known = new Map(this.#places().map(state => [state.place, state]))
-        const wanted = new Set(request.places.map(each => each.place))
-        this.#setMeta('bot', request.bot)
+        const wanted = new Set(watch.places.map(each => each.place))
+        this.#setMeta('bot', watch.bot)
         this.#state.storage.transactionSync(() => {
           for (const place of known.keys()) {
             if (wanted.has(place)) continue
             sql.exec('DELETE FROM places WHERE place = ?', place)
             this.#dueAt.delete(place)
           }
-          for (const each of request.places) {
+          for (const each of watch.places) {
             if (known.has(each.place)) continue
             this.#savePlace(
               { place: each.place, guild: each.guild, cursor: each.after ?? null, lastActivityAt: now, emptyPolls: 0, dueAt: now, blockedUntil: 0 },
@@ -230,21 +230,23 @@ export class ChatBridgeObject {
           }
         })
         return this.#arm()
-      }
-      case 'Answer':
-      case 'Update': {
-        sql.exec('DELETE FROM interactions WHERE expires_at < ?', Date.now())
-        const held = decodeInteractionRows(sql.exec("SELECT token, kind FROM interactions WHERE id = ? AND token <> ''", request.id).toArray())[0]
-        const applicationId = this.#env.DISCORD_APPLICATION_ID
-        if (held === undefined || applicationId === undefined) return
-        await runtime.runPromise(
-          answerInteraction({ api: this.#api, applicationId, token: held.token, kind: held.kind, text: request.text, update: request._tag === 'Update' }),
-        )
-        // The token is forgotten at once; the row stays until it expires, so a replay of the request is still recognised.
-        sql.exec("UPDATE interactions SET token = '' WHERE id = ?", request.id)
-        return
-      }
-    }
+      },
+      Answer: answer => this.#answer(answer),
+      Update: update => this.#answer(update),
+    })
+  }
+
+  async #answer(request: Extract<RelayRequest, { readonly _tag: 'Answer' | 'Update' }>) {
+    const sql = this.#state.storage.sql
+    sql.exec('DELETE FROM interactions WHERE expires_at < ?', Date.now())
+    const held = decodeInteractionRows(sql.exec("SELECT token, kind FROM interactions WHERE id = ? AND token <> ''", request.id).toArray())[0]
+    const applicationId = this.#env.DISCORD_APPLICATION_ID
+    if (held === undefined || applicationId === undefined) return
+    await runtime.runPromise(
+      answerInteraction({ api: this.#api, applicationId, token: held.token, kind: held.kind, text: request.text, update: request._tag === 'Update' }),
+    )
+    // The token is forgotten at once; the row stays until it expires, so a replay of the request is still recognised.
+    sql.exec("UPDATE interactions SET token = '' WHERE id = ?", request.id)
   }
 
   /** One alarm: read every due place, queue people's messages, push them to connected servers, arm the next one. */

@@ -27,7 +27,7 @@ import {
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
 import { CopiedFile, CopiedMessage } from '@notrecode/web-plugin/clipboard'
 import { iconMasks } from '@notrecode/web-plugin/icons'
-import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream, type Types } from 'effect'
+import { Clock, Duration, Effect, Layer, Match, Option, Queue, Record, Schema, Stream, type Types } from 'effect'
 import { classes, inlineError } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { buttonClasses } from '@notrecode/web-plugin/button-classes'
@@ -611,7 +611,7 @@ export type ThreadViewMessage = typeof ThreadViewMessage.Type
 export type ThreadViewOut =
   | { readonly _tag: 'StartedRun'; readonly runId: string }
   | { readonly _tag: 'ThreadCreated'; readonly threadId: string }
-  | { readonly _tag: 'OpenPanel'; readonly kind: string; readonly params: Readonly<Record<string, string>> }
+  | { readonly _tag: 'OpenPanel'; readonly kind: string; readonly params: Record.ReadonlyRecord<string, string> }
 
 const idleStep: LiveStep = { runId: '', step: 0, text: '', reasoning: '', calls: [] }
 
@@ -993,7 +993,7 @@ class CreateThread extends Command.Service<CreateThread>()('CreateThread', {
       const client = yield* KernelClient
 
       // The start chunk loads only when a new thread drafted a setting: most first messages carry none.
-      const settle = (threadId: string, settings: Readonly<Record<string, string>>, correlationId: string) =>
+      const settle = (threadId: string, settings: Record.ReadonlyRecord<string, string>, correlationId: string) =>
         Object.keys(settings).length === 0
           ? Effect.void
           : Effect.flatMap(startChunk, chunk => chunk.ThreadStart.settle(client, { threadId, settings, correlationId }))
@@ -1418,46 +1418,40 @@ const idleTurn = (model: ThreadViewModel): ThreadViewModel => ({
   ...model,
   busy: false,
   approvalCallId: '',
-  toolStatus: Object.fromEntries(Object.entries(model.toolStatus).filter(([, status]) => status === 'done' || status === 'failed')),
+  toolStatus: Record.filter(model.toolStatus, status => status === 'done' || status === 'failed'),
 })
 
 const onAgentEvent = (model: ThreadViewModel, event: AgentEvent): ThreadViewModel => {
-  switch (event._tag) {
-    case 'StepStarted':
-      return { ...model, live: stepOf(idleStep, event) }
-    case 'TextDelta': {
+  return Match.valueTags(event, {
+    StepStarted: (event): ThreadViewModel => ({ ...model, live: stepOf(idleStep, event) }),
+    TextDelta: (event): ThreadViewModel => {
       const live = stepOf(model.live, event)
       return { ...model, live: { ...live, text: `${live.text}${event.delta}` } }
-    }
-    case 'ToolCalled': {
+    },
+    ToolCalled: (event): ThreadViewModel => {
       const live = stepOf(model.live, event)
       return {
         ...model,
         live: { ...live, calls: [...live.calls, { callId: event.callId, operationId: event.operationId, input: event.input }] },
         toolStatus: { ...model.toolStatus, [event.callId]: 'running' },
       }
-    }
-    case 'ToolFinished':
-      return {
-        ...model,
-        toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' },
-        approvalCallId: model.approvalCallId === event.callId ? '' : model.approvalCallId,
-      }
-    case 'ApprovalNeeded':
-      return { ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }
-    case 'TurnFinished':
-    case 'Interrupted':
-      return idleTurn(model)
-    case 'SteerDelivery':
-      return { ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }
-    case 'ReasoningDelta': {
+    },
+    ToolFinished: (event): ThreadViewModel => ({
+      ...model,
+      toolStatus: { ...model.toolStatus, [event.callId]: event.isError ? 'failed' : 'done' },
+      approvalCallId: model.approvalCallId === event.callId ? '' : model.approvalCallId,
+    }),
+    ApprovalNeeded: (event): ThreadViewModel => ({ ...model, toolStatus: { ...model.toolStatus, [event.callId]: 'approval' }, approvalCallId: event.callId }),
+    TurnFinished: (): ThreadViewModel => idleTurn(model),
+    Interrupted: (): ThreadViewModel => idleTurn(model),
+    SteerDelivery: (event): ThreadViewModel => ({ ...model, steers: advanceSteer(model.steers, event.messageId, { state: event.state, mode: event.mode }) }),
+    ReasoningDelta: (event): ThreadViewModel => {
       const live = stepOf(model.live, event)
       return { ...model, live: { ...live, reasoning: `${live.reasoning}${event.delta}` } }
-    }
-    case 'Compacted':
-    case 'StepFinished':
-      return model
-  }
+    },
+    Compacted: (): ThreadViewModel => model,
+    StepFinished: (): ThreadViewModel => model,
+  })
 }
 
 /** A replay draws the thread as it was at the playhead: no live step, no running call, nothing posted after it. */
@@ -1862,18 +1856,15 @@ const replayed = (model: ThreadViewModel, event: ThreadReplayEvent): ThreadViewS
   const stepped = ThreadReplays.step(model.scrub, event)
   const effected = stepped.effects.reduce<ThreadViewStep>(
     (done, effect) => {
-      switch (effect._tag) {
-        case 'Load':
-          return { ...done, commands: [...done.commands, LoadReplay.make({ threadId: model.threadId, at: effect.at })] }
-        case 'Page':
-          return { ...done, commands: [...done.commands, LoadReplayPage.make({ threadId: model.threadId, seq: effect.seq })] }
-        case 'Url':
-          return { ...done, commands: [...done.commands, WriteReplayUrl.make({ at: effect.at })] }
-        case 'Reveal': {
+      return Match.valueTags(effect, {
+        Load: (effect): ThreadViewStep => ({ ...done, commands: [...done.commands, LoadReplay.make({ threadId: model.threadId, at: effect.at })] }),
+        Page: (effect): ThreadViewStep => ({ ...done, commands: [...done.commands, LoadReplayPage.make({ threadId: model.threadId, seq: effect.seq })] }),
+        Url: (effect): ThreadViewStep => ({ ...done, commands: [...done.commands, WriteReplayUrl.make({ at: effect.at })] }),
+        Reveal: (effect): ThreadViewStep => {
           const revealed = update(done.model, ThreadViewMessage.RevealedTool({ callId: effect.callId, root: 'thread-scroll' }))
           return { ...done, model: revealed.model, commands: [...done.commands, ...revealed.commands] }
-        }
-      }
+        },
+      })
     },
     { model: { ...model, scrub: stepped.state }, commands: [] },
   )
@@ -1897,28 +1888,25 @@ const askReplayNames = (step: ThreadViewStep, markers: ReadonlyArray<{ readonly 
 }
 
 const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewStep => {
-  switch (message._tag) {
+  return Match.valueTags(message, {
     // The `@` stays the character the person typed, at the caret they typed it in: the completion reads this draft from
     // the field itself (`mention-composer.ts`), so a keystroke costs the page nothing but the draft it records.
-    case 'RestoredQueued': {
+    RestoredQueued: (message): ThreadViewStep => {
       const restored = ImageDraft.restore({ draft: model.draft, pending: model.pending, text: message.text, items: message.files })
       return only({ ...model, ...restored, draftCaret: { value: restored.draft, offset: restored.draft.length }, sentBy: null })
-    }
-    case 'UpdatedDraft':
-      return only({
-        ...model,
-        draft: message.value,
-        draftCaret: null,
-        pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
-        // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
-        sentBy: message.value === '' ? model.sentBy : null,
-        guard: message.value.trim() === '' ? null : model.guard,
-      })
-    case 'GotAnswering':
-      return only({ ...model, answering: message.as })
-    case 'SharedRevision':
-      return only({ ...model, shared: { draftId: message.draftId, seq: message.seq } })
-    case 'EditedByOther': {
+    },
+    UpdatedDraft: (message): ThreadViewStep => only({
+      ...model,
+      draft: message.value,
+      draftCaret: null,
+      pending: ImageDraft.retain({ pending: model.pending, draft: message.value }),
+      // Another page's send clears the shared field too: only a new draft ends the "sent by" line.
+      sentBy: message.value === '' ? model.sentBy : null,
+      guard: message.value.trim() === '' ? null : model.guard,
+    }),
+    GotAnswering: (message): ThreadViewStep => only({ ...model, answering: message.as }),
+    SharedRevision: (message): ThreadViewStep => only({ ...model, shared: { draftId: message.draftId, seq: message.seq } }),
+    EditedByOther: (message): ThreadViewStep => {
       const others = { participant: message.participant, kind: 'edited' as const, at: message.at }
       // An edit named after the fact (its caret arrived behind it) names a line already held for it.
       const guard =
@@ -1926,58 +1914,47 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
           ? { ...model.guard, participant: message.participant }
           : model.guard
       return nameOf({ ...model, others, guard }, message.participant)
-    }
-    case 'SentByOther':
-      // A run id set since the press is the winner's run, already followed: the page stays busy with it.
-      return nameOf(
-        { ...sentFrom(model, false), sentBy: { participant: message.participant, at: message.at }, busy: model.busy && model.runId !== '' },
-        message.participant,
-      )
-    case 'RaisedGuard':
-      return only(model.guard === null ? model : { ...model, guard: { ...model.guard, now: message.now } })
-    case 'Recalled': {
+    },
+    // A run id set since the press is the winner's run, already followed: the page stays busy with it.
+    SentByOther: (message): ThreadViewStep => nameOf(
+      { ...sentFrom(model, false), sentBy: { participant: message.participant, at: message.at }, busy: model.busy && model.runId !== '' },
+      message.participant,
+    ),
+    RaisedGuard: (message): ThreadViewStep => only(model.guard === null ? model : { ...model, guard: { ...model.guard, now: message.now } }),
+    Recalled: (message): ThreadViewStep => {
       const next = PromptRecall.step({ draft: model.draft, recall: model.recall, step: message.step, prompts: PromptRecall.prompts(model.messages) })
       return only(next === null ? model : { ...model, ...next })
-    }
+    },
     // Only a thread that does not exist yet picks where it runs: a thread never moves.
-    case 'ChoseFolder':
-      return model.threadId === ''
-        ? {
-            model: { ...model, project: message.project, folderMissing: '', start: { ...model.start, vcs: null } },
-            commands: [KeepStart.make({ project: message.project, host: model.start.host })],
-          }
-        : only(model)
-    case 'KeptStart':
-      return only(model)
-    case 'AskedFolder':
-      return model.threadId === '' ? only(model) : { model, commands: [OpenFolderPicker.make()] }
+    ChoseFolder: (message): ThreadViewStep => model.threadId === ''
+      ? {
+          model: { ...model, project: message.project, folderMissing: '', start: { ...model.start, vcs: null } },
+          commands: [KeepStart.make({ project: message.project, host: model.start.host })],
+        }
+      : only(model),
+    KeptStart: (): ThreadViewStep => only(model),
+    AskedFolder: (): ThreadViewStep => model.threadId === '' ? only(model) : { model, commands: [OpenFolderPicker.make()] },
     // Only a thread with no folder takes one; `threads.setProject` refuses a thread that already works in a folder.
-    case 'SetFolder':
-      return model.threadId === '' || message.project === ''
-        ? only(model)
-        : { model: { ...model, error: '' }, commands: [SetThreadFolder.make({ threadId: model.threadId, project: message.project })] }
-    case 'FolderSet':
-      return only(message.error === '' ? { ...model, folderSet: model.folderSet + 1 } : { ...model, error: `The folder was not set: ${message.error}` })
-    case 'ChoseWhere':
-      return only(model.threadId === '' ? { ...model, start: { ...model.start, mode: message.mode, base: message.base } } : model)
+    SetFolder: (message): ThreadViewStep => model.threadId === '' || message.project === ''
+      ? only(model)
+      : { model: { ...model, error: '' }, commands: [SetThreadFolder.make({ threadId: model.threadId, project: message.project })] },
+    FolderSet: (message): ThreadViewStep => only(message.error === '' ? { ...model, folderSet: model.folderSet + 1 } : { ...model, error: `The folder was not set: ${message.error}` }),
+    ChoseWhere: (message): ThreadViewStep => only(model.threadId === '' ? { ...model, start: { ...model.start, mode: message.mode, base: message.base } } : model),
     // A folder is a path on one machine: another host starts again from its own folder.
-    case 'ChoseHost':
-      return model.threadId === '' && message.host !== model.start.host
-        ? {
-            model: { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } },
-            commands: [KeepStart.make({ project: '', host: message.host })],
-          }
-        : only(model)
+    ChoseHost: (message): ThreadViewStep => model.threadId === '' && message.host !== model.start.host
+      ? {
+          model: { ...model, project: '', start: { mode: 'folder', base: '', host: message.host, vcs: null } },
+          commands: [KeepStart.make({ project: '', host: message.host })],
+        }
+      : only(model),
     // Only a thread that does not exist yet picks where it runs, so only the new-thread page adds a folder or a machine.
-    case 'OpenedAdd':
-      return only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model)
-    case 'ConnectMachine':
-      return {
-        model: { ...model, adding: null, machineDraft: message.draft, connecting: { name: message.name, failed: false, error: '' } },
-        commands: [PairMachine.make({ name: message.name, url: message.url, code: message.code })],
-      }
+    OpenedAdd: (message): ThreadViewStep => only(model.threadId === '' ? { ...model, adding: { flow: message.flow, source: message.source, parent: message.parent } } : model),
+    ConnectMachine: (message): ThreadViewStep => ({
+      model: { ...model, adding: null, machineDraft: message.draft, connecting: { name: message.name, failed: false, error: '' } },
+      commands: [PairMachine.make({ name: message.name, url: message.url, code: message.code })],
+    }),
     // A paired computer is picked; the folder the page had chosen stays when that computer can open it (Sol, r37 #7).
-    case 'ConnectedMachine': {
+    ConnectedMachine: (message): ThreadViewStep => {
       if (message.error !== '') return only({ ...model, connecting: { name: message.name, failed: true, error: message.error } })
       const paired = { ...model, connecting: null, machineDraft: emptyMachineDraft }
       if (model.threadId !== '' || model.project === '') return update(paired, ThreadViewMessage.ChoseHost({ host: message.name }))
@@ -1985,21 +1962,19 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: { ...paired, start: { mode: 'folder', base: '', host: message.name, vcs: null } },
         commands: [CheckFolder.make({ host: message.name, project: model.project })],
       }
-    }
-    case 'CheckedFolder': {
+    },
+    CheckedFolder: (message): ThreadViewStep => {
       if (message.host !== model.start.host || message.project !== model.project) return only(model)
       if (message.reachable) return { model, commands: [KeepStart.make({ project: model.project, host: model.start.host })] }
       return {
         model: { ...model, project: '', folderMissing: message.project },
         commands: [KeepStart.make({ project: '', host: model.start.host })],
       }
-    }
-    case 'AnsweredHostMenu':
-      return only(model.reopenHost ? { ...model, reopenHost: false } : model)
-    case 'PressedChooseFolder':
-      return { model, commands: [OpenFolderPicker.make()] }
+    },
+    AnsweredHostMenu: (): ThreadViewStep => only(model.reopenHost ? { ...model, reopenHost: false } : model),
+    PressedChooseFolder: (): ThreadViewStep => ({ model, commands: [OpenFolderPicker.make()] }),
     // A cloned folder is picked on the machine it was cloned on; a paired machine is picked and starts from its own folder.
-    case 'ClosedAdd': {
+    ClosedAdd: (message): ThreadViewStep => {
       const flow = model.adding?.flow
       const closed = {
         ...model,
@@ -2017,32 +1992,29 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         closed,
         flow === 'clone' ? ThreadViewMessage.ChoseFolder({ project: message.result }) : ThreadViewMessage.ChoseHost({ host: message.result }),
       )
-    }
+    },
     // An answer for a folder or host the page has left since is dropped.
-    case 'LoadedStart':
-      return only(
-        model.threadId === '' && message.project === model.project && message.host === model.start.host
-          ? { ...model, start: { ...model.start, vcs: message.vcs, mode: message.vcs === null ? 'folder' : message.mode, base: message.base } }
-          : model,
-      )
-    case 'StartedElsewhere':
-      return only({ ...sentFrom(model), busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } })
-    case 'ShowedEarlier': {
+    LoadedStart: (message): ThreadViewStep => only(
+      model.threadId === '' && message.project === model.project && message.host === model.start.host
+        ? { ...model, start: { ...model.start, vcs: message.vcs, mode: message.vcs === null ? 'folder' : message.mode, base: message.base } }
+        : model,
+    ),
+    StartedElsewhere: (message): ThreadViewStep => only({ ...sentFrom(model), busy: false, elsewhere: { host: message.host, threadId: message.threadId, link: message.link } }),
+    ShowedEarlier: (): ThreadViewStep => {
       // A page that already holds hidden rows draws them; once none are left, the page before it is read on demand.
       const hidden = windowItems({ items: rowsOf(model), shown: model.shown }).earlier
       if (hidden > 0 || model.earlier === null) return only({ ...model, shown: model.shown + timelinePage })
       return { model, commands: [LoadEarlier.make({ threadId: model.threadId, cursor: model.earlier, opened: model.opened })] }
-    }
-    case 'SubmittedNow':
-      return model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, '')
-    case 'Submitted': {
+    },
+    SubmittedNow: (): ThreadViewStep => model.preparing > 0 ? heldFrom(model, 'now') : steerNow(model, ''),
+    Submitted: (message): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'send')
       if (message.anyway !== true) return submitted(model, message.correlationId ?? '')
       // Steer anyway: the person answered the guard, in the way they first asked.
       const answered = { ...model, others: null, guard: null }
       return model.guard?.mode === 'now' ? steerNow(answered, message.correlationId ?? '') : submitted(answered, message.correlationId ?? '')
-    }
-    case 'CreatedThread':
+    },
+    CreatedThread: (message): ThreadViewStep => {
       // The draft this page kept for the New thread page follows the thread its first message created: the ack then
       // clears it under that thread's id, and the next New thread starts empty (QA 2026-12-11 row 5).
       Drafts.move('', message.threadId)
@@ -2065,24 +2037,23 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         ],
         out: { _tag: 'ThreadCreated', threadId: message.threadId },
       }
-    case 'PickFiles':
-      return { model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }
-    case 'GotFiles':
-      return message.files.length === 0 || (model.busy && model.threadId === '')
-        ? only(model)
-        : {
-            model: { ...model, preparing: model.preparing + 1 },
-            commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })],
-          }
+    },
+    PickFiles: (): ThreadViewStep => ({ model, commands: [HtmlFiles.pick(picked => ThreadViewMessage.GotFiles({ files: picked.files }), { multiple: true })] }),
+    GotFiles: (message): ThreadViewStep => message.files.length === 0 || (model.busy && model.threadId === '')
+      ? only(model)
+      : {
+          model: { ...model, preparing: model.preparing + 1 },
+          commands: [ReadFiles.make({ files: message.files.slice(0, maxPending - model.pending.length), threadId: model.threadId })],
+        },
     // A copied message's files come back as attachments, as a paste of the files themselves would bring them (its words
     // are already in the draft, and its quotes are the annotations' to restore). It waits like a read, so Send holds.
-    case 'PastedCopy': {
+    PastedCopy: (message): ThreadViewStep => {
       const files = message.message.files.slice(0, maxPending - model.pending.length)
       return files.length === 0
         ? only(model)
         : { model: { ...model, preparing: model.preparing + 1 }, commands: [RestoreCopied.make({ files, threadId: model.threadId })] }
-    }
-    case 'AddedFiles': {
+    },
+    AddedFiles: (message): ThreadViewStep => {
       const read = {
         ...model,
         ...ImageDraft.add({
@@ -2096,44 +2067,42 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       }
       // A press that waited for this read goes now, with everything it read (`held`).
       return read.held === '' || read.preparing > 0 ? only(read) : update({ ...read, held: '' }, pressHeld(read.held))
-    }
-    case 'FilesFailed':
-      return only({ ...model, preparing: Math.max(0, model.preparing - 1), held: '', error: message.message, errorTag: '' })
-    case 'OpenedImageRef': {
+    },
+    FilesFailed: (message): ThreadViewStep => only({ ...model, preparing: Math.max(0, model.preparing - 1), held: '', error: message.message, errorTag: '' }),
+    OpenedImageRef: (message): ThreadViewStep => {
       const index = model.pending.findIndex(file => file.imageRef === message.imageRef)
       return index < 0 ? only(model) : update(model, ThreadViewMessage.OpenedImage({ uri: pendingUri(index) }))
-    }
-    case 'RemovedFile':
-      return only({
-        ...model,
-        draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
-        draftCaret: null,
-        pending: model.pending.filter((_, at) => at !== message.index),
-      })
-    case 'DraftedSetting': {
+    },
+    RemovedFile: (message): ThreadViewStep => only({
+      ...model,
+      draft: ImageDraft.remove({ draft: model.draft, imageRef: model.pending[message.index]?.imageRef }),
+      draftCaret: null,
+      pending: model.pending.filter((_, at) => at !== message.index),
+    }),
+    DraftedSetting: (message): ThreadViewStep => {
       if (model.threadId !== '') return only(model)
       const { [message.key]: _replaced, ...others } = model.drafted
       return only({ ...model, drafted: message.value === null ? others : { ...others, [message.key]: message.value } })
-    }
-    case 'ChangedSendable': {
+    },
+    ChangedSendable: (message): ThreadViewStep => {
       const others = model.sendable.filter(entry => entry.threadId !== message.threadId || entry.item !== message.item)
       return only({
         ...model,
         sendable: message.count > 0 ? [...others, { threadId: message.threadId, item: message.item, count: message.count }] : others,
       })
-    }
-    case 'LoadedThumb':
-      return only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } })
-    case 'LoadedFull': {
+    },
+    LoadedThumb: (message): ThreadViewStep => only({ ...model, thumbs: { ...model.thumbs, [message.uri]: message.dataUrl } }),
+    LoadedFull: (message): ThreadViewStep => {
       const next = { ...model, full: { ...model.full, [message.uri]: message.dataUrl } }
       if (message.after === '') return only(next)
       return { model: next, commands: [imageAction({ action: message.after, uri: message.uri, src: message.dataUrl, model: next })] }
-    }
-    case 'StartedRun':
+    },
+    StartedRun: (message): ThreadViewStep => {
       // A warm turn can start and finish on the event stream before agent.run answers. Acknowledge the draft, not a second start.
       if (message.runId === model.runId) return only({ ...sentFrom(model), sendKey: '' })
       return { model: { ...sentFrom(model), sendKey: '', runId: message.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
-    case 'Steered': {
+    },
+    Steered: (message): ThreadViewStep => {
       // A runtime that cannot read a steer mid-turn queues it instead (`delivered: 'queued'`, no message id): the
       // message is saved, so it settles like `QueuedMessage` and there is no bubble to advance.
       if (message.delivered === 'queued') return only({ ...sentFrom(model), queued: model.queued + 1 })
@@ -2141,10 +2110,9 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return message.delivered === 'new-run' && message.runId !== model.runId
         ? { model: { ...sentFrom(model), runId: message.runId, busy: true, steers }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
         : only({ ...sentFrom(model), steers })
-    }
-    case 'SteerFailed':
-      return only({ ...model, sending: null, error: message.message })
-    case 'SubmittedQueue': {
+    },
+    SteerFailed: (message): ThreadViewStep => only({ ...model, sending: null, error: message.message }),
+    SubmittedQueue: (): ThreadViewStep => {
       if (model.preparing > 0) return heldFrom(model, 'queue')
       if (model.pending.length > 0) return queuedWithFiles(model, '')
       const text = model.draft.trim()
@@ -2153,13 +2121,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: sendingFrom(model),
         commands: [QueueTurn.make({ threadId: model.threadId, text, files: [], correlationId: '', ...claimOf(model, text) })],
       }
-    }
-    case 'QueuedMessage':
-      return only({ ...sentFrom(model), queued: model.queued + 1 })
-    case 'ReceivedPreferences':
-      return only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize })
+    },
+    QueuedMessage: (): ThreadViewStep => only({ ...sentFrom(model), queued: model.queued + 1 }),
+    ReceivedPreferences: (message): ThreadViewStep => only({ ...model, foldsOpen: message.foldsOpen, busyEnter: message.busyEnter, fontSize: message.fontSize }),
     // The gallery walks every image the thread holds: the ones its messages name are read as it opens, then loaded.
-    case 'OpenedQueuedImages': {
+    OpenedQueuedImages: (message): ThreadViewStep => {
       const first = message.images[0]
       if (first === undefined) return only(model)
       const uris = message.images.map(image => image.uri).filter(uri => !(uri in model.thumbs))
@@ -2170,14 +2136,14 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         thumbs: { ...model.thumbs, ...Object.fromEntries(uris.map(uri => [uri, ''])) },
       })
       return { model: opened.model, commands: [...uris.map(uri => LoadThumb.make({ uri, threadId: model.threadId })), ...opened.commands] }
-    }
-    case 'OpenedImage': {
+    },
+    OpenedImage: (message): ThreadViewStep => {
       const texts = model.messages.flatMap(item => item.parts.flatMap(part => (part._tag === 'Text' ? [part.text] : [])))
       const known = imagesOf(model).some(image => image.uri === message.uri)
       const opened = withFull(known ? { ...model, gallery: message.uri } : model)
       return { model: opened.model, commands: [ReadNamedImages.make({ texts, open: message.uri }), ...opened.commands] }
-    }
-    case 'ReceivedNamedImages': {
+    },
+    ReceivedNamedImages: (message): ThreadViewStep => {
       const next = { ...model, named: message.images }
       const open = next.gallery === '' && imagesOf(next).some(image => image.uri === message.open) ? { ...next, gallery: message.open } : next
       // A path a message carries a copy of, or a reason for, is never read by the page itself.
@@ -2188,14 +2154,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         message.images.map(image => image.uri).filter(uri => !covered.has(uri)),
       )
       return { ...read, commands: [...read.commands, ...opened.commands] }
-    }
-    case 'PreviewedImage':
-      return readNamed(model, [message.uri])
-    case 'ReceivedEmbeds':
-      return readNamed(model, message.uris)
-    case 'UnreadableImage':
-      return only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } })
-    case 'BrokeImage': {
+    },
+    PreviewedImage: (message): ThreadViewStep => readNamed(model, [message.uri]),
+    ReceivedEmbeds: (message): ThreadViewStep => readNamed(model, message.uris),
+    UnreadableImage: (message): ThreadViewStep => only({ ...model, unreadable: { ...model.unreadable, [message.uri]: message.reason } }),
+    BrokeImage: (message): ThreadViewStep => {
       // Only the address a picture is drawn from now: an older one's error arrives after its refresh already landed.
       if (model.thumbs[message.uri] !== message.src && model.full[message.uri] !== message.src) return only(model)
       const { [message.uri]: _full, ...full } = model.full
@@ -2203,22 +2166,18 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
         model: { ...model, full, thumbs: { ...model.thumbs, [message.uri]: '' } },
         commands: [RefreshImage.make({ uri: message.uri, src: message.src, threadId: model.threadId })],
       }
-    }
-    case 'OpenedPanel':
-      return { model, commands: [], out: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }
-    case 'SteppedImage': {
+    },
+    OpenedPanel: (message): ThreadViewStep => ({ model, commands: [], out: { _tag: 'OpenPanel', kind: message.kind, params: message.params } }),
+    SteppedImage: (message): ThreadViewStep => {
       const images = imagesOf(model)
       const at = images.findIndex(image => image.uri === model.gallery)
       const next = images[Math.max(0, Math.min(images.length - 1, at + message.delta))]
       return withFull(at === -1 || next === undefined ? model : { ...model, gallery: next.uri })
-    }
-    case 'ClosedImage':
-      return only({ ...model, gallery: '' })
-    case 'OpenedImageMenu':
-      return only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } })
-    case 'ClosedImageMenu':
-      return only({ ...model, imageMenu: null })
-    case 'ActedOnImage': {
+    },
+    ClosedImage: (): ThreadViewStep => only({ ...model, gallery: '' }),
+    OpenedImageMenu: (message): ThreadViewStep => only({ ...model, imageMenu: { uri: message.uri, x: message.x, y: message.y } }),
+    ClosedImageMenu: (): ThreadViewStep => only({ ...model, imageMenu: null }),
+    ActedOnImage: (message): ThreadViewStep => {
       const closed = { ...model, imageMenu: null }
       if (message.action === 'reveal')
         return revealable(message.uri)
@@ -2229,14 +2188,11 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       if (stored(image.uri) && !model.full[image.uri])
         return { model: closed, commands: [LoadFull.make({ uri: image.uri, threadId: model.threadId, after: message.action })] }
       return { model: closed, commands: [imageAction({ action: message.action, uri: image.uri, src: image.src, model: closed })] }
-    }
-    case 'ReceivedSeen':
-      return reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, at: message.at, line: 'pending' }, reported: message.seq }))
-    case 'Returned':
-      return reportSeen(model)
-    case 'Saw':
-      return only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) })
-    case 'ReceivedMessages': {
+    },
+    ReceivedSeen: (message): ThreadViewStep => reachLine(reportSeen({ ...model, seen: { thread: message.thread, seq: message.seq, at: message.at, line: 'pending' }, reported: message.seq })),
+    Returned: (): ThreadViewStep => reportSeen(model),
+    Saw: (message): ThreadViewStep => only({ ...model, reported: Math.max(model.reported, message.seq), seen: sawUpTo(model, message.seq) }),
+    ReceivedMessages: (message): ThreadViewStep => {
       const next =
         message.event._tag === 'Snapshot'
           ? reachLine(receivedMessages(model, message.event))
@@ -2244,29 +2200,28 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return next.model.find.open
         ? only({ ...next.model, find: locatedFind(next.model, next.model.find, next.model.find.matches[next.model.find.index]) })
         : next
-    }
-    case 'ReceivedNames':
-      return only({
-        ...model,
-        // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
-        names: {
-          ...model.names,
-          ...Object.fromEntries(
-            message.profiles.map(profile => [
-              profile.participant,
-              { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, handle: profile.handle ?? null },
-            ]),
-          ),
-        },
-      })
-    case 'ReceivedEarlier': {
+    },
+    ReceivedNames: (message): ThreadViewStep => only({
+      ...model,
+      // Merged: one answer names the authors it asked for, and an answer for another author arrives on its own.
+      names: {
+        ...model.names,
+        ...Object.fromEntries(
+          message.profiles.map(profile => [
+            profile.participant,
+            { name: profile.name, kind: profile.kind, initials: profile.initials, color: profile.color, handle: profile.handle ?? null },
+          ]),
+        ),
+      },
+    }),
+    ReceivedEarlier: (message): ThreadViewStep => {
       // Only the open that asked can take the answer, and only the page it is still waiting for: a reply for a thread
       // this tab left, for an open it has since replaced, or a second answer for a page already joined draws nothing.
       if (message.threadId !== model.threadId || message.opened !== model.opened || message.cursor !== model.earlier) return only(model)
       const loaded = withThumbs({ ...model, messages: upsertAll(model.messages, message.messages), earlier: message.next, error: '' }, message.messages)
       return findAfterLoad(reachLine({ model: { ...loaded.model, shown: loaded.model.shown + timelinePage }, commands: loaded.commands }))
-    }
-    case 'ReceivedAgentEvent': {
+    },
+    ReceivedAgentEvent: (message): ThreadViewStep => {
       const next = onAgentEvent(model, message.event)
       // A turn another person started (or this page's own, ahead of its answer): the page follows it, so Enter queues for
       // the agent instead of starting a second run, and Stop reaches it.
@@ -2274,28 +2229,26 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return !model.replay && event._tag === 'StepStarted' && event.runId !== '' && event.runId !== model.runId
         ? { model: { ...next, runId: event.runId, busy: true }, commands: [], out: { _tag: 'StartedRun', runId: event.runId } }
         : only(next)
-    }
-    case 'ReceivedContext':
-      return only({
-        ...model,
-        agentNames: message.agents,
-        profiles: message.profiles,
-        me: message.me,
-        defaultAgent: { id: message.agentId, model: message.model },
-        agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
-      })
-    case 'ReceivedModelRoute':
-      return message.thread !== model.threadId || model.agentPicked
-        ? only(model)
-        : only({
-            ...model,
-            agent: { id: message.runtime || model.agent.id, model: message.route.model },
-            agentPicked: true,
-            route: message.route,
-            accountName: message.accountName,
-            effort: message.route.effort ?? '',
-          })
-    case 'ReceivedLastRun': {
+    },
+    ReceivedContext: (message): ThreadViewStep => only({
+      ...model,
+      agentNames: message.agents,
+      profiles: message.profiles,
+      me: message.me,
+      defaultAgent: { id: message.agentId, model: message.model },
+      agent: model.agent.id === '' ? { id: message.agentId, model: message.model } : model.agent,
+    }),
+    ReceivedModelRoute: (message): ThreadViewStep => message.thread !== model.threadId || model.agentPicked
+      ? only(model)
+      : only({
+          ...model,
+          agent: { id: message.runtime || model.agent.id, model: message.route.model },
+          agentPicked: true,
+          route: message.route,
+          accountName: message.accountName,
+          effort: message.route.effort ?? '',
+        }),
+    ReceivedLastRun: (message): ThreadViewStep => {
       // The thread keeps the agent and model its last run recorded across a restart or a reload, unless picked here.
       const resumed = message.agent === '' || model.agentPicked ? model : { ...model, agent: { id: message.agent, model: message.model } }
       // The opening read may trail live events. Only a terminal snapshot of the same turn can advance them.
@@ -2303,49 +2256,42 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       return message.runId === '' || model.busy || model.runId !== ''
         ? only(resumed)
         : { model: { ...resumed, runId: message.runId, busy: message.active }, commands: [], out: { _tag: 'StartedRun', runId: message.runId } }
-    }
-    case 'ReceivedAccess':
-      return message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model)
-    case 'ReceivedFleetLink':
-      return message.thread === model.threadId ? only({ ...model, fleetLink: message.link }) : only(model)
-    case 'ReceivedThreadAgent':
-      return message.thread === model.threadId
-        ? only({
-            ...model,
-            threadAgent: message.id,
-            agentNames: message.name === '' ? model.agentNames : { ...model.agentNames, [message.id]: message.name },
-          })
-        : only(model)
-    case 'ToggledTool':
-      return only({
-        ...model,
-        expanded: model.expanded.includes(message.callId) ? model.expanded.filter(open => open !== message.callId) : [...model.expanded, message.callId],
-      })
-    case 'ToggledCalls': {
+    },
+    ReceivedAccess: (message): ThreadViewStep => message.thread === model.threadId ? only({ ...model, rights: message.rights }) : only(model),
+    ReceivedFleetLink: (message): ThreadViewStep => message.thread === model.threadId ? only({ ...model, fleetLink: message.link }) : only(model),
+    ReceivedThreadAgent: (message): ThreadViewStep => message.thread === model.threadId
+      ? only({
+          ...model,
+          threadAgent: message.id,
+          agentNames: message.name === '' ? model.agentNames : { ...model.agentNames, [message.id]: message.name },
+        })
+      : only(model),
+    ToggledTool: (message): ThreadViewStep => only({
+      ...model,
+      expanded: model.expanded.includes(message.callId) ? model.expanded.filter(open => open !== message.callId) : [...model.expanded, message.callId],
+    }),
+    ToggledCalls: (message): ThreadViewStep => {
       const group = CallGroups.of(rowsOf(model), message.callId)
       if (group === undefined) return only(model)
       if (!group.open) return only({ ...model, expanded: [...model.expanded, group.key] })
       const closing = new Set([group.key, ...group.calls.map(call => call.callId)])
       return only({ ...model, expanded: model.expanded.filter(open => !closing.has(open)) })
-    }
-    case 'RevealedTool':
-      return {
-        model: model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] },
-        commands: [RevealCall.make({ root: message.root, callId: message.callId })],
-      }
-    case 'RevealedTurn':
-      return { model, commands: [RevealTurn.make({ root: message.root, runId: message.runId })] }
-    case 'RevealedMessage':
-      return seekMessage(
-        only({
-          ...model,
-          seek:
-            message.seq === undefined
-              ? { messageId: message.messageId, root: message.root, wash: true }
-              : { messageId: '', root: message.root, wash: true, seq: message.seq },
-        }),
-      )
-    case 'FindOpened': {
+    },
+    RevealedTool: (message): ThreadViewStep => ({
+      model: model.expanded.includes(message.callId) ? model : { ...model, expanded: [...model.expanded, message.callId] },
+      commands: [RevealCall.make({ root: message.root, callId: message.callId })],
+    }),
+    RevealedTurn: (message): ThreadViewStep => ({ model, commands: [RevealTurn.make({ root: message.root, runId: message.runId })] }),
+    RevealedMessage: (message): ThreadViewStep => seekMessage(
+      only({
+        ...model,
+        seek:
+          message.seq === undefined
+            ? { messageId: message.messageId, root: message.root, wash: true }
+            : { messageId: '', root: message.root, wash: true, seq: message.seq },
+      }),
+    ),
+    FindOpened: (message): ThreadViewStep => {
       // A query or scope given with the open is a new search; a bare open keeps the bar's last query and its match.
       const starting = {
         ...model.find,
@@ -2358,46 +2304,37 @@ const update = (model: ThreadViewModel, message: ThreadViewMessage): ThreadViewS
       const fresh = message.query !== undefined || message.kinds !== undefined
       const anchor = fresh ? undefined : model.find.matches[model.find.index]
       return findRead(findJump(model, locatedFind(model, starting, anchor)))
-    }
-    case 'FindClosed':
-      return only({ ...model, find: { ...model.find, open: false, loading: false } })
-    case 'FindTyped': {
+    },
+    FindClosed: (): ThreadViewStep => only({ ...model, find: { ...model.find, open: false, loading: false } }),
+    FindTyped: (message): ThreadViewStep => {
       const find = locatedFind(model, { ...model.find, open: true, query: message.value }, undefined)
       return findRead(findJump(model, find))
-    }
-    case 'FindStepped': {
+    },
+    FindStepped: (message): ThreadViewStep => {
       if (!model.find.open) return only(model)
       const index = FindInThread.step({ index: model.find.index, count: model.find.matches.length, direction: message.direction })
       return index < 0 ? only(model) : findJump(model, { ...model.find, index })
-    }
-    case 'FindScoped': {
+    },
+    FindScoped: (message): ThreadViewStep => {
       const kinds = scopedKinds(model.find.kinds, message.kind)
       return findRead(findJump(model, locatedFind(model, { ...model.find, open: true, kinds }, undefined)))
-    }
-    case 'RevealSettled':
-      return only(model)
-    case 'Replay':
-      return replayed(model, message.event)
-    case 'Interrupt':
-      return model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] }
-    case 'RunSettled':
-      return message.runId === model.runId ? only(idleTurn({ ...model, live: idleStep })) : only(model)
-    case 'Retried':
-      return only({ ...model, runId: message.runId, busy: true, error: '' })
-    case 'Interrupted':
-      return only({ ...model, busy: false })
-    case 'SendFailed':
-      return only({
-        ...(message.posted ? sentFrom(model) : restoredFrom(model)),
-        sendKey: message.key ?? '',
-        sending: null,
-        busy: model.busy && model.runId !== '',
-        error: message.message,
-        errorTag: message.tag,
-      })
-    case 'Failed':
-      return only({ ...model, busy: false, error: message.message, errorTag: message.tag ?? '' })
-  }
+    },
+    RevealSettled: (): ThreadViewStep => only(model),
+    Replay: (message): ThreadViewStep => replayed(model, message.event),
+    Interrupt: (): ThreadViewStep => model.runId === '' ? only(model) : { model, commands: [InterruptTurn.make({ runId: model.runId })] },
+    RunSettled: (message): ThreadViewStep => message.runId === model.runId ? only(idleTurn({ ...model, live: idleStep })) : only(model),
+    Retried: (message): ThreadViewStep => only({ ...model, runId: message.runId, busy: true, error: '' }),
+    Interrupted: (): ThreadViewStep => only({ ...model, busy: false }),
+    SendFailed: (message): ThreadViewStep => only({
+      ...(message.posted ? sentFrom(model) : restoredFrom(model)),
+      sendKey: message.key ?? '',
+      sending: null,
+      busy: model.busy && model.runId !== '',
+      error: message.message,
+      errorTag: message.tag,
+    }),
+    Failed: (message): ThreadViewStep => only({ ...model, busy: false, error: message.message, errorTag: message.tag ?? '' }),
+  })
 }
 
 /** A tag belongs to the words `Failed` drew: any other change of the notice drops it, so no stale fix stays beside it. */
@@ -2984,26 +2921,17 @@ export const pendingCall = (
 }
 
 const fromTimeline = (event: typeof TimelineEvents.Type): ThreadViewMessage => {
-  switch (event._tag) {
-    case 'ToggledTool':
-      return ThreadViewMessage.ToggledTool({ callId: event.callId })
-    case 'ToggledCalls':
-      return ThreadViewMessage.ToggledCalls({ callId: event.callId })
-    case 'RevealedTool':
-      return ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root })
-    case 'ShowedEarlier':
-      return ThreadViewMessage.ShowedEarlier()
-    case 'OpenedImage':
-      return ThreadViewMessage.OpenedImage({ uri: event.uri })
-    case 'BrokeImage':
-      return ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src })
-    case 'PreviewedImage':
-      return ThreadViewMessage.PreviewedImage({ uri: event.uri })
-    case 'OpenedPanel':
-      return ThreadViewMessage.OpenedPanel({ kind: event.kind, params: event.params })
-    case 'OpenedImageMenu':
-      return ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y })
-  }
+  return Match.valueTags(event, {
+    ToggledTool: (event): ThreadViewMessage => ThreadViewMessage.ToggledTool({ callId: event.callId }),
+    ToggledCalls: (event): ThreadViewMessage => ThreadViewMessage.ToggledCalls({ callId: event.callId }),
+    RevealedTool: (event): ThreadViewMessage => ThreadViewMessage.RevealedTool({ callId: event.callId, root: event.root }),
+    ShowedEarlier: (): ThreadViewMessage => ThreadViewMessage.ShowedEarlier(),
+    OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: event.uri }),
+    BrokeImage: (event): ThreadViewMessage => ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src }),
+    PreviewedImage: (event): ThreadViewMessage => ThreadViewMessage.PreviewedImage({ uri: event.uri }),
+    OpenedPanel: (event): ThreadViewMessage => ThreadViewMessage.OpenedPanel({ kind: event.kind, params: event.params }),
+    OpenedImageMenu: (event): ThreadViewMessage => ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y }),
+  })
 }
 
 /** A file still in the composer, as the gallery names it: it has no artifact uri until it is sent. */
@@ -3107,20 +3035,14 @@ const galleryView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadView
           menu: model.imageMenu === null ? null : { ...model.imageMenu, revealable: revealable(model.imageMenu.uri) },
         },
         onEmit: event => {
-          switch (event._tag) {
-            case 'Closed':
-              return inputs.wrap(ThreadViewMessage.ClosedImage())
-            case 'Stepped':
-              return inputs.wrap(ThreadViewMessage.SteppedImage({ delta: event.delta }))
-            case 'OpenedMenu':
-              return inputs.wrap(ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y }))
-            case 'ClosedMenu':
-              return inputs.wrap(ThreadViewMessage.ClosedImageMenu())
-            case 'BrokeImage':
-              return inputs.wrap(ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src }))
-            case 'PickedMenu':
-              return model.imageMenu === null ? undefined : inputs.wrap(ThreadViewMessage.ActedOnImage({ uri: model.imageMenu.uri, action: event.action }))
-          }
+          return Match.valueTags(event, {
+            Closed: () => inputs.wrap(ThreadViewMessage.ClosedImage()),
+            Stepped: event => inputs.wrap(ThreadViewMessage.SteppedImage({ delta: event.delta })),
+            OpenedMenu: event => inputs.wrap(ThreadViewMessage.OpenedImageMenu({ uri: event.uri, x: event.x, y: event.y })),
+            ClosedMenu: () => inputs.wrap(ThreadViewMessage.ClosedImageMenu()),
+            BrokeImage: event => inputs.wrap(ThreadViewMessage.BrokeImage({ uri: event.uri, src: event.src })),
+            PickedMenu: event => model.imageMenu === null ? undefined : inputs.wrap(ThreadViewMessage.ActedOnImage({ uri: model.imageMenu.uri, action: event.action })),
+          })
         },
       }),
     ),
@@ -3144,33 +3066,23 @@ const imageMenuView = <M>(h: Html.H<M>, model: ThreadViewModel, inputs: ThreadVi
 }
 
 const fromComposer = (event: typeof ComposerEvents.Type): ThreadViewMessage => {
-  switch (event._tag) {
-    case 'Typed':
-      return ThreadViewMessage.UpdatedDraft({ value: event.value })
-    case 'Recalled':
-      return ThreadViewMessage.Recalled({ step: event.step })
-    case 'OpenedImage':
-      return ThreadViewMessage.OpenedImageRef({ imageRef: event.imageRef })
-    case 'Submitted':
-      return ThreadViewMessage.Submitted({})
-    case 'SubmittedNow':
-      return ThreadViewMessage.SubmittedNow()
-    case 'SubmittedQueue':
-      return ThreadViewMessage.SubmittedQueue()
-    case 'SharedRevision':
-      return ThreadViewMessage.SharedRevision({ draftId: event.draftId, seq: event.seq })
-    case 'EditedByOther':
-      return ThreadViewMessage.EditedByOther({ participant: event.participant, at: event.at })
-  }
+  return Match.valueTags(event, {
+    Typed: (event): ThreadViewMessage => ThreadViewMessage.UpdatedDraft({ value: event.value }),
+    Recalled: (event): ThreadViewMessage => ThreadViewMessage.Recalled({ step: event.step }),
+    OpenedImage: (event): ThreadViewMessage => ThreadViewMessage.OpenedImageRef({ imageRef: event.imageRef }),
+    Submitted: (): ThreadViewMessage => ThreadViewMessage.Submitted({}),
+    SubmittedNow: (): ThreadViewMessage => ThreadViewMessage.SubmittedNow(),
+    SubmittedQueue: (): ThreadViewMessage => ThreadViewMessage.SubmittedQueue(),
+    SharedRevision: (event): ThreadViewMessage => ThreadViewMessage.SharedRevision({ draftId: event.draftId, seq: event.seq }),
+    EditedByOther: (event): ThreadViewMessage => ThreadViewMessage.EditedByOther({ participant: event.participant, at: event.at }),
+  })
 }
 
 const fromTray = (event: typeof ComposerTrayEvents.Type): ThreadViewMessage => {
-  switch (event._tag) {
-    case 'RemovedFile':
-      return ThreadViewMessage.RemovedFile({ index: event.index })
-    case 'OpenedPending':
-      return ThreadViewMessage.OpenedImage({ uri: pendingUri(event.index) })
-  }
+  return Match.valueTags(event, {
+    RemovedFile: (event): ThreadViewMessage => ThreadViewMessage.RemovedFile({ index: event.index }),
+    OpenedPending: (event): ThreadViewMessage => ThreadViewMessage.OpenedImage({ uri: pendingUri(event.index) }),
+  })
 }
 
 const noticeStyles = {

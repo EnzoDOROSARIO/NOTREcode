@@ -1,6 +1,6 @@
 import { Command, Subscription, UiSchema } from '@effect/ui'
 import { loadChunk } from '@notrecode/web-plugin/chunk-load'
-import { Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { describeError } from '../errors.ts'
 import { KernelClient } from '../kernel-client.ts'
 import { FrameRate, PageTheme, themeModes, themeNames, WebTheme } from '../theme.ts'
@@ -142,18 +142,19 @@ const saveNext = (model: ThemeModel): ThemeStep =>
     : { model: { ...model, queued: null }, commands: [SaveTheme.make({ theme: model.queued })] }
 
 const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
-  switch (message._tag) {
+  return Match.valueTags(message, {
     // A contributed theme painted from the cache before the page connected reads its entry again: its decoration and
     // any change to its colours arrive with the first answer.
-    case 'Loaded':
+    Loaded: (message): ThemeStep => {
       if (model.saving) return { model, commands: [] }
       // A preview is what the page paints until it ends: the installation's own choice waits behind it.
       if (model.preview !== null) return { model: { ...model, theme: message.theme }, commands: [] }
       if (same(message.theme, model.theme))
         return { model, commands: PageTheme.isBuiltIn(painted(model).name) ? [] : [PaintTheme.make({ theme: painted(model) })] }
       return { model: { ...model, theme: message.theme }, commands: [PaintTheme.make({ theme: painted({ ...model, theme: message.theme }) })] }
+    },
     // A person's pick wins over the profile's for this page: the switch must not look broken.
-    case 'Chose': {
+    Chose: (message): ThemeStep => {
       const motion = message.motion ?? model.theme.motion
       const fps = message.fps === undefined ? model.theme.fps : (message.fps ?? undefined)
       const [mode, name] = [message.mode ?? model.theme.mode, message.name ?? model.theme.name]
@@ -164,9 +165,9 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
         model: { ...model, theme, notice: '', saving: true, profile: {}, preview: null },
         commands: [PaintTheme.make({ theme }), SaveTheme.make({ theme })],
       }
-    }
+    },
     // The quick pick's arrow keys: the page paints the theme they are over, and nothing is saved until Enter.
-    case 'Preview': {
+    Preview: (message): ThemeStep => {
       const base = painted(model)
       // A row may name a theme, a scheme, or only the motion: what it leaves out is the theme the page has.
       const [mode, name] = [message.mode ?? base.mode, message.name ?? base.name]
@@ -174,24 +175,21 @@ const update = (model: ThemeModel, message: ThemeMessage): ThemeStep => {
       const moving = motion === undefined ? { mode, name } : { mode, name, motion }
       const previewed: WebTheme = base.fps === undefined ? moving : { ...moving, fps: base.fps }
       return { model: { ...model, preview: previewed }, commands: [PaintTheme.make({ theme: previewed })] }
-    }
+    },
     // Escape: back to the theme the page had, and nothing to paint when no preview was up.
-    case 'PreviewEnded':
+    PreviewEnded: (): ThemeStep => {
       if (model.preview === null) return { model, commands: [] }
       return { model: { ...model, preview: null }, commands: [PaintTheme.make({ theme: painted({ ...model, preview: null }) })] }
-    case 'ProfileAsked': {
+    },
+    ProfileAsked: (message): ThemeStep => {
       const next = { ...model, profile: message.theme === null ? {} : PageTheme.fromWords(message.theme) }
       return { model: next, commands: [PaintTheme.make({ theme: next.preview ?? painted(next) })] }
-    }
-    case 'SystemChanged':
-      return { model, commands: [PaintTheme.make({ theme: model.preview ?? painted(model) })] }
-    case 'Painted':
-      return { model: { ...model, shown: message.theme }, commands: [] }
-    case 'Saved':
-      return saveNext(model)
-    case 'Failed':
-      return saveNext({ ...model, notice: message.message })
-  }
+    },
+    SystemChanged: (): ThemeStep => ({ model, commands: [PaintTheme.make({ theme: model.preview ?? painted(model) })] }),
+    Painted: (message): ThemeStep => ({ model: { ...model, shown: message.theme }, commands: [] }),
+    Saved: (): ThemeStep => saveNext(model),
+    Failed: (message): ThemeStep => saveNext({ ...model, notice: message.message }),
+  })
 }
 
 /** `web.theme` now, and again after each change from any client (the CLI, an agent, another page). */

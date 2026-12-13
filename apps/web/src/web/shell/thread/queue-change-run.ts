@@ -1,7 +1,7 @@
 import { agentQueueMove, agentQueueRemove, agentQueueSend } from '@notrecode/agent-loop/queue'
 import type { MessagePart } from '@notrecode/threads/contracts'
 import type { DialogHost } from '@notrecode/ui-control/dialog'
-import { Effect } from 'effect'
+import { Effect, Match } from 'effect'
 import type { Pending } from '../../views/attachments.ts'
 import { describeError } from '../../errors.ts'
 import type { KernelClient } from '../../kernel-client.ts'
@@ -57,38 +57,29 @@ export const runQueueChange = (
   const target = { threadId: input.threadId, id: input.id }
   const done: Changed = { error: '', edited: null }
   const change = input.change
-  const run = ((): Effect.Effect<Changed, unknown> => {
-    switch (change._tag) {
-      case 'Move':
-        return Effect.as(client.invoke(agentQueueMove, { ...target, index: change.index }), done)
-      case 'Remove':
-        return Effect.as(client.invoke(agentQueueRemove, target), done)
-      case 'SendNow':
-        return Effect.as(client.invoke(agentQueueSend, target), done)
-      case 'RunNext':
-        return input.busy ? Effect.as(client.invoke(agentQueueMove, { ...target, index: 0 }), done) : Effect.as(client.invoke(agentQueueSend, target), done)
-      case 'Edit':
-        return Effect.flatMap(client.invoke(agentQueueRemove, target), found =>
-          found.removed === null
-            ? Effect.succeed(done)
-            : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
-        )
-      case 'Retry':
-        return Effect.as(client.invoke(agentQueueSend, target), done)
-      case 'SendAgain':
-        return dialogs
-          .confirm({
-            plugin: 'agent-loop',
-            title: 'Send this message again?',
-            body: 'The server stopped after it was posted, so the agent may already have it. Check the thread first.',
-            confirmLabel: 'Send again',
-            tone: 'primary',
-          })
-          .pipe(
-            Effect.flatMap(confirmed => (confirmed ? Effect.as(client.invoke(agentQueueSend, target), done) : Effect.succeed(done))),
-            Effect.catch(busy => Effect.succeed({ error: `${busy.message}: ${busy.hint}.`, edited: null })),
-          )
-    }
-  })()
+  const run: Effect.Effect<Changed, unknown> = Match.valueTags(change, {
+      Move: change => Effect.as(client.invoke(agentQueueMove, { ...target, index: change.index }), done),
+      Remove: () => Effect.as(client.invoke(agentQueueRemove, target), done),
+      SendNow: () => Effect.as(client.invoke(agentQueueSend, target), done),
+      RunNext: () => input.busy ? Effect.as(client.invoke(agentQueueMove, { ...target, index: 0 }), done) : Effect.as(client.invoke(agentQueueSend, target), done),
+      Edit: () => Effect.flatMap(client.invoke(agentQueueRemove, target), found =>
+        found.removed === null
+          ? Effect.succeed(done)
+          : Effect.map(filesOf(client, found.removed.attachments), (files): Changed => ({ error: '', edited: { text: found.removed?.text ?? '', files } })),
+      ),
+      Retry: () => Effect.as(client.invoke(agentQueueSend, target), done),
+      SendAgain: () => dialogs
+        .confirm({
+          plugin: 'agent-loop',
+          title: 'Send this message again?',
+          body: 'The server stopped after it was posted, so the agent may already have it. Check the thread first.',
+          confirmLabel: 'Send again',
+          tone: 'primary',
+        })
+        .pipe(
+          Effect.flatMap(confirmed => (confirmed ? Effect.as(client.invoke(agentQueueSend, target), done) : Effect.succeed(done))),
+          Effect.catch(busy => Effect.succeed({ error: `${busy.message}: ${busy.hint}.`, edited: null })),
+        ),
+  })
   return run.pipe(Effect.catch(error => Effect.succeed({ error: describeError(error), edited: null })))
 }

@@ -1,6 +1,6 @@
 import { Command, Component, UiSchema, type View } from '@effect/ui'
 import { Html } from '@effect/ui/html'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { classes } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { iconMasks, isMask } from '@notrecode/web-plugin/icons'
@@ -183,34 +183,25 @@ const writing = (model: SettingsSectionsModel): SettingsSectionsStep => ({
 })
 
 const update = (model: SettingsSectionsModel, message: SettingsSectionsMessage): SettingsSectionsStep => {
-  switch (message._tag) {
-    case 'Filtered':
-      return writing({ ...model, query: message.value })
-    case 'ToggledModified':
-      return writing({ ...model, modified: !model.modified })
-    case 'ChoseOrigin':
-      return writing({ ...model, origin: message.origin })
-    case 'UrlState':
-      return { model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }
-    case 'Focused':
-      return { model: { ...model, focused: message.value }, commands: [] }
-    case 'OpenedView': {
-      // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
-      return { model, commands: [OpenPanel.make({ kind: message.kind, params: message.params })], selected: message.section }
-    }
-    case 'Opened': {
+  return Match.valueTags(message, {
+    Filtered: (message): SettingsSectionsStep => writing({ ...model, query: message.value }),
+    ToggledModified: (): SettingsSectionsStep => writing({ ...model, modified: !model.modified }),
+    ChoseOrigin: (message): SettingsSectionsStep => writing({ ...model, origin: message.origin }),
+    UrlState: (message): SettingsSectionsStep => ({ model: { ...model, query: message.query, modified: message.modified, origin: message.origin }, commands: [] }),
+    Focused: (message): SettingsSectionsStep => ({ model: { ...model, focused: message.value }, commands: [] }),
+    // The same open a view's declared action runs (`page.panel.open`): no drop target, so it lands in the focused group.
+    OpenedView: (message): SettingsSectionsStep => ({ model, commands: [OpenPanel.make({ kind: message.kind, params: message.params })], selected: message.section }),
+    Opened: (message): SettingsSectionsStep => {
       // A section picked from the narrowed list stays within those results: the query keeps narrowing the list and the
       // page scrolls to that section there, so the search never disappears from the box (it was cleared here before).
       const opened = { ...model, focused: message.value, pushed: model.pushed || message.push }
       const revealed = SettingsGroups.searching(model) ? [RevealSection.make({ section: message.value })] : []
       const requested = message.url === undefined ? [] : [WriteSectionUrl.make({ changes: message.url })]
       return { model: opened, commands: [...requested, ...revealed, ...(message.push ? [FocusPanel.make({})] : [])], selected: message.value }
-    }
-    case 'Back':
-      return { model: { ...model, pushed: false }, commands: [] }
-    case 'FocusSet':
-      return { model, commands: [] }
-  }
+    },
+    Back: (): SettingsSectionsStep => ({ model: { ...model, pushed: false }, commands: [] }),
+    FocusSet: (): SettingsSectionsStep => ({ model, commands: [] }),
+  })
 }
 
 /** A Settings page's column is a panel page like any other: it carries `documentColumnClass` and reads its width from the
@@ -567,18 +558,13 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
           // One list per Settings panel: two instances of one key are two children at one path.
           key: `settings-sections:${inputs.panel}`,
           onEmit: event => {
-            switch (event._tag) {
-              case 'ChoseOrigin':
-                return inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin }))
-              case 'Focused':
-                return inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value }))
-              case 'Opened':
-                return inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push }))
-              case 'Back':
-                return inputs.wrap(SettingsSectionsMessage.Back())
-              case 'Ran':
-                return inputs.run(event.command)
-              case 'OpenedPanel': {
+            return Match.valueTags(event, {
+              ChoseOrigin: event => inputs.wrap(SettingsSectionsMessage.ChoseOrigin({ origin: event.origin })),
+              Focused: event => inputs.wrap(SettingsSectionsMessage.Focused({ value: event.value })),
+              Opened: event => inputs.wrap(SettingsSectionsMessage.Opened({ value: event.value, push: event.push })),
+              Back: () => inputs.wrap(SettingsSectionsMessage.Back()),
+              Ran: event => inputs.run(event.command),
+              OpenedPanel: event => {
                 // A row that opens a page opens that kind; a section kept in the sidebar opens on its own there.
                 const own = event.kind === ''
                 const to = event.docked ? { to: { _tag: 'Dock' as const, side: 'left' as const, index: inputs.rail.kept.length } } : {}
@@ -587,22 +573,20 @@ const view = <M, R>(h: Html.H<M>, model: SettingsSectionsModel, inputs: Settings
                     own ? { kind: 'settings-section', params: { section: event.section }, title: event.title, ...to } : { kind: event.kind, params: {}, ...to },
                   ),
                 )
-              }
-              case 'ClosedPanel':
-                return inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel }))
-              case 'PressedSource':
-                // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
-                return inputs.layout(
-                  LayoutMessage.PressedSource({
-                    source:
-                      event.kind === 'settings-section'
-                        ? { kind: event.kind, params: { section: event.section }, title: event.title }
-                        : { kind: event.kind, params: {}, title: event.title },
-                    x: event.x,
-                    y: event.y,
-                  }),
-                )
-            }
+              },
+              ClosedPanel: event => inputs.layout(LayoutMessage.ClosedTab({ panel: event.panel })),
+              // The row starts the chunk's own gesture; a drop opens the section, or the page the row opens, there.
+              PressedSource: event => inputs.layout(
+                LayoutMessage.PressedSource({
+                  source:
+                    event.kind === 'settings-section'
+                      ? { kind: event.kind, params: { section: event.section }, title: event.title }
+                      : { kind: event.kind, params: {}, title: event.title },
+                  x: event.x,
+                  y: event.y,
+                }),
+              ),
+            })
           },
         }),
     )

@@ -1,3 +1,4 @@
+import { Match } from 'effect'
 import { type Align, type Block, type List, parseBlocks } from '@notrecode/runtime-contracts/markdown'
 import type { Style } from '../render/style.ts'
 import { Text } from '../render/text.ts'
@@ -156,25 +157,20 @@ const listLines = (list: List, width: number, theme: Theme, depth = 0): Readonly
 
 /** One block as rows, from the shared parse both surfaces draw from (`@notrecode/runtime-contracts/markdown`). */
 const blockLines = (block: Block, width: number, theme: Theme): ReadonlyArray<Line> => {
-  switch (block._tag) {
-    case 'Paragraph':
-      return wrapped(block.text, width, '', '', theme.text, theme)
-    case 'Heading':
-      return wrapped(block.text, width, '', '', theme.heading, theme)
-    case 'List':
-      return listLines(block, width, theme)
-    case 'Quote':
-      return wrapped(block.text, width, '▎ ', '▎ ', theme.muted, theme)
-    case 'Table':
-      return tableLines(block, width, theme)
-    case 'Code': {
+  return Match.valueTags(block, {
+    Paragraph: (block): ReadonlyArray<Line> => wrapped(block.text, width, '', '', theme.text, theme),
+    Heading: (block): ReadonlyArray<Line> => wrapped(block.text, width, '', '', theme.heading, theme),
+    List: (block): ReadonlyArray<Line> => listLines(block, width, theme),
+    Quote: (block): ReadonlyArray<Line> => wrapped(block.text, width, '▎ ', '▎ ', theme.muted, theme),
+    Table: (block): ReadonlyArray<Line> => tableLines(block, width, theme),
+    Code: (block): ReadonlyArray<Line> => {
       const label = block.language === '' ? 'code' : block.language
       return [
         { spans: [{ text: ` ${label}`, style: theme.codeLabel }], fill: theme.codeBlock },
         ...block.text.split('\n').map(row => ({ spans: [{ text: ` ${row.replace(/\t/gu, '  ')}`, style: theme.codeBlock }], fill: theme.codeBlock })),
       ]
-    }
-  }
+    },
+  })
 }
 
 /**
