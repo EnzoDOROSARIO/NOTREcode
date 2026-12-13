@@ -1,0 +1,24 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write no-raw-ui",
+  "offenders": [
+    "packages/runtime/ui/secrets.js",
+    "plugins/agent-loop/ui/question-card.js",
+    "plugins/agent-loop/ui/tool-meta.js",
+    "plugins/agent-loop/ui/turn-footer.js",
+    "plugins/agent-mail/ui/messages.html",
+    "plugins/agent-mail/ui/messages.js",
+    "plugins/artifacts/ui/render-card.js",
+    "plugins/compositions/ui/operations-graph.js",
+    "plugins/compositions/ui/operations-view.js",
+    "plugins/compositions/ui/operations.html",
+    "plugins/compositions/ui/operations.js",
+    "plugins/fleet/ui/fleet-chip.js",
+    "plugins/fleet/ui/fleet-panel.js",
+    "plugins/portals/ui/portals-status.js",
+    "plugins/presence/ui/watching.js",
+    "plugins/server-clients/ui/clients-chip.js",
+    "plugins/server-clients/ui/clients-panel.js",
+    "plugins/task-collab/ui/tasks.html",
+    "plugins/task-collab/ui/tasks.js"
+  ]
+}

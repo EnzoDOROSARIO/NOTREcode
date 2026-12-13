@@ -2,14 +2,15 @@ import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
 import { PluginImports, type SourceFile } from './imports.ts'
+import { PluginWorkspace } from './workspace.ts'
 
 /**
- * A CLI command module that imports a plugin's operations belongs in that plugin (A1).
+ * A CLI module that imports a plugin's operations belongs in that plugin (A1).
  */
 export interface OffendingCommand {
-  /** The module, relative to `apps/cli/src`: `commands/runs.ts`. */
+  /** The module, relative to `apps/cli/src`: `commands/runs.ts`, `repl-loop.ts`. */
   readonly command: string
-  /** A plugin whose `contracts` it imports: `@notrecode/runs`. */
+  /** A plugin it imports, through any subpath: `@notrecode/runs`. */
   readonly plugin: string
   readonly split: boolean
 }
@@ -46,36 +47,38 @@ const coreModules: ReadonlyArray<CoreModule> = [
 ]
 
 /**
- * The plugin a specifier names operations of, `@notrecode/runs` for `@notrecode/runs/contracts`, or `undefined` for anything
- * else: a package library's contract (`@notrecode/runtime-contracts`) is not a plugin's, and an implementation subpath is
- * the other check's business (`imports.ts`), not this one's.
+ * The plugin package a specifier names, `@notrecode/runs` for `@notrecode/runs/contracts` or `@notrecode/runs/cli/runs`, or
+ * `undefined` for anything else: a package library (`@notrecode/runtime-contracts`) is not a plugin. Any subpath counts,
+ * contract or not: a module reaching into a plugin's implementation is the plugin's code even more than one calling its
+ * operations.
  */
-const contractsPattern = /^@notrecode\/([a-z0-9-]+)\/contracts(?:\/|$)/
+const pluginOf = (specifier: string, plugins: ReadonlySet<string>): string | undefined => {
+  const name = specifier.split('/').slice(0, 2).join('/')
+  return plugins.has(name) ? name : undefined
+}
 
-const pluginOf = (specifier: string): string | undefined => contractsPattern.exec(specifier)?.[1]
-
-/** The plugins one file imports operations of, in first-import order, once each. */
-const pluginsOf = (file: SourceFile): ReadonlyArray<string> => {
+/** The plugins one file imports, in first-import order, once each. */
+const pluginsOf = (options: { readonly file: SourceFile; readonly plugins: ReadonlySet<string> }): ReadonlyArray<string> => {
   const names: Array<string> = []
-  for (const { specifier } of PluginImports.of(file)) {
-    const plugin = pluginOf(specifier)
+  for (const { specifier } of PluginImports.of(options.file)) {
+    const plugin = pluginOf(specifier, options.plugins)
     if (plugin !== undefined && !names.includes(plugin)) names.push(plugin)
   }
   return names
 }
 
-const offendersIn = (options: { readonly files: ReadonlyArray<SourceFile> }): ReadonlyArray<OffendingCommand> =>
+const offendersIn = (options: { readonly files: ReadonlyArray<SourceFile>; readonly plugins: ReadonlySet<string> }): ReadonlyArray<OffendingCommand> =>
   options.files.flatMap((file): ReadonlyArray<OffendingCommand> => {
     // A core command may import one plugin: moving it would move the installation's own wiring into a plugin.
     if (coreModules.some(core => core.module === file.path)) return []
-    const plugins = pluginsOf(file)
-    return plugins.map(plugin => ({ command: file.path, plugin: `@notrecode/${plugin}`, split: plugins.length > 1 }))
+    const plugins = pluginsOf({ file, plugins: options.plugins })
+    return plugins.map(plugin => ({ command: file.path, plugin, split: plugins.length > 1 }))
   })
 
 const describe = (offender: OffendingCommand): string =>
   offender.split
-    ? `${offender.command} imports ${offender.plugin}/contracts beside another plugin’s: split it so each part moves into its plugin (A1)`
-    : `${offender.command} imports ${offender.plugin}/contracts: a command outside the CLI core belongs in the plugin (A1)`
+    ? `${offender.command} imports ${offender.plugin} beside another plugin’s: split it so each part moves into its plugin (A1)`
+    : `${offender.command} imports ${offender.plugin}: a module outside the CLI core belongs in the plugin (A1)`
 
 const same = (left: OffendingCommand, right: OffendingCommand): boolean => left.command === right.command && left.plugin === right.plugin
 
@@ -102,17 +105,23 @@ const Ratchet = Schema.Struct({
   ),
 })
 
-/** Every command module of the CLI, named relative to `apps/cli/src` (`commands/runs.ts`). */
+/**
+ * Every module of the CLI, named relative to `apps/cli/src` (`commands/runs.ts`, `repl-loop.ts`), but the generated tables
+ * (`*.gen.ts`): a loader table names every plugin by design, and the integrator regenerates it.
+ */
 const commandSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, unknown, FileSystem.FileSystem | Path.Path> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    const directory = path.join(root, 'apps/cli/src/commands')
-    const names = (yield* fs.readDirectory(directory)).filter(name => name.endsWith('.ts')).toSorted()
-    return yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: `commands/${name}`, text })), {
+    const directory = path.join(root, 'apps/cli/src')
+    const names = (yield* fs.glob('**/*.ts', { root: directory })).filter(name => !name.endsWith('.gen.ts') && !name.endsWith('.d.ts')).toSorted()
+    return yield* Effect.forEach(names, name => Effect.map(fs.readFileString(path.join(directory, name)), text => ({ path: name, text })), {
       concurrency: 'inherit',
     })
   })
+
+/** The package name of every plugin of the workspace: what a CLI module may not import outside the core. */
+const pluginNames = (root: string) => Effect.map(PluginWorkspace.packages(root), packages => new Set(packages.map(entry => entry.name)))
 
 /**
  * The CLI's command modules and the one-plugin commands among them. Pure where it judges a set of sources the test hands
@@ -121,6 +130,7 @@ const commandSources = (root: string): Effect.Effect<ReadonlyArray<SourceFile>, 
 export class CliCommands {
   static readonly core = coreModules
   static readonly sources = commandSources
+  static readonly plugins = pluginNames
   static readonly offenders = offendersIn
   static readonly describe = describe
   static readonly unlisted = unlisted
@@ -133,9 +143,9 @@ const program = Effect.gen(function* () {
   const path = yield* Path.Path
   const args = yield* (yield* Stdio.Stdio).args
   const root = path.resolve(import.meta.dirname, '../..')
-  const found = CliCommands.offenders({ files: yield* CliCommands.sources(root) })
+  const found = CliCommands.offenders({ files: yield* CliCommands.sources(root), plugins: yield* pluginNames(root) })
   const ratchetPath = path.join(root, 'tooling/plugin-boundaries/cli-commands.json')
-  const ratchet = yield* fs.readFileString(ratchetPath).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
+  const { offenders: ratchet } = yield* fs.readFileString(ratchetPath).pipe(Effect.flatMap(Schema.decodeUnknownEffect(CliCommands.ratchetFromJson)))
   if (!args.includes('--write')) {
     for (const offender of CliCommands.unlisted({ found, ratchet })) yield* Console.log(`not in the ratchet: ${CliCommands.describe(offender)}`)
     for (const offender of CliCommands.stale({ found, ratchet })) yield* Console.log(`fixed, drop the row: ${offender.command} (${offender.plugin})`)

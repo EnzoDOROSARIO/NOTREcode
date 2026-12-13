@@ -34,6 +34,111 @@
       "command": "commands/headless.ts",
       "plugin": "@notrecode/tools-core",
       "split": true
+    },
+    {
+      "command": "commands/logs.ts",
+      "plugin": "@notrecode/memory",
+      "split": true
+    },
+    {
+      "command": "commands/logs.ts",
+      "plugin": "@notrecode/processes",
+      "split": true
+    },
+    {
+      "command": "exposed/manifest.ts",
+      "plugin": "@notrecode/mcp",
+      "split": true
+    },
+    {
+      "command": "exposed/manifest.ts",
+      "plugin": "@notrecode/plugin-manager",
+      "split": true
+    },
+    {
+      "command": "login-link.ts",
+      "plugin": "@notrecode/web-auth",
+      "split": false
+    },
+    {
+      "command": "mentions.ts",
+      "plugin": "@notrecode/threads",
+      "split": false
+    },
+    {
+      "command": "profile.ts",
+      "plugin": "@notrecode/config",
+      "split": true
+    },
+    {
+      "command": "profile.ts",
+      "plugin": "@notrecode/plugin-manager",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/agent-loop",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/models",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/runs",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/threads",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/tools-core",
+      "split": true
+    },
+    {
+      "command": "repl-loop.ts",
+      "plugin": "@notrecode/triggers",
+      "split": true
+    },
+    {
+      "command": "scripted.ts",
+      "plugin": "@notrecode/models",
+      "split": false
+    },
+    {
+      "command": "serve-handoff.ts",
+      "plugin": "@notrecode/runs",
+      "split": false
+    },
+    {
+      "command": "thread-picker.ts",
+      "plugin": "@notrecode/runs",
+      "split": true
+    },
+    {
+      "command": "thread-picker.ts",
+      "plugin": "@notrecode/threads",
+      "split": true
+    },
+    {
+      "command": "turn.ts",
+      "plugin": "@notrecode/agent-loop",
+      "split": true
+    },
+    {
+      "command": "turn.ts",
+      "plugin": "@notrecode/runs",
+      "split": true
+    },
+    {
+      "command": "turn.ts",
+      "plugin": "@notrecode/threads",
+      "split": true
     }
   ]
 }

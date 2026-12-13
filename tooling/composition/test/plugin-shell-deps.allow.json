@@ -1,0 +1,17 @@
+{
+  "regenerate": "node tooling/composition/guards.ts --write plugin-shell-deps",
+  "offenders": [
+    "plugins/agent-loop → @notrecode/docklayout",
+    "plugins/agent-plan → @notrecode/docklayout",
+    "plugins/artifacts → @notrecode/docklayout",
+    "plugins/compositions → @notrecode/docklayout",
+    "plugins/config → @notrecode/docklayout",
+    "plugins/fleet → @notrecode/docklayout",
+    "plugins/policies → @notrecode/docklayout",
+    "plugins/portals → @notrecode/docklayout",
+    "plugins/presence → @notrecode/docklayout",
+    "plugins/project-checks → @notrecode/docklayout",
+    "plugins/server-clients → @notrecode/docklayout",
+    "plugins/webmcp → @notrecode/docklayout"
+  ]
+}
