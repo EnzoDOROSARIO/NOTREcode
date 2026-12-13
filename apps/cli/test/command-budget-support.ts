@@ -1,6 +1,7 @@
 import { Schema } from 'effect'
 import { commandTable, type CommandEntry } from '../src/command-table.ts'
-import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
+import { builtinOperations, builtinPlacements } from '../src/exposed/builtin-operations.gen.ts'
+import type { ExposedOperation } from '../src/exposed/manifest.ts'
 import { exposedPlan } from '../src/exposed/plan.ts'
 
 /**
@@ -35,33 +36,55 @@ export const BudgetsSchema = Schema.Struct({
 })
 export type DecodedBudgets = typeof BudgetsSchema.Type
 
-/** The read-only flag of every exposed operation the shipped snapshot records. */
-const readOnlyOperations = new Map(builtinOperations.map(operation => [operation.operation, operation.readOnly]))
-
 /**
- * Every command this process lists without booting a runtime: the hand-written and statically contributed rows, plus the
- * `notre <group> <verb>` rows the shipped exposure snapshot generates.
+ * Built-ins the shipped default profile turns off whose reads still get a budget: the fixture turns them on, as a person
+ * would, so their commands keep a row instead of losing their guard to the neutral default.
  */
-export const budgetTable: ReadonlyArray<CommandEntry> = [...commandTable, ...exposedPlan.entries(exposedPlan.commands({ operations: builtinOperations }))]
+export const fixturePlugins = ['presence', 'tunnel', 'vision'] as const
+
+const fixturePrefixes = builtinPlacements.filter(placement => fixturePlugins.some(id => id === placement.id)).flatMap(placement => placement.operations)
+
+/** Whether a fixture plugin declares this operation id (`tunnel.*` declares every `tunnel.` id). */
+export const ownedByFixturePlugin = (operation: string): boolean =>
+  fixturePrefixes.some(prefix => (prefix.endsWith('.*') ? operation.startsWith(prefix.slice(0, -1)) : operation === prefix))
+
+/** The operation a generated `notre <group> <verb>` path spells: `presence set-visibility` is `presence.setVisibility`. */
+export const operationOfPath = (path: string): string =>
+  path
+    .split(' ')
+    .map(word => word.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()))
+    .join('.')
 
 /** The operation ids of a command, empty for a local action. */
 export const operationsOf = (entry: CommandEntry): ReadonlyArray<string> => (entry.target.kind === 'operations' ? entry.target.operations : [])
 
 /**
- * The operations the shipped snapshot does not describe (a plugin a default installation does not expose): the budget
- * cannot tell whether one reads or writes, so the file says so instead of guessing.
+ * The budget's view of one set of exposed operations: the command table they generate beside the hand-written rows, and
+ * which of those commands read. The unit half reads the shipped snapshot; the sweep adds what its boot of the fixture
+ * plugins exposes.
  */
-export const unknownOperations = (entry: CommandEntry): ReadonlyArray<string> =>
-  operationsOf(entry).filter(operation => readOnlyOperations.get(operation) === undefined)
+export const budgetView = (options: { readonly operations: ReadonlyArray<ExposedOperation> }) => {
+  const readOnlyOperations = new Map(options.operations.map(operation => [operation.operation, operation.readOnly]))
+  const table: ReadonlyArray<CommandEntry> = [...commandTable, ...exposedPlan.entries(exposedPlan.commands({ operations: options.operations }))]
+  /**
+   * The operations the view does not describe (a plugin a default installation does not expose): the budget cannot tell
+   * whether one reads or writes, so the file says so instead of guessing.
+   */
+  const unknownOperations = (entry: CommandEntry): ReadonlyArray<string> =>
+    operationsOf(entry).filter(operation => readOnlyOperations.get(operation) === undefined)
+  /**
+   * A command whose every named operation is a read. A hand-written row may declare it when the snapshot cannot classify
+   * its operations (`readOnly: true`, `tools.ids`): the row is the declaration, so the budget covers it like any other
+   * read. A local command (a help screen, a store under the home) names no operation, so the budget file classifies it by
+   * path in `skipped`.
+   */
+  const isReadOnlyCommand = (entry: CommandEntry): boolean =>
+    entry.readOnly === true ||
+    (entry.target.kind === 'operations' &&
+      entry.target.operations.length > 0 &&
+      entry.target.operations.every(operation => readOnlyOperations.get(operation) === true))
+  return { table, unknownOperations, isReadOnlyCommand }
+}
 
-/**
- * A command whose every named operation is a read. A hand-written row may declare it when the snapshot cannot classify its
- * operations (`readOnly: true`, `tools.ids`): the row is the declaration, so the budget covers it like any other read. A
- * local command (a help screen, a store under the home) names no operation, so the budget file classifies it by path in
- * `skipped`.
- */
-export const isReadOnlyCommand = (entry: CommandEntry): boolean =>
-  entry.readOnly === true ||
-  (entry.target.kind === 'operations' &&
-    entry.target.operations.length > 0 &&
-    entry.target.operations.every(operation => readOnlyOperations.get(operation) === true))
+/** Every command this process lists without booting a runtime, as the shipped exposure snapshot generates them. */
+export const snapshotView = budgetView({ operations: builtinOperations })

@@ -11,15 +11,17 @@ import {
   BudgetsSchema,
   type BudgetRow,
   budgetFile,
-  budgetTable,
+  budgetView,
   type DecodedBudgets,
-  isReadOnlyCommand,
+  fixturePlugins,
   KnownSlowSchema,
   operationsOf,
+  ownedByFixturePlugin,
   TargetsSchema,
   TolerantSchema,
-  unknownOperations,
 } from './command-budget-support.ts'
+import { builtinOperations } from '../src/exposed/builtin-operations.gen.ts'
+import { exposedManifest } from '../src/exposed/manifest.ts'
 import { ProfileStorageDrivers } from '../src/profile-storage-drivers.ts'
 import { withCliRuntime } from '../src/runtime.ts'
 
@@ -124,7 +126,9 @@ const fixture = Effect.gen(function* () {
   yield* fs.makeDirectory(home, { recursive: true })
   yield* fs.writeFileString(config, jjConfig)
   // The driver this test hands in opens the database, so the seam is exercised by every row the sweep records.
-  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ storage: { driver: 'budget' } }))
+  // The shipped-off built-ins whose reads keep a budget are turned on here, as a person would.
+  const builtin = Object.fromEntries(fixturePlugins.map(id => [id, { enabled: true }]))
+  yield* fs.writeFileString(path.join(home, 'config.json'), JSON.stringify({ storage: { driver: 'budget' }, plugins: { builtin } }))
   const jj = (...args: ReadonlyArray<string>) =>
     Effect.flatMap(runChild({ command: 'jj', args: [...args], cwd: project, env: { JJ_CONFIG: config } }), run =>
       run.exitCode === 0 ? Effect.succeed(run.stdout) : Effect.die(new Error(`jj ${args.join(' ')}: ${run.stderr}`)),
@@ -186,11 +190,16 @@ const requiredKeys = (schema: Schema.Top): ReadonlyArray<string> =>
  */
 const sweep = (dirs: { readonly home: string; readonly project: string }) =>
   Effect.gen(function* () {
-    const readOnly = budgetTable.filter(isReadOnlyCommand)
-    const undecided = budgetTable.filter(entry => !isReadOnlyCommand(entry) && unknownOperations(entry).length > 0)
     return yield* withCliRuntime(
       ({ kernel }) =>
         Effect.gen(function* () {
+          // The snapshot, plus what the fixture plugins this boot turned on expose: their commands are no default's.
+          const shipped = new Set(builtinOperations.map(operation => operation.operation))
+          const booted = yield* exposedManifest.write(kernel)
+          const added = booted.filter(operation => !shipped.has(operation.operation) && ownedByFixturePlugin(operation.operation))
+          const { table: budgetTable, isReadOnlyCommand, unknownOperations } = budgetView({ operations: [...builtinOperations, ...added] })
+          const readOnly = budgetTable.filter(isReadOnlyCommand)
+          const undecided = budgetTable.filter(entry => !isReadOnlyCommand(entry) && unknownOperations(entry).length > 0)
           const created: Array<string> = []
           for (const title of ['budget one', 'budget two', 'budget three']) {
             const answer = Schema.decodeUnknownSync(createdThread)(yield* kernel.invokeEncoded('threads.create', { title }))

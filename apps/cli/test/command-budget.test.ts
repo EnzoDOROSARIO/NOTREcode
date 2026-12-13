@@ -1,7 +1,18 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect, FileSystem, Option, Path, Schema } from 'effect'
-import { BudgetsSchema, budgetFile, budgetTable as commandTable, type DecodedBudgets, isReadOnlyCommand, unknownOperations } from './command-budget-support.ts'
+import { builtinPlacements } from '../src/exposed/builtin-operations.gen.ts'
+import {
+  BudgetsSchema,
+  budgetFile,
+  type DecodedBudgets,
+  fixturePlugins,
+  operationOfPath,
+  ownedByFixturePlugin,
+  snapshotView,
+} from './command-budget-support.ts'
+
+const { table: commandTable, isReadOnlyCommand, unknownOperations } = snapshotView
 
 /**
  * The budget is spent by `command-budget.system.test.ts`; this is the half that proves it covers the table. A new
@@ -44,9 +55,10 @@ describe('the command budget covers the table', () => {
       // a local action (a skip by construction) or a command whose operations the snapshot does not describe (a skip).
       const readOnlyPaths = new Set(readOnly.map(entry => entry.path))
       const entries = new Map(commandTable.map(entry => [entry.path, entry]))
+      // A row of a plugin the fixture turns on is not in the shipped snapshot: the sweep boots it and proves it reads.
       const allowed = (path: string) => {
         const entry = entries.get(path)
-        if (entry === undefined) return false
+        if (entry === undefined) return ownedByFixturePlugin(operationOfPath(path))
         if (readOnlyPaths.has(path)) return true
         return entry.target.kind === 'local' || unknownOperations(entry).length > 0
       }
@@ -62,6 +74,15 @@ describe('the command budget covers the table', () => {
         assert.isTrue(reason.trim().length > 10, `${path}: a skip needs a reason, not ${JSON.stringify(reason)}`)
     }).pipe(Effect.provide(NodeServices.layer)),
   )
+
+  it('every plugin the fixture turns on is a built-in the shipped profile turns off', () => {
+    const off = builtinPlacements.filter(placement => !placement.enabled).map(placement => placement.id)
+    assert.deepStrictEqual(
+      fixturePlugins.filter(id => !off.includes(id)),
+      [],
+      'a fixture plugin that ships on or no longer exists: drop it from fixturePlugins, the snapshot already covers it',
+    )
+  })
 
   it.live('every local command is classified, so a new one is a decision and not a silent gap', () =>
     Effect.gen(function* () {
