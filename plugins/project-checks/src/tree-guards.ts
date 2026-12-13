@@ -63,13 +63,14 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/ui-kit/test/coverage.test.ts',
   'tooling/agents-md/test/*.test.ts',
   'tooling/capture-freshness/test/*.test.ts',
-  // The composition guards G1–G14 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
+  // The composition guards G1–G15 (plans/work composition, wave 0): each frozen list next to its test only shrinks.
   'tooling/composition/test/apps-deps.test.ts',
   'tooling/composition/test/apps-no-plugin.test.ts',
   'tooling/composition/test/builtin-home.test.ts',
   'tooling/composition/test/comment-blocks.test.ts',
   'tooling/composition/test/evidence-home.test.ts',
   'tooling/composition/test/exposure-ids.test.ts',
+  'tooling/composition/test/fan-in.test.ts',
   'tooling/composition/test/no-cross-root.test.ts',
   'tooling/composition/test/no-raw-ui.test.ts',
   'tooling/composition/test/packages-no-plugin.test.ts',

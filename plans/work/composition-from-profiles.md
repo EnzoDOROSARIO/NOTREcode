@@ -139,6 +139,7 @@ gate. Allow files sit next to the test; a test also fails when an allow entry no
 | G12 | `no-cross-root.test.ts` | no `../../../{tooling,apps,packages,plugins}` imports | every `ui/scenes.ts` + ≈20 tests |
 | G13 | widen `tooling/plugin-boundaries/cli-commands.ts` | scan all `apps/cli/src/**`, any plugin subpath (today only `commands/*.ts` + `/contracts`, evaded per `repl-loop.ts:252-256`) | 7 rows → ≈35 |
 | G14 | `system-boots.test.ts` | count of `openSession`/`startServe`/`chromium.launch` calls in `apps/web/test` ≤ frozen | ≈360 |
+| G15 | `fan-in.test.ts` | static import graph from source: no module grows its share of the unit test files that load it past its frozen cap (+2 points), none crosses the hub share, the mean closure per unit file stays within 2 %; a failure prints the import chain; a proven move carries its cap; `--write` never freezes a new hub or raises a cap (`DECIDED` 2026-12-13, Opus+Astra council) | per-module shares + suite budget |
 
 ## 4. Migration in waves
 

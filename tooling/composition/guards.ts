@@ -7,9 +7,11 @@ import { CompositionImports, type PluginPackage, type SourceFile } from './impor
 import { Tree } from './tree.ts'
 import { CompositionWorkspace } from './workspace.ts'
 import { PluginImports } from '../plugin-boundaries/imports.ts'
+import { FanInGraph } from '../fan-in/graph.ts'
+import { FanInGuard } from '../fan-in/guard.ts'
 
 /**
- * The composition guards of plans/work (wave 0, G1–G14): each one reads the tree, finds today's offenders of one
+ * The composition guards of plans/work (wave 0, G1–G15): each one reads the tree, finds today's offenders of one
  * dependency rule and compares them with its frozen list `test/<id>.allow.json`, which may only shrink. A new offender
  * fails, and so does a frozen one that stopped offending: `node tooling/composition/guards.ts --write [id…]` rewrites the
  * lists from the tree.
@@ -24,6 +26,17 @@ export interface Guard {
   /** A counted guard freezes a number per key; a list guard freezes the keys. */
   readonly counted: boolean
   readonly scan: (root: string) => Effect.Effect<Offenders, unknown, Requirements>
+  /**
+   * A guard whose list is not judged key by key against the scan (G15 compares shares of a suite that grows) judges
+   * itself; `found` is what `--write` freezes.
+   */
+  readonly judge?: (options: { readonly root: string; readonly frozen: Offenders }) => Effect.Effect<Verdict, unknown, Requirements>
+}
+
+interface Verdict {
+  readonly found: Offenders
+  readonly grown: ReadonlyArray<string>
+  readonly stale: ReadonlyArray<string>
 }
 
 const isSource = (path: string) => /\.tsx?$/u.test(path) && !path.endsWith('.d.ts')
@@ -477,6 +490,20 @@ const systemBoots: Guard = {
     }),
 }
 
+/** G15 */
+const fanIn: Guard = {
+  id: 'fan-in',
+  row: 'G15',
+  rule: `no module grows its share of the unit test files that load it, and none crosses ${FanInGuard.hubShare * 100} % of them: split the hub or import a narrower module`,
+  counted: true,
+  scan: root =>
+    Effect.map(FanInGraph.tree(root), graph => {
+      const counts = FanInGraph.count(graph)
+      return new Map([...counts.byModule].filter(([, count]) => count > Math.ceil(FanInGuard.hubShare * counts.tests)))
+    }),
+  judge: options => Effect.map(FanInGraph.tree(options.root), graph => FanInGuard.judge({ graph, frozen: options.frozen })),
+}
+
 const guards: ReadonlyArray<Guard> = [
   appsNoPlugin,
   appsNoPluginLiterals,
@@ -493,6 +520,7 @@ const guards: ReadonlyArray<Guard> = [
   systemBoots,
   pluginContractImports,
   evidenceHome,
+  fanIn,
 ]
 
 const frozenFile = (options: { readonly root: string; readonly guard: Guard }) => `${options.root}/tooling/composition/test/${options.guard.id}.allow.json`
@@ -501,6 +529,7 @@ const regenerate = (guard: Guard) => `node tooling/composition/guards.ts --write
 
 /** The guard's scan against its frozen list. */
 const judge = Effect.fn('composition guard judge')(function* (options: { readonly root: string; readonly guard: Guard }) {
+  if (options.guard.judge !== undefined) return yield* options.guard.judge({ root: options.root, frozen: yield* Frozen.read(frozenFile(options)) })
   const [scanned, frozen] = yield* Effect.all([options.guard.scan(options.root), Frozen.read(frozenFile(options))])
   // A list guard freezes keys: a key found twice (a type and a value import of one specifier) is one entry.
   const found: Offenders = options.guard.counted ? scanned : new Map([...scanned.keys()].map(key => [key, 1] as const))
