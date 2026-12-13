@@ -55,6 +55,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/project-checks/test/markdown-conflict-markers.test.ts',
   // A shipped source file or skill names no one person's account, machine or home path (2026-12-13).
   'plugins/project-checks/test/no-owner-names.test.ts',
+  // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
+  'plugins/project-checks/test/no-old-product-name.test.ts',
   // Every test fleet coordinator takes the test free-disk floor: a tmpfs /tmp is under the production one (2026-12-09).
   'plugins/fleet/test/test-disk-floor.test.ts',
   'packages/transport/test/no-node-imports.test.ts',
