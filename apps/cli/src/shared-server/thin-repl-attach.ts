@@ -1,3 +1,5 @@
+import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
+import type { ReplLoopOptions, ReplShell } from '@notrecode/cli-repl/loop'
 import { Host } from '@notrecode/host'
 import { type ClientError, connect, Disconnected, encodedOperation, type TransportClient } from '@notrecode/transport/client'
 import { Cause, Deferred, Effect, Exit, FileSystem, Option, Predicate, Ref, Scope, Semaphore, Stream } from 'effect'
@@ -10,9 +12,7 @@ import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { exposedManifest } from '../exposed/manifest.ts'
 import { exposedPlan, type GeneratedCommand } from '../exposed/plan.ts'
 import { Output } from '../output.ts'
-import type { ReplLoopOptions } from '../repl-loop.ts'
 import type { CliRequirements } from '../runtime.ts'
-import type { ReplCalls } from '../turn.ts'
 import { type SharedServerAttached, sharedServer, sharedServerSlots, type SharedServerRequirements } from './attach.ts'
 import { buildKey } from './build-id.ts'
 import { serverBind, serverDetach, serverSession } from './server-plugin.ts'
@@ -26,10 +26,10 @@ import { serverBind, serverDetach, serverSession } from './server-plugin.ts'
 export interface ReplBackend {
   readonly calls: ReplCalls
   readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, CliRequirements>
-  readonly runGenerated: ReplLoopOptions['runGenerated']
-  readonly onThread?: ReplLoopOptions['onThread']
-  readonly onProjectSwitch?: ReplLoopOptions['onProjectSwitch']
-  readonly onDetach?: ReplLoopOptions['onDetach']
+  readonly runGenerated: ReplShell<GeneratedCommand, CliRequirements>['runGenerated']
+  readonly onThread?: ReplLoopOptions<GeneratedCommand, CliRequirements>['onThread']
+  readonly onProjectSwitch?: ReplLoopOptions<GeneratedCommand, CliRequirements>['onProjectSwitch']
+  readonly onDetach?: ReplLoopOptions<GeneratedCommand, CliRequirements>['onDetach']
   /** Ends what the backend holds when the loop returns: the connections, or the runtime. */
   readonly close: Effect.Effect<void>
   /** Fails when the backend can no longer serve the loop (the in-process boot failed); never succeeds. */
@@ -268,11 +268,14 @@ export const attachThin = (options: {
       })
 
     const calls: ReplCalls = {
-      invoke: (operation, input) => withClient(live => live.client.invoke(operation, input)),
-      stream: (operation, input) => Stream.unwrap(Effect.map(liveNow, live => live.client.stream(operation, input))),
-      invokeEncoded: (operationId, input) => withClient(live => live.client.invokeById(operationId, input)),
+      invoke: (operation, input) => withClient(live => live.client.invoke(operation, input)).pipe(Effect.mapError(cliErrors.renderError)),
+      stream: (operation, input) =>
+        Stream.unwrap(Effect.map(liveNow, live => live.client.stream(operation, input))).pipe(Stream.mapError(cliErrors.renderError)),
+      invokeEncoded: (operationId, input) => withClient(live => live.client.invokeById(operationId, input)).pipe(Effect.mapError(cliErrors.renderError)),
       streamEncoded: (operationId, input) =>
-        Stream.unwrap(Effect.map(liveNow, live => live.client.stream(encodedOperation(operationId, 'subscription'), input))),
+        Stream.unwrap(Effect.map(liveNow, live => live.client.stream(encodedOperation(operationId, 'subscription'), input))).pipe(
+          Stream.mapError(cliErrors.renderError),
+        ),
     }
 
     /**

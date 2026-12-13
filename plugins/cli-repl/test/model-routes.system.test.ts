@@ -1,16 +1,16 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { type AgentInfo, type AgentModelCatalog, type AgentModelChoice, agentsList } from '@notrecode/agent-loop/contracts'
+import type { ReplCalls } from '@notrecode/agent-loop/cli/turn'
+import { failure, Output } from '@notrecode/cli-plugin'
 import { contribute } from '@notrecode/kernel/contribution'
 import { makeKernel } from '@notrecode/kernel/kernel'
+import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { type ModelInfo, modelsList } from '@notrecode/models/contracts'
 import { type Message, messagesList, type Thread, threadsGet } from '@notrecode/threads/contracts'
-import { Effect, Layer, Queue, Stdio, Stream, Terminal } from 'effect'
-import { callerOf } from '../src/caller.ts'
-import { bufferedOutput } from '../src/output.ts'
-import { replLoop } from '../src/repl-loop.ts'
-import { type Scratch, scratch } from './harness.ts'
+import { Effect, FileSystem, Layer, Path, Queue, Ref, Stdio, Stream, Terminal } from 'effect'
+import { type ReplGenerated, replLoop, type ReplShell } from '../src/repl-loop.ts'
 
 /**
  * `/model` sends the model and the runtime together, and a saved choice belongs to the thread it was made on.
@@ -109,27 +109,55 @@ const scriptedTerminal = (lines: ReadonlyArray<string>) =>
     }),
   )
 
+/** A kernel as the loop's calls: a failure reads as one sentence and a hint, as the CLI hands it over. */
+const callsOf = (kernel: KernelShape): ReplCalls => {
+  const failed = (error: unknown) => failure(String(error), 'This test answers agents, models and threads only.', 'operation_failed')
+  return {
+    invoke: (operation, input) => kernel.invoke(operation, input).pipe(Effect.mapError(failed)),
+    stream: (operation, input) => kernel.stream(operation, input).pipe(Stream.mapError(failed)),
+    invokeEncoded: (operationId, input) => kernel.invokeEncoded(operationId, input).pipe(Effect.mapError(failed)),
+    streamEncoded: (operationId, input) => kernel.streamEncoded(operationId, input).pipe(Stream.mapError(failed)),
+  }
+}
+
+const emptyShell: ReplShell<ReplGenerated, never> = {
+  tableCommands: [],
+  generatedCommands: Effect.succeed([]),
+  generatedFor: () => Effect.succeed(undefined),
+  slashFallback: () => Effect.void,
+  runGenerated: () => Effect.void,
+}
+
 /** Runs one REPL session over the scripted lines and answers everything it printed. */
 const session = (lines: ReadonlyArray<string>) =>
   Effect.gen(function* () {
-    const dirs: Scratch = yield* scratch
+    const fs = yield* FileSystem.FileSystem
+    const path = yield* Path.Path
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-repl-' })
+    const home = path.join(root, 'home')
+    yield* fs.makeDirectory(home, { recursive: true })
     const kernel = yield* makeKernel([catalogPlugin(catalog)])
-    const output = yield* bufferedOutput
+    const printed = yield* Ref.make('')
+    const append = (text: string) => Ref.update(printed, current => current + text)
     const loop = replLoop({
-      calls: callerOf(kernel),
-      home: dirs.home,
-      project: dirs.project,
+      calls: callsOf(kernel),
+      shell: emptyShell,
+      home,
+      project: root,
       options: { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false, initialPrompt: undefined },
-      slashFallback: () => Effect.void,
-      runGenerated: () => Effect.void,
     })
     const environment = Layer.mergeAll(
       Stdio.layerTest({ stdin: Stream.make(new TextEncoder().encode(`${lines.join('\n')}\n`)), stdinIsTerminal: Effect.succeed(false) }),
       scriptedTerminal(lines),
-      output.layer,
+      Layer.succeed(Output, {
+        write: append,
+        line: text => append(`${text ?? ''}\n`),
+        status: text => append(`${text ?? ''}\n`),
+        diagnostic: append,
+      }),
     )
     yield* loop.pipe(Effect.provide(environment))
-    return yield* output.text
+    return yield* Ref.get(printed)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie)
 
 describe('the model and the runtime a REPL picks', () => {

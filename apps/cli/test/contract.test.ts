@@ -6,7 +6,7 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { CommandSpec } from 'effect/cli'
 import { Effect, Option, Schema, type Scope } from 'effect'
 import { cliTree } from '../src/cli.ts'
-import { commandGroups, commandTable, replCommands, visibleCommands } from '../src/command-table.ts'
+import { commandGroups, commandTable, visibleCommands } from '../src/command-table.ts'
 import { replacedOperations } from '../src/replaced-operations.ts'
 import { contractsPlugin } from '../src/contracts.ts'
 import { runCliIn, runMainIn, scratch } from './harness.ts'
@@ -57,7 +57,7 @@ describe('command table', () => {
   it.effect('every command in the table maps to registered operations or a documented local action', () =>
     Effect.gen(function* () {
       const registered = yield* registeredIds
-      for (const entry of [...commandTable, ...replCommands.map(command => ({ path: `/${command.name}`, target: command.target }))]) {
+      for (const entry of commandTable) {
         if (entry.target.kind === 'local') assert.isAbove(entry.target.action.length, 0, `${entry.path} documents its local action`)
         if (entry.target.kind === 'operations') {
           assert.isAbove(entry.target.operations.length, 0, entry.path)

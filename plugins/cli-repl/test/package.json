@@ -1,0 +1,21 @@
+{
+  "name": "@notrecode/cli-repl-test",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/vitest": "catalog:",
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "effect": "catalog:",
+    "vitest": "catalog:"
+  }
+}

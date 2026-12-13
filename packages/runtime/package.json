@@ -43,6 +43,7 @@
     "@notrecode/catch-up": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/chat-discord": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compositions": "workspace:*",
     "@notrecode/compute": "workspace:*",

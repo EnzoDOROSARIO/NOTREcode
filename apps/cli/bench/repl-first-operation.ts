@@ -44,7 +44,7 @@ import { Clock, Console, Duration, Effect, FileSystem, Option, Path, Queue, Ref,
 import { sharedServerSlots } from '../src/shared-server/attach.ts'
 import { type ServerFile, ServerFile as ServerFileSchema } from '../src/shared-server/slot.ts'
 
-/** The prompt the REPL draws before its runtime exists (`repl-loop.ts`, `commands/repl.ts`). */
+/** The prompt the REPL draws before its runtime exists (`@notrecode/cli-repl` `repl-loop.ts`, `commands/repl.ts`). */
 const promptText = 'notre › '
 
 /** What the line editor redraws on every key: `\r`, erase, then the prompt and the buffer. */

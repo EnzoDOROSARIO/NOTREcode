@@ -483,7 +483,7 @@ Table commands run through `runMain` with a `SharedRuntime` reference set, so `w
 a second boot in the same process would run `runs.recover` and could resume the REPL's own in-flight run.
 
 On a terminal the REPL reads keys with Effect's `Terminal.readInput` (raw mode) into a small line editor
-(`src/line-editor.ts`, a pure reducer: cursor movement, Ctrl-A/E/U/K/W, history with up/down, Tab completion of slash
+(`plugins/cli-repl/src/line-editor.ts`, a pure reducer: cursor movement, Ctrl-A/E/U/K/W, history with up/down, Tab completion of slash
 commands). No TUI library: `Prompt.text` has no history or completion, but `readInput` gives every key, which is all a
 line editor needs. The default terminal ends its key queue on Ctrl-C/Ctrl-D/Esc, so the REPL reopens the reader after a
 quit key and only stops on real end of input. Ctrl-C clears a line; on an empty line it arms, and a second Ctrl-C
@@ -494,7 +494,7 @@ leaves. During a turn, Ctrl-C interrupts the turn and a second one leaves the RE
 
 `notre -r` (or `notre repl -r`) with no id on a terminal opens a picker of this project's ten most recent threads before the
 prompt: each row is the age, the title and the thread's last message, up/down (or a digit) moves, Enter opens the thread
-and prints its history (`src/thread-picker.ts`, a pure reducer over the same keys as the line editor). Off a terminal the
+and prints its history (`plugins/cli-repl/src/thread-picker.ts`, a pure reducer over the same keys as the line editor). Off a terminal the
 same flag continues the most recent thread, like `-c`, and one line says so. `--resume <id>` takes the whole id or the
 unique prefix the prompt prints (`threads.get` resolves prefixes with the kernel's `resolveIdPrefix`).
 
@@ -986,7 +986,7 @@ for 351 generated commands. A stale or missing manifest before `--help` costs on
 
 What keeps it lazy: `src/cli.ts` imports only `effect/cli`, the command table (plain data), `errors.ts`, `output.ts`
 and `settings.ts`, plus `exposed/` (the manifest reader and the schema-to-flags mapping, no runtime); every handler is a dynamic `import()` of its command module; `ops`/`describe`/`guide`/`completions`
-never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL, turn and line-editor modules are
+never boot a runtime; `__complete` is dispatched before parsing; the headless, REPL (`@notrecode/cli-repl`) and turn modules are
 only imported by `-p`, the REPL and `chat`. The bundle keeps them as separate chunks.
 
 ## Tests
@@ -1010,7 +1010,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 4. `test/repl.test.ts`: `/new`, a message that parks, `/approve`, `/runs list`, `/exit` (file edited, run completed and
    visible from another invocation, history written); leaving with a parked run, then `notre runs approve` finishes it;
    `/agent`, `/model`, `!cmd`, `@path`, `/threads`, `/status`, `/ops describe`, an unknown slash command.
-5. `test/line-editor.test.ts`: the editor reducer (editing, history, Ctrl-C/Ctrl-D, Tab completion, redraw sequence).
+5. `plugins/cli-repl/test/line-editor.test.ts`: the editor reducer (editing, history, Ctrl-C/Ctrl-D, Tab completion, redraw sequence).
 6. `test/headless.system.test.ts` (real processes from sources): `printf … | notre -p --output-format stream-json`; Ctrl-C
    after the approval resumed the run exits 130 and the run is `cancelled`; `notre repl` with piped stdin
    (`/new`, message, `/approve`, `/exit`) and `runs list --json` from another process; `bash -n`/`zsh -n` accept the
@@ -1038,7 +1038,7 @@ environment, `Stdio.layerTest` for stdin, a scripted line-mode `Terminal` for th
 17. `test/lkg.test.ts`: `lkg status`/`rollback` on an empty store (exit 4 with the `notre lkg list` hint), `lkg config` writes and reads back `autoFallback`/`keep`/`gateTests` and refuses `--keep 0` (exit 2), `prune` keeps the newest and always the current version, a build is older than the data only for plugins it knows.
 18. `test/lkg.system.test.ts` (one rolldown build, real processes, every command run outside the checkout; `artifacts/lkg.txt`): a working bundle passes `boots`/`ops`/`storage`/`migrations` on a home holding a thread; a deliberately broken bundle is refused (exit 5) even with `autoFallback` on, `current` does not move and the log stays; a second build moves `current`, `rollback` goes back and forward by id prefix; `install-shim`, then the promoted build directories are deleted and `notre-lkg` runs from a PATH of only Node and `/bin`, seeing the same thread; a bundle with a broken `start` chunk re-runs `ops --json` on the LKG with `autoFallback` on and only prints the `notre-lkg ops --json` hint with it off; a migration newer than the LKG makes the launcher warn, `rollback` refuse without `--force` and the gate refuse a build that does not know it. Mutation check: dropping the data comparison in the gate fails it.
 19. `test/sessions.test.ts`: on a fixture home, `sessions sources` lists every source disabled but notrecode, `enable` four, `index` reads four sessions and reports one compressed rollout unsupported, a second `index` reads nothing, `search` ranks the session holding both words first, `show` redacts a key, `import` creates a thread, `--json` is the bare output; samples in `artifacts/sessions-*.txt`.
-20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`).
+20. `test/repl.test.ts` (steering): `/steer --now` on a parked turn prints `[steer sent now]`, then `[steer delivered (now)]` before `[steer applied (now)]` once `/approve` resumes it (`artifacts/repl-steer.txt`); typed-line parsing (`ReplInput.steerLine`) is `plugins/cli-repl/test/repl-input.test.ts`.
 21. `test/generated.test.ts`: the schema-to-flags mapping (scalars, enums, `$ref`, nullable, repeated arrays, dotted objects, JSON fallback, the confirm opt-in), the plan (one command per exposed operation, overrides by path and `replaces`, reserved flag names, positional ids and their list operation, integer/number arguments converted and a non-number refused), the merged parse tree, which invocations need a current manifest; then a third-party `notes` plugin installed (isolated) into a temp home: a hand-written command writes no manifest, `--help` lists `notes`, `notes add --help` shows the flags from its Schema, a call with repeated, choice and dotted flags (`--json` deep-equal), `--input -` merged with flags, a positional id, a missing flag (2, `missing_required` naming `--text`), `notes remove` refused without `--yes` and called with it (`confirm: true`), completion of verbs, choices and ids from `notes.list`, `ops exposed` (every other exposed operation overridden by a command that names it), and `notes` gone from `--help` after `plugins disable`. Without the plugin-host change the help showed only `--input` (the isolated plugin's schema was empty).
 22. `test/agent-modes.test.ts`: REPL `/plan`, a planning turn offered queries only, `/context`, `/plan approve` posting the plan and running the build turn (`artifacts/repl-plan.txt`); `notre context <thread>` (generated from the `agent.context` exposure render spec, `artifacts/context.txt`), `notre mode <thread> plan` (`artifacts/mode.txt`) and `notre usage --by thread` with the cache hit %.
 23. `test/lifecycle.test.ts` (`artifacts/backup.txt`): `notre backup create` on a home with a thread, `backup preview --home <fresh>` writes nothing, `backup restore` refused without `--yes`, then restored, and `notre threads list` on the fresh home shows the thread.

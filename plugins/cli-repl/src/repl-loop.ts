@@ -1,34 +1,73 @@
-/* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. `commands/repl.ts` and `commands/repl-loop`'s own tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
+/* oxlint-disable antislop/no-export-bag -- the REPL's three seams: the loop itself, the `/status` renderer and the trigger supervisor. The CLI's REPL hosts and this plugin's tests name them by name, and a namespace class would only put a level between the test and the four lines it asserts. */
 import { type AgentInfo, agentInterrupt, agentSteer, agentsList } from '@notrecode/agent-loop/contracts'
 import { ContextReminder } from '@notrecode/agent-loop/context-reminder'
+import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from '@notrecode/agent-loop/cli/turn'
+import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { agentMode, agentPlanApprove } from '@notrecode/agent-loop/modes'
+import { type CliFailure, failure, Output } from '@notrecode/cli-plugin'
 import { SlashArgv } from '@notrecode/cli-plugin/argv'
 import { type ContributedSlash, ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { modelsList } from '@notrecode/models/contracts'
 import { type PendingApproval, runsGet, runsWatch, RunStates } from '@notrecode/runs/contracts'
 import { messagesList, threadsCreate, threadsGet, threadsList, type Thread, ThreadTitles } from '@notrecode/threads/contracts'
-import type { RuntimeInfo } from '@notrecode/runtime'
 import { fsMentions, shellRun } from '@notrecode/tools-core/contracts'
 import { Cause, Clock, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Result, Schema, Stdio, Stream, Terminal } from 'effect'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { commandTable, replCommands } from './command-table.ts'
-import { cliErrors, type CliFailure } from './errors.ts'
-import type { GeneratedCall } from './exposed/call.ts'
-import { exposedManifest } from './exposed/manifest.ts'
-import { exposedPlan, type GeneratedCommand } from './exposed/plan.ts'
 import { type EditorKey, type EditorState, lineEditor } from './line-editor.ts'
 import { expandMentions, mentionCandidates, mentionLimit } from './mentions.ts'
-import { Output } from './output.ts'
-import type { CliRequirements } from './runtime.ts'
-import { type ReplCalls, type ShownApproval, turns, type TurnOutcome } from './turn.ts'
-import { turnRender } from './turn-render.ts'
+import { replCommands } from './repl-commands.ts'
 
 /**
  * The REPL's loop, over the four call shapes it needs (plans/03-harness.md "Shared kernel for terminal sessions", chunk
- * E2): `repl.ts` wires it to this process's kernel, `shared-server/thin-repl.ts` to a connection, and neither the
- * terminal handling nor the slash commands below know which. Nothing here imports `@notrecode/runtime` or
- * `../runtime.ts` (a type-only import aside): a thin client would drag a project runtime into the terminal.
+ * E2): the CLI wires it to this process's kernel or to a shared server's connection, and neither the terminal handling
+ * nor the slash commands below know which. What only the CLI knows — its command table, the generated commands and how
+ * to run one — arrives as a `ReplShell`, so this plugin never imports the CLI. Nothing here imports `@notrecode/runtime`
+ * (a type-only import aside): a thin client would drag a project runtime into the terminal.
  */
+
+/** What the loop needs from the platform the CLI provides once. */
+export type ReplPlatform = FileSystem.FileSystem | Path.Path | Stdio.Stdio | Terminal.Terminal | Output
+
+/** A shell command a `/` line names: `/help` lists it and Tab completes its first word. */
+export interface ReplShellCommand {
+  readonly path: string
+  readonly summary: string
+}
+
+/**
+ * A `notre` command generated from an exposed operation, as far as the loop reads it: the words `SlashArgv` parses
+ * against, its path for the usage line and the input field that confirms it. The CLI's own type satisfies it.
+ */
+export interface ReplGenerated {
+  readonly path: ReadonlyArray<string>
+  readonly confirmKey: string | undefined
+  readonly fields: ReadonlyArray<{ readonly flag: string; readonly key: ReadonlyArray<string> }>
+  readonly flagAliases: Readonly<Record<string, ReadonlyArray<string>>>
+  readonly positionals: ReadonlyArray<{ readonly field: { readonly key: ReadonlyArray<string> }; readonly variadic: boolean }>
+}
+
+/** One call of a generated command: the parsed words over its declared input. */
+export interface ReplGeneratedCall<C extends ReplGenerated> {
+  readonly command: C
+  readonly values: ReadonlyArray<unknown>
+  readonly positionals: ReadonlyArray<string | ReadonlyArray<string> | undefined>
+  readonly input: string | undefined
+  readonly yes: boolean
+}
+
+/** What only the CLI knows: its own commands, the generated ones, and how a plugin's `/` command runs as one. */
+export interface ReplShell<C extends ReplGenerated, R> {
+  /** The table commands a `/` line can run here (no hidden row, no `repl: false` row). */
+  readonly tableCommands: ReadonlyArray<ReplShellCommand>
+  /** The generated commands, read from the cached manifest: never a boot, a thin client has none. */
+  readonly generatedCommands: Effect.Effect<ReadonlyArray<ReplShellCommand>, never, R>
+  /** The generated command an operation is exposed as; `undefined` when this connection does not expose it. */
+  readonly generatedFor: (operation: string) => Effect.Effect<C | undefined, never, R>
+  /** A table command (`/runs list <id>`, `/ops describe x`): run it here, or over the connection in a thin REPL. */
+  readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, R>
+  /** A plugin's `/` command as its operation's `notre` command, here or over the connection: its answer. */
+  readonly runGenerated: (call: ReplGeneratedCall<C>) => Effect.Effect<unknown, CliFailure, R>
+}
 
 export interface ReplOptions {
   readonly agent: string | undefined
@@ -128,31 +167,28 @@ const routeOfModel = (
   return native === undefined ? { model } : { agent: native, model }
 }
 
-export interface ReplLoopOptions {
+export interface ReplLoopOptions<C extends ReplGenerated, R> {
   readonly calls: ReplCalls
+  readonly shell: ReplShell<C, R>
   /** The installation home: the `history` file lives there. */
   readonly home: string
   /** The project the session starts in. */
   readonly project: string
   readonly options: ReplOptions
-  /** A table command (`/runs list <id>`, `/ops describe x`): run it here, or over the connection in a thin REPL. */
-  readonly slashFallback: (words: ReadonlyArray<string>) => Effect.Effect<void, CliFailure, CliRequirements>
-  /** A plugin's `/` command as its operation's `notre` command (`callGenerated`), here or over the connection: its answer. */
-  readonly runGenerated: (call: GeneratedCall) => Effect.Effect<unknown, CliFailure, CliRequirements>
   /**
    * A thread this session is on, or the run it just started: a thin REPL binds it to the terminal's environment, and opens
    * the connection of the project the thread belongs to first (a thread of another project switches this session to it).
    */
   readonly onThread?:
-    | ((opened: { readonly threadId: string; readonly project: string; readonly runId: string | null }) => Effect.Effect<void, never, CliRequirements>)
+    | ((opened: { readonly threadId: string; readonly project: string; readonly runId: string | null }) => Effect.Effect<void, never, R>)
     | undefined
   /** `/project [path]`: list or switch what the shared server hosts. `Some(project)` means this session moved there. */
-  readonly onProjectSwitch?: ((path: string | undefined) => Effect.Effect<Option.Option<string>, never, CliRequirements>) | undefined
+  readonly onProjectSwitch?: ((path: string | undefined) => Effect.Effect<Option.Option<string>, never, R>) | undefined
   /** `/detach`: keep this terminal's runs after it leaves. `false` when this REPL owns them (in-process). */
-  readonly onDetach?: Effect.Effect<boolean, never, CliRequirements> | undefined
+  readonly onDetach?: Effect.Effect<boolean, never, R> | undefined
   /**
    * Runs once, inside `readLine`, right after the first prompt is written: a caller that boots behind the prompt (the
-   * in-process `commands/repl.ts`) starts its boot there, so nothing expensive is parsed before a person can type.
+   * in-process REPL) starts its boot there, so nothing expensive is parsed before a person can type.
    */
   readonly onPromptShown?: Effect.Effect<void> | undefined
   /**
@@ -184,14 +220,10 @@ export class ReplInput {
   }
 }
 
-/** The groups `/usage --by` accepts, mirroring the observability contract. */
-
-/** Slash names the REPL completes: its own commands, then the table's top-level commands it can run in-process. */
-const slashNames = [
+/** Slash names the REPL completes: its own commands, then the shell's top-level commands it can run in-process. */
+const slashNamesOf = (table: ReadonlyArray<ReplShellCommand>) => [
   ...replCommands.map(command => `/${command.name}`),
-  ...new Set(
-    commandTable.filter(entry => entry.repl !== false && entry.hidden !== true && entry.path.length > 0).map(entry => `/${entry.path.split(' ')[0] ?? ''}`),
-  ),
+  ...new Set(table.filter(entry => entry.path.length > 0).map(entry => `/${entry.path.split(' ')[0] ?? ''}`)),
 ]
 
 /** What is typed next: a line, or the end of input (Ctrl-D, closed stdin, Ctrl-C twice, /exit). */
@@ -237,50 +269,48 @@ export interface StatusSession {
   readonly project: string
 }
 
-/**
- * What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info`
- * answer. `RuntimeInfo` is the operation's own output type (a type-only import: the thin client must not load
- * `@notrecode/runtime`), so a field the contract renames breaks this file instead of printing `undefined`.
- */
-export const statusLines = (info: RuntimeInfo, session: StatusSession): ReadonlyArray<string> => [
+/** The fields of the installation's `runtime.info` answer `/status` prints (the runtime depends on this plugin, not back). */
+export interface StatusInfo {
+  readonly project: string | null
+  readonly home: string
+  readonly approvals: string
+}
+
+/** What `/status` prints: the thread, run, agent and model this terminal holds, then the installation's `runtime.info` answer. */
+export const statusLines = (info: StatusInfo, session: StatusSession): ReadonlyArray<string> => [
   `thread  ${session.threadId ?? '(new with the next message)'}`,
   `run     ${session.runId ?? '(none yet)'}`,
   `agent   ${session.agent ?? '(default)'} · model ${session.model ?? '(agent default)'}`,
   `project ${info.project ?? session.project} · home ${info.home} · approvals ${info.approvals}`,
 ]
 
+/** The triggers plugin's supervisor stream, by id: it is optional, so this plugin neither requires nor imports it. */
+const triggersRunId = 'triggers.run'
+
 /**
  * The trigger supervisor (`plugins.builtin.triggers.config.supervise`): one per process, streaming every fire while the
- * REPL is open, and nothing when this installation has no `triggers.run`. It lives with the loop rather than in the
- * command that boots it, because a command module that imports one plugin's operations belongs in that plugin
- * (`tooling/plugin-boundaries`), and because "what keeps running while the prompt is up" is the loop's question.
+ * REPL is open, and nothing when this installation has no `triggers.run`. "What keeps running while the prompt is up"
+ * is the loop's question, so it lives with the loop.
  */
-export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'operations' | 'stream'>) {
-  const { triggersRun } = yield* Effect.promise(() => import('@notrecode/triggers/contracts'))
-  if (!(yield* kernel.operations).some(operation => operation.id === triggersRun.id)) return
-  yield* kernel.stream(triggersRun, {}).pipe(
+export const superviseTriggers = Effect.fn('repl triggers supervise')(function* (kernel: Pick<KernelShape, 'operations' | 'streamEncoded'>) {
+  if (!(yield* kernel.operations).some(operation => operation.id === triggersRunId)) return
+  yield* kernel.streamEncoded(triggersRunId, {}).pipe(
     Stream.runDrain,
     Effect.catchCause(cause => Effect.logDebug('the trigger supervisor stopped; notre triggers run restarts it', cause)),
   )
 })
 
-/** The exposed operations: the cached manifest (or the built-in snapshot), never a boot (a thin client has none to boot). */
-const exposedOperations = exposedManifest.load({ mode: 'cached', boot: () => Effect.succeed([]) })
-
-/** The generated commands a `/help` lists. */
-const generatedEntries = Effect.map(exposedOperations, operations => exposedPlan.entries(exposedPlan.commands({ operations })))
-
 /** The run an answer started (`threads.handoff` with `run`), which a thin terminal binds to once it moved to the thread. */
 const decodeRunId = Schema.decodeUnknownOption(Schema.Struct({ runId: Schema.String }))
 
 /** The input fields a generated command's positionals set, dotted (`threadId`, `atSeq`, `to.agent`). */
-const positionalFields = (command: GeneratedCommand) => command.positionals.map(positional => positional.field.key.join('.'))
+const positionalFields = (command: ReplGenerated) => command.positionals.map(positional => positional.field.key.join('.'))
 
 /** An operation's answer as the JSON it travelled as. */
 const decodeAnswer = Schema.decodeUnknownOption(Schema.Json)
 
 /** One REPL loop: a durable thread, turns streamed as they run, approvals answered with /approve, everything else a slash command. */
-export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailure, CliRequirements> =>
+export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C, R>): Effect.Effect<void, CliFailure, R | ReplPlatform> =>
   Effect.scoped(
     Effect.gen(function* () {
       const out = yield* Output
@@ -288,6 +318,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const path = yield* Path.Path
       const stdio = yield* Stdio.Stdio
       const calls = options.calls
+      const host = options.shell
+      const slashNames = slashNamesOf(host.tableCommands)
       const session = yield* Ref.make<Session>({
         threadId: null,
         project: options.project,
@@ -317,7 +349,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       /** The last messages of a thread: what a resume prints before the prompt, and `/switch` prints too. */
       const showHistory = (thread: { readonly id: string; readonly title: string }) =>
         Effect.gen(function* () {
-          const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' }).pipe(Effect.mapError(cliErrors.renderError))
+          const page = yield* calls.invoke(messagesList, { thread: thread.id, limit: 10, order: 'desc' })
           yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
           for (const message of [...page.messages].reverse()) {
             // The loop's context reminder is for its agent: one quiet line, never its `<system-reminder>` text.
@@ -334,10 +366,10 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       const keys = raw ? yield* keyFeed : undefined
       /** The most recently updated thread of this project: `-c`, and `--resume` with no id off a terminal. */
       const mostRecent = Effect.gen(function* () {
-        const page = yield* calls.invoke(threadsList, { project: options.project, limit: 1 }).pipe(Effect.mapError(cliErrors.renderError))
+        const page = yield* calls.invoke(threadsList, { project: options.project, limit: 1 })
         const latest = page.threads[0]
         if (latest === undefined)
-          return yield* cliErrors.failure(
+          return yield* failure(
             `no thread in ${options.project} to continue`,
             'Drop -c to start a new thread, or pass --resume <threadId> (`notre threads list`).',
             'not_found',
@@ -351,9 +383,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         // The picker is a screen only `-r` with no id shows: imported here, not with the loop, so a plain REPL boot and
         // its line editor never load it.
         const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
-        const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit }).pipe(Effect.mapError(cliErrors.renderError))
+        const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit })
         if (page.threads.length === 0)
-          return yield* cliErrors.failure(
+          return yield* failure(
             `no thread in ${options.project} to resume`,
             'Start one with a message, or `notre threads new "<title>"`.',
             'not_found',
@@ -363,7 +395,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           thread =>
             calls.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 }).pipe(
               Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) })),
-              Effect.mapError(cliErrors.renderError),
             ),
           { concurrency: 'unbounded' },
         )
@@ -407,8 +438,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
       // this project; `--resume` with no id picks one here, or continues the most recent one off a terminal. All print
       // its last messages, so a resumed session shows where the conversation was.
       const requested = options.options.thread
-      const resumed: Effect.Effect<Thread | undefined, CliFailure, CliRequirements> = Effect.gen(function* () {
-        if (requested !== undefined) return yield* calls.invoke(threadsGet, { thread: requested }).pipe(Effect.mapError(cliErrors.renderError))
+      const resumed: Effect.Effect<Thread | undefined, CliFailure, R | ReplPlatform> = Effect.gen(function* () {
+        if (requested !== undefined) return yield* calls.invoke(threadsGet, { thread: requested })
         if (!options.options.resumePick) return options.options.continueLast ? yield* mostRecent : undefined
         if (keys !== undefined) return yield* pickThread
         const latest = yield* mostRecent
@@ -547,7 +578,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
        * Runs a turn in the foreground. On a terminal, Ctrl-C interrupts it (`agent.interrupt`, then the run ends
        * `cancelled`); a second Ctrl-C while that settles leaves the REPL. Approvals park the run: /approve answers.
        */
-      const foreground = (turn: Effect.Effect<TurnOutcome, CliFailure, CliRequirements>) =>
+      const foreground = (turn: Effect.Effect<TurnOutcome, CliFailure, R | ReplPlatform>) =>
         Effect.gen(function* () {
           const fiber = yield* Effect.forkChild(turn, { startImmediately: true })
           if (keys === undefined) return { leave: false, exit: yield* Fiber.await(fiber) }
@@ -562,7 +593,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               // turn ends on its own if no run ever appears.
               if (runId === null || Option.isNone(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option)))
                 return yield* out.status('[the turn has not started a run yet, so nothing was sent; wait for it, or Ctrl-C to cancel]')
-              const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode }).pipe(Effect.mapError(cliErrors.renderError))
+              const steered = yield* calls.invoke(agentSteer, { runId, text: parsed.text, mode: parsed.mode })
               const threadId = (yield* Ref.get(session)).threadId
               if (steered.delivered === 'queued' && threadId !== null) {
                 const pending = yield* Ref.get(queuedNext)
@@ -690,7 +721,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         })
 
       /** Follows a turn and prints it; returns true when the user asked to leave during it. */
-      const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+      const drive = (start: Parameters<typeof turns.run>[0]['start'], threadId: string): Effect.Effect<boolean, CliFailure, R | ReplPlatform> =>
         Effect.gen(function* () {
           if (start._tag !== 'message') yield* Ref.update(handledLocally, current => new Set(current).add(start.runId))
           yield* Ref.set(turnActive, true)
@@ -749,7 +780,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const threadId =
             current.threadId ??
             (yield* calls.invoke(threadsCreate, { title: ThreadTitles.fromMessage(text), project }).pipe(
-              Effect.mapError(cliErrors.renderError),
               Effect.map(thread => thread.id),
             ))
           if (current.threadId === null) {
@@ -767,7 +797,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         Effect.gen(function* () {
           const current = yield* Ref.get(session)
           if (current.runId === null || current.threadId === null) return yield* Effect.as(out.status('no run is waiting; send a message first.'), false)
-          const run = yield* calls.invoke(runsGet, { runId: current.runId }).pipe(Effect.mapError(cliErrors.renderError))
+          const run = yield* calls.invoke(runsGet, { runId: current.runId })
           if (run.state !== 'waitingApproval') return yield* Effect.as(out.status(`run ${run.runId} is ${run.state}, not waiting for approval.`), false)
           const pending = run.pendingApproval
           const shown = current.shown?.runId === run.runId ? current.shown : null
@@ -800,10 +830,9 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           Effect.map(ComposerCommands.read),
           Effect.orElseSucceed(() => []),
         )
-        const operations = yield* exposedOperations
         for (const command of contributed) {
           if (replCommands.some(own => own.name === command.slash)) continue
-          const generated = exposedPlan.forOperation({ operations, operation: command.operation })
+          const generated = yield* host.generatedFor(command.operation)
           const usage = ComposerCommands.usage(command, generated === undefined ? [] : positionalFields(generated))
           yield* out.line(`${usage.padEnd(28)}${command.description ?? command.title}`)
         }
@@ -811,8 +840,8 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         yield* out.line(`${'@path'.padEnd(28)}Attach a file's content to your message.`)
         yield* out.line('')
         yield* out.line('Every command runs as /<command> too:')
-        for (const entry of [...commandTable, ...(yield* generatedEntries)])
-          if (entry.repl !== false && entry.hidden !== true && entry.path.length > 0) yield* out.line(`  /${entry.path.padEnd(26)}${entry.summary}`)
+        for (const entry of [...host.tableCommands, ...(yield* host.generatedCommands)])
+          if (entry.path.length > 0) yield* out.line(`  /${entry.path.padEnd(26)}${entry.summary}`)
       })
 
       const pickFrom = <A>(label: string, list: ReadonlyArray<A>, render: (item: A) => string) =>
@@ -834,7 +863,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           const current = yield* Ref.get(session)
           const input = ComposerCommands.input(command, current.threadId)
           if (input === null) return yield* out.status(`/${command.slash} acts on a thread: send a message first.`)
-          const generated = exposedPlan.forOperation({ operations: yield* exposedOperations, operation: command.operation })
+          const generated = yield* host.generatedFor(command.operation)
           if (generated === undefined)
             return yield* out.status(
               `/${command.slash} runs ${command.operation}, which this connection does not expose; \`notre ops describe ${command.operation}\` says why.`,
@@ -846,7 +875,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             )
           // The plugin set the opt-in in its declaration (`/rewind <id>`: typing the id is the confirmation).
           const confirmed = generated.confirmKey !== undefined && input[generated.confirmKey] === true
-          const output = yield* options.runGenerated({
+          const output = yield* host.runGenerated({
             command: generated,
             values: argv.values,
             positionals: argv.positionals,
@@ -857,7 +886,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             command,
             Option.getOrElse(decodeAnswer(output), () => null),
           )
-          if (Result.isFailure(target)) return yield* cliErrors.failure(target.failure.message, target.failure.hint, 'not_found')
+          if (Result.isFailure(target)) return yield* failure(target.failure.message, target.failure.hint, 'not_found')
           const runId = Option.getOrNull(Option.map(decodeRunId(output), answer => answer.runId))
           const threadId = target.success ?? current.threadId
           if (threadId !== null && threadId !== current.threadId) {
@@ -872,7 +901,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         })
 
       /** Returns true to leave the REPL. */
-      const slash = (line: string): Effect.Effect<boolean, CliFailure, CliRequirements> =>
+      const slash = (line: string): Effect.Effect<boolean, CliFailure, R | ReplPlatform> =>
         Effect.gen(function* () {
           const words = ReplInput.splitWords(line.slice(1))
           const [name, ...rest] = words
@@ -917,7 +946,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 return false
               }
               {
-                const thread = yield* calls.invoke(threadsCreate, { title: argument, project: current.project }).pipe(Effect.mapError(cliErrors.renderError))
+                const thread = yield* calls.invoke(threadsCreate, { title: argument, project: current.project })
                 yield* Ref.update(session, state => claimingDraft(state, thread.id))
                 yield* out.status(`[thread ${thread.id}: ${thread.title}]`)
                 yield* opened(thread)
@@ -926,7 +955,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
             case 'threads':
               if (rest.length > 0) break
               {
-                const page = yield* calls.invoke(threadsList, { project: current.project, limit: 20 }).pipe(Effect.mapError(cliErrors.renderError))
+                const page = yield* calls.invoke(threadsList, { project: current.project, limit: 20 })
                 yield* pickFrom(
                   'threads in this project yet',
                   page.threads,
@@ -939,7 +968,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status('usage: /switch <threadId> (/threads lists them)')
                 return false
               }
-              const thread = yield* calls.invoke(threadsGet, { thread: argument }).pipe(Effect.mapError(cliErrors.renderError))
+              const thread = yield* calls.invoke(threadsGet, { thread: argument })
               if (thread.project !== null && thread.project !== current.project) {
                 yield* Ref.update(session, state => ({ ...state, project: thread.project ?? current.project }))
                 yield* out.status(`[project ${thread.project}]`)
@@ -978,7 +1007,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 )
                 yield* pickFrom(
                   'models',
-                  yield* calls.invoke(modelsList, {}).pipe(Effect.mapError(cliErrors.renderError)),
+                  yield* calls.invoke(modelsList, {}),
                   model => `${model.id === current.model ? '*' : ' '} ${model.id}${model.available ? '' : '\t(no account configured)'}`,
                 )
               }
@@ -991,7 +1020,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               }
               yield* pickFrom(
                 'agents',
-                yield* calls.invoke(agentsList, {}).pipe(Effect.mapError(cliErrors.renderError)),
+                yield* calls.invoke(agentsList, {}),
                 agent =>
                   `${agent.id === (current.agent ?? '') || (current.agent === undefined && agent.isDefault) ? '*' : ' '} ${agent.id}\t${agent.model ?? '(no model set)'}\t${agent.description}`,
               )
@@ -1008,7 +1037,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status('usage: /steer [--now] <message> (or /now <message>) while a turn is running or parked.')
                 return false
               }
-              const steered = yield* calls.invoke(agentSteer, { runId: current.runId, text, mode }).pipe(Effect.mapError(cliErrors.renderError))
+              const steered = yield* calls.invoke(agentSteer, { runId: current.runId, text, mode })
               yield* Ref.update(session, state => ({ ...state, runId: steered.runId }))
               yield* out.status(
                 steered.delivered === 'new-run'
@@ -1024,7 +1053,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               else {
                 const stopped = yield* calls
                   .invoke(agentInterrupt, { runId: current.runId, reason: 'interrupted from the REPL' })
-                  .pipe(Effect.mapError(cliErrors.renderError))
                 yield* out.status(`[run ${stopped.runId}: ${stopped.state}]`)
               }
               return false
@@ -1034,7 +1062,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status('no thread yet; send a message first.')
                 return false
               }
-              yield* options.slashFallback(['threads', name, current.threadId, ...rest])
+              yield* host.slashFallback(['threads', name, current.threadId, ...rest])
               return false
             case 'plan': {
               if (argument === 'approve') {
@@ -1048,7 +1076,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                     run: false,
                     ...(current.agent === undefined ? {} : { agent: current.agent }),
                   })
-                  .pipe(Effect.mapError(cliErrors.renderError))
                 yield* out.status(`[plan approved: build mode, the plan is your instruction (seq ${approved.messageSeq})]`)
                 return yield* drive({ _tag: 'message', parts: [] }, current.threadId)
               }
@@ -1059,7 +1086,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               const threadId =
                 current.threadId ??
                 (yield* calls.invoke(threadsCreate, { title: 'Plan', project: current.project }).pipe(
-                  Effect.mapError(cliErrors.renderError),
                   Effect.map(thread => thread.id),
                 ))
               if (current.threadId === null) {
@@ -1068,7 +1094,6 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
               }
               const switched = yield* calls
                 .invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
-                .pipe(Effect.mapError(cliErrors.renderError))
               yield* out.status(
                 switched.mode === 'plan'
                   ? '[plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]'
@@ -1081,26 +1106,26 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
                 yield* out.status('no thread yet; send a message first.')
                 return false
               }
-              yield* options.slashFallback(['context', current.threadId])
+              yield* host.slashFallback(['context', current.threadId])
               return false
             case 'status': {
               // Lazily: `@notrecode/runtime` is the one import a thin client must not pay for (the type above is free).
               const { runtimeInfo } = yield* Effect.promise(() => import('@notrecode/runtime'))
-              const info = yield* calls.invoke(runtimeInfo, {}).pipe(Effect.mapError(cliErrors.renderError))
+              const info = yield* calls.invoke(runtimeInfo, {})
               for (const line of statusLines(info, current)) yield* out.line(line)
               return false
             }
           }
           const contributed = name === undefined ? undefined : yield* contributedCommand(name)
           if (contributed !== undefined) return (yield* runContributed(contributed, rest)) === true
-          yield* options.slashFallback(words)
+          yield* host.slashFallback(words)
 
           return false
         })
 
       const shell = (command: string) =>
         Effect.gen(function* () {
-          const result = yield* calls.invoke(shellRun, { command }).pipe(Effect.mapError(cliErrors.renderError))
+          const result = yield* calls.invoke(shellRun, { command })
           if (result._tag === 'Started') return yield* out.status(`[background job ${result.jobId}]`)
           if (result.stdout.length > 0) yield* out.write(result.stdout.endsWith('\n') ? result.stdout : `${result.stdout}\n`)
           if (result.stderr.length > 0) yield* out.diagnostic(result.stderr.endsWith('\n') ? result.stderr : `${result.stderr}\n`)
@@ -1108,7 +1133,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
         })
 
       /** One input line; returns true to leave. A failing command prints its error and the REPL goes on. */
-      const handle = (line: string): Effect.Effect<boolean, never, CliRequirements> =>
+      const handle = (line: string): Effect.Effect<boolean, never, R | ReplPlatform> =>
         Effect.gen(function* () {
           const trimmed = line.trim()
           if (trimmed.length === 0) return false
@@ -1122,10 +1147,7 @@ export const replLoop = (options: ReplLoopOptions): Effect.Effect<void, CliFailu
           return yield* send(line)
         }).pipe(
           Effect.catch(error =>
-            Effect.as(
-              Effect.flatMap(Effect.succeed(cliErrors.renderError(error)), failure => out.status(`error: ${failure.message}\nhint: ${failure.hint}`)),
-              false,
-            ),
+            Effect.as(out.status(`error: ${error.message}\nhint: ${error.hint}`), false),
           ),
         )
 

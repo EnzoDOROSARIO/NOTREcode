@@ -1,0 +1,32 @@
+{
+  "name": "@notrecode/cli-repl",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
+    "./loop": "./src/repl-loop.ts",
+    "./mentions": "./src/mentions.ts"
+  },
+  "dependencies": {
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/models": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "@notrecode/tools-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "cli-repl",
+    "name": "Terminal REPL",
+    "description": "The terminal REPL: `notre`, `notre repl`, `-c` and `--resume`, with slash commands, `@` mentions, `!` shell commands and the thread picker.",
+    "requires": {
+      "plugins": ["agent-loop", "threads", "runs", "models", "tools-core"]
+    }
+  }
+}

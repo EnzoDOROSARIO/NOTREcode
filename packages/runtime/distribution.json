@@ -28,6 +28,7 @@
     "@notrecode/chat-bridge",
     "@notrecode/chat-discord",
     "@notrecode/checkpoints",
+    "@notrecode/cli-repl",
     "@notrecode/code-intel",
     "@notrecode/codemode",
     "@notrecode/comments",
@@ -155,6 +156,7 @@
   ],
   "offline": [
     "@notrecode/agent-loop",
+    "@notrecode/cli-repl",
     "@notrecode/inbox",
     "@notrecode/instructions",
     "@notrecode/leftovers",
@@ -486,6 +488,9 @@
             "source": "notrecode:standard"
           },
           "annotations": {
+            "source": "notrecode:standard"
+          },
+          "cli-repl": {
             "source": "notrecode:standard"
           },
           "comments": {

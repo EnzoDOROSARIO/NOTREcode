@@ -7,7 +7,7 @@ import type { Model } from './model.ts'
 import { contributedScreens } from './screens.gen.ts'
 import { ScreenRegistry } from './screens/index.ts'
 
-/** What a slash command does in the TUI. The names follow the REPL's (`apps/cli/src/command-table.ts` `replCommands`). */
+/** What a slash command does in the TUI. The names follow the REPL's (`plugins/cli-repl/src/repl-commands.ts` `replCommands`). */
 type SlashCommand =
   | 'new'
   | 'threads'

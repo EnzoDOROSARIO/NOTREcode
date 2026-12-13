@@ -25,6 +25,7 @@
     "@notrecode/capability-builtins": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
     "@notrecode/code-intel": "workspace:*",
     "@notrecode/comments": "workspace:*",
     "@notrecode/compute": "workspace:*",

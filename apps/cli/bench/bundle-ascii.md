@@ -9,7 +9,7 @@ which escapes those characters as `\uXXXX`.
 27.3 MB after a forced collection.** Every emitted file is ASCII, the bundle grows 16 159 B (+0.16 %), and no prompt or
 answer changes. Numbers and method below.
 
-Proof: `apps/cli/test/bundle-ascii.test.ts` bundles `src/repl-loop.ts` with the shipping options and asserts every emitted
+Proof: `apps/cli/test/bundle-ascii.test.ts` bundles `plugins/cli-repl/src/repl-loop.ts` with the shipping options and asserts every emitted
 chunk's code is ASCII (`apps/cli/test/entry-chunk.test.ts` still holds the bundle's chunking).
 
 ## Method

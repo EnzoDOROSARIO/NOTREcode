@@ -4,8 +4,9 @@ import { Config, Effect, FileSystem, Option, Path } from 'effect'
 import type { Message, Thread } from '@notrecode/threads/contracts'
 import type { EditorKey } from '../src/line-editor.ts'
 import { pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
-import { recordOutput } from './harness.ts'
-import { scrub } from './scrub.ts'
+
+/** The recording's text with the scenario's own paths replaced: the picker draws no id, time or temp path of its own. */
+const scrubbed = (text: string, replace: ReadonlyArray<readonly [string, string]>) => replace.reduce((written, [from, to]) => written.replaceAll(from, to), text)
 
 /** A thread as `threads.list` hands it over: only what the picker reads is meaningful. */
 const thread = (id: string, title: string, updatedAt: number): Thread => ({
@@ -146,14 +147,14 @@ describe('resume picker', () => {
       assert.include(text, 'approval · split the resume picker')
       const command = 'notre --resume  # the lines thread-picker.ts draws for four threads; the run states come from runs.list, absent means recency'
       const replace: ReadonlyArray<readonly [string, string]> = [['/tmp/project', '<project>']]
-      yield* recordOutput({ name: 'resume-picker', command, text, replace })
-      // Without the capture flag the committed sample must already read exactly this, so it cannot age silently.
-      const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
-      if (capture === '1') return
+      const recorded = `$ ${command}\n${scrubbed(text, replace)}`
       const fs = yield* FileSystem.FileSystem
       const path = yield* Path.Path
-      const committed = yield* fs.readFileString(path.resolve(import.meta.dirname, '..', 'artifacts', 'resume-picker.txt'))
-      assert.strictEqual(committed, `$ ${command}\n${scrub({ text, replace })}`, 'run NOTRECODE_SCREENSHOTS=1 to refresh the recording')
+      const file = path.resolve(import.meta.dirname, '..', 'artifacts', 'resume-picker.txt')
+      const capture = Option.getOrUndefined(yield* Config.option(Config.String('NOTRECODE_SCREENSHOTS')).pipe(Effect.orElseSucceed(() => Option.none())))
+      if (capture === '1') return yield* fs.writeFileString(file, recorded)
+      // Without the capture flag the committed sample must already read exactly this, so it cannot age silently.
+      assert.strictEqual(yield* fs.readFileString(file), recorded, 'run NOTRECODE_SCREENSHOTS=1 to refresh the recording')
     }).pipe(Effect.provide(NodeServices.layer)),
   )
 })
