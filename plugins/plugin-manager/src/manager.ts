@@ -1330,7 +1330,7 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
       }
     })
 
-  const onboarding = (input: { readonly plugin?: string | undefined }) =>
+  const onboarding = (input: { readonly plugin?: string | undefined; readonly required?: boolean | undefined }) =>
     Effect.gen(function* () {
       const collected = yield* collectShared
       const groups: Array<{ readonly plugin: string; readonly steps: ReadonlyArray<OnboardingStep> }> = [
@@ -1344,9 +1344,10 @@ export const makeManager = Effect.fn('manager make')(function* (options: Manager
         input.plugin === undefined
           ? groups.map(group => ({ ...group, steps: group.steps.filter(step => step.firstRun !== false) }))
           : groups.filter(group => group.plugin === input.plugin)
+      const checked = input.required === true ? selected.map(group => ({ ...group, steps: group.steps.filter(step => step.optional !== true) })) : selected
       const state = yield* onboardingShared
       const steps: ReadonlyArray<OnboardingStepStatus> = Onboarding.essentialFirst(
-        (yield* Effect.forEach(selected, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
+        (yield* Effect.forEach(checked, group => evaluate(collected, group.plugin, group.steps, state), { concurrency: 4 })).flat(),
       )
 
       const place = input.plugin === undefined ? state.place : null

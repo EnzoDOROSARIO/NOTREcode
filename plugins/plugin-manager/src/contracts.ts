@@ -972,8 +972,8 @@ export const onboardingStatus = defineOperation({
   id: 'onboarding.status',
   kind: 'query',
   description:
-    "What setup is still missing (a model account, trust for this project, a first thread…) and each enabled plugin's onboarding steps, each with its check result, a hint and the operation that fixes it. `plugin` limits it to one plugin.",
-  input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String) }),
+    "What setup is still missing (a model account, trust for this project, a first thread…) and each enabled plugin's onboarding steps, each with its check result, a hint and the operation that fixes it. `plugin` limits it to one plugin; `required` leaves out the optional steps, whose checks may scan the catalog or run each official CLI.",
+  input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String), required: Schema.optionalKey(Schema.Boolean) }),
   output: OnboardingReport,
   error: PluginManagerError,
 })

@@ -49,7 +49,8 @@ export const readinessImpl = contribute(modelsReadiness).impl({
     Effect.gen(function* () {
       const kernel = yield* Kernel
       const recommendation = yield* kernel.invoke(modelsRecommend, {})
-      const onboarding = yield* kernel.invokeEncoded('onboarding.status', {}).pipe(
+      // Required steps only: the verdict counts nothing else, and an optional step's check can scan the plugin catalog.
+      const onboarding = yield* kernel.invokeEncoded('onboarding.status', { required: true }).pipe(
         Effect.flatMap(Schema.decodeUnknownEffect(OnboardingSteps)),
         Effect.orElseSucceed(() => null),
       )
