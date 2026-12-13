@@ -1,6 +1,7 @@
 import { type ScreenRow, type ScreenSpec, ScreenSpecs } from '@notrecode/cli-plugin/tui'
+import { inAppChannel } from '@notrecode/runtime-contracts/notifications'
 import { Option, Schema } from 'effect'
-import { inAppChannel, NotificationSubjectRef, PreferencesView, QuietHours } from '../contracts.ts'
+import { NotificationSubjectRef, PreferencesView, QuietHours } from '../contracts.ts'
 import { SettingsText } from '../settings-text.ts'
 
 /**

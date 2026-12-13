@@ -1,13 +1,12 @@
+import { inAppChannel, type RouteReason } from '@notrecode/runtime-contracts/notifications'
 import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  inAppChannel,
   NotificationSelectors,
   type NotificationSubjectRef,
   PreferenceDecision,
   type QuietHours,
-  type RouteReason,
   RoutingStorageFailure,
   WallClock,
   Weekday,

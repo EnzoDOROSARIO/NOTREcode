@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Ref, Schema } from 'effect'
-import { activity, runKind, runsReplay, runsStart } from '../src/index.ts'
+import { activity, runKind } from '../src/authoring.ts'
+import { runsReplay, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 const Step = Schema.Struct({ n: Schema.Number })

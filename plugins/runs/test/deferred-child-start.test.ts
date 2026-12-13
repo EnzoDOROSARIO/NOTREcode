@@ -1,7 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { runKind, runsChildren, runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
+import { runKind } from '../src/authoring.ts'
+import { runsChildren, runsGet, runsStart, runsWatch, RunStates } from '../src/index.ts'
 import { RunScope } from '../src/run-scope.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 

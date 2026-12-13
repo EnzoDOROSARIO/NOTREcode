@@ -21,6 +21,7 @@
     "./lazy-dns": "./src/lazy-dns.ts",
     "./markdown": "./src/markdown.ts",
     "./mention-tokens": "./src/mention-tokens.ts",
+    "./not-installed": "./src/not-installed.ts",
     "./notifications": "./src/notifications.ts",
     "./profile": "./src/profile.ts",
     "./render": "./src/render.ts",
@@ -60,5 +61,8 @@
     "@notrecode/plugin-host": "workspace:*",
     "@notrecode/transport": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@notrecode/kernel-test": "workspace:*"
   }
 }

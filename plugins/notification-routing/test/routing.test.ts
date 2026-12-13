@@ -11,6 +11,7 @@ import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { notifyRoute, type RouteOutcome, type RouteRequest, NotificationRoutes } from '@notrecode/runtime-contracts/notifications'
 import {
   notificationsMute,
   notificationsPreferences,
@@ -18,10 +19,6 @@ import {
   notificationsSetQuietHours,
   notificationsUnmute,
   notificationsSendTest,
-  notifyRoute,
-  type RouteOutcome,
-  type RouteRequest,
-  routeNotification,
 } from '../src/contracts.ts'
 import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
 import { makePreferencesStore, PreferenceRules, type Principal, type RuleInput, type RuleRecord } from '../src/preferences-store.ts'
@@ -131,7 +128,7 @@ describe('notification routing', () => {
   )
 
   it.effect('answers NoAdapter when nothing implements routing, never a fabricated delivery', () =>
-    withKernel([exposureBase, bare], routeNotification(request())).pipe(Effect.map(outcome => assert.deepStrictEqual(outcome, { _tag: 'NoAdapter' }))),
+    withKernel([exposureBase, bare], NotificationRoutes.route(request())).pipe(Effect.map(outcome => assert.deepStrictEqual(outcome, { _tag: 'NoAdapter' }))),
   )
 
   it.effect('refuses to guess an audience it has no resolver for, and routes through a composed one', () =>

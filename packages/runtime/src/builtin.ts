@@ -1,7 +1,7 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
 import { Effect, Option, Schema } from 'effect'
 import type { BuiltinManifest, BuiltinPlugin, RuntimeServices } from './builtins.ts'
-import { missingPackageOf } from './not-installed.ts'
+import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 
 type BuiltinOptions<A> = {
   readonly id: string

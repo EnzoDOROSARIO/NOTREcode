@@ -83,13 +83,13 @@ export const pushUnsubscribe = defineOperation({
   error: PushStorageFailure,
 })
 
-export const PushTestResult = Schema.Struct({
+const PushTestResult = Schema.Struct({
   delivered: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   /** Subscriptions the push service reported gone (404/410); they are deleted. */
   gone: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   failed: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 })
-export type PushTestResult = typeof PushTestResult.Type
+type PushTestResult = typeof PushTestResult.Type
 
 export const pushTest = defineOperation({
   id: 'push.test',

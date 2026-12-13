@@ -20,15 +20,10 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule as EffectSchedule, Schema, type Scope } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { TestClock } from 'effect/testing'
+import { activity, awaitEvent, awaitTimer, type RunControl, runKind, RunScope } from '../../src/authoring.ts'
 import {
-  activity,
-  awaitEvent,
-  awaitTimer,
   recoverRuns,
   ActivityTimedOut,
-  type RunControl,
-  runKind,
-  RunScope,
   runsCancel,
   runsPlugin,
   runsResume,

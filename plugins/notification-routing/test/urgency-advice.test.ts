@@ -9,16 +9,8 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { temporaryDatabase } from '@notrecode/kernel-test/database'
 import { Effect, Ref, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
-import {
-  inAppChannel,
-  notificationsPreferences,
-  notificationsSetPreference,
-  notificationsSetQuietHours,
-  notifyRoute,
-  type RouteChannelDecision,
-  type RouteOutcome,
-  type RouteRequest,
-} from '../src/contracts.ts'
+import { inAppChannel, notifyRoute, type RouteChannelDecision, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
+import { notificationsPreferences, notificationsSetPreference, notificationsSetQuietHours } from '../src/contracts.ts'
 import { notificationRoutingPlugin, type NotificationRoutingOptions } from '../src/index.ts'
 
 /** A fresh SQLite file per test: quiet windows are rows, and no test may see another's. */

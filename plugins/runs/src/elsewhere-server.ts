@@ -1,10 +1,14 @@
-import type { ConfigStoreShape, JsonObject } from '@notrecode/runtime-contracts/services'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
-import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereProbe, type ElsewhereProbeJob } from '@notrecode/runs/contracts'
+import type { SecretsShape } from '@notrecode/runtime-contracts/secrets'
 import { PairedServers, type WebServer } from '@notrecode/runtime-contracts/servers'
 import { Effect, Option, Redacted, Schema } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
-import type { SecretsShape } from './secrets.ts'
+import { elsewhereActiveStates, ElsewhereListedRuns, type ElsewhereProbe, type ElsewhereProbeJob } from './contracts.ts'
+
+/** The one read a probe makes of the config store: the installation-scope document, never a project's or a thread's. */
+interface InstallationDocuments {
+  readonly read: (target: { readonly scope: 'installation' }) => Effect.Effect<Option.Option<{ readonly [key: string]: Schema.Json }>, unknown>
+}
 
 /**
  * The status probe `runs.elsewhere` asks a paired server or an enrolled machine for: one `runs.list` bounded to a single
@@ -117,9 +121,9 @@ const SettingsDocument = Schema.Struct({
  * name an address, a name or a token reference, and none of them reaches a probe: the pairs to spend a stored credential
  * on are the installation's own, written by `notre servers add`.
  */
-const pairedServers = (store: ConfigStoreShape): Effect.Effect<ReadonlyArray<WebServer>> =>
+const pairedServers = (store: InstallationDocuments): Effect.Effect<ReadonlyArray<WebServer>> =>
   Effect.gen(function* () {
-    const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none<JsonObject>()))
+    const document = yield* store.read({ scope: 'installation' }).pipe(Effect.orElseSucceed(() => Option.none()))
 
     if (Option.isNone(document)) return []
     const decoded = Schema.decodeUnknownOption(SettingsDocument)(document.value)
@@ -152,7 +156,7 @@ const reEnrollOf = (peerId: string) =>
   `re-enroll it with \`notre harness peer-enroll ${peerId} --url <ws url> --token-ref secret:ALIAS\`, then run Check now again`
 
 /** One job for a paired server: its own row, its private origin group, and its deferred check. */
-const serverJob = (options: { readonly store: ConfigStoreShape; readonly secrets: SecretsShape }, server: WebServer): ElsewhereProbeJob => {
+const serverJob = (options: { readonly store: InstallationDocuments; readonly secrets: SecretsShape }, server: WebServer): ElsewhereProbeJob => {
   const rowId = `server:${server.name}`
   const normalized = normalizeEndpoint(server.url)
   if (!normalized.ok)
@@ -197,7 +201,7 @@ const machineJob = (options: { readonly secrets: SecretsShape }, peer: EnrolledP
  * schedule — and two jobs that resolve to the same origin share that host's window instead of being combined into one
  * call, so a grant or a token is never spent for another endpoint.
  */
-export const elsewhereProbeJobs = (options: { readonly store: ConfigStoreShape; readonly secrets: SecretsShape }) =>
+export const elsewhereProbeJobs = (options: { readonly store: InstallationDocuments; readonly secrets: SecretsShape }) =>
   Effect.gen(function* () {
     const kernel = yield* Kernel
     const [paired, enrolled] = yield* Effect.all([pairedServers(options.store), enrolledMachines(kernel)], { concurrency: 'unbounded' })

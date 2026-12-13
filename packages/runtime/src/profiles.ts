@@ -78,6 +78,7 @@ import {
   runtimePaths,
 } from './config.ts'
 import { ConfigStores } from './config-store.ts'
+import { notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
 import { makeWebAppMount } from './web-mount.ts'
 import { LiveConfigRules, type LiveState } from './live-config.ts'
@@ -623,6 +624,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         Layer.succeed(PluginControl, pluginControl),
         Layer.succeed(ConfigStore, store),
         Layer.succeed(LiveConfig, liveConfig),
+        // The notification kinds this build's producers declare, the channels installed now, and the mention writers.
+        notificationInstallationLayer(currentConfig),
         // Built once per runtime, so watchers keep their feeds across generations; `events.backend: sqlite` reaches
         // every process on this home (a CLI sees what `notre serve` publishes).
         layerFromSettings(eventSettings(config, options.eventsBackend ?? 'sqlite')),

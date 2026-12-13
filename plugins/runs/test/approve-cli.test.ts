@@ -16,7 +16,8 @@ import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, Exit, Ref, Schema, Stream } from 'effect'
 import { runsApproveCommand } from '../src/cli/runs.ts'
-import { awaitApproval, runKind, runsGet, runsStart } from '../src/index.ts'
+import { awaitApproval, runKind } from '../src/authoring.ts'
+import { runsGet, runsStart } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**

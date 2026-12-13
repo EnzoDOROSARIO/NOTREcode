@@ -7,9 +7,9 @@ import { classes, inlineError, settingsNote, settingsPanel } from '@notrecode/we
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { switchControl } from '@notrecode/web-plugin/switch'
+import { inAppChannel } from '@notrecode/runtime-contracts/notifications'
 import { Effect, Schema } from 'effect'
 import {
-  inAppChannel,
   NotificationSubjectRef,
   notificationsPreferences,
   notificationsSendTest,

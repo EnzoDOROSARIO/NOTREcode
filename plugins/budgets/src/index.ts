@@ -1,12 +1,6 @@
 export {
   Budget,
-  BudgetEntry,
-  BudgetMetric,
-  BudgetNotFound,
   BudgetScope,
-  BudgetsRefused,
-  BudgetsStorageFailure,
-  BudgetStatus,
   BudgetWindow,
   budgetsGet,
   budgetsList,
@@ -15,6 +9,5 @@ export {
   budgetsResume,
   budgetsSet,
   budgetsStatus,
-  HeldRun,
 } from './contracts.ts'
-export { budgetsPlugin, type BudgetsOptions, defaultGuardedOperations } from './plugin.ts'
+export { budgetsPlugin, type BudgetsOptions } from './plugin.ts'

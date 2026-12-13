@@ -4,12 +4,9 @@ import { invoke, Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Deferred, Effect, Fiber, Ref, Schedule, Schema } from 'effect'
 import { TestClock } from 'effect/testing'
+import { activity, awaitApproval, runChild, runKind } from '../src/authoring.ts'
 import {
-  activity,
-  awaitApproval,
   recoverRuns,
-  runChild,
-  runKind,
   runsApprove,
   runsCancel,
   runsChildren,

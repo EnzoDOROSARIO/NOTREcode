@@ -6,22 +6,8 @@ import { definePlugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, Ref, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
-import {
-  activity,
-  awaitEvent,
-  runChild,
-  runKind,
-  runsChildren,
-  runsCompensate,
-  runsFork,
-  runsGet,
-  runsKinds,
-  runsList,
-  runsResume,
-  runsRetry,
-  runsSkip,
-  runsStart,
-} from '../src/index.ts'
+import { activity, awaitEvent, runChild, runKind } from '../src/authoring.ts'
+import { runsChildren, runsCompensate, runsFork, runsGet, runsKinds, runsList, runsResume, runsRetry, runsSkip, runsStart } from '../src/index.ts'
 import { bootKernel, platform, scratch } from './fixtures.ts'
 
 /**

@@ -7,7 +7,8 @@ import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Clock, Effect, FileSystem, Layer, Path, Ref, Schema } from 'effect'
 import type { SqlClient } from 'effect/sql'
-import { activity, type ApprovalDecision, awaitApproval, runKind, runsPlugin } from '../src/index.ts'
+import { activity, awaitApproval, runKind } from '../src/authoring.ts'
+import { type ApprovalDecision, runsPlugin } from '../src/index.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })
 

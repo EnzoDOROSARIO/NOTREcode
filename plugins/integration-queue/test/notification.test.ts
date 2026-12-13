@@ -6,14 +6,8 @@ import { inboxList } from '@notrecode/inbox/contracts'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { notificationRoutingPlugin } from '@notrecode/notification-routing'
-import {
-  notificationsMute,
-  notificationsSetQuietHours,
-  notificationsUnmute,
-  notifyRoute,
-  type RouteOutcome,
-  type RouteRequest,
-} from '@notrecode/notification-routing/contracts'
+import { notificationsMute, notificationsSetQuietHours, notificationsUnmute } from '@notrecode/notification-routing/contracts'
+import { notifyRoute, type RouteOutcome, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { runsPlugin } from '@notrecode/runs'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { threadsPlugin } from '@notrecode/threads'

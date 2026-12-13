@@ -4,7 +4,8 @@ import { invoke, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Deferred, Effect, Schema } from 'effect'
-import { activity, awaitApproval, runKind, runsApprove, runsGet, runsStart } from '../src/index.ts'
+import { activity, awaitApproval, runKind } from '../src/authoring.ts'
+import { runsApprove, runsGet, runsStart } from '../src/index.ts'
 import { fileLines, fixtureAppend, platform, restart, scratch } from './fixtures.ts'
 
 const AppendResult = Schema.Struct({ idempotencyKey: Schema.String, outcome: Schema.Literals(['appended', 'reconciled']) })

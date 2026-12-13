@@ -17,7 +17,7 @@ import {
   WaitReason,
 } from './run-schemas.ts'
 
-export { CompensationState, PendingApproval, PendingWait, RunState, RunWaits, StoppedBy, WaitReason }
+export { PendingApproval, PendingWait, RunState, RunWaits, StoppedBy, WaitReason }
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()('RunNotFound', {
   runId: Schema.String,
@@ -138,7 +138,7 @@ export class ApprovalChanged extends Schema.TaggedError<ApprovalChanged>()('Appr
   ),
 }) {}
 
-export const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
+const RunPin = Schema.Struct({ identity: Schema.String, plugins: Schema.Array(Schema.String) })
 
 export const RunSummary = Schema.Struct({
   runId: Schema.String,
@@ -468,7 +468,7 @@ export const runsSignal = defineOperation({
 })
 
 /** The terminal states that start a run's compensation on their own; `runs.compensate` works in any of them regardless. */
-export const CompensateOn = Schema.Array(Schema.Literals(['failed', 'cancelled']))
+const CompensateOn = Schema.Array(Schema.Literals(['failed', 'cancelled']))
 
 export const RunKindInfo = Schema.Struct({
   kind: Schema.String,

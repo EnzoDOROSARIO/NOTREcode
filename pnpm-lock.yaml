@@ -2073,6 +2073,10 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+    devDependencies:
+      '@notrecode/kernel-test':
+        specifier: workspace:*
+        version: link:../kernel/test
 
   packages/sdk:
     dependencies:
@@ -2354,6 +2358,12 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
+      '@notrecode/plugin-host':
+        specifier: workspace:*
+        version: link:../../packages/plugin-host
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
@@ -2366,6 +2376,9 @@ importers:
 
   plugins/activity/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
@@ -2375,6 +2388,15 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
+      '@notrecode/plugin-host':
+        specifier: workspace:*
+        version: link:../../../packages/plugin-host
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/web-testing':
         specifier: workspace:*
         version: link:../../../packages/web-testing
@@ -2405,6 +2427,8 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/advisor/test:
     devDependencies:
       '@effect/platform-node':
         specifier: 'catalog:'
@@ -2414,19 +2438,31 @@ importers:
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
       '@notrecode/budgets':
         specifier: workspace:*
-        version: link:../budgets
+        version: link:../../budgets
       '@notrecode/events-bus':
         specifier: workspace:*
-        version: link:../events-bus
+        version: link:../../events-bus
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@notrecode/kernel-test':
         specifier: workspace:*
-        version: link:../../packages/kernel/test
+        version: link:../../../packages/kernel/test
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/members':
         specifier: workspace:*
-        version: link:../members
+        version: link:../../members
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
       '@notrecode/storage-sqlite':
         specifier: workspace:*
-        version: link:../storage-sqlite
+        version: link:../../storage-sqlite
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
 
   plugins/agent-browser:
     dependencies:
@@ -2445,9 +2481,15 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
       '@notrecode/web-plugin':
         specifier: workspace:*
         version: link:../../packages/web-plugin
@@ -2500,9 +2542,6 @@ importers:
       '@notrecode/models':
         specifier: workspace:*
         version: link:../models
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -2554,6 +2593,9 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../../mcp
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@notrecode/references':
         specifier: workspace:*
         version: link:../../references
@@ -3326,9 +3368,6 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/plans':
         specifier: workspace:*
         version: link:../plans
@@ -3366,6 +3405,9 @@ importers:
       '@effect/platform-node':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/agent-runtime-contracts':
+        specifier: workspace:*
+        version: link:../../../packages/agent-runtime-contracts
       '@notrecode/backlog':
         specifier: workspace:*
         version: link:..
@@ -4207,9 +4249,6 @@ importers:
       '@notrecode/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@notrecode/observability':
-        specifier: workspace:*
-        version: link:../observability
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -4389,6 +4428,9 @@ importers:
       '@notrecode/compute-ssh':
         specifier: workspace:*
         version: link:../../compute-ssh
+      '@notrecode/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@notrecode/runtime-contracts':
         specifier: workspace:*
         version: link:../../../packages/runtime-contracts
@@ -5825,6 +5867,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../runs
@@ -5858,6 +5903,9 @@ importers:
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../../packages/kernel
+      '@notrecode/mcp':
+        specifier: workspace:*
+        version: link:../../mcp
       '@notrecode/runs':
         specifier: workspace:*
         version: link:../../runs
@@ -5955,9 +6003,6 @@ importers:
 
   plugins/mcp:
     dependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/ui':
         specifier: 'catalog:'
         version: https://pkg.pr.new/Effect-TS/ui/@effect/ui@4d6d7ec(effect@4.1.7)
@@ -5982,9 +6027,6 @@ importers:
       '@notrecode/storage':
         specifier: workspace:*
         version: link:../../packages/storage
-      '@notrecode/storage-sqlite':
-        specifier: workspace:*
-        version: link:../storage-sqlite
       '@notrecode/transport':
         specifier: workspace:*
         version: link:../../packages/transport
@@ -5994,10 +6036,18 @@ importers:
       effect:
         specifier: 'catalog:'
         version: 4.1.7
+
+  plugins/mcp/test:
     devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@notrecode/storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage-sqlite
       '@notrecode/tools-core':
         specifier: workspace:*
-        version: link:../tools-core
+        version: link:../../tools-core
 
   plugins/members:
     dependencies:
@@ -9410,6 +9460,9 @@ importers:
 
   plugins/web-tools:
     dependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@notrecode/kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -9426,9 +9479,6 @@ importers:
         specifier: 8.1.1
         version: 8.1.1
     devDependencies:
-      '@effect/platform-node':
-        specifier: 'catalog:'
-        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))

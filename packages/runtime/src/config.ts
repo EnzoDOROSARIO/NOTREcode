@@ -24,7 +24,7 @@ export const PluginLoad = Schema.Literals(['watch', 'once', 'off'])
 const PluginImports = Schema.Literals(['file', 'closure'])
 export type PluginLoad = typeof PluginLoad.Type
 
-export const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
+const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const
 
 /** The identity local calls run as: who a thread, message or memory note is attributed to without a transport token. */
 export const ConfiguredParticipant: Schema.Codec<Participant> = Schema.Struct({ id: Schema.NonEmptyString, kind: Schema.Literals(participantKinds) })

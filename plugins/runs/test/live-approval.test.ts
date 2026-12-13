@@ -3,7 +3,9 @@ import { withInvocation } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { human } from '@notrecode/kernel-test/invocation'
 import { Effect, Fiber, Ref, Schema, Stream } from 'effect'
-import { approvalDigest, awaitApproval, runKind, runsApprove, runsGet, runsList, runsRecover, runsReject, runsStart, runsWatch } from '../src/index.ts'
+import { approvalDigest } from '../src/approval-digest.ts'
+import { awaitApproval, runKind } from '../src/authoring.ts'
+import { runsApprove, runsGet, runsList, runsRecover, runsReject, runsStart, runsWatch } from '../src/index.ts'
 import { platform, restart, scratch } from './fixtures.ts'
 
 /**

@@ -1,17 +1,16 @@
 import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
-import { makeKernel } from '@notrecode/kernel/kernel'
-import { Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
+import { Kernel } from '@notrecode/kernel/kernel-service'
+import { makeKernel } from '@notrecode/kernel/kernel'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { human } from '@notrecode/kernel-test/invocation'
-import { NotificationAudienceUnsupported, notificationsAudience, type RouteRequest } from '@notrecode/runtime-contracts/notifications'
 import { Effect } from 'effect'
-import { resolveNotificationAudience } from '../src/notification-audience.ts'
+import { NotificationAudienceUnsupported, notificationsAudience, type RouteRequest, NotificationRoutes } from '../src/notifications.ts'
 
 /**
  * Who a notification reaches is a seam, not a list of two plugins' ids (ownership-round-2 S5): any roster plugin wraps
- * `notifications.audience` for the audiences it decides, and the runtime's resolver asks the seam. A third roster plugin
+ * `notifications.audience` for the audiences it decides, and the shared resolver asks the seam. A third roster plugin
  * — here one that owns Team audiences without the team plugin — is asked like members and team are.
  */
 
@@ -53,7 +52,7 @@ describe('notification audiences', () => {
     Effect.gen(function* () {
       const kernel = yield* makeKernel([base, guild])
       const resolve = (audience: RouteRequest['audience']) =>
-        resolveNotificationAudience({ request: request(audience), invocation: human('owner') }).pipe(Effect.provideService(Kernel, kernel))
+        NotificationRoutes.resolveAudience({ request: request(audience), invocation: human('owner') }).pipe(Effect.provideService(Kernel, kernel))
       assert.deepStrictEqual(yield* resolve({ _tag: 'Team', team: 'notre://did:key:guild/team/1' }), [
         { id: 'ada', kind: 'human', installation: 'did:key:guild' },
       ])

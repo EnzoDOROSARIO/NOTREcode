@@ -1,34 +1,18 @@
 import { invoke } from '@notrecode/kernel/kernel-service'
 import { runsRecover } from './contracts.ts'
 
-export type { ApprovalDecision, ApprovalMode } from './approval.ts'
+export type { ApprovalDecision } from './approval.ts'
 export { type ApprovalGrantsShape, makeApprovalGrants } from './approval-grants.ts'
 export {
   ActivityTimedOut,
-  ChildRunFailed,
-  CompensateOn,
-  CompensationState,
   JournalError,
-  PendingApproval,
-  PendingWait,
   RunWaits,
-  StoppedBy,
-  WaitReason,
-  RecoveryReport,
-  RunBodyFailed,
   RunDetail,
-  RunEvent,
   RunEventBody,
-  RunKindInfo,
-  RunNotFound,
-  RunPin,
   RunState,
   RunStates,
   RunStateConflict,
   RunSummary,
-  RunSuspended,
-  RunTimeline,
-  RunTreeEntry,
   runsApprove,
   runsChildren,
   runsCompensate,
@@ -40,16 +24,6 @@ export {
   runsFork,
   runsPrune,
   runsStorage,
-  RunStorage,
-  RunForked,
-  JournaledStep,
-  PlanDriftReport,
-  RecordDiff,
-  RecordDifference,
-  RecordedPlugin,
-  RecordEntry,
-  ReplayDivergence,
-  ReplayReport,
   RunRecord,
   SkipRejected,
   TimelineEntry,
@@ -68,9 +42,6 @@ export {
   runsSignal,
   runsStart,
   runsWatch,
-  SignalDelivery,
-  StaleEpoch,
-  UnknownRunKind,
   WaitOutcome,
 } from './contracts.ts'
 export { runsHandover } from './handover.ts'

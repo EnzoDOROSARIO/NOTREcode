@@ -1,0 +1,52 @@
+import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
+import { Duration, Effect, Option, Schema } from 'effect'
+
+/** `plugins.builtin.threads.config`. Auto-archive is on unless turned off: archiving is reversible and deletes nothing. */
+export const ThreadsConfig = Schema.Struct({
+  autoArchive: Schema.optionalKey(Schema.Boolean).annotate({
+    description: 'Archive a thread after archiveAfterDays without a write. Default true.',
+    default: true,
+  }),
+  settleAfterHours: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 8760 }))).annotate({
+    description:
+      'Hours without a write before a thread counts as settled: the thread list draws it under Done, and `threads.housekeeping` reports it. Default 24.',
+    default: 24,
+  }),
+  archiveAfterDays: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3650 }))).annotate({
+    description: 'Days without a write before a thread is archived, total idle. Default 7.',
+    default: 7,
+  }),
+  sweepEveryMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))).annotate({
+    description: 'How often the sweep looks for settled threads. Default 60.',
+    default: 60,
+  }),
+  respectHolds: Schema.optionalKey(Schema.Boolean).annotate({
+    description:
+      'Never auto-archive a thread that still holds unfinished work (an open goal, a failed last turn, a pending question, unlanded revisions). Default true.',
+    default: true,
+  }),
+})
+export type ThreadsConfig = typeof ThreadsConfig.Type
+
+/**
+ * The threads plugin's options: the settle delay the list's Done reads, and a sweeper unless the installation turned
+ * auto-archive off or the thread's own `threads.autoArchive` says no.
+ */
+export const threadsOptionsOf = (config: ThreadsConfig) => {
+  const settleAfter = Duration.hours(config.settleAfterHours ?? 24)
+  return config.autoArchive === false
+    ? { settleAfter }
+    : {
+        settleAfter,
+        housekeeping: {
+          settleAfter,
+          archiveAfter: Duration.days(config.archiveAfterDays ?? 7),
+          sweepEvery: Duration.minutes(config.sweepEveryMinutes ?? 60),
+          respectHolds: config.respectHolds !== false,
+          keep: (thread: string) =>
+            resolveSetting({ key: 'threads.autoArchive', threadId: thread, schema: Schema.Boolean }).pipe(
+              Effect.map(setting => Option.getOrElse(setting, () => true) === false),
+            ),
+        },
+      }
+}

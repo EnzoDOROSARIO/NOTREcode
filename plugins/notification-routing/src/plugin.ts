@@ -8,11 +8,17 @@ import { exposeTools } from '@notrecode/mcp/contracts'
 import { reportHealth } from '@notrecode/observability/health'
 import { migrate, type Migration } from '@notrecode/storage'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
-import type { NotificationSeverity } from '@notrecode/runtime-contracts/notifications'
+import {
+  inAppChannel,
+  type NotificationSeverity,
+  notifyRoute,
+  type RouteChannelDecision,
+  type RouteOutcome,
+  type UrgencyAdvice,
+} from '@notrecode/runtime-contracts/notifications'
 import { Clock, Effect, Option, Ref, Result, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
-  inAppChannel,
   NotificationSelectors,
   type NotificationAudienceUnsupported,
   type NotificationKindInfo,
@@ -25,15 +31,11 @@ import {
   notificationsSetPreference,
   notificationsSetQuietHours,
   notificationsUnmute,
-  notifyRoute,
   type PreferencesView,
   type QuietHours,
-  type RouteChannelDecision,
   RoutingStorageFailure,
-  type RouteOutcome,
   type RouteRequest,
   type SentTest,
-  type UrgencyAdvice,
 } from './contracts.ts'
 import { makePreferencesStore, migrations, type Principal, PreferenceRules } from './preferences-store.ts'
 import { notificationRulesSection } from './ui-metadata.ts'
