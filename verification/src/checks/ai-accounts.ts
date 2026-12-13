@@ -59,7 +59,7 @@ const notTheReport = (stdout: string, hint: string): Verdict => ({
 const rowOf = (rows: ReadonlyArray<ReportRow>, account: string) => rows.find(each => each.account === account)
 
 /** The one line of a row's quota that says what happened, without pasting the whole report into the ledger. */
-const quotaEvidence = (row: ReportRow, reading: unknown) =>
+const quotaEvidence = (row: ReportRow, reading: ReportRow['quota']) =>
   `${row.account}: ${row.status}\nquota: ${typeof reading === 'string' ? reading : JSON.stringify(reading)}`
 
 /** The verdicts three periodic checks share, kept pure so a fixture proves them without spawning a CLI. */

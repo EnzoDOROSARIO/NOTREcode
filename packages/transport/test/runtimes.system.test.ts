@@ -109,7 +109,7 @@ const bootWorkerd = Effect.gen(function* () {
 })
 
 /** The app's unary channel: `POST /invoke/<id>` with the fixture's token. */
-const call = (origin: string, id: string, body: unknown, authorization?: string) =>
+const call = (origin: string, id: string, body: Schema.Json, authorization?: string) =>
   Effect.promise(async () => {
     const headers = new Headers({ 'content-type': 'application/json' })
     if (authorization !== undefined) headers.set('authorization', authorization)

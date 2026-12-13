@@ -7,7 +7,7 @@ import { computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, scratch } from './harness.ts'
 
 /** What a channel prints for one call: the exposure's render spec over the real output (status lines on stderr, marked `!`). */
-const printed = (operation: string, output: unknown, input: unknown) => {
+const printed = <Output, Input>(operation: string, output: Output, input: Input) => {
   const spec = computeRender(operation)
   assert.isDefined(spec, `${operation} declares a render spec`)
   const rendered = spec === undefined ? undefined : renderOutput({ spec, output, input })

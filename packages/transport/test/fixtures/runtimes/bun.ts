@@ -51,7 +51,7 @@ const server = Bun.serve({
       : app.handler(request),
   websocket: {
     open: socket => opened(socket),
-    message: (socket, message) => connections.get(socket)?.receive(typeof message === 'string' ? message : decoder.decode(message)),
+    message: (socket, message: string | Uint8Array) => connections.get(socket)?.receive(typeof message === 'string' ? message : decoder.decode(message)),
     close: (socket, code, reason) => {
       connections.get(socket)?.shut(code, reason)
       connections.delete(socket)

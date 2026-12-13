@@ -18,6 +18,7 @@ export interface PluginModuleLike {
   readonly default?: unknown
   readonly check?: unknown
   readonly isolated?: unknown
+  // oxlint-disable-next-line antislop/no-unsafe-dictionary-type -- a dynamic import's namespace: the host checks every export it reads (isPlugin, isCheck, a loader)
   readonly [name: string]: unknown
 }
 

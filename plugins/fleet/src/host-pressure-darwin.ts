@@ -1,4 +1,4 @@
-import { Effect, type Option, Schema } from 'effect'
+import { Effect, Schema } from 'effect'
 import { ChildProcessSpawner } from 'effect/process'
 import { runProbe } from './host-reading.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
@@ -165,9 +165,7 @@ const unknownSample = (sampledAtMs: number, scratchPath: string, failure: Darwin
  */
 export class HostPressure {
   /** Decodes a sample that arrived over a process or machine boundary; a malformed one is unknown, never half trusted. */
-  static decode(raw: unknown): Option.Option<HostPressureSample> {
-    return Schema.decodeUnknownOption(HostPressureSample)(raw)
-  }
+  static readonly decode = Schema.decodeUnknownOption(HostPressureSample)
 
   /** One sample of the machine, from the injected probes; never fails, because an unreadable machine is `unknown`. */
   static measure(source: DarwinProbeSource, input: { readonly scratchPath: string }): Effect.Effect<HostPressureSample> {

@@ -14,7 +14,7 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
 type Appended = {
   readonly phase: 'finalize'
   readonly name: string
-  readonly map: (output: ReadonlyArray<Exposure>, input: unknown) => Effect.Effect<ReadonlyArray<Exposure>>
+  readonly map: (output: ReadonlyArray<Exposure>, input: typeof toolsExposed.input.Type) => Effect.Effect<ReadonlyArray<Exposure>>
 }
 
 /**

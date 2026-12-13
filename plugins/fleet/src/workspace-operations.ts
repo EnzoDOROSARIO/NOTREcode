@@ -124,7 +124,7 @@ const failedOperation = <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, e
     )
   })
 
-const decodedOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
+const decodeOutput = <O>(schema: Schema.Codec<O, unknown>, output: unknown) =>
   Schema.decodeUnknownEffect(Codecs.json(schema))(output).pipe(
     Effect.mapError(
       error =>
@@ -147,7 +147,7 @@ const routed = <I, O, E>(placements: WorkspacePlacementsShape, operation: Operat
           const placed = placements.forScope((yield* CurrentInvocation).scope)
           if (Option.isNone(placed)) return yield* next(input)
           const result = yield* placements.run({ placement: placed.value, operation: operation.id, input })
-          if (result._tag === 'Output') return yield* decodedOutput(operation.output, result.output)
+          if (result._tag === 'Output') return yield* decodeOutput(operation.output, result.output)
           return yield* failedOperation(operation, result.error)
         }),
     }),

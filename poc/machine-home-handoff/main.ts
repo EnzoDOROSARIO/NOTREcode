@@ -217,7 +217,7 @@ const zero: Cursors = { bus: 0, journal: 0 }
 const refused = (code: string, reason: string, hint: string) => ({ ok: false, code, reason, hint })
 const accepted = { ok: true, code: 'ok', reason: '', hint: '' }
 
-const json = (body: unknown, status = 200) => HttpServerResponse.jsonUnsafe(body, { status })
+const json = <Body>(body: Body, status = 200) => HttpServerResponse.jsonUnsafe(body, { status })
 
 const decode = <A, I>(schema: Schema.ConstraintDecoder<A, I>) => Schema.decodeUnknownEffect(schema)
 

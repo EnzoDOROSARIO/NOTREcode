@@ -133,6 +133,7 @@ const localRuntimeLayer = (options: LocalOptions = {}) => {
  */
 export const localConnection = (options: LocalOptions = {}): Connection => {
   const managed = ManagedRuntime.make(localRuntimeLayer(options))
+  // oxlint-disable-next-line effect-antislop/no-domain-effect-run -- the SDK's entry point: runs only `Effect.cached`, which allocates the lazy boot memo and boots nothing
   const booted = Effect.runSync(
     Effect.cached(
       Effect.gen(function* () {

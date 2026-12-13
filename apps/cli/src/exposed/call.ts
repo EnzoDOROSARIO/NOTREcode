@@ -24,13 +24,20 @@ import type { FieldSpec } from '@notrecode/runtime-contracts/schema-fields'
 const InputObject = Schema.Record(Schema.String, Schema.Unknown)
 type InputObject = typeof InputObject.Type
 
-const objectOf = (value: unknown): InputObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(InputObject)(value))
+/** What a Formatter spec's operation is called with: the call it renders, answered output included. */
+interface FormatterInput {
+  readonly operation: string
+  readonly input: InputObject
+  readonly output: unknown
+}
+
+const decodeObject = (value: unknown): InputObject | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(InputObject)(value))
 
 /** `{a: {b: 1}}` with `['a', 'c']` set to 2 is `{a: {b: 1, c: 2}}`; nothing is mutated. */
 const setAt = (target: InputObject, key: ReadonlyArray<string>, value: unknown): InputObject => {
   const [head, ...rest] = key
   if (head === undefined) return target
-  return { ...target, [head]: rest.length === 0 ? value : setAt(objectOf(target[head]) ?? {}, rest, value) }
+  return { ...target, [head]: rest.length === 0 ? value : setAt(decodeObject(target[head]) ?? {}, rest, value) }
 }
 
 /** The value stored at `key`, typed as the value type of the input object this file builds and reads. */
@@ -38,7 +45,7 @@ const getAt = (target: InputObject, key: ReadonlyArray<string>): InputObject[str
   const [head, ...rest] = key
   if (head === undefined) return target
   const value = target[head]
-  return rest.length === 0 ? value : getAt(objectOf(value) ?? {}, rest)
+  return rest.length === 0 ? value : getAt(decodeObject(value) ?? {}, rest)
 }
 
 const parseJson = (options: { readonly text: string; readonly what: string; readonly operationId: string }) =>
@@ -59,7 +66,7 @@ const baseInput = Effect.fn('base input')(function* (options: { readonly input: 
   if (options.input === undefined) return {}
   const text = yield* readInput(options.input)
   const parsed = yield* parseJson({ text: text.trim().length === 0 ? '{}' : text, what: '--input', operationId: options.operationId })
-  const object = objectOf(parsed)
+  const object = decodeObject(parsed)
   if (object === undefined)
     return yield* cliErrors.failure('--input must be a JSON object', `Pass '{"key": "value"}', or use the flags \`--help\` lists.`, 'invalid_value')
 
@@ -150,7 +157,7 @@ const waitIsDefaulted = (command: GeneratedCommand, input: InputObject) =>
 /**
  * A one-shot `notre` exits once the call returns, and work a mutation forked into the process dies with it: `notre backlog
  * start` answered a run id that was never recorded. In-process, such a mutation therefore waits unless the caller passes
- * `--no-wait`. With `--remote` the server keeps the run alive, so the call returns at once (see `watchHint`).
+ * `--no-wait`. With `--remote` the server keeps the run alive, so the call returns at once (see `readWatchHint`).
  */
 const waitByDefault = (command: GeneratedCommand, input: InputObject, remote: boolean): InputObject =>
   !remote && waitIsDefaulted(command, input) ? { ...input, wait: true } : input
@@ -163,11 +170,8 @@ const QueuedEntry = Schema.Struct({ status: Schema.String, note: Schema.NullOr(S
 const decodeRequestList = Schema.decodeUnknownOption(Schema.Struct({ requests: Schema.Array(Schema.Unknown) }))
 
 /** The line a `--remote` call that did not wait prints, so the caller can follow what the server keeps running. */
-const watchHint = (output: unknown) =>
-  Option.match(Schema.decodeUnknownOption(RunIdOutput)(output), {
-    onNone: () => undefined,
-    onSome: started => `the server keeps run ${started.runId} going: follow it with \`notre runs watch ${started.runId}\``,
-  })
+const readWatchHint = (output: unknown) =>
+  Option.getOrUndefined(Option.map(Schema.decodeUnknownOption(RunIdOutput)(output), started => `the server keeps run ${started.runId} going: follow it with \`notre runs watch ${started.runId}\``))
 
 /**
  * How a generated call reaches the kernel: this process's own runtime, the installation's running `notre serve`, or a shared
@@ -390,7 +394,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
    * presentation only: `--json` wants the encoded output and `--quiet` prints no human success at all, so neither calls
    * it (an operation that spends a call, or fails, must not run for text nobody prints).
    */
-  const renderWith = (output: unknown, format: (formatter: string, formatterInput: unknown) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>) =>
+  const formatOutput = (output: unknown, format: (formatter: string, formatterInput: FormatterInput) => Effect.Effect<typeof RenderFormatterOutput.Type, CliFailure>) =>
     Effect.gen(function* () {
       if (spec === undefined || settings.json || settings.quiet) return { output, rendered: undefined }
       if (spec._tag !== 'Formatter') return { output, rendered: renderOutput({ spec, output, input: final }) }
@@ -400,7 +404,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
     command,
     use: kernel =>
       Effect.flatMap(kernel.invokeEncoded(operationId, sent).pipe(Effect.mapError(cliErrors.renderCommandError)), output =>
-        renderWith(output, (formatter, formatterInput) =>
+        formatOutput(output, (formatter, formatterInput) =>
           kernel
             .invokeEncoded(formatter, formatterInput)
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(RenderFormatterOutput)), Effect.mapError(cliErrors.renderError)),
@@ -423,7 +427,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
             Effect.promise(() => import('../server-call.ts')),
             remote =>
               Effect.flatMap(remote.invokeServer(server, { id: operationId, output: Schema.Unknown }, final, { renderError: renderServerError }), output =>
-                renderWith(output, (formatter, formatterInput) =>
+                formatOutput(output, (formatter, formatterInput) =>
                   remote.invokeServer(server, { id: formatter, output: RenderFormatterOutput }, formatterInput, { renderError: renderServerError }),
                 ),
               ),
@@ -459,10 +463,10 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
         ? out.line(output)
         : Effect.flatMap(formats.prettyJson(output), text => out.line(text)),
   )
-  const hint = returnsAtOnce ? watchHint(output) : undefined
+  const hint = returnsAtOnce ? readWatchHint(output) : undefined
   if (hint !== undefined) yield* out.status(hint)
   // A queue mutation that recorded an entry instead of starting it says so: its note names `notre serve`, the command that
-  // owns the pump. A landing that started needs no line — `watchHint` covers a run a server keeps.
+  // owns the pump. A landing that started needs no line — `readWatchHint` covers a run a server keeps.
   const queued =
     hint !== undefined || settings.json || settings.quiet
       ? Option.none<string>()
@@ -473,7 +477,7 @@ export const callGenerated = Effect.fn('call generated')(function* (options: Gen
   // A command whose output is a verdict exits non-zero on the failing value: the report is already on stdout, so a
   // script or a CI step that ran `notre doctor` fails with the installation instead of passing on it.
   const verdict = command.verdict
-  const reported = verdict === undefined ? undefined : getAt(objectOf(output) ?? {}, verdict.field.split('.'))
+  const reported = verdict === undefined ? undefined : getAt(decodeObject(output) ?? {}, verdict.field.split('.'))
   if (verdict !== undefined && reported !== undefined && verdict.fail.includes(String(reported))) {
     return yield* cliErrors.failure(
       `${usage} reported ${verdict.field} ${String(reported)}`,

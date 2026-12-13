@@ -119,8 +119,8 @@ const asArray = (value: unknown): ReadonlyArray<Json> | undefined => Option.getO
 
 /** The rows a template sees, innermost first, and the list it belongs to. */
 interface Scope {
-  readonly frames: ReadonlyArray<unknown>
-  readonly input: unknown
+  readonly frames: ReadonlyArray<Json | undefined>
+  readonly input: Json | undefined
   readonly count: number
   readonly index: number
   /** The moment ages and day headings are read against: the renderer's clock, or the one a test pins. */
@@ -142,16 +142,16 @@ const lookup = (scope: Scope, path: string): Json | undefined => {
   return read(frame ?? scope.frames[0], path)
 }
 
-const isEmpty = (value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
+const isEmpty = (value: Json | undefined) => value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)
 
-const text = (value: unknown): string => {
+const text = (value: Json | undefined): string => {
   if (isEmpty(value)) return ''
   if (typeof value === 'string') return value
   if (typeof value === 'number' || typeof value === 'boolean') return String(value)
   return JSON.stringify(value)
 }
 
-const truthy = (value: unknown) => !isEmpty(value) && value !== false && value !== 0
+const truthy = (value: Json | undefined) => !isEmpty(value) && value !== false && value !== 0
 
 /** Applies one `|format[:arg]`; the result is still a value, so formats chain. */
 const format = (value: Json | undefined, spec: string, now: number): Json | undefined => {
@@ -455,7 +455,7 @@ export class TableLayout {
   }
 }
 
-const tableOf = (spec: typeof TableRender.Type, output: unknown, input: unknown, now: number): Rendered => {
+const tableOf = (spec: typeof TableRender.Type, output: Json | undefined, input: Json | undefined, now: number): Rendered => {
   const rows = asArray(read(output, spec.rows ?? '')) ?? []
   const root: Scope = { frames: [output], input, count: rows.length, index: 0, now }
   const after = linesOf(spec.after ?? [], root)
@@ -489,8 +489,10 @@ export const renderOutput = (options: {
   const spec = options.spec
   const now = options.now ?? Date.now()
   if (spec._tag === 'Formatter') return undefined
-  if (spec._tag === 'Table') return tableOf(spec, options.output, options.input, now)
-  const scope: Scope = { frames: [options.output], input: options.input, count: asArray(options.output)?.length ?? 0, index: 0, now }
+  const output = asJson(options.output)
+  const input = asJson(options.input)
+  if (spec._tag === 'Table') return tableOf(spec, output, input, now)
+  const scope: Scope = { frames: [output], input, count: asArray(output)?.length ?? 0, index: 0, now }
   // A `pad` aligns a column, never a line's end: the padding a last column leaves is not printed.
   const lines = linesOf(spec.lines, scope).map(line => ({ ...line, text: line.text.replace(/\s+$/u, '') }))
   return { lines, table: undefined, after: [] }

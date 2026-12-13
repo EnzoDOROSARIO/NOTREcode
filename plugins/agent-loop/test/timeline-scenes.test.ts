@@ -21,7 +21,7 @@ describe('the agent loop timeline scenes', () => {
     const outputs = scenes.scenes.flatMap(scene =>
       scene.fixtures.flatMap(fixture => (fixture.reply.ok ? [{ operation: fixture.operation, output: fixture.reply.output }] : [])),
     )
-    const decoders = new Map<string, (output: unknown) => object>(
+    const decoders = new Map(
       Object.entries({
         'questions.get': Schema.decodeUnknownSync(Question),
         'turns.summary': Schema.decodeUnknownSync(turnsSummary.output),

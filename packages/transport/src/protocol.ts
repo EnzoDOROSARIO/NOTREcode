@@ -213,16 +213,19 @@ const decodeCursor = Schema.decodeUnknownOption(Schema.Struct({ cursor: Schema.S
 
 const decodeRecord = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))
 
+/** The resume cursor an encoded stream element carries in its own field, if it has one. */
+const readCursorField = (output: unknown): string | undefined => Option.getOrUndefined(Option.map(decodeCursor(output), element => element.cursor))
+
+/** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
+const setInputCursor = (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>
+  Option.map(decodeRecord(input), fields => ({ ...fields, cursor }))
+
 /**
  * Resume cursors on the wire. The kernel's `resume` contract is the authority and it runs where the typed value still
  * exists (`streamEncodedElements`), so the transport never decodes an element to find its cursor. An operation without a
  * contract keeps the older shape: an element's own `cursor` field, and a cursor written into an object input.
  */
 export const Cursor = {
-  /** The resume cursor an encoded stream element carries in its own field, if it has one. */
-  ofField: (output: unknown): string | undefined => Option.match(decodeCursor(output), { onNone: () => undefined, onSome: element => element.cursor }),
-
-  /** The encoded input with its `cursor` field set, or `None` when the input is not an object and so cannot take one. */
-  withInput: (input: unknown, cursor: string): Option.Option<typeof Schema.JsonObject.Type> =>
-    Option.map(decodeRecord(input), fields => ({ ...fields, cursor })),
+  ofField: readCursorField,
+  withInput: setInputCursor,
 }

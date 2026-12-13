@@ -1,6 +1,6 @@
 import { GenerationRejected, InvalidInput, WireError } from '@notrecode/kernel/errors'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Option, Schema } from 'effect'
+import { Cause, Match, Option, Schema } from 'effect'
 import { replacedOperations } from './replaced-operations.ts'
 
 import { CliFailure, type ErrorCode, errorCodes, failure } from '@notrecode/cli-plugin'
@@ -24,9 +24,9 @@ const ErrorDetail = Schema.Struct({
 })
 type ErrorDetail = typeof ErrorDetail.Type
 
-const detailOf = (value: unknown): ErrorDetail | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(ErrorDetail)(value))
+const decodeDetail = (value: unknown): ErrorDetail | undefined => Option.getOrUndefined(Schema.decodeUnknownOption(ErrorDetail)(value))
 
-const hintOf = (value: unknown): string | undefined => detailOf(value)?.hint
+const readHint = (value: unknown): string | undefined => decodeDetail(value)?.hint
 
 const ScalarFields = Schema.Record(Schema.String, Schema.Unknown)
 
@@ -49,12 +49,12 @@ const oneSentence = (text: string): string => {
  * `error`, a thrown error's `cause`. A renderer that reads the whole chain prints each distinct sentence once, where
  * reading only the outermost link used to print the same message three times (TRACKER G6).
  */
-const chainOf = (value: unknown): ReadonlyArray<unknown> => {
+const readChain = (value: unknown): ReadonlyArray<unknown> => {
   const chain: Array<unknown> = []
   let current: unknown = Cause.isCause(value) ? Option.getOrElse(Cause.findErrorOption(value), () => Cause.squash(value)) : value
   while (current !== undefined && current !== null && chain.length < 8 && !chain.includes(current)) {
     chain.push(current)
-    current = detailOf(current)?.error ?? detailOf(current)?.cause
+    current = decodeDetail(current)?.error ?? decodeDetail(current)?.cause
   }
   return chain
 }
@@ -63,7 +63,7 @@ const chainOf = (value: unknown): ReadonlyArray<unknown> => {
 const isParseTag = (tag: string | undefined): boolean => tag === 'SchemaError' || tag === 'ParseError'
 
 /** A decode failure anywhere in the chain: the call got an answer, and this generation cannot read it. */
-const isParseFailure = (value: unknown): boolean => chainOf(value).some(link => isParseTag(detailOf(link)?._tag))
+const isParseFailure = (chain: ReadonlyArray<unknown>): boolean => chain.some(link => isParseTag(decodeDetail(link)?._tag))
 
 /**
  * The plugin that serves one operation, as the exposed manifest's `origin` records it. The operation id is no source for
@@ -106,13 +106,13 @@ const unreadableHint = (operationId: string | undefined): string => {
  * One diagnostic line per link of the chain — `tag:` for the failure itself, `cause:` for each level under it. What a
  * maintainer needs and a person must never read unasked: `--verbose` is the only way here.
  */
-const chainLines = (value: unknown): ReadonlyArray<string> => {
+const formatChainLines = (value: unknown): ReadonlyArray<string> => {
   const lines: Array<string> = []
   // The frame is the kernel's, the failure inside it is the operation's own typed error, and that is what a maintainer needs the tag of.
-  const frame = detailOf(value)
+  const frame = decodeDetail(value)
   const root = frame?._tag === 'OperationFailed' && frame.error !== undefined ? frame.error : value
-  for (const [depth, link] of chainOf(root).entries()) {
-    const detail = detailOf(link)
+  for (const [depth, link] of readChain(root).entries()) {
+    const detail = decodeDetail(link)
     const tag = detail?._tag ?? (link instanceof Error ? link.name : undefined)
     if (tag === undefined) continue
     const said = detail?.message === undefined ? '' : oneSentence(detail.message)
@@ -165,7 +165,7 @@ const namedList = (values: ReadonlyArray<string | number>): string =>
   values.length > 3 ? `${values.slice(0, 3).map(String).join(', ')} and ${values.length - 3} more` : values.map(String).join(', ')
 
 /** `ThreadNotFound (thread nope)`: a tagged error without a `message` says what went wrong through its tag and fields. */
-const describeTagged = (tag: string, value: unknown): string => {
+const formatTagged = (tag: string, value: unknown): string => {
   const fields = Option.getOrElse(Schema.decodeUnknownOption(ScalarFields)(value), () => ({}))
   const parts = Object.entries(fields).flatMap(([name, raw]) => {
     if (name === '_tag' || name === 'hint') return []
@@ -180,20 +180,21 @@ const describeTagged = (tag: string, value: unknown): string => {
 
 /**
  * A tag with no message still has to read as a sentence. `UnknownOperation` is the kernel's kind for an operation this
- * generation never registered — a plugin that is off, or whose file did not load — while `describeTagged` keeps the shape
+ * generation never registered — a plugin that is off, or whose file did not load — while `formatTagged` keeps the shape
  * a command already names a missing target with (`ThreadNotFound (thread nope)`).
  */
-const plainTag = (tag: string, value: unknown): string => {
-  if (tag !== 'UnknownOperation') return describeTagged(tag, value)
-  const fields: Record<string, unknown> = Option.getOrElse(Schema.decodeUnknownOption(ScalarFields)(value), () => ({}))
-  const operationId = fields['operationId']
-  return typeof operationId === 'string'
-    ? `${operationId} is not an operation this installation provides`
-    : 'that operation is not provided by this installation'
+const UnknownOperationFields = Schema.Struct({ operationId: Schema.String })
+
+const formatPlainTag = (tag: string, value: unknown): string => {
+  if (tag !== 'UnknownOperation') return formatTagged(tag, value)
+  return Option.match(Schema.decodeUnknownOption(UnknownOperationFields)(value), {
+    onSome: fields => `${fields.operationId} is not an operation this installation provides`,
+    onNone: () => 'that operation is not provided by this installation',
+  })
 }
 
 /** A value nothing named prints as its own JSON rather than `[object Object]`; a cycle prints as the tag it lacks. */
-const jsonOf = (value: unknown): string => {
+const formatJson = (value: unknown): string => {
   try {
     return JSON.stringify(value) ?? String(value)
   } catch {
@@ -202,18 +203,18 @@ const jsonOf = (value: unknown): string => {
 }
 
 /** A tagged error without a `message` field still has the empty `Error.message`; its fields then say what went wrong. */
-const messageOf = (value: unknown): string => {
-  const chain = chainOf(value)
+const formatMessage = (value: unknown): string => {
+  const chain = readChain(value)
   for (const link of chain) {
-    const message = detailOf(link)?.message
+    const message = decodeDetail(link)?.message
     if (message !== undefined && oneSentence(message).length > 0) return oneSentence(message)
   }
   for (const link of chain) {
-    const tag = detailOf(link)?._tag
-    if (tag !== undefined) return plainTag(tag, link)
+    const tag = decodeDetail(link)?._tag
+    if (tag !== undefined) return formatPlainTag(tag, link)
   }
   if (value instanceof Error) return oneSentence(value.message).length > 0 ? oneSentence(value.message) : value.name
-  return typeof value === 'string' ? oneSentence(value) : oneSentence(jsonOf(value))
+  return typeof value === 'string' ? oneSentence(value) : oneSentence(formatJson(value))
 }
 
 /** Domain errors name themselves: `ThreadNotFound`, `RunNotFound`, `AgentNotFound` are a missing target (exit 4). */
@@ -245,40 +246,39 @@ const unknownOperationHint = (operationId: string): string => {
  * says serves an unknown operation, the command that replaces an operation at the boundary, an answer this generation
  * cannot decode.
  */
-const renderWireError = (error: WireError): CliFailure => {
-  switch (error._tag) {
-    case 'OperationDenied':
-      return failure(oneSentence(`${error.operationId} was refused by ${error.by}: ${error.reason}`), errorHint({ error, channel: 'cli' }))
-    case 'ApprovalRequired':
-      return failure(oneSentence(`${error.operationId} needs approval from ${error.by}: ${error.reason}`), errorHint({ error, channel: 'cli' }))
-    case 'ResolutionError':
-      return failure(
-        oneSentence(`${error.operationId}: ${error.kind} — ${error.message}`),
-        error.kind === 'UnknownOperation' ? unknownOperationHint(error.operationId) : errorHint({ error, channel: 'cli' }),
-        error.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
-      )
-    case 'InvalidInput':
-      return failure(
-        oneSentence(`invalid input for ${error.operationId}: ${error.message}`),
-        error.message.includes('streamEncoded')
-          ? `Use \`notre ops watch ${error.operationId} [json]\` for a streaming operation.`
-          : error.by === 'boundary' || error.hint === undefined
-            ? inputHint(error)
-            : error.hint,
+const renderWireError = (error: WireError): CliFailure =>
+  Match.valueTags(error, {
+    OperationDenied: denied =>
+      failure(oneSentence(`${denied.operationId} was refused by ${denied.by}: ${denied.reason}`), errorHint({ error: denied, channel: 'cli' })),
+    ApprovalRequired: required =>
+      failure(oneSentence(`${required.operationId} needs approval from ${required.by}: ${required.reason}`), errorHint({ error: required, channel: 'cli' })),
+    ResolutionError: unresolved =>
+      failure(
+        oneSentence(`${unresolved.operationId}: ${unresolved.kind} — ${unresolved.message}`),
+        unresolved.kind === 'UnknownOperation' ? unknownOperationHint(unresolved.operationId) : errorHint({ error: unresolved, channel: 'cli' }),
+        unresolved.kind === 'UnknownOperation' ? 'not_found' : 'operation_failed',
+      ),
+    InvalidInput: invalid =>
+      failure(
+        oneSentence(`invalid input for ${invalid.operationId}: ${invalid.message}`),
+        invalid.message.includes('streamEncoded')
+          ? `Use \`notre ops watch ${invalid.operationId} [json]\` for a streaming operation.`
+          : invalid.by === 'boundary' || invalid.hint === undefined
+            ? inputHint(invalid)
+            : invalid.hint,
         'invalid_value',
-      )
-    case 'PlanDrift':
-      return failure(`the run was pinned on different plugins (expected ${error.expected}, found ${error.actual})`, errorHint({ error, channel: 'cli' }))
-    case 'OperationFailed':
-      return isParseFailure(error.error)
-        ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
+      ),
+    PlanDrift: drift =>
+      failure(`the run was pinned on different plugins (expected ${drift.expected}, found ${drift.actual})`, errorHint({ error: drift, channel: 'cli' })),
+    OperationFailed: failed =>
+      isParseFailure(readChain(failed.error))
+        ? failure(unreadable(failed.operationId), unreadableHint(failed.operationId), codeOfTag(decodeDetail(failed.error)?._tag))
         : failure(
-            oneSentence(`${error.operationId} failed: ${messageOf(error.error)}`),
-            errorHint({ error, channel: 'cli' }),
-            codeOfTag(detailOf(error.error)?._tag),
-          )
-  }
-}
+            oneSentence(`${failed.operationId} failed: ${formatMessage(failed.error)}`),
+            errorHint({ error: failed, channel: 'cli' }),
+            codeOfTag(decodeDetail(failed.error)?._tag),
+          ),
+  })
 
 /**
  * A rejected plugin generation is the whole `errors` list, and its promise is that each entry carries its own hint: a
@@ -298,9 +298,9 @@ const renderRejected = (error: GenerationRejected): CliFailure =>
  */
 const renderCommandError = (error: WireError): CliFailure =>
   error._tag === 'OperationFailed'
-    ? isParseFailure(error.error)
-      ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(detailOf(error.error)?._tag))
-      : failure(oneSentence(messageOf(error.error)), errorHint({ error, channel: 'cli' }), codeOfTag(detailOf(error.error)?._tag))
+    ? isParseFailure(readChain(error.error))
+      ? failure(unreadable(error.operationId), unreadableHint(error.operationId), codeOfTag(decodeDetail(error.error)?._tag))
+      : failure(oneSentence(formatMessage(error.error)), errorHint({ error, channel: 'cli' }), codeOfTag(decodeDetail(error.error)?._tag))
     : renderWireError(error)
 
 /** Narrow an unknown thrown value for main's last-resort renderer. */
@@ -320,14 +320,14 @@ const genericHint = 'Run the command with `--help`, or `notre ops` to see what i
 const renderError = (error: unknown, options: RenderOptions = {}): CliFailure => {
   if (isCliFailure(error)) return error
   const print = printing(options)
-  const internals = print.verbose === true ? chainLines(error) : []
+  const internals = print.verbose === true ? formatChainLines(error) : []
   if (Schema.is(GenerationRejected)(error)) return withDetail(renderRejected(error), internals, print)
   if (isWireError(error)) return withDetail(renderWireError(error), internals, print)
-  const hint = hintOf(error)
-  const code = codeOfTag(detailOf(error)?._tag)
-  if (isParseFailure(error)) return withDetail(failure(unreadable(), unreadableHint(undefined), code), internals, print)
-  if (hint !== undefined) return withDetail(failure(messageOf(error), hint, code), internals, print)
-  return withDetail(failure(messageOf(error), genericHint, code), internals, print)
+  const hint = readHint(error)
+  const code = codeOfTag(decodeDetail(error)?._tag)
+  if (isParseFailure(readChain(error))) return withDetail(failure(unreadable(), unreadableHint(undefined), code), internals, print)
+  if (hint !== undefined) return withDetail(failure(formatMessage(error), hint, code), internals, print)
+  return withDetail(failure(formatMessage(error), genericHint, code), internals, print)
 }
 
 /**
@@ -336,8 +336,8 @@ const renderError = (error: unknown, options: RenderOptions = {}): CliFailure =>
  */
 const summarize = (reason: Cause.Fail<unknown> | Cause.Die) => {
   const value = Cause.isFailReason(reason) ? reason.error : reason.defect
-  const hint = hintOf(value)
-  return hint === undefined ? messageOf(value) : `${messageOf(value)}. ${hint}`
+  const hint = readHint(value)
+  return hint === undefined ? formatMessage(value) : `${formatMessage(value)}. ${hint}`
 }
 
 const exitCodeOf = (error: CliFailure): number => errorCodes[error.code]

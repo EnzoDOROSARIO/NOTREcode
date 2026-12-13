@@ -63,7 +63,7 @@ const scratch = Effect.gen(function* () {
   const project = path.join(root, 'project')
   yield* fs.makeDirectory(path.join(project, '.notrecode'), { recursive: true })
 
-  const writeRecipe = (recipe: unknown) => fs.writeFileString(path.join(project, '.notrecode', 'workspace.json'), JSON.stringify(recipe))
+  const writeRecipe = (recipe: Schema.Json) => fs.writeFileString(path.join(project, '.notrecode', 'workspace.json'), JSON.stringify(recipe))
   return { fs, path, project, writeRecipe }
 })
 

@@ -85,7 +85,7 @@ const describeCause = (cause: Cause.Cause<unknown>) => {
 const registerSchedule = Effect.fn('schedule register')(function* (input: { readonly enabled: boolean; readonly cadence: string }) {
   const handle = yield* KernelHandle
   const kernel = yield* handle.ready
-  const call = (operation: string, payload: unknown) =>
+  const call = (operation: string, payload: Schema.Json) =>
     kernel
       .invokeEncoded(operation, payload)
       .pipe(withInvocation({ participant: { id: `automation:${watchtowerScheduleId}`, kind: 'automation' }, scope: {}, correlationId: watchtowerScheduleId }))

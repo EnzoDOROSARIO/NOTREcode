@@ -55,8 +55,13 @@ const message = (signal: { readonly key: string; readonly hits: number; readonly
     signal.threads === 1 ? '' : 's'
   }). Run \`notre improve signals\` to read it, then decide: a rule, a config default or a fix.`
 
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
+
 const failureTag = (error: unknown): string =>
-  typeof error === 'object' && error !== null && '_tag' in error && typeof error._tag === 'string' ? error._tag : 'Unknown'
+  Option.getOrElse(
+    Option.map(decodeTagged(error), tagged => tagged._tag),
+    () => 'Unknown',
+  )
 
 export interface RetroWakeOptions {
   /** `KernelHandle.current`: the kernel from a plugin setup, without asking the setup for a `Kernel` service. */

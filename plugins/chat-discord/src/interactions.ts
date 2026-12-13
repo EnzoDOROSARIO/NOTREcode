@@ -121,22 +121,29 @@ export interface InteractionReply {
 
 const defaultApiBaseUrl = 'https://discord.com/api/v10'
 
-const json = (value: unknown, status = 200): InteractionReply => ({ status, contentType: 'application/json', body: JSON.stringify(value) })
+const json = (value: Schema.Json, status = 200): InteractionReply => ({ status, contentType: 'application/json', body: JSON.stringify(value) })
 
 /** A reply only the person who triggered it sees, which is where a refusal goes. */
 const privately = (content: string): InteractionReply => json({ type: channelMessage, data: { content, flags: ephemeralFlag } })
+
+/** The message a follow-up writes into the placeholder: its text, and the flags that keep it private. */
+interface FollowUpBody {
+  readonly content: string
+  readonly flags?: number | undefined
+}
 
 /**
  * `POST` or `PATCH` of one follow-up: Discord hands back a token that addresses the placeholder the acknowledgement
  * created, and `@original` is that placeholder. A refused follow-up is logged, never retried blindly: a duplicate
  * answer in a thread is worse than a missing one the operator can see.
  */
-const followUp = Effect.fn('follow up')(function* (options: DiscordInteractionsOptions, token: string, body: unknown) {
-  const client = yield* HttpClient.HttpClient
-  const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
-  const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
-  if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
-})
+const followUp = (options: DiscordInteractionsOptions, token: string, body: FollowUpBody) =>
+  Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient
+    const url = `${options.apiBaseUrl ?? defaultApiBaseUrl}/webhooks/${options.applicationId}/${token}/messages/@original`
+    const response = yield* client.execute(HttpClientRequest.patch(url).pipe(HttpClientRequest.bodyJsonUnsafe(body)))
+    if (response.status >= 400) yield* Effect.logWarning('a discord follow-up was refused', { status: response.status })
+  })
 
 /** Discord's raw body already arrived; a body that is not JSON is not an interaction anyone signed. */
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))

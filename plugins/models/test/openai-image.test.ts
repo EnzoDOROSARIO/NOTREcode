@@ -50,8 +50,11 @@ const ResponsesBody = Schema.Struct({
   input: Schema.Array(Schema.Struct({ role: Schema.String, content: Schema.Array(ContentPart) })),
 })
 
-/** The Responses request body of the one answer: the user turn and the parts it carries. */
-const userTurn = (body: unknown) => Schema.decodeUnknownSync(ResponsesBody)(body).input.find(item => item.role === 'user')?.content
+/** The Responses request body of the one answer. */
+const decodeResponsesBody = Schema.decodeUnknownSync(ResponsesBody)
+
+/** The user turn of one decoded request body, and the parts it carries. */
+const userTurn = (body: typeof ResponsesBody.Type) => body.input.find(item => item.role === 'user')?.content
 
 /** A real HTTP server speaking the Responses API; it keeps each request body for the assertion. */
 const responsesServer = Effect.gen(function* () {
@@ -87,7 +90,7 @@ describe('OpenAI Responses provider: an attached image', () => {
       const parts = yield* collect(kernel, turnWithImage)
       assert.strictEqual(textOf(parts), 'a dot')
 
-      const content = userTurn(server.received[0]?.body)
+      const content = userTurn(decodeResponsesBody(server.received[0]?.body))
       assert.deepStrictEqual(content?.[0], { type: 'input_text', text: 'look' })
       assert.deepInclude(content?.[1] ?? {}, { type: 'input_image', image_url: `data:image/png;base64,${pngBase64}` })
     }).pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ OPENAI_TEST_KEY: 'sk-openai-test' })))),

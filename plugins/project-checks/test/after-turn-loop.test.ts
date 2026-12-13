@@ -21,7 +21,7 @@ const model = 'scripted/default'
  * What a scripted turn function receives: the model request the loop sent, as the session harness declares it. The
  * request type lives in `@notrecode/models`, which this plugin does not depend on, so it is read off the harness's turns.
  */
-type TurnRequest = Parameters<Extract<SessionOptions['turns'][number], (...args: never[]) => unknown>>[0]
+type TurnRequest = Parameters<Extract<SessionOptions['turns'][number], (...args: never[]) => void>>[0]
 
 /** A check that runs `script` in /bin/sh (absolute, no PATH lookup). */
 const sh = (id: string, script: string, extra: Partial<CheckDefinition> = {}): CheckDefinition => ({

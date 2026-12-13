@@ -129,7 +129,7 @@ const decodeAsk = Schema.decodeUnknownOption(PairingAsk)
  * installation's default), its approval capability, its lifetime (absent: it never expires) and whether the link is for
  * another installation. `None` when the input does not decode, which the ceiling refuses rather than reading as no ask.
  */
-const pairingAsk = (input: unknown) =>
+const decodePairingAsk = (input: unknown) =>
   Option.map(decodeAsk(input), ask => ({
     expose: ask.grant?.expose ?? ask.expose ?? [],
     approve: ask.grant?.approve ?? ask.approve ?? false,
@@ -182,8 +182,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
        * `@admin` without `--approve` mints a link carrying `approve` and answers through it the approvals this
        * installation refuses it, and one holding `@default` mints `@admin` or `shell.run` and opens the door wider.
        */
-      const widening = (device: Device, input: unknown, now: number): Verdict | undefined => {
-        const decoded = pairingAsk(input)
+      const widening = (device: Device, decoded: ReturnType<typeof decodePairingAsk>, now: number): Verdict | undefined => {
         if (Option.isNone(decoded))
           return Verdict.deny('this pairing request could not be read: only the owner pairs it, with `notre devices pair` on the installation')
         const ask = decoded.value
@@ -257,7 +256,7 @@ export const relayPlugin = (options: RelayPluginOptions = {}) =>
               // because the owner at the installation could do the same. Its owner-only calls are still the transport's to admit.
               if (device.owner) return Verdict.allow
               if (operation.id === devicesPair.id || operation.id === pairingOffer.id) {
-                const refusal = widening(device, input, now)
+                const refusal = widening(device, decodePairingAsk(input), now)
                 if (refusal !== undefined) return refusal
               }
               if (operation.approval !== true || device.approve) return Verdict.allow
