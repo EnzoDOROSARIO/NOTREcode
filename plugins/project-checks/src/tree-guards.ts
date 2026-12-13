@@ -53,6 +53,8 @@ export const treeGuards: ReadonlyArray<string> = [
   'plugins/project-checks/test/jj-spawn-flags.test.ts',
   // No Markdown file holds a git or jj conflict marker line (2026-12-09: plans/17 landed with one).
   'plugins/project-checks/test/markdown-conflict-markers.test.ts',
+  // docs/research stays deleted: council rounds live outside the public repository (2026-12-13, PR #22 recreated it).
+  'plugins/project-checks/test/no-docs-research.test.ts',
   // A shipped source file or skill names no one person's account, machine or home path (2026-12-13).
   'plugins/project-checks/test/no-owner-names.test.ts',
   // The old product name stays only in the allowlisted historical files (2026-12-13, rename sweep).
