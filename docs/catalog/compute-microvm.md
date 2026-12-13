@@ -8,6 +8,7 @@ Compute providers `microvm` (microVMs or isolated containers on hosts you own) a
 
 1. **Self-hosted sandboxes**: each machine is a microVM on this machine or a host reached over ssh.
 2. **Managed microVMs**: `microvm-cloud` rents them instead.
+3. **Choose how strongly a run is fenced**: `compute-microvm.isolation` sets how far a machine is kept from its host, and `engines` which microVM engines are tried, in order.
 
 ## Key settings
 

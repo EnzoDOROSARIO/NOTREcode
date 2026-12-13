@@ -8,6 +8,7 @@ Compute provider `ssh`: starts a fleet worker on a host you own over ssh, one di
 
 1. **Use the machines you already have**: a build box or a home server becomes an on-demand worker.
 2. **No cloud account**: ssh by absolute path with `BatchMode=yes`, never through a local shell.
+3. **Choose how the worker gets there**: `compute-ssh.installCommand` installs it on a host and `workerCommand` starts it, your commands on your machines.
 
 ## Key settings
 

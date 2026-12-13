@@ -8,6 +8,7 @@ Code mode: the model writes one TypeScript program against a typed API of its to
 
 1. **Cut tokens on multi-step tool use**: one program replaces ten tool calls and their round trips.
 2. **Try it per agent**: `codemode.toolMode` picks tools, code mode or both.
+3. **Keep the guards on generated code**: the program runs in a sandbox, and every tool call it makes still goes through guards and approvals.
 
 ## Key settings
 

@@ -9,6 +9,7 @@ Watches the harnesses NOTREcode competes with or learns from and keeps the featu
 
 1. **Know what changed upstream**: `notre watchtower scan` summarizes new commits in the tracked projects.
 2. **Weekly comparison**: the weekly run updates the feature map.
+3. **Correct the comparison by hand**: `watchtower.curated` overrides a feature's status for a project, with your evidence.
 
 ## Key settings
 

@@ -8,6 +8,7 @@ One Jujutsu workspace per thread beside the project, so parallel agents never ed
 
 1. **Run three agents on one repo**: each thread works in its own workspace; integrate the one you like.
 2. **See what a thread changed**: `workspaces.diff` shows the thread's changes against the base.
+3. **Isolate work without asking**: `workspace-jj.autoWorkspace` creates a thread's workspace on its first file change.
 
 ## Key settings
 

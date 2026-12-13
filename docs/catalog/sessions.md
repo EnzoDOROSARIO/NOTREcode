@@ -9,6 +9,7 @@ A searchable local archive of your Claude Code, Codex, opencode and pi sessions 
 
 1. **Find that Claude Code session**: `notre sessions search "migration"` searches every harness at once.
 2. **Import a session as a thread**: `sessions.import` continues an old Codex session in NOTREcode.
+3. **Search only the harnesses you choose**: `sessions.sources` turns each source on or off and adds roots; NOTREcode threads are indexed by default.
 
 ## Key settings
 

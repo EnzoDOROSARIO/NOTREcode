@@ -8,6 +8,7 @@ Compute provider `hetzner`: a Hetzner Cloud server per machine, booted with clou
 
 1. **Rent capacity by the hour**: provision a server for a heavy run and release it when idle.
 2. **Workers far from this machine**: the server dials back to the coordinator URL.
+3. **Size and place each machine**: `compute-hetzner.serverType` and `location` choose what a machine rents and where.
 
 ## Key settings
 
