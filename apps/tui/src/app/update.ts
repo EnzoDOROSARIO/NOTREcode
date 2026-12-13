@@ -174,7 +174,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     run: null,
     lastRun: null,
     pending: null,
-    review: null,
     timeline: { view: TranscriptViewport.make(), selected: null, expanded: [] },
     find: { searching: false, query: emptyField, index: -1, restore: null },
     selection: null,
@@ -193,7 +192,6 @@ const openThread = (model: Model, id: string | null, focus: Focus = 'composer'):
     { _tag: 'LoadCards', thread: id },
     ...(model.unavailable.includes('questions') ? [] : [{ _tag: 'LoadQuestions', thread: id, attempts: 1 } as const]),
     ...(model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread: id } as const]),
-    ...(model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread: id } as const]),
   )
 }
 
@@ -259,7 +257,7 @@ const focusOrder = (model: Model): ReadonlyArray<Focus> => {
   const order: Array<Focus> = []
   if (frame.sidebar !== null) order.push('sidebar')
   if (frame.timeline.height > 0) order.push('timeline')
-  if (model.pending !== null || model.review !== null || model.question !== null) order.push('card')
+  if (model.pending !== null || model.question !== null) order.push('card')
   if (frame.composer.height > 0) order.push('composer')
   return order
 }
@@ -1251,13 +1249,6 @@ const updateCard = (model: Model, key: KeyPress): Next => {
   } else if (model.pending !== null) {
     if (letter === 'a' || letter === 'y') return approve(model)
     if (letter === 'r' || letter === 'n') return reject(model)
-  } else if (model.review !== null) {
-    const reviewId = model.review.id
-    const decide = (decision: 'accept' | 'changes' | 'reject', notice: string) =>
-      run({ ...model, review: null, focus: 'composer', notice }, { _tag: 'DecideReview', reviewId, decision })
-    if (letter === 'a') return decide('accept', 'review accepted')
-    if (letter === 'c') return decide('changes', 'changes requested')
-    if (letter === 'x') return decide('reject', 'review rejected')
   }
   if (key.id === 'escape') return setPanes({ ...model, focus: 'composer' }, 'auto')
   return stay(model)
@@ -1279,12 +1270,12 @@ const collapsedPasteAt = (model: Model): number | undefined => {
 }
 
 /**
- * A starter row picked, by its key or by a click: its prompt goes in the composer, caret at the end, and nothing is
+ * A suggested row picked, by its key or by a click: its text goes in the composer, caret at the end, and nothing is
  * sent. Only the rows the draft draws can be picked, so an open thread ignores the keys and the clicks.
  */
-const pickStarter = (model: Model, index: number): Next => {
-  const task = Layout.starterTasks(model)[index]
-  return task === undefined ? stay(model) : stay({ ...model, composer: { text: task.prompt, caret: task.prompt.length } })
+const pickSuggestion = (model: Model, index: number): Next => {
+  const row = Layout.suggestions(model)[index]
+  return row === undefined ? stay(model) : stay({ ...model, composer: { text: row.insert, caret: row.insert.length } })
 }
 
 const updateComposer = (model: Model, key: KeyPress): Next => {
@@ -1296,9 +1287,9 @@ const updateComposer = (model: Model, key: KeyPress): Next => {
   if (key.id === 'meta+return' || key.id === 'ctrl+s') return submit(model, 'now')
   // Esc ends a walk through the prompts with the draft it started from; with nothing open it never touches the draft.
   if (key.id === 'escape') return stay(PromptHistory.abandon(model) ?? model)
-  // ctrl+1..ctrl+3 pick a starter row, but only on an empty draft: a key never eats what the user typed.
-  const starter = /^ctrl\+([1-3])$/u.exec(key.id)
-  if (starter !== null && model.composer.text === '') return pickStarter(model, Number(starter[1]) - 1)
+  // ctrl+1..ctrl+3 pick a suggested row, but only on an empty draft: a key never eats what the user typed.
+  const suggestion = /^ctrl\+([1-3])$/u.exec(key.id)
+  if (suggestion !== null && model.composer.text === '') return pickSuggestion(model, Number(suggestion[1]) - 1)
   // Up on the first line walks the prompts this thread sent, Down on the last line walks back; elsewhere they move the caret.
   if (key.id === 'up' || key.id === 'down') {
     const walked = key.id === 'up' ? PromptHistory.previous(model) : PromptHistory.next(model)
@@ -1381,13 +1372,13 @@ const runContributed = (model: Model, command: TuiCommand, given: Readonly<Recor
 }
 
 /**
- * The keys plugins contribute, after the shell's own: ctrl+1..4 press the thread card's actions (while no starter row
+ * The keys plugins contribute, after the shell's own: ctrl+1..4 press the thread card's actions (while no suggested row
  * takes them), any other key the one page command whose `keys` claim it.
  */
 const contributedKey = (model: Model, key: KeyPress): Next | undefined => {
   const action = /^ctrl\+([1-4])$/u.exec(key.id)
   const card = Layout.of(model).card === null ? null : Layout.threadCard(model)
-  if (action !== null && card !== null && Layout.starterTasks(model).length === 0) {
+  if (action !== null && card !== null && Layout.suggestions(model).length === 0) {
     const pressed = card.actions[Number(action[1]) - 1]
     const command = pressed === undefined ? undefined : model.tuiCommands.find(candidate => candidate.id === pressed.command)
     if (pressed !== undefined && command === undefined) return stay({ ...model, notice: `${pressed.title} runs in the web page only` })
@@ -1507,7 +1498,7 @@ const runAffordance = (model: Model, action: AffordanceAction): Next => {
       return stay({
         ...withIntent(model, model.panes.intent),
         timeline: { ...model.timeline, view: TranscriptViewport.latest(model.timeline.view) },
-        focus: model.pending === null && model.question === null && model.review === null ? model.focus : 'card',
+        focus: model.pending === null && model.question === null ? model.focus : 'card',
       })
     case 'pairing':
       return revokePairing(model)
@@ -1626,8 +1617,8 @@ const updatePointer = (model: Model, action: Extract<Msg, { _tag: 'Pointer' }>['
       })
     case 'ComposerLine':
       return stay({ ...pressed, focus: 'composer', pointerDrag: 'composer', composer: composerAt(pressed, target, x, false) })
-    case 'Starter':
-      return pickStarter({ ...pressed, focus: 'composer' }, target.index)
+    case 'Suggestion':
+      return pickSuggestion({ ...pressed, focus: 'composer' }, target.index)
     case 'Region':
       return stay({ ...pressed, focus: target.focus })
     case 'Row':
@@ -1670,7 +1661,7 @@ const update = (model: Model, msg: Msg): Next => {
       return run(
         { ...model, connection: 'ready', me: msg.me, error: '' },
         { _tag: 'LoadStatusItems', thread: model.selected },
-        { _tag: 'LoadStarters' },
+        { _tag: 'LoadSuggestions' },
         ...paired,
       )
     }
@@ -1740,7 +1731,6 @@ const update = (model: Model, msg: Msg): Next => {
       const thread = model.selected
       if (thread !== null) {
         if (model.context !== null) commands.push({ _tag: 'LoadContext', thread })
-        if (model.review !== null) commands.push({ _tag: 'LoadReview', thread })
         commands.push({ _tag: 'LoadCards', thread })
       }
       if (model.overlay._tag === 'Screen') {
@@ -1822,7 +1812,8 @@ const update = (model: Model, msg: Msg): Next => {
           ended,
           { _tag: 'LoadStatusItems', thread },
           ...(thread === null || model.unavailable.includes('context') ? [] : [{ _tag: 'LoadContext', thread } as const]),
-          ...(thread === null || model.unavailable.includes('reviews') ? [] : [{ _tag: 'LoadReview', thread } as const]),
+          // A run held for review, a check that ran: what the turn left behind is the cards' to say.
+          ...(thread === null ? [] : [{ _tag: 'LoadCards', thread } as const]),
         )
       }
       const moved: Model = { ...model, run: { ...model.run, state: msg.state, wait: msg.state === 'waiting' ? model.run.wait : null } }
@@ -1830,7 +1821,7 @@ const update = (model: Model, msg: Msg): Next => {
       const next: Model =
         msg.state === 'waitingApproval' || model.pending === null
           ? moved
-          : { ...moved, pending: null, focus: model.focus === 'card' && model.question === null && model.review === null ? 'composer' : model.focus }
+          : { ...moved, pending: null, focus: model.focus === 'card' && model.question === null ? 'composer' : model.focus }
       // A waiting run says why on the status line (a rate limit's countdown): its wait is read once, with the run.
       if (msg.state === 'waiting') return run(next, { _tag: 'ReadRun', runId: msg.runId })
       if (msg.state !== 'waitingApproval') return stay(next)
@@ -1909,8 +1900,8 @@ const update = (model: Model, msg: Msg): Next => {
     case 'CardsLoaded':
       return stay(msg.thread === model.selected ? { ...model, cards: { thread: msg.thread, views: msg.cards } } : model)
     // The draft's suggestions: a project without one, or an installation with no project, simply has no rows.
-    case 'StartersLoaded':
-      return stay({ ...model, starters: msg.tasks })
+    case 'SuggestionsLoaded':
+      return stay({ ...model, suggestions: msg.rows })
     case 'MentionsLoaded':
       // A read answers for the query it was asked for: a newer query never shows an older read's paths.
       return stay(msg.thread === model.selected ? { ...model, mentions: { ...model.mentions, query: msg.query, files: msg.files, error: msg.error } } : model)
@@ -1933,9 +1924,6 @@ const update = (model: Model, msg: Msg): Next => {
       return stay(
         msg.thread === model.selected && (model.context === null || msg.context.through >= model.context.through) ? { ...model, context: msg.context } : model,
       )
-    case 'ReviewLoaded':
-      if (msg.thread !== model.selected) return stay(model)
-      return stay({ ...model, review: msg.review, focus: msg.review !== null && model.pending === null ? 'card' : model.focus })
     case 'QuestionsLoaded': {
       if (msg.thread !== model.selected) return stay(model)
       // A new question takes the keys; the same one reloaded leaves the user's picks and focus alone.

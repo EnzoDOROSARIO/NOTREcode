@@ -41,12 +41,17 @@
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/starters.test.ts",
+          "file": "plugins/starters/test/draft-suggestion.test.ts",
+          "test": "turns starters.list's answer into rows whose pick writes the prompt"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/tui/test/draft-suggestions.test.ts",
           "test": "draws three named one-line rows above the composer, which stays inside the 80×24 frame"
         },
         {
           "kind": "unit",
-          "file": "apps/tui/test/starters.test.ts",
+          "file": "apps/tui/test/draft-suggestions.test.ts",
           "test": "ctrl+1 and ctrl+2 put the prompt in the composer without sending, carets at the end"
         },
         {

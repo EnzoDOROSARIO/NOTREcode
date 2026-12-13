@@ -212,6 +212,8 @@ export const clientOperations: ReadonlyArray<string> = [
   'comments.resolve',
   // Review gates and approval envelopes: the review card decides, comments and reads; decisions are human-only by guard.
   'reviews.list',
+  // The thread's Review card (`ContextCard` of the reviews plugin) reads the one review waiting.
+  'reviews.waiting',
   'reviews.get',
   'reviews.accept',
   'reviews.requestChanges',

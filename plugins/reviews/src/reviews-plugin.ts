@@ -41,6 +41,7 @@ import {
   type ReviewStatus,
   reviewsSubmit,
   type ReviewSummary,
+  reviewsWaiting,
 } from './contracts.ts'
 import { reviewsMarkViewed, reviewsThreadDiff, threadDiffOperations, type ThreadDiff } from './thread-diff.ts'
 import { reviewExposures } from './exposures.ts'
@@ -48,7 +49,7 @@ import { ReviewNotices } from './notification.ts'
 import { anchorExists } from './diff.ts'
 import { resolveMode, type ReviewsSettings } from './settings.ts'
 import { makeReviewStore, type ReviewListFilter } from './store.ts'
-import { diffStatChip, pendingReviewsPanel, reviewCardItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
+import { diffStatChip, pendingReviewsPanel, reviewCard, reviewCardItem, reviewPageCommands, reviewPanel } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 
 /** `ReviewListFilter` with writable fields, so a narrowing is added only when the caller asked for it. */
@@ -719,6 +720,14 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             return Effect.map(store.list(filter), reviews => reviews.map(summarize))
           },
         }),
+        contribute(reviewsWaiting).impl({
+          name: 'store',
+          run: input =>
+            Effect.map(store.list({ status: 'pending', threadId: input.threadId, limit: 1 }), reviews => {
+              const first = reviews[0]
+              return { review: first === undefined ? null : summarize(first) }
+            }),
+        }),
         contribute(reviewsGet).impl({ name: 'store', run: input => load(input.reviewId) }),
         contribute(reviewsAccept).impl({ name: 'store', run: accept }),
         contribute(reviewsRequestChanges).impl({ name: 'store', run: requestChanges }),
@@ -741,6 +750,7 @@ export const reviewsPlugin = (options: ReviewsPluginOptions = {}) =>
             reviewPanel,
             diffStatChip,
             reviewCardItem,
+            reviewCard,
             ...reviewPageCommands,
             // DSH's `/diffs`: this thread's changes, in the review panel.
             {

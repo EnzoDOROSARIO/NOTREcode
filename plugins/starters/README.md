@@ -50,7 +50,8 @@ On the web the plugin contributes a slot item to the composer region (`thread.co
 card; [src/ui-metadata.ts](src/ui-metadata.ts)), drawn by its island ([src/ui/starters.ts](src/ui/starters.ts)), so the
 page carries neither the operation's contract nor a row until an empty thread exists. The item's `when` keeps it to a new
 thread whose first-run card is gone (`firstRun: done`): the empty page keeps to one prompt at a time (VISION §2.13).
-Picking a row runs `page.composer.type` with its prompt; nothing is sent. The terminal draws the same
-three rows above the composer and takes `Ctrl+1`..`Ctrl+3`, or a click, to fill it. The operation is also a
+Picking a row runs `page.composer.type` with its prompt; nothing is sent. The terminal reads the plugin's
+`DraftSuggestion` (the same file), draws the same three rows above the composer and takes `Ctrl+1`..`Ctrl+3`, or a
+click, to fill it; it names no starters operation itself. The operation is also a
 `notre starters` command, an MCP tool and a palette action, from the one exposure declaration
 ([src/exposures.ts](src/exposures.ts)).

@@ -23,6 +23,7 @@ const uiKinds = {
   ApprovalView: 'approval-view',
   StatusItem: 'status-item',
   ContextCard: 'context-card',
+  DraftSuggestion: 'draft-suggestion',
   Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
 

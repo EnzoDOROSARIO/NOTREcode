@@ -72,7 +72,7 @@ const keys = {
   search: 'ctrl+f',
   sidebar: 'ctrl+b',
   help: 'f1',
-  starter: 'ctrl+1-3',
+  suggestion: 'ctrl+1-3',
   newline: 'ctrl+j',
   editor: 'ctrl+g',
   quit: 'ctrl+q',
@@ -155,7 +155,6 @@ const cardHints = (model: Model): ReadonlyArray<KeyHint> => {
   if (model.pending !== null && answers !== undefined)
     return [...answers.map(each => hint(each.key, each.answer.label.toLowerCase())), hint(keys.escape, 'later')]
   if (model.pending !== null) return [hint('a', 'approve'), hint('r', 'reject'), hint(keys.escape, 'later')]
-  if (model.review !== null) return [hint('a', 'accept'), hint('c', 'changes'), hint('x', 'reject'), hint(keys.escape, 'later')]
   return []
 }
 
@@ -172,7 +171,7 @@ const composerHints = (model: Model): ReadonlyArray<KeyHint> => {
     hint(keys.tab, 'focus'),
     // With no text to type into, `?` asks for the keys; a draft keeps it as a character.
     ...(model.composer.text === '' ? [hint('?', 'keys')] : []),
-    // No group for the starter rows: each row they draw names its own key, and a group here would sit behind `? keys` in
+    // No group for the suggested rows: each row they draw names its own key, and a group here would sit behind `? keys` in
     // a footer that drops whole groups from the end, so it could never be read.
   ]
 }
@@ -394,11 +393,11 @@ const keyBindings: ReadonlyArray<KeyBinding> = [
   },
   {
     _tag: 'command',
-    id: 'tui.key.starter',
-    label: 'Pick a starter task',
+    id: 'tui.key.suggestion',
+    label: 'Pick a suggested row',
     affects: ['composer.length'],
     keys: ['ctrl+1', 'ctrl+2', 'ctrl+3'],
-    help: [{ spelling: keys.starter, what: 'a starter task, on an empty draft' }],
+    help: [{ spelling: keys.suggestion, what: 'a suggested row (a starter task), on an empty draft' }],
   },
   {
     _tag: 'command',
@@ -468,7 +467,7 @@ const contextHelp: ReadonlyArray<HelpRow> = [
   },
   { keys: '/', what: 'composer: commands; sidebar: thread search; transcript: find in this thread' },
   { keys: '?', what: 'the keys, with an empty composer (a draft keeps the ?)' },
-  { keys: 'a r c x', what: 'the approval card (a r) and the review card (a c x); a screen uses its own keys' },
+  { keys: 'a r', what: 'the approval card; a screen uses its own keys' },
   { keys: 'r a u v', what: 'a sidebar row: rename, archive, restore, and the filter that lists the archived threads' },
   { keys: keys.enter, what: 'composer sends; a list runs its row; the timeline folds a tool; a screen opens its thread' },
 ]

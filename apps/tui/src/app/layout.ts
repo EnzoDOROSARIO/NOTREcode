@@ -1,14 +1,17 @@
 import { type TuiSlot, TuiContributions } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { Rect } from '../render/screen.ts'
-import type { Model, StarterTask } from './model.ts'
+import type { Model } from './model.ts'
 import { PanePolicy } from './pane-policy.ts'
 import { Pastes } from './pastes.ts'
 
 const aboveRows = 3
 const cardRows = 3
 
-const starterTasks = (model: Model): ReadonlyArray<StarterTask> => (model.selected === null && model.messages.length === 0 ? model.starters : [])
+/** The rows plugins suggest for the new-thread draft, the first three: ctrl+1..3 press them. */
+const suggestions = (model: Model): ReadonlyArray<DraftSuggestionRow> =>
+  model.selected === null && model.messages.length === 0 ? model.suggestions.slice(0, aboveRows) : []
 
 /** The open thread's card views that draw in `slot`; none while the cards read belongs to another thread. */
 const cardsIn = (model: Model, slot: TuiSlot): ReadonlyArray<ContextCardView> =>
@@ -16,14 +19,14 @@ const cardsIn = (model: Model, slot: TuiSlot): ReadonlyArray<ContextCardView> =>
 
 /** The card that needs the person now, first in the column's order; the timeline's own wait card, while one shows, is the one card. */
 const threadCard = (model: Model): ContextCardView | null =>
-  model.pending !== null || model.question !== null || model.review !== null ? null : (cardsIn(model, 'tui.thread.card')[0] ?? null)
+  model.pending !== null || model.question !== null ? null : (cardsIn(model, 'tui.thread.card')[0] ?? null)
 
-/** The one-line card summaries above the composer, while the draft's starter rows do not take the place. */
+/** The one-line card summaries above the composer, while the draft's suggested rows do not take the place. */
 const aboveCards = (model: Model): ReadonlyArray<ContextCardView> =>
-  starterTasks(model).length > 0 ? [] : cardsIn(model, 'tui.composer.above').slice(0, aboveRows)
+  suggestions(model).length > 0 ? [] : cardsIn(model, 'tui.composer.above').slice(0, aboveRows)
 
 const aboveHeight = (model: Model) => {
-  const lines = Math.min(aboveRows, starterTasks(model).length || aboveCards(model).length)
+  const lines = suggestions(model).length || aboveCards(model).length
   return lines === 0 ? 0 : lines + 2
 }
 
@@ -50,7 +53,7 @@ const layoutOf = (model: Model) => {
 
 export class Layout {
   static readonly of = layoutOf
-  static readonly starterTasks = starterTasks
+  static readonly suggestions = suggestions
   static readonly threadCard = threadCard
   static readonly aboveCards = aboveCards
   static readonly contains = PanePolicy.contains

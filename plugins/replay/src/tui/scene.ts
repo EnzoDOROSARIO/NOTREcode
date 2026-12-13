@@ -2,37 +2,19 @@ import { agentEvents, agentInterrupt, agentRun, agentsList, agentSteer } from '@
 import { agentContext } from '@notrecode/agent-loop/context'
 import { questionsList } from '@notrecode/agent-loop/questions'
 import { goalsGet, goalsPause, goalsResume } from '@notrecode/goals/contracts'
-import { type AnyOperation, defineOperation } from '@notrecode/kernel/operation'
+import type { AnyOperation } from '@notrecode/kernel/operation'
 import { modelsList } from '@notrecode/models/contracts'
 import type { Projector } from '@notrecode/replay'
-import { reviewsList } from '@notrecode/reviews/contracts'
 import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
 import { uiStatusItems } from '@notrecode/runtime-contracts/ui'
-import { Schema } from 'effect'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`notre replay record`), the replay
  * player and the fixtures all read these two lists, so a recording is decoded through exactly the contracts that made it
  * and scrubbed by exactly the projector set the player assumes (`@notrecode/replay`).
  */
-
-/**
- * `starters.list` as a capture needs it. The TUI calls that operation by id and depends on no plugin to call it, so the
- * replay player decodes its answers through this narrow mirror of the contract: the rows read only id, title and prompt,
- * exactly as the TUI's `app/commands.ts` decodes them. The kernel still owns the real contract at the server boundary.
- */
-const startersList = defineOperation({
-  id: 'starters.list',
-  kind: 'query',
-  description: 'The empty thread’s starter tasks, as a replay decodes them.',
-  input: Schema.Struct({}),
-  output: Schema.Struct({
-    project: Schema.NullOr(Schema.String),
-    tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
-  }),
-})
 
 /** The operations a TUI session calls, for the player to decode recorded answers through. */
 export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
@@ -55,10 +37,8 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   goalsGet,
   goalsPause,
   goalsResume,
-  reviewsList,
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
-  startersList,
   uiStatusItems,
 ]
 
@@ -84,13 +64,14 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   { operations: ['goals.get'], fields: ['id', 'threadId'] },
   { operations: ['goals.pause'], fields: ['id', 'threadId'] },
   { operations: ['goals.resume'], fields: ['id', 'threadId'] },
-  { operations: ['reviews.list'], fields: ['status', 'threadId', 'runId', 'limit'] },
   { operations: ['questions.list'], fields: ['status', 'threadId', 'limit'] },
   { operations: ['agents.list'], fields: [] },
   { operations: ['models.list'], fields: [] },
   { operations: ['threads.search'], fields: ['query', 'limit'] },
   // A lease input is a tag and an id: the id names the lease the recording held, and carries no payload.
   { operations: ['tui.pair'], fields: ['_tag', 'pairing'] },
+  { operations: ['ui.contributions'], fields: [] },
+  // The starters plugin's draft suggestions, read by the id its `DraftSuggestion` declares.
   { operations: ['starters.list'], fields: [] },
   { operations: ['ui.statusItems'], fields: ['threadId'] },
 ]

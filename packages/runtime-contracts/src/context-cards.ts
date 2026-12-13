@@ -45,7 +45,7 @@ type Check = typeof Check.Type
  * short one), `copy` text and `open` command (a count opening the view that lists it). `rows` lists the
  * answer's `list` (default: the answer itself), each row's `state` drawn as a mark (`running`, `failed`, `passed`…) and
  * `since` (epoch ms) as a live timer; a press runs `open`, whose string values `{field}` are the row's fields. `actions`
- * are buttons, each shown while its `when` holds. `island` names a bundled plugin's `./ui/*` component that draws the body
+ * are buttons, each shown while its `when` holds, whose `{field}` input values are the answer's fields. `island` names a bundled plugin's `./ui/*` component that draws the body
  * instead of the rows. `rank` orders the cards (lowest first) after the ones that need the person. `strip: false` keeps a
  * card's line out of a phone's one-line strip (where the thread runs rarely changes); the sheet it opens still shows it.
  * `strip: 'phone'` keeps it out of a narrow pane's strip only, where the header already shows the same fact (Land).
@@ -354,7 +354,7 @@ const view = (options: {
               title: action.title,
               icon: action.icon ?? null,
               command: action.command,
-              input: inputOf(action.input, { threadId: options.threadId }),
+              input: inputOf(action.input, Object.assign({}, isJsonObject(answer) ? answer : {}, { threadId: options.threadId })),
               primary: action.primary ?? false,
               places: action.places ?? true,
               quiet: action.quiet ?? false,

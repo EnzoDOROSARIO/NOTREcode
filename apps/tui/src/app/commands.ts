@@ -3,13 +3,13 @@ import { agentContext } from '@notrecode/agent-loop/context'
 import { ComposerCommands } from '@notrecode/cli-plugin/composer-commands'
 import { TuiContributions } from '@notrecode/cli-plugin/tui'
 import { ContextCards } from '@notrecode/runtime-contracts/context-cards'
+import { DraftSuggestions } from '@notrecode/runtime-contracts/draft-suggestions'
 import { ApprovalAnswers } from './approval-answers.ts'
 import { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import { toolsList } from '@notrecode/mcp/contracts'
 import { renderedFromFormatter, renderOutput } from '@notrecode/runtime-contracts/render'
 import { RenderFormatterOutput } from '@notrecode/runtime-contracts/render-formatter-output'
 import { modelsList } from '@notrecode/models/contracts'
-import { reviewsAccept, reviewsList, reviewsReject, reviewsRequestChanges } from '@notrecode/reviews/contracts'
 import { runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Connection, errorHint, OperationDenied, ResolutionError } from '@notrecode/sdk/client'
 import { messagesList, messagesSend, messagesWatch, type Thread, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
@@ -27,11 +27,6 @@ const PendingQuestion = Schema.Struct({
   allowCustom: Schema.Boolean,
 })
 const PendingQuestions = Schema.Array(PendingQuestion)
-
-/** `starters.list`'s answer, narrowed to what the rows draw: the project and each task's `source` are not read here. */
-const StarterTasks = Schema.Struct({
-  tasks: Schema.Array(Schema.Struct({ id: Schema.String, title: Schema.String, prompt: Schema.String })),
-})
 
 /**
  * The mention menu's operation, read from the module that declares it when the menu opens rather than at boot: every
@@ -133,9 +128,6 @@ const featureOf = (command: Command): Feature | undefined => {
   switch (command._tag) {
     case 'LoadContext':
       return 'context'
-    case 'LoadReview':
-    case 'DecideReview':
-      return 'reviews'
     case 'LoadQuestions':
       return 'questions'
     case 'LoadModels':
@@ -265,17 +257,30 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
         } while (cursor !== null && archived.length < archivedRows && pages < archivedPageWalks)
         yield* emit({ _tag: 'ThreadsListed', threads: archived })
       })
-    case 'LoadStarters':
+    case 'LoadSuggestions':
       return Effect.gen(function* () {
-        const result = yield* connection.invokeEncoded('starters.list', {}).pipe(Effect.result)
-        // A plugin that is not installed (or an operation the server does not expose) hides the rows; the draft simply
-        // has no suggestions, as a missing feature never becomes a banner.
-        if (result._tag === 'Failure') {
-          if (isMissing(result.failure)) return
-          return yield* Effect.fail(result.failure)
+        // A server without the UI registry (or one that does not expose it) has no suggestions: the draft simply has none.
+        const declared = yield* connection.invokeEncoded('ui.contributions', {}).pipe(Effect.result)
+        if (declared._tag === 'Failure') {
+          if (isMissing(declared.failure)) return
+          return yield* Effect.fail(declared.failure)
         }
-        const output = yield* Schema.decodeUnknownEffect(StarterTasks)(result.success)
-        yield* emit({ _tag: 'StartersLoaded', tasks: output.tasks })
+        const suggestions = DraftSuggestions.of(Array.isArray(declared.success) ? declared.success : [])
+        if (suggestions.length === 0) return
+        const rows = yield* Effect.forEach(suggestions, suggestion =>
+          Effect.gen(function* () {
+            const result = yield* connection.invokeEncoded(suggestion.query.operation, suggestion.query.input ?? {}).pipe(Effect.result)
+            // A plugin that is off, or an operation the server does not expose, offers no rows; any other failure is a banner.
+            if (result._tag === 'Failure') {
+              if (isMissing(result.failure)) return []
+              return yield* Effect.fail(result.failure)
+            }
+            const answer = yield* Schema.decodeUnknownEffect(Schema.Json)(result.success)
+
+            return DraftSuggestions.rows({ suggestion, answer })
+          }),
+        )
+        yield* emit({ _tag: 'SuggestionsLoaded', rows: rows.flat() })
       })
     case 'LoadMentions':
       // A menu that cannot list paths still opens: the row that failed says why, exactly as the web composer does.
@@ -317,16 +322,6 @@ const body = (connection: Connection, command: Command, emit: Emit): Effect.Effe
           context: { through: context.through, mode: context.mode },
         }),
       )
-    case 'LoadReview':
-      return Effect.flatMap(connection.invoke(reviewsList, { threadId: command.thread, status: 'pending', limit: 1 }), reviews =>
-        emit({ _tag: 'ReviewLoaded', thread: command.thread, review: reviews[0] ?? null }),
-      )
-    case 'DecideReview':
-      return command.decision === 'accept'
-        ? Effect.asVoid(connection.invoke(reviewsAccept, { reviewId: command.reviewId }))
-        : command.decision === 'changes'
-          ? Effect.asVoid(connection.invoke(reviewsRequestChanges, { reviewId: command.reviewId }))
-          : Effect.asVoid(connection.invoke(reviewsReject, { reviewId: command.reviewId }))
     case 'LoadQuestions':
       return Effect.gen(function* () {
         let question: QuestionCard | null = null

@@ -38,6 +38,28 @@ export const diffStatChip = {
   source: { _tag: 'Island', module: '@notrecode/reviews/ui/diff-stat' },
 } satisfies UiContribution
 
+/**
+ * The thread's review waiting for a decision, as a context card that needs the person: the web column draws it, and the
+ * TUI draws it as its thread card with the decisions on ctrl+1..3.
+ */
+export const reviewCard = {
+  _tag: 'ContextCard',
+  plugin: 'reviews',
+  id: 'review',
+  title: 'Review',
+  icon: 'branch',
+  rank: 300,
+  query: { operation: 'reviews.waiting', input: { threadId: '{threadId}' }, watch: 'inbox.watch' },
+  has: { field: 'review' },
+  needs: { field: 'review', reason: ['{review.agent} · round {review.round} · {review.files} files · {review.comments} comments'] },
+  summary: ['{review.files} files · {review.comments} comments'],
+  actions: [
+    { id: 'accept', title: 'Accept', command: 'page.reviews.accept', input: { reviewId: '{review.id}' }, primary: true, places: false },
+    { id: 'changes', title: 'Request changes', command: 'page.reviews.requestchanges', input: { reviewId: '{review.id}' }, places: false },
+    { id: 'reject', title: 'Reject', command: 'page.reviews.reject', input: { reviewId: '{review.id}' }, places: false },
+  ],
+} satisfies UiContribution
+
 /** Review: one change set per thread, read from the panel’s `threadId`, so two threads’ panels stay apart. */
 export const reviewPanel = {
   _tag: 'PanelKind',

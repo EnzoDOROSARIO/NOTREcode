@@ -5,6 +5,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { Effect, Schema } from 'effect'
 import { ContextCard as ContextCardEntry, ContextCards, ContextCardView } from './context-cards.ts'
 import { approvalButtons, approvalFactNames, approvalFacts } from './approval-buttons.ts'
+import { DraftSuggestion as DraftSuggestionEntry } from './draft-suggestions.ts'
 import { SettingsCategory } from './settings-category.ts'
 import { countOf, FieldPath, fieldOf, StatusItem as StatusItemEntry, StatusItemText, StatusItems } from './status-items.ts'
 
@@ -676,6 +677,7 @@ export const UiContribution = Schema.Union([
   ApprovalView,
   StatusItemEntry,
   ContextCardEntry,
+  DraftSuggestionEntry,
   Schema.TaggedStruct('PanelKind', {
     plugin: Schema.NonEmptyString,
     id: Schema.NonEmptyString,

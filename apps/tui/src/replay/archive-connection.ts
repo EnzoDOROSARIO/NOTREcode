@@ -101,7 +101,7 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
      */
     const claim = <A>(operationId: string, schema: Schema.Codec<A, unknown>, input: A): Effect.Effect<CallRecord, ResolutionError | ProtocolError> =>
       Effect.gen(function* () {
-        if (!known.has(operationId))
+        if (!known.has(operationId) && !calls.some(record => record.operation === operationId))
           return yield* stop(
             diverged({
               kind: 'unexpected',
@@ -274,12 +274,9 @@ export const archiveConnection = (options: ArchiveConnectionOptions): Effect.Eff
         operationId === 'tui.pair'
           ? Effect.succeed(replayLease)
           : Effect.gen(function* () {
-              const operation = known.get(operationId)
-              if (operation === undefined)
-                return yield* stop(
-                  diverged({ kind: 'unexpected', operation: operationId, path: 'operation', expected: 'a known operation', actual: operationId }),
-                )
-              const claimed = yield* claim(operationId, operation.input, input)
+              // A call by id names an operation a plugin declared (a card's query, a draft's suggestions): with no contract
+              // here, the recorded JSON is compared and answered as it is.
+              const claimed = yield* claim(operationId, known.get(operationId)?.input ?? Schema.Json, input)
               const answer = options.records.filter(isAnswerRecord).find(record => record.call === claimed.call)
               if (answer === undefined) return yield* unanswered(claimed)
               yield* markRead(answer.seq)

@@ -17,7 +17,6 @@
     "@notrecode/kernel": "workspace:*",
     "@notrecode/models": "workspace:*",
     "@notrecode/replay": "workspace:*",
-    "@notrecode/reviews": "workspace:*",
     "@notrecode/runs": "workspace:*",
     "@notrecode/runtime-contracts": "workspace:*",
     "@notrecode/threads": "workspace:*",

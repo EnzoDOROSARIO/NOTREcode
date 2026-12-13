@@ -20,3 +20,17 @@ export const startersSlot = {
   requires: ['starters.list'],
   source: { _tag: 'Island', module: '@notrecode/starters/ui/starters' },
 } satisfies UiContribution
+
+/**
+ * The project's starter tasks on the new-thread draft (VISION §2.14), as data: each row shows its title and a pick
+ * writes its prompt into the empty composer, never sending it. The TUI draws the rows above its composer on ctrl+1..3.
+ */
+export const starterSuggestions = {
+  _tag: 'DraftSuggestion',
+  plugin: 'starters',
+  id: 'tasks',
+  title: 'starter tasks',
+  query: { operation: 'starters.list', input: {} },
+  list: 'tasks',
+  row: { id: 'id', label: 'title', insert: 'prompt' },
+} satisfies UiContribution

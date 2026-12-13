@@ -83,14 +83,33 @@ describe('the terminal as a frame', () => {
     assert.notInclude(JSON.stringify(frame), 'check the watcher')
   })
 
-  it('lists the parked call, the run holding it and the review waiting, not the starters of a thread', () => {
+  it("lists the parked call, the run holding it and the thread's cards, not the starters of a thread", () => {
     const model: Model = {
       ...boot(),
       overlay: { _tag: 'Palette', query: { text: '', caret: 0 }, index: 0 },
       run: { runId: 'run-1', state: 'running', step: 1 },
       pending: { runId: 'run-1', key: 'a7', reason: 'wants to run the tests', request: null },
-      // SAFETY: the frame reads a review's id and nothing else, and this model is only ever passed to `tuiUiSnapshot`.
-      review: { id: 'r1' } as NonNullable<Model['review']>,
+      cards: {
+        thread: 't1',
+        views: [
+          {
+            id: 'reviews.review',
+            plugin: 'reviews',
+            title: 'Review',
+            icon: null,
+            needs: 'coder · round 1',
+            summary: null,
+            delta: null,
+            deltaTip: null,
+            deltaShort: null,
+            facts: [],
+            rows: [],
+            actions: [],
+            island: null,
+            strip: 'always',
+          },
+        ],
+      },
       // SAFETY: a paste block is its marker here; the frame reads the index, and nothing else touches this model.
       pastes: [{ marker: 'p1', text: 'one', expanded: false } as NonNullable<Model['pastes']>[number]],
     }
@@ -98,7 +117,7 @@ describe('the terminal as a frame', () => {
     assert.deepEqual(frame.overlays, [{ id: 'palette', kind: 'Palette' }])
     assert.deepEqual(
       frame.items.map(item => `${item.list}:${item.id}`),
-      ['threads:t1', 'threads:t2', 'runs:run-1', 'approvals:a7', 'reviews:r1', 'pastes:0'],
+      ['threads:t1', 'threads:t2', 'runs:run-1', 'approvals:a7', 'cards:reviews.review', 'pastes:0'],
     )
     assert.isTrue(frame.items.some(item => item.list === TuiItems.approvals))
   })

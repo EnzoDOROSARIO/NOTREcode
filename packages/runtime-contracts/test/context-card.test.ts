@@ -191,6 +191,20 @@ describe('ContextCard', () => {
     assert.strictEqual(ContextCards.view({ card: checks, answer: { run: null }, threadId: 't1' }), null, 'no run: no card')
   })
 
+  it("fills an action's input from the answer, so a button decides the row the card is about", () => {
+    const view = ContextCards.view({
+      card: {
+        ...checks,
+        actions: [
+          { id: 'rerun', title: 'Run again', command: 'page.projectchecks.run', input: { check: '{run.checkId}', thread: '{threadId}', gone: '{run.none}' } },
+        ],
+      },
+      answer: { run: { checkId: 'c7', status: 'failed', summary: 'failed', threadId: 'not-this-one' }, threadId: 'not-this-one' },
+      threadId: 't1',
+    })
+    assert.deepStrictEqual(view?.actions[0]?.input, { check: 'c7', thread: 't1' }, "the column's thread wins over an answer field of that name")
+  })
+
   it('draws a rule with a label before a row that opens a group, and dates a since marker', () => {
     const questions = {
       _tag: 'ContextCard',

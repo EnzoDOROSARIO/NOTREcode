@@ -1,13 +1,13 @@
 import type { ContributedSlash } from '@notrecode/cli-plugin/composer-commands'
 import type { TuiCommand } from '@notrecode/cli-plugin/tui'
 import type { ContextCardView } from '@notrecode/runtime-contracts/context-cards'
+import type { DraftSuggestionRow } from '@notrecode/runtime-contracts/draft-suggestions'
 import type { RenderSpec } from '@notrecode/runtime-contracts/render'
 import type { AgentEvent, AgentInfo } from '@notrecode/agent-loop/contracts'
 import type { StatusItemText } from '@notrecode/runtime-contracts/status-items'
 import type { ApprovalView } from '@notrecode/runtime-contracts/ui'
 import type { ToolDescriptor } from '@notrecode/mcp/contracts'
 import type { ModelInfo } from '@notrecode/models/contracts'
-import type { ReviewSummary } from '@notrecode/reviews/contracts'
 import type { PendingWait, RunState, RunSummary } from '@notrecode/runs/contracts'
 import type { Message, MessagesEvent, Thread, ThreadSearchHit, ThreadsEvent } from '@notrecode/threads/contracts'
 import type { PendingDialog } from '@notrecode/ui-control/dialog'
@@ -132,7 +132,7 @@ export type Target =
   | { readonly _tag: 'Region'; readonly focus: Focus }
   | { readonly _tag: 'Thread'; readonly id: string }
   | { readonly _tag: 'Item'; readonly index: number }
-  /** A button of the approval or review card: the key it stands for (`a`, `r`, `c`, `x`, `esc`). */
+  /** A button of the approval card: the key it stands for (`a`, `r`, `esc`). */
   | { readonly _tag: 'CardKey'; readonly key: string }
   /** A row of the open overlay's list, of the slash completion list, or of the composer's `@` menu. */
   | { readonly _tag: 'Row'; readonly list: 'overlay' | 'slash' | 'mention'; readonly index: number }
@@ -141,8 +141,8 @@ export type Target =
   /** The header row of a composer paste block: a click expands or collapses it. */
   | { readonly _tag: 'Paste'; readonly index: number }
   | { readonly _tag: 'ComposerLine'; readonly x: number; readonly offsets: ReadonlyArray<number> }
-  /** One of the draft's starter rows: a click puts that task's prompt in the composer. */
-  | { readonly _tag: 'Starter'; readonly index: number }
+  /** One of the draft's suggestion rows: a click puts its text in the composer. */
+  | { readonly _tag: 'Suggestion'; readonly index: number }
   /** A status-line chip or a panel header: a click opens what the label names (`view` draws it, `update` runs it). */
   | { readonly _tag: 'Affordance'; readonly action: AffordanceAction }
   /** A footer hint group: a click presses the key the group spells, when it spells one. */
@@ -165,15 +165,8 @@ export interface QuestionCard {
   readonly allowCustom: boolean
 }
 
-/** One starter task of the current project (`starters.list`): a number, a title and the prompt a pick writes. */
-export interface StarterTask {
-  readonly id: string
-  readonly title: string
-  readonly prompt: string
-}
-
 /** Features whose plugin the connection does not offer; the UI hides them instead of failing (degrade gracefully). */
-export type Feature = 'reviews' | 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
+export type Feature = 'models' | 'agents' | 'tools' | 'search' | 'context' | 'questions' | 'pairing'
 
 /** The agent and model a thread’s turns run on; `null` on either is the configured default for it. */
 export interface ThreadChoice {
@@ -244,7 +237,6 @@ export interface Model {
     readonly request: string | null
     readonly tool?: string
   } | null
-  readonly review: ReviewSummary | null
   /** The pending question the open thread's agent waits on, with the labels picked so far. */
   readonly question: QuestionCard | null
   readonly questionPick: ReadonlyArray<string>
@@ -291,8 +283,8 @@ export interface Model {
   readonly tuiCommands: ReadonlyArray<TuiCommand>
   /** The open thread's context cards with something to say (`ContextCard`): the thread card and the lines above the composer. */
   readonly cards: { readonly thread: string; readonly views: ReadonlyArray<ContextCardView> } | null
-  /** The current project's starter tasks, shown only on the new-thread draft (`starters.list`). */
-  readonly starters: ReadonlyArray<StarterTask>
+  /** The rows plugins suggest for the new-thread draft (`DraftSuggestion` in `ui.contributions`), shown only there. */
+  readonly suggestions: ReadonlyArray<DraftSuggestionRow>
   /**
    * The plugins' status items (`StatusItem`) with a text now for the open thread, in their declared order: drawn among the
    * status line's numbers (the budget, the context share).
@@ -340,7 +332,6 @@ const initialModel = (options: {
   run: null,
   lastRun: null,
   pending: null,
-  review: null,
   question: null,
   questionPick: [],
   focus: 'composer',
@@ -362,7 +353,7 @@ const initialModel = (options: {
   approvalViews: [],
   tuiCommands: [],
   cards: null,
-  starters: [],
+  suggestions: [],
   statusItems: [],
   context: null,
   overlay: { _tag: 'None' },
@@ -417,8 +408,8 @@ export type Msg =
       readonly tuiCommands: ReadonlyArray<TuiCommand>
     }
   | { readonly _tag: 'CardsLoaded'; readonly thread: string; readonly cards: ReadonlyArray<ContextCardView> }
-  /** The current project's starter tasks for the empty thread; empty when there is no project (or no plugin). */
-  | { readonly _tag: 'StartersLoaded'; readonly tasks: ReadonlyArray<StarterTask> }
+  /** The draft's suggested rows; empty when no plugin declares any, or none has rows to offer. */
+  | { readonly _tag: 'SuggestionsLoaded'; readonly rows: ReadonlyArray<DraftSuggestionRow> }
   /** The paths `fs.mentions` offered for the `@` query being typed, or why it could not list them. */
   | { readonly _tag: 'MentionsLoaded'; readonly thread: string | null; readonly query: string; readonly files: ReadonlyArray<string>; readonly error: string }
   /** The kernel swapped a plugin generation: what this TUI reads from the catalog may have changed. */
@@ -429,7 +420,6 @@ export type Msg =
   | { readonly _tag: 'DialogSettled'; readonly id: string }
   | { readonly _tag: 'StatusItemsLoaded'; readonly thread: string | null; readonly items: ReadonlyArray<StatusItemText> }
   | { readonly _tag: 'ContextLoaded'; readonly thread: string; readonly context: NonNullable<Model['context']> }
-  | { readonly _tag: 'ReviewLoaded'; readonly thread: string; readonly review: ReviewSummary | null }
   | { readonly _tag: 'QuestionsLoaded'; readonly thread: string; readonly question: QuestionCard | null }
   | { readonly _tag: 'QuestionAnswered'; readonly thread: string }
   | { readonly _tag: 'ScreenSpecLoaded'; readonly id: string }
@@ -507,7 +497,8 @@ export type Command =
   | { readonly _tag: 'LoadAgents' }
   | { readonly _tag: 'LoadModels' }
   | { readonly _tag: 'LoadTools' }
-  | { readonly _tag: 'LoadStarters' }
+  /** Reads the plugins' draft suggestions (`ui.contributions`) and each one's query. */
+  | { readonly _tag: 'LoadSuggestions' }
   /** Every thread, archived included, for the sidebar's archived filter: the watch lists the live ones only. */
   | { readonly _tag: 'LoadThreads' }
   /** The workspace paths a composer's `@` menu offers for one query. */
@@ -527,8 +518,6 @@ export type Command =
   | { readonly _tag: 'LoadContext'; readonly thread: string }
   /** Reads the page of messages before the loaded ones: a bounded snapshot carries the thread's newest page only. */
   | { readonly _tag: 'LoadOlder'; readonly thread: string; readonly cursor: number }
-  | { readonly _tag: 'LoadReview'; readonly thread: string }
-  | { readonly _tag: 'DecideReview'; readonly reviewId: string; readonly decision: 'accept' | 'changes' | 'reject' }
   | { readonly _tag: 'LoadQuestions'; readonly thread: string; readonly attempts: number }
   /** A declared answer's operation (`runs.approve` for a question's Skip), by id with its filled input. */
   | { readonly _tag: 'RunAnswer'; readonly operation: string; readonly input: Readonly<Record<string, Schema.Json>> }

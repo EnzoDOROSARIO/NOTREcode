@@ -413,7 +413,7 @@ const itemRows = (
   return rows
 }
 
-/** The inline card under the transcript: a parked approval first, else a review waiting for a decision. */
+/** The inline card under the transcript: the agent's question, else a parked approval. */
 const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<TimelineRow> => {
   const focused = model.focus === 'card'
   const title = (text: string): TimelineRow => ({
@@ -454,12 +454,6 @@ const cardRows = (model: Model, width: number, theme: Theme): ReadonlyArray<Time
     ]
   if (model.pending !== null)
     return [title('⏸ Approval needed'), ...body(model.pending.reason), keys(focused ? '[a] approve  [r] reject  [esc] later' : 'tab to answer · a approve')]
-  if (model.review !== null)
-    return [
-      title(`◆ Review: ${model.review.agent} · round ${model.review.round}`),
-      ...body(`${model.review.files} files · ${model.review.comments} comments`),
-      keys(focused ? '[a] accept  [c] request changes  [x] reject  [esc] later' : 'tab to decide'),
-    ]
   return []
 }
 
@@ -594,7 +588,6 @@ interface Drawn {
   readonly question: Model['question']
   readonly pending: Model['pending']
   readonly approvalViews: Model['approvalViews']
-  readonly review: Model['review']
   readonly error: string
   readonly transcript: Transcript
 }
@@ -619,7 +612,6 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     drawn.question === model.question &&
     drawn.pending === model.pending &&
     drawn.approvalViews === model.approvalViews &&
-    drawn.review === model.review &&
     drawn.error === model.error
   )
     return drawn.transcript
@@ -653,14 +645,13 @@ const transcriptOf = (model: Model, width: number, theme: Theme): Transcript => 
     question: model.question,
     pending: model.pending,
     approvalViews: model.approvalViews,
-    review: model.review,
     error: model.error,
     transcript,
   }
   return transcript
 }
 
-/** Whether the card (a waiting approval, question or review) falls inside the window. */
+/** Whether the card (a waiting approval or question) falls inside the window. */
 const cardDrawn = (window: ReadonlyArray<DrawnRow>): boolean => window.some(row => row.itemKey === 'card')
 
 /** The transcript the view, the keys and the mouse share: one thread's rows and the anchors a reader keeps. */
@@ -698,7 +689,7 @@ export class Timeline {
     return { rows: transcript.rows, blocks: transcript.blocks, calls }
   }
 
-  /** Whether the card (a waiting approval, question or review) falls inside the window. */
+  /** Whether the card (a waiting approval or question) falls inside the window. */
   static readonly drawn = cardDrawn
 
   /**

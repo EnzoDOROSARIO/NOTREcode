@@ -12,6 +12,7 @@ import {
   reviewsReject,
   reviewsRequestChanges,
   reviewsSubmit,
+  reviewsWaiting,
 } from './contracts.ts'
 import { reviewsMarkViewed, reviewsThreadDiff } from './thread-diff.ts'
 
@@ -38,6 +39,7 @@ const commentLines: ReadonlyArray<string> = ['  {file}:{line}{side|map:old= (old
  */
 export const reviewExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: reviewsList.id },
+  { _tag: 'Tool', operation: reviewsWaiting.id },
   {
     _tag: 'Tool',
     operation: reviewsGet.id,

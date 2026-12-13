@@ -188,6 +188,16 @@ export const reviewsList = defineOperation({
   error: ReviewsFailure,
 })
 
+/** The thread's Review card reads this: one object, so the card's templates and actions name `review.<field>`. */
+export const reviewsWaiting = defineOperation({
+  id: 'reviews.waiting',
+  kind: 'query',
+  description: "The thread's newest review waiting for a decision, or `review: null` when none waits. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String }),
+  output: Schema.Struct({ review: Schema.NullOr(ReviewSummary) }),
+  error: ReviewsFailure,
+})
+
 export const reviewsGet = defineOperation({
   id: 'reviews.get',
   kind: 'query',
@@ -322,6 +332,7 @@ export const reviewsMode = defineOperation({
 
 export const reviewOperations = [
   reviewsList,
+  reviewsWaiting,
   reviewsGet,
   reviewsAccept,
   reviewsRequestChanges,

@@ -19,7 +19,7 @@
     "apps/cli/src/shared-server/detach.ts": 5,
     "apps/cli/src/shared-server/projects.ts": 3,
     "apps/cli/src/shared-server/server-plugin.ts": 4,
-    "apps/tui/src/app/commands.ts": 3,
+    "apps/tui/src/app/commands.ts": 2,
     "apps/tui/src/app/update.ts": 15,
     "apps/tui/src/replay/archive-connection.ts": 2,
     "apps/tui/src/replay/connection.ts": 1,

@@ -11,8 +11,8 @@ import { Canvas } from '../src/render/screen.ts'
 import { makeRawDriver } from './harness.ts'
 
 /**
- * VISION 2.14: an empty thread offers three starter tasks for the current project, and picking one puts it in the
- * composer without sending it. 2.13's terminal half is the second claim here: the composer stays fully visible at 80×24
+ * VISION 2.14: an empty thread offers the rows plugins declare (`DraftSuggestion`: the starters plugin's three tasks for
+ * the current project), and picking one puts it in the composer without sending it. 2.13's terminal half is the second claim here: the composer stays fully visible at 80×24
  * and smaller. There is no first-run checklist in the TUI, so the only prompt-safety claim the terminal makes is that
  * one composer, drawn whole.
  */
@@ -23,34 +23,51 @@ const tasks = [
   { id: 'todos', title: 'Pick the next TODO', prompt: 'List the TODO comments in src and pick the smallest fix.', source: 'todos' },
 ]
 
+/** The starters plugin's declaration, as `ui.contributions` answers it: the TUI imports no plugin to read it. */
+const declared = {
+  _tag: 'DraftSuggestion',
+  plugin: 'starters',
+  id: 'tasks',
+  title: 'starter tasks',
+  query: { operation: 'starters.list', input: {} },
+  list: 'tasks',
+  row: { id: 'id', label: 'title', insert: 'prompt' },
+}
+
+const suggested = tasks.map(task => ({ source: 'starters.tasks', title: 'starter tasks', id: task.id, label: task.title, insert: task.prompt }))
+
 const draft = (width: number, height: number, change: Partial<Model> = {}): Model => ({
   ...TuiModel.initial({ width, height, channel: 'local' }),
   connection: 'ready',
   me: 'local',
-  starters: tasks,
+  suggestions: suggested,
   ...change,
 })
 
 const screen = (model: Model): ReadonlyArray<string> => Canvas.toPlainText(view(model, darkTheme).screen).split('\n')
 
-/** A connection that only answers `starters.list`: the TUI's boot read, decoded at its own boundary. */
+/**
+ * A connection that answers `ui.contributions` with the declaration and the declared query with `answer`: the TUI's
+ * boot read, decoded at its own boundary.
+ */
 const fakeConnection = (answer: (operationId: string, input: Schema.Json) => Effect.Effect<Schema.Json, unknown>): Connection => ({
   channel: 'local',
   participant: Effect.succeed({ id: 'local', kind: 'human' }),
-  invoke: () => Effect.die(new Error('the starters test only calls operations by id')),
+  invoke: () => Effect.die(new Error('the suggestions test only calls operations by id')),
   stream: () => Stream.empty,
-  invokeEncoded: operationId => Effect.mapError(answer(operationId, {}), error => error as never),
+  invokeEncoded: operationId =>
+    operationId === 'ui.contributions' ? Effect.succeed([declared]) : Effect.mapError(answer(operationId, {}), error => error as never),
   streamEncoded: () => Stream.empty,
   close: Effect.void,
 })
 
-const loadStarters = (connection: Connection): ReadonlyArray<Msg> => {
+const loadSuggestions = (connection: Connection): ReadonlyArray<Msg> => {
   const messages: Array<Msg> = []
-  Effect.runSync(runCommand(connection, { _tag: 'LoadStarters' }, message => Effect.sync(() => void messages.push(message))))
+  Effect.runSync(runCommand(connection, { _tag: 'LoadSuggestions' }, message => Effect.sync(() => void messages.push(message))))
   return messages
 }
 
-describe('starter tasks on the empty thread', () => {
+describe('suggested rows on the empty thread', () => {
   it('draws three named one-line rows above the composer, which stays inside the 80×24 frame', async () => {
     const model = draft(80, 24)
     const rows = screen(model)
@@ -126,38 +143,47 @@ describe('starter tasks on the empty thread', () => {
     assert.isNull(Layout.of(open).above, 'no block in the layout either')
   })
 
-  it('a missing starters.list hides the rows silently; any other failure keeps the banner', () => {
-    const missing = loadStarters(
+  it('a missing declared operation hides the rows silently; any other failure keeps the banner', () => {
+    const missing = loadSuggestions(
       fakeConnection(() =>
         Effect.fail(resolutionError({ operationId: 'starters.list', kind: 'UnknownOperation', involved: [], message: 'no plugin defines starters.list' })),
       ),
     )
     assert.deepStrictEqual(missing, [], 'a missing plugin is silent, exactly as the other feature reads are')
 
-    const unexposed = loadStarters(
+    const unexposed = loadSuggestions(
       fakeConnection(() => Effect.fail(new OperationDenied({ operationId: 'starters.list', reason: 'not in server.expose', by: 'transport', hint: '' }))),
     )
     assert.deepStrictEqual(unexposed, [], 'an operation the server does not expose is hidden, not a banner')
 
-    const broken = loadStarters(fakeConnection(() => Effect.fail(new Error('boom'))))
+    const broken = loadSuggestions(fakeConnection(() => Effect.fail(new Error('boom'))))
     assert.strictEqual(broken[0]?._tag, 'Failed', 'an unexpected failure keeps the banner convention')
     assert.include(broken[0]?._tag === 'Failed' ? broken[0].message : '', 'boom')
-    const shown = draft(80, 24, { starters: [], error: broken[0]?._tag === 'Failed' ? broken[0].message : '' })
+    const shown = draft(80, 24, { suggestions: [], error: broken[0]?._tag === 'Failed' ? broken[0].message : '' })
     assert.include(screen(shown).join('\n'), '! ', 'the banner is drawn in the timeline')
     assert.notInclude(screen(shown).join('\n'), 'starter tasks')
   })
 
-  it('decodes the real output shape, keeping only the three fields the rows need', () => {
-    const loaded = loadStarters(fakeConnection(() => Effect.succeed({ project: 'notrecode', tasks })))
+  it('reads the operation the declaration names and keeps the fields its rows name', () => {
+    const asked: Array<string> = []
+    const loaded = loadSuggestions(
+      fakeConnection(operationId => {
+        asked.push(operationId)
+        return Effect.succeed({ project: 'notrecode', tasks, unreadable: 0 })
+      }),
+    )
+    assert.deepStrictEqual(asked, ['starters.list'])
     assert.strictEqual(loaded.length, 1)
     const first = loaded[0]
-    assert.strictEqual(first?._tag, 'StartersLoaded')
-    const picked = first?._tag === 'StartersLoaded' ? first.tasks : []
-    assert.deepStrictEqual(
-      picked.map(task => task.title),
-      tasks.map(task => task.title),
-    )
-    assert.deepStrictEqual(Object.keys(picked[0] ?? {}).sort(), ['id', 'prompt', 'title'])
+    assert.strictEqual(first?._tag, 'SuggestionsLoaded')
+    assert.deepStrictEqual(first?._tag === 'SuggestionsLoaded' ? first.rows : [], suggested)
+  })
+
+  it('a server whose plugins declare no suggestion reads nothing else', () => {
+    const messages: Array<Msg> = []
+    const none: Connection = { ...fakeConnection(() => Effect.die(new Error('no query is read'))), invokeEncoded: () => Effect.succeed([]) }
+    Effect.runSync(runCommand(none, { _tag: 'LoadSuggestions' }, message => Effect.sync(() => void messages.push(message))))
+    assert.deepStrictEqual(messages, [])
   })
 
   it('the draft’s composer stays whole at 60×20, the smaller frame the TUI must survive', () => {
@@ -177,7 +203,7 @@ describe('starter tasks on the empty thread', () => {
   })
 
   it('a defect in the read itself reports instead of silencing the boot', () => {
-    const crashed = loadStarters(fakeConnection(() => Effect.die(new Error('unreachable'))))
+    const crashed = loadSuggestions(fakeConnection(() => Effect.die(new Error('unreachable'))))
     assert.strictEqual(crashed.length, 1, 'a defect is one Failed message, not a lost boot')
     assert.strictEqual(crashed[0]?._tag, 'Failed')
   })
