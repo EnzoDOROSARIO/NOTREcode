@@ -16,7 +16,7 @@ import { RelayCarriers } from '@notrecode/relay/carrier'
 import { PortalChannelRefused, RelayPortals } from '@notrecode/relay/config'
 import { relayStatus } from '@notrecode/relay/contracts'
 import { migrate } from '@notrecode/storage'
-import { Clock, Context, Effect, Layer, Option, PubSub, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Match, Option, PubSub, Schema, Stream } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -330,22 +330,22 @@ export const portalsPlugin = (options: PortalsPluginOptions = {}) =>
           return yield* kernel.invoke(threadsAccess, { thread }).pipe(
             Effect.map(access => access.rights),
             // Each tag keeps its meaning; a failure that is not the members guard's own is not turned into success.
-            Effect.mapError(error => {
-              switch (error._tag) {
-                case 'OperationDenied':
-                  return refused('forbidden', error.reason, error.hint ?? `Ask a thread manager to share the thread with you.`)
-                case 'MembersFailure':
-                  return refused('invalid', `the thread ${thread} cannot be read: ${error.message}`, error.hint)
-                case 'ResolutionError':
-                  return refused(
+            Effect.mapError(error =>
+              Match.value(error).pipe(
+                Match.tag('OperationDenied', denied =>
+                  refused('forbidden', denied.reason, denied.hint ?? `Ask a thread manager to share the thread with you.`),
+                ),
+                Match.tag('MembersFailure', failed => refused('invalid', `the thread ${thread} cannot be read: ${failed.message}`, failed.hint)),
+                Match.tag('ResolutionError', () =>
+                  refused(
                     'members-off',
                     `membership is not answering, so nobody but the owner may open a portal`,
                     'Retry; if it keeps failing, check that the members plugin is healthy (`notre doctor`).',
-                  )
-                default:
-                  return storeFailure(`the thread access could not be checked (${error._tag})`)
-              }
-            }),
+                  ),
+                ),
+                Match.orElse(other => storeFailure(`the thread access could not be checked (${other._tag})`)),
+              ),
+            ),
           )
         })
 

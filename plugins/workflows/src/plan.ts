@@ -1,5 +1,5 @@
 import { type DagRefusal, DagLayers } from '@notrecode/task-graph'
-import { Effect } from 'effect'
+import { Effect, Match } from 'effect'
 import { WorkflowInvalid, type WorkflowStep } from './contracts.ts'
 
 /** One layer of steps that can run together: every step of a layer waits only for the layers before it. */
@@ -15,22 +15,17 @@ const placeholdersOf = (prompt: string): ReadonlyArray<string> => [...prompt.mat
 const invalid = (message: string, hint: string) => new WorkflowInvalid({ message, hint })
 
 /** The workflow's wording of a DAG refusal the shared planner reported (duplicate id, unknown step, cycle). */
-const invalidOf = (refusal: DagRefusal): WorkflowInvalid => {
-  switch (refusal._tag) {
-    case 'DuplicateId':
-      return invalid(`two steps share the id ${refusal.id}`, 'Give every step its own id: dependsOn and {{steps.<id>.answer}} name it.')
-    case 'UnknownDependency':
-      return invalid(
-        `step ${refusal.id} depends on ${refusal.dependency}, which is not a step of this workflow`,
-        `Name a step id from steps, or drop ${refusal.dependency} from ${refusal.id}’s dependsOn.`,
-      )
-    case 'Cycle':
-      return invalid(
-        `workflow steps form a cycle: ${refusal.path.join(' → ')}`,
-        'Remove one dependsOn, so every step can start once the steps before it finished.',
-      )
-  }
-}
+const invalidOf = (refusal: DagRefusal): WorkflowInvalid =>
+  Match.valueTags(refusal, {
+    DuplicateId: duplicate => invalid(`two steps share the id ${duplicate.id}`, 'Give every step its own id: dependsOn and {{steps.<id>.answer}} name it.'),
+    UnknownDependency: missing =>
+      invalid(
+        `step ${missing.id} depends on ${missing.dependency}, which is not a step of this workflow`,
+        `Name a step id from steps, or drop ${missing.dependency} from ${missing.id}’s dependsOn.`,
+      ),
+    Cycle: cycle =>
+      invalid(`workflow steps form a cycle: ${cycle.path.join(' → ')}`, 'Remove one dependsOn, so every step can start once the steps before it finished.'),
+  })
 
 /** The step's own rule: a prompt only reads an answer it declared a dependency on. */
 const embedProblemOf = (steps: ReadonlyArray<WorkflowStep>): WorkflowInvalid | undefined => {

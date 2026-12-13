@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Match, Schema } from 'effect'
 import type { VcsKind, VcsRevision } from '../vcs-contracts.ts'
 
 /**
@@ -100,6 +100,8 @@ const capped = (revisions: ReadonlyArray<VcsRevision>) => ({
   more: Math.max(0, revisions.length - listed),
 })
 
+const revisionOf = (rewrite: { readonly revision: string }) => rewrite.revision
+
 export class RewriteConfirm {
   /**
    * The card for one rewrite, `null` for a rewrite that runs at once (it moves no history, or it creates a new bookmark),
@@ -107,10 +109,10 @@ export class RewriteConfirm {
    */
   static readonly preview = (revisions: ReadonlyArray<VcsRevision>, rewrite: Rewrite, vcs: VcsKind): RewritePreview | string | null => {
     const find = (changeId: string) => revisions.find(revision => revision.changeId === changeId)
-    switch (rewrite._tag) {
-      case 'Rebase': {
-        const moved = find(rewrite.revision)
-        const onto = find(rewrite.onto)
+    return Match.value(rewrite).pipe(
+      Match.tag('Rebase', (rebase): RewritePreview | string | null => {
+        const moved = find(rebase.revision)
+        const onto = find(rebase.onto)
         if (moved === undefined || onto === undefined) return 'That revision is no longer in this view: refresh and drag again.'
         const branch = branchMoved(revisions, moved, onto)
         if (branch.length === 0 || branch.some(revision => revision.commitId === onto.commitId))
@@ -126,9 +128,9 @@ export class RewriteConfirm {
           verb: 'Rebase branch',
           tone: 'default',
         }
-      }
-      case 'Abandon': {
-        const revision = find(rewrite.revision)
+      }),
+      Match.tag('Abandon', (abandon): RewritePreview | string | null => {
+        const revision = find(abandon.revision)
         if (revision === undefined) return 'That revision is no longer in this view: refresh and try again.'
         return {
           kind: 'abandon',
@@ -142,21 +144,21 @@ export class RewriteConfirm {
           verb: 'Abandon',
           tone: 'danger',
         }
-      }
-      case 'Bookmark': {
-        const destination = find(rewrite.revision)
-        const current = holderOf(revisions, rewrite.name)
+      }),
+      Match.tag('Bookmark', (bookmark): RewritePreview | string | null => {
+        const destination = find(bookmark.revision)
+        const current = holderOf(revisions, bookmark.name)
         if (destination === undefined || current === undefined) return null
-        if (current.commitId === destination.commitId) return `${rewrite.name} already points at ${destination.shortId}.`
+        if (current.commitId === destination.commitId) return `${bookmark.name} already points at ${destination.shortId}.`
         const noun = vcs === 'git' ? 'branch' : 'bookmark'
         return {
           kind: 'bookmark',
-          title: `Move ${noun} “${rewrite.name}”`,
+          title: `Move ${noun} “${bookmark.name}”`,
           from: named(current),
           onto: named(destination),
           revisions: [],
           more: 0,
-          summary: `Move ${rewrite.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
+          summary: `Move ${bookmark.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
           note:
             vcs === 'git'
               ? 'git branch --force moves the branch backwards and sideways too. Moving a pushed branch back needs a forced push.'
@@ -164,44 +166,40 @@ export class RewriteConfirm {
           verb: `Move ${noun}`,
           tone: 'default',
         }
-      }
-      case 'Tag': {
-        const destination = find(rewrite.revision)
-        const current = revisions.find(revision => revision.tags.includes(rewrite.name))
+      }),
+      Match.tag('Tag', (tag): RewritePreview | string | null => {
+        const destination = find(tag.revision)
+        const current = revisions.find(revision => revision.tags.includes(tag.name))
         if (destination === undefined || current === undefined) return null
-        if (current.commitId === destination.commitId) return `${rewrite.name} already points at ${destination.shortId}.`
+        if (current.commitId === destination.commitId) return `${tag.name} already points at ${destination.shortId}.`
         return {
           kind: 'tag',
-          title: `Move tag “${rewrite.name}”`,
+          title: `Move tag “${tag.name}”`,
           from: named(current),
           onto: named(destination),
           revisions: [],
           more: 0,
-          summary: `Move ${rewrite.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
+          summary: `Move ${tag.name} ${direction(revisions, current, destination)} to ${destination.shortId}`,
           note: 'A tag names one release: anyone who fetched it keeps the old revision until they fetch again.',
           verb: 'Move tag',
           tone: 'default',
         }
-      }
-      default:
-        return null
-    }
+      }),
+      Match.orElse(() => null),
+    )
   }
 
   /** The row the card sits under: the destination of a move, the revision itself for Abandon. */
-  static readonly anchor = (rewrite: Rewrite): string => {
-    switch (rewrite._tag) {
-      case 'Rebase':
-        return rewrite.onto
-      case 'Describe':
-      case 'Edit':
-      case 'New':
-      case 'Duplicate':
-      case 'Revert':
-      case 'Abandon':
-      case 'Bookmark':
-      case 'Tag':
-        return rewrite.revision
-    }
-  }
+  static readonly anchor = (rewrite: Rewrite): string =>
+    Match.valueTags(rewrite, {
+      Rebase: rebase => rebase.onto,
+      Describe: revisionOf,
+      Edit: revisionOf,
+      New: revisionOf,
+      Duplicate: revisionOf,
+      Revert: revisionOf,
+      Abandon: revisionOf,
+      Bookmark: revisionOf,
+      Tag: revisionOf,
+    })
 }

@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Option, Schema } from 'effect'
+import { Clock, Duration, Effect, Match, Option, Schema } from 'effect'
 import { Digest, SecureRandom, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 
@@ -232,17 +232,15 @@ export const makeRelayHub = (limits: RelayLimits = defaultRelayLimits): RelayHub
             }
             return
           }
-          switch (message._tag) {
-            case 'Auth':
-              return
-            case 'Data':
-              return room.clients.get(message.client)?.peer.send(message.data)
-            case 'Close': {
-              const client = room.clients.get(message.client)
-              room.clients.delete(message.client)
-              return client?.peer.close(message.code, message.reason)
-            }
-          }
+          return Match.valueTags(message, {
+            Auth: () => undefined,
+            Data: data => room.clients.get(data.client)?.peer.send(data.data),
+            Close: close => {
+              const client = room.clients.get(close.client)
+              room.clients.delete(close.client)
+              return client?.peer.close(close.code, close.reason)
+            },
+          })
         })
 
       return {

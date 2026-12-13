@@ -1,5 +1,5 @@
 import type { KeyIdentity } from '@notrecode/federation/identity'
-import { Clock, Duration, Effect, Exit, Layer, Schedule, Schema, Scope, Stream } from 'effect'
+import { Clock, Duration, Effect, Exit, Layer, Match, Schedule, Schema, Scope, Stream } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { HttpClient, HttpClientError, type HttpClientRequest, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { Socket } from 'effect/socket'
@@ -63,16 +63,12 @@ type TunnelReply = typeof TunnelReply.Type
 /** Well under the relay's 1 MiB frame limit once base64url, sealed and base64url again. */
 const chunkBytes = 64 * 1024
 
-const bodyBytes = (request: HttpClientRequest.HttpClientRequest): Uint8Array | undefined => {
-  switch (request.body._tag) {
-    case 'Empty':
-      return new Uint8Array()
-    case 'Uint8Array':
-      return request.body.body
-    default:
-      return undefined
-  }
-}
+const bodyBytes = (request: HttpClientRequest.HttpClientRequest): Uint8Array | undefined =>
+  Match.value(request.body).pipe(
+    Match.tag('Empty', () => new Uint8Array()),
+    Match.tag('Uint8Array', body => body.body),
+    Match.orElse(() => undefined),
+  )
 
 const transportError = (request: HttpClientRequest.HttpClientRequest, description: string, cause?: unknown) =>
   new HttpClientError.HttpClientError({ reason: new HttpClientError.TransportError({ request, description, cause }) })

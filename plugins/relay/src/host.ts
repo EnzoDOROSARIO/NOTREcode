@@ -3,7 +3,7 @@ import { KeyIdentities } from '@notrecode/federation/identity'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { ServerConnections } from '@notrecode/server-clients/contracts'
 import { Authenticate, serveSocket, Unauthenticated } from '@notrecode/transport'
-import { Cause, Clock, Duration, Effect, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Match, Option, type PubSub, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Digest, Signature } from 'effect/crypto'
 import { Base64Url } from 'effect/encoding'
 import { Socket } from 'effect/socket'
@@ -159,26 +159,23 @@ export const runRelayHost = Effect.fn('relay host run')(function* (options: Rela
       Effect.flatMap(batch =>
         Effect.forEach(
           batch,
-          frame => {
-            switch (frame._tag) {
-              case 'Open':
-                return open(frame.client)
-              case 'Data': {
-                const mailbox = mailboxes.get(frame.client)
-                if (mailbox === undefined || Queue.offerUnsafe(mailbox, frame.data)) return Effect.void
-                return closeClient(frame.client, HostCloseCodes.refused, 'too many frames queued')
-              }
-              case 'Closed':
-                return Effect.sync(() => {
-                  const mailbox = mailboxes.get(frame.client)
+          frame =>
+            Match.valueTags(frame, {
+              Open: opened => open(opened.client),
+              Data: data => {
+                const mailbox = mailboxes.get(data.client)
+                if (mailbox === undefined || Queue.offerUnsafe(mailbox, data.data)) return Effect.void
+                return closeClient(data.client, HostCloseCodes.refused, 'too many frames queued')
+              },
+              Closed: closed =>
+                Effect.sync(() => {
+                  const mailbox = mailboxes.get(closed.client)
                   if (mailbox !== undefined) Queue.endUnsafe(mailbox)
-                  mailboxes.delete(frame.client)
-                })
-              case 'Challenge':
-              case 'Ready':
-                return Effect.void
-            }
-          },
+                  mailboxes.delete(closed.client)
+                }),
+              Challenge: () => Effect.void,
+              Ready: () => Effect.void,
+            }),
           { discard: true },
         ),
       ),

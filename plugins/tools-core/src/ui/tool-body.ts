@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule, IslandParams } from '@notrecode/web-plugin'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { type BodyLine, type ToolBody, toolBodyOf } from './tool-body-data.ts'
 
 /**
@@ -84,33 +84,30 @@ const linesView = ToolBodyDef.fragment((h, lines: ReadonlyArray<BodyLine>) =>
     ),
 )
 
-const bodyView = ToolBodyDef.fragment((h, body: ToolBody) => {
-  switch (body._tag) {
-    case 'Lines':
-      return [linesView(h, body.lines), ...(body.note === '' ? [] : [h.p.class(styles.note).children(body.note)])]
-    case 'Output':
-      return [
-        h.div
-          .class(styles.code)
-          .attr('data-tool-body-output', '')
-          .children(
-            h.pre.class(styles.pre).attr('data-tone', 'muted').children(`$ ${body.command}`),
-            ...(body.stdout === '' ? [] : [h.pre.class(styles.pre).children(body.stdout.replace(/\n$/u, ''))]),
-            ...(body.stderr === '' ? [] : [h.pre.class(styles.pre).attr('data-tone', 'failed').children(body.stderr.replace(/\n$/u, ''))]),
-          ),
-        h.p.class(styles.note).children(body.exit),
-      ]
-    case 'Text':
-      return [
-        h.div.class(styles.code).children(
-          h.pre
-            .class(styles.pre)
-            .attr('data-tone', body.failed ? 'failed' : undefined)
-            .children(body.text),
+const bodyView = ToolBodyDef.fragment((h, body: ToolBody) =>
+  Match.valueTags(body, {
+    Lines: lines => [linesView(h, lines.lines), ...(lines.note === '' ? [] : [h.p.class(styles.note).children(lines.note)])],
+    Output: output => [
+      h.div
+        .class(styles.code)
+        .attr('data-tool-body-output', '')
+        .children(
+          h.pre.class(styles.pre).attr('data-tone', 'muted').children(`$ ${output.command}`),
+          ...(output.stdout === '' ? [] : [h.pre.class(styles.pre).children(output.stdout.replace(/\n$/u, ''))]),
+          ...(output.stderr === '' ? [] : [h.pre.class(styles.pre).attr('data-tone', 'failed').children(output.stderr.replace(/\n$/u, ''))]),
         ),
-      ]
-  }
-})
+      h.p.class(styles.note).children(output.exit),
+    ],
+    Text: text => [
+      h.div.class(styles.code).children(
+        h.pre
+          .class(styles.pre)
+          .attr('data-tone', text.failed ? 'failed' : undefined)
+          .children(text.text),
+      ),
+    ],
+  }),
+)
 
 const ToolBodyNoDeps = ToolBodyDef.make({
   init: $ => $.set({ tool: '', input: '', output: '', isError: false }).run(ReadCall.make()),

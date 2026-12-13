@@ -11,7 +11,7 @@ import {
   remoteStallPartKind,
 } from '@notrecode/threads/contracts'
 import { type CallerShape, type CliFailure, failure, isoTime } from '@notrecode/cli-plugin'
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Match, Result, Schema } from 'effect'
 
 /**
  * Extension kinds the loop writes as metadata only (`agent.step` carries `{ runId, step, promptThrough }`): the web and
@@ -20,39 +20,34 @@ import { Effect, Result, Schema } from 'effect'
 const stampKinds = new Set(['agent.step'])
 
 /** One part as a terminal line fragment: text verbatim, everything else as a bracketed marker (a stamp prints nothing). */
-const partText = (part: MessagePart): string => {
-  switch (part._tag) {
-    case 'Text':
-      return part.text
-    case 'ToolCall':
-      return `[tool ${part.tool}]`
-    case 'ToolResult':
-      return `[${part.isError ? 'tool error' : 'tool result'} ${part.callId}]`
-    case 'AttachmentRef':
-      return `[attachment ${part.name ?? part.uri}]`
-    case 'Extension': {
-      if (stampKinds.has(part.kind)) return ''
+const partText = (part: MessagePart): string =>
+  Match.valueTags(part, {
+    Text: text => text.text,
+    ToolCall: call => `[tool ${call.tool}]`,
+    ToolResult: result => `[${result.isError ? 'tool error' : 'tool result'} ${result.callId}]`,
+    AttachmentRef: attachment => `[attachment ${attachment.name ?? attachment.uri}]`,
+    Extension: extension => {
+      if (stampKinds.has(extension.kind)) return ''
       // An annotation: the quoted passage and what the person said about it.
-      if (part.kind === quotePartKind)
-        return Quotes.of([part])
+      if (extension.kind === quotePartKind)
+        return Quotes.of([extension])
           .map(quote => {
             const at = Quotes.location(quote)
             const what = at === null ? `“${quote.text}”` : at
             return quote.comment === '' ? `[quote ${what}]` : `[quote ${what}: ${quote.comment}]`
           })
           .join(' ')
-      const interrupt = part.kind === interruptPartKind ? Interrupts.decode(part.data) : undefined
+      const interrupt = extension.kind === interruptPartKind ? Interrupts.decode(extension.data) : undefined
       // A transcript is read in the CLI: the surface it names for a stop is the terminal, never "you".
       if (interrupt !== undefined) return `[${Interrupts.describe(interrupt, { channel: 'cli' })}]`
-      const stall = part.kind === remoteStallPartKind ? RemoteStalls.decode(part.data) : undefined
+      const stall = extension.kind === remoteStallPartKind ? RemoteStalls.decode(extension.data) : undefined
       if (stall !== undefined) return `[${RemoteStalls.describe(stall)}]`
-      const change = part.kind === modelChangePartKind ? ModelChanges.decode(part.data) : undefined
-      if (change === undefined) return `[${part.kind}]`
+      const change = extension.kind === modelChangePartKind ? ModelChanges.decode(extension.data) : undefined
+      if (change === undefined) return `[${extension.kind}]`
       // The first answer's receipt reads after the answer (`body`), as the web and TUI timelines draw it under it.
       return ModelChanges.receipt(change) === undefined ? `[${ModelChanges.describe(change)}]` : ''
-    }
-  }
-}
+    },
+  })
 
 /** Display names by participant id, resolved once per page by `participants.resolve`. */
 export type AuthorNames = ReadonlyMap<string, string>

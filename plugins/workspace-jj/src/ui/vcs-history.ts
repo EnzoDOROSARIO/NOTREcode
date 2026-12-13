@@ -13,7 +13,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { toasts } from '@notrecode/web-plugin/toast'
 import { headerChip } from '@notrecode/web-plugin/header-chip'
-import { Clock, Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Schema, Stream } from 'effect'
 import { projectsList } from '@notrecode/threads/projects'
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { workspacesList } from '../contracts.ts'
@@ -364,28 +364,18 @@ export class RunRewrite extends Command.Service<RunRewrite>()('vcs-history/RunRe
     Effect.gen(function* () {
       const client = yield* KernelClient
 
-      const run = (root: string, rewrite: Rewrite) => {
-        switch (rewrite._tag) {
-          case 'Describe':
-            return client.invoke(vcsDescribe, { root, revision: rewrite.revision, message: rewrite.message })
-          case 'Edit':
-            return client.invoke(vcsEdit, { root, revision: rewrite.revision })
-          case 'New':
-            return client.invoke(vcsNew, { root, revision: rewrite.revision })
-          case 'Duplicate':
-            return client.invoke(vcsDuplicate, { root, revision: rewrite.revision })
-          case 'Revert':
-            return client.invoke(vcsRevert, { root, revision: rewrite.revision })
-          case 'Abandon':
-            return client.invoke(vcsAbandon, { root, revision: rewrite.revision, confirm: true })
-          case 'Rebase':
-            return client.invoke(vcsRebase, { root, revision: rewrite.revision, onto: rewrite.onto, what: rewrite.what })
-          case 'Bookmark':
-            return client.invoke(vcsBookmarkSet, { root, name: rewrite.name, revision: rewrite.revision })
-          case 'Tag':
-            return client.invoke(vcsTagSet, { root, name: rewrite.name, revision: rewrite.revision })
-        }
-      }
+      const run = (root: string, rewrite: Rewrite) =>
+        Match.valueTags(rewrite, {
+          Describe: describe => client.invoke(vcsDescribe, { root, revision: describe.revision, message: describe.message }),
+          Edit: edit => client.invoke(vcsEdit, { root, revision: edit.revision }),
+          New: created => client.invoke(vcsNew, { root, revision: created.revision }),
+          Duplicate: duplicate => client.invoke(vcsDuplicate, { root, revision: duplicate.revision }),
+          Revert: revert => client.invoke(vcsRevert, { root, revision: revert.revision }),
+          Abandon: abandon => client.invoke(vcsAbandon, { root, revision: abandon.revision, confirm: true }),
+          Rebase: rebase => client.invoke(vcsRebase, { root, revision: rebase.revision, onto: rebase.onto, what: rebase.what }),
+          Bookmark: bookmark => client.invoke(vcsBookmarkSet, { root, name: bookmark.name, revision: bookmark.revision }),
+          Tag: tag => client.invoke(vcsTagSet, { root, name: tag.name, revision: tag.revision }),
+        })
       return ({ root, rewrite }: { readonly root: string; readonly rewrite: Rewrite }) =>
         run(root, rewrite).pipe(
           Effect.map(written => VcsHistoryMessage.Rewrote({ output: written.output })),

@@ -1,5 +1,5 @@
 import { minIdPrefix, resolveIdPrefix } from '@notrecode/kernel/id-prefix'
-import { Effect, Schema, type Types } from 'effect'
+import { Effect, Match, Schema, type Types } from 'effect'
 import { SqlClient } from 'effect/sql'
 import type { Migration } from '@notrecode/storage'
 import type { SqlError } from 'effect/sql/SqlError'
@@ -346,26 +346,24 @@ export const makeStore = (options: { readonly sql: SqlClient.SqlClient; readonly
       Effect.catchTag('ThreadNotFound', () =>
         Effect.gen(function* () {
           const resolution = yield* resolveIdPrefix({ raw, candidates: threadIdsStartingWith })
-          switch (resolution._tag) {
-            case 'Found':
-              return yield* getThread(resolution.id)
-            case 'TooShort':
-              return yield* Effect.fail(
+          return yield* Match.valueTags(resolution, {
+            Found: found => getThread(found.id),
+            TooShort: short =>
+              Effect.fail(
                 new ThreadNotFound({
-                  thread: resolution.prefix,
+                  thread: short.prefix,
                   hint: `pass at least ${minIdPrefix} characters of the thread id, or the whole id that \`notre threads list --all\` prints`,
                 }),
-              )
-            case 'Ambiguous':
-              return yield* Effect.fail(
+              ),
+            Ambiguous: ambiguous =>
+              Effect.fail(
                 new ThreadNotFound({
-                  thread: resolution.prefix,
-                  hint: `${resolution.candidates.length} threads start with ${resolution.prefix} (${resolution.candidates.slice(0, 3).join(', ')}); pass more characters`,
+                  thread: ambiguous.prefix,
+                  hint: `${ambiguous.candidates.length} threads start with ${ambiguous.prefix} (${ambiguous.candidates.slice(0, 3).join(', ')}); pass more characters`,
                 }),
-              )
-            case 'None':
-              return yield* Effect.fail(threadNotFound(resolution.prefix))
-          }
+              ),
+            None: none => Effect.fail(threadNotFound(none.prefix)),
+          })
         }),
       ),
     )

@@ -1,3 +1,4 @@
+import { Match } from 'effect'
 import { type DagNode, DagLayers, PathClaims } from '@notrecode/task-graph'
 import { SwarmPacketRecord, type SwarmEstimate, type SwarmPacket, SwarmRefused, maxSwarmAgents } from './contracts.ts'
 
@@ -62,22 +63,20 @@ export class SwarmPlan {
           : `A swarm is capped at ${maxSwarmAgents} tasks: split the packet into two swarms of ${maxSwarmAgents} or fewer.`,
       )
     const planned = DagLayers.planLayersOf(SwarmPlan.dagNodesOf(packet))
-    if (planned._tag === 'Refused') {
-      switch (planned.refusal._tag) {
-        case 'DuplicateId':
-          return refused(`two tasks share the key ${planned.refusal.id}`, 'Give every task its own key: dependsOn and swarm.status name it.')
-        case 'UnknownDependency':
-          return refused(
-            `task ${planned.refusal.id} depends on ${planned.refusal.dependency}, which is not a task of this packet`,
-            `Name a task key from tasks, or drop ${planned.refusal.dependency} from ${planned.refusal.id}’s dependsOn.`,
-          )
-        case 'Cycle':
-          return refused(
-            `swarm tasks form a cycle: ${planned.refusal.path.join(' → ')}`,
+    if (planned._tag === 'Refused')
+      return Match.valueTags(planned.refusal, {
+        DuplicateId: duplicate => refused(`two tasks share the key ${duplicate.id}`, 'Give every task its own key: dependsOn and swarm.status name it.'),
+        UnknownDependency: missing =>
+          refused(
+            `task ${missing.id} depends on ${missing.dependency}, which is not a task of this packet`,
+            `Name a task key from tasks, or drop ${missing.dependency} from ${missing.id}’s dependsOn.`,
+          ),
+        Cycle: cycle =>
+          refused(
+            `swarm tasks form a cycle: ${cycle.path.join(' → ')}`,
             'Remove one dependsOn, so every task can start once the tasks it waits for are accepted.',
-          )
-      }
-    }
+          ),
+      })
     const claims = PathClaims.refusalOf(packet.tasks)
     if (claims !== null) return new SwarmRefused(PathClaims.describe(claims, taskNouns))
     const join = packet.join

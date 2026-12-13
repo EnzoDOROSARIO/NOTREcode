@@ -6,7 +6,7 @@ import { Kernel, KernelHandle, type KernelShape, type Pin, type PinRef } from '@
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { migrate } from '@notrecode/storage'
 import { threadsGet } from '@notrecode/threads/contracts'
-import { Cause, Clock, Duration, Effect, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
+import { Cause, Clock, Duration, Effect, Match, Option, PubSub, Schema, Semaphore, Stream } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ApprovalDecision, type ApprovalRemember } from './approval.ts'
 import { approvalDigest } from './approval-digest.ts'
@@ -2135,34 +2135,33 @@ export const runsPlugin = (options: RunsOptions = {}) => {
           const direct = yield* journal.loadRun(raw)
           if (Option.isSome(direct)) return direct.value.run_id
           const resolution = yield* resolveIdPrefix({ raw, candidates: prefix => journal.matchingRunIds(prefix) })
-          switch (resolution._tag) {
-            case 'Found':
-              return resolution.id
-            case 'TooShort':
-              return yield* Effect.fail(
+          return yield* Match.valueTags(resolution, {
+            Found: found => Effect.succeed(found.id),
+            TooShort: short =>
+              Effect.fail(
                 new RunNotFound({
-                  runId: resolution.prefix,
-                  message: `run id ${resolution.prefix} is shorter than ${minIdPrefix} characters`,
+                  runId: short.prefix,
+                  message: `run id ${short.prefix} is shorter than ${minIdPrefix} characters`,
                   hint: 'Pass at least the first 8 characters `notre runs list` prints, or the whole run id.',
                 }),
-              )
-            case 'Ambiguous':
-              return yield* Effect.fail(
+              ),
+            Ambiguous: ambiguous =>
+              Effect.fail(
                 new RunStateConflict({
-                  runId: resolution.prefix,
+                  runId: ambiguous.prefix,
                   state: 'waitingApproval',
-                  message: `${resolution.candidates.length} runs start with ${resolution.prefix}: ${resolution.candidates.slice(0, 3).join(', ')}`,
+                  message: `${ambiguous.candidates.length} runs start with ${ambiguous.prefix}: ${ambiguous.candidates.slice(0, 3).join(', ')}`,
                   hint: 'Pass more characters of the run id you meant.',
                 }),
-              )
-            case 'None':
-              return yield* Effect.fail(
+              ),
+            None: none =>
+              Effect.fail(
                 new RunNotFound({
-                  runId: resolution.prefix,
-                  message: `no run ${resolution.prefix}; \`notre runs list\` shows the runs this installation holds`,
+                  runId: none.prefix,
+                  message: `no run ${none.prefix}; \`notre runs list\` shows the runs this installation holds`,
                 }),
-              )
-          }
+              ),
+          })
         })
       /** `runs approve` without a run id: the one run waiting for approval, when exactly one is. */
       const oneWaitingApproval: Effect.Effect<string, RunNotFound | RunStateConflict | JournalError> = Effect.gen(function* () {

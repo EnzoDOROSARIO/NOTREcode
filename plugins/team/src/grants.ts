@@ -1,7 +1,7 @@
 import type { WireError } from '@notrecode/kernel/errors'
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
 import { sharesList, type IssuedShare, type SharingError } from '@notrecode/federation/contracts'
-import { Effect, Option } from 'effect'
+import { Effect, Match, Option } from 'effect'
 import { TeamFailure, type TeamVisibilityLevel } from './contracts.ts'
 import { type ShareRight, Visibility } from './visibility.ts'
 
@@ -43,42 +43,49 @@ const asShareFailure =
   (options: { readonly operation: string; readonly plugin: string }) =>
   (error: WireError | SharingError): TeamFailure => {
     const operation = options.operation
-    switch (error._tag) {
-      case 'OperationDenied':
-        return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the owner of this installation for the right, then retry.')
-      case 'ApprovalRequired':
-        return failure('forbidden', `${operation} waits for an approval: ${error.reason}`, error.hint ?? 'Approve it, then retry.')
-      case 'InvalidInput':
-        return failure('invalid', `${operation}: ${error.message}`, error.hint ?? 'Check the team and the thread, then retry.')
-      case 'ResolutionError':
-        return failure(
+    return Match.value(error).pipe(
+      Match.tag('OperationDenied', denied =>
+        failure('forbidden', `${operation} was refused: ${denied.reason}`, denied.hint ?? 'Ask the owner of this installation for the right, then retry.'),
+      ),
+      Match.tag('ApprovalRequired', required =>
+        failure('forbidden', `${operation} waits for an approval: ${required.reason}`, required.hint ?? 'Approve it, then retry.'),
+      ),
+      Match.tag('InvalidInput', invalid =>
+        failure('invalid', `${operation}: ${invalid.message}`, invalid.hint ?? 'Check the team and the thread, then retry.'),
+      ),
+      Match.tag('ResolutionError', unresolved =>
+        failure(
           'forbidden',
-          `${operation} needs the ${options.plugin} plugin on this installation: ${error.message}`,
+          `${operation} needs the ${options.plugin} plugin on this installation: ${unresolved.message}`,
           `Enable it (\`notre plugins enable ${options.plugin}\`), then set the visibility again.`,
-        )
-      case 'PlanDrift':
-        return failure(
+        ),
+      ),
+      Match.tag('PlanDrift', drift =>
+        failure(
           'invalid',
-          `${operation} is pinned to a plan this kernel no longer has (${error.expected} → ${error.actual})`,
+          `${operation} is pinned to a plan this kernel no longer has (${drift.expected} → ${drift.actual})`,
           'Re-run without a pinned plan, then retry.',
-        )
-      case 'OperationFailed':
-        return failure(
+        ),
+      ),
+      Match.tag('OperationFailed', failed =>
+        failure(
           'storage',
-          `${operation} failed: ${String(error.error)}`,
-          error.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
-        )
-      default:
-        // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
-        // what to do, and a share that could not be read is a storage problem for the team, never a silent one.
-        return failure(
+          `${operation} failed: ${String(failed.error)}`,
+          failed.hint ?? 'Retry; if it keeps failing, check that the NOTREcode data directory is writable.',
+        ),
+      ),
+      // The owner plugin's own failure (`shares.list` now answers federation's typed errors directly): its hint says
+      // what to do, and a share that could not be read is a storage problem for the team, never a silent one.
+      Match.orElse(other =>
+        failure(
           'storage',
-          `${operation} failed: ${error._tag}`,
-          'hint' in error && error.hint !== undefined
-            ? error.hint
+          `${operation} failed: ${other._tag}`,
+          'hint' in other && other.hint !== undefined
+            ? other.hint
             : 'Retry; if it keeps failing, check that the NOTREcode data directory is writable and that both installations run the same federation contract.',
-        )
-    }
+        ),
+      ),
+    )
   }
 
 /** One share as federation's own `shares.list` answers it: the operations it carries say which level it is. */

@@ -5,7 +5,7 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { messagesSend, threadsArchive, threadsArchiveHolds, threadsCreate, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { workspaceReadRoots, workspaceRoot } from '@notrecode/tools-core/contracts'
-import { Clock, Config, Effect, Exit, type FileSystem, Option, type Path, Schema } from 'effect'
+import { Clock, Config, Effect, Exit, type FileSystem, Match, Option, type Path, Schema } from 'effect'
 import type { HttpClient } from 'effect/http'
 import type { ChildProcessSpawner } from 'effect/process'
 import {
@@ -390,27 +390,21 @@ export const workspaceContributions = ({
     })
 
   /** Why provisioning failed, in one readable clause; the failing operation's error keeps the recovery hint. */
-  const reasonOf = (error: ProvisionError): string => {
-    switch (error._tag) {
-      case 'WorkspaceExists':
-        return `the thread already has a workspace at ${error.path}`
-      case 'WorkspaceProjectNotFound':
-        return `${error.project} is not a repository, a folder of repositories, or a .code-workspace file`
-      case 'WorkspaceStorageFailure':
-        return error.message
-      case 'WorkspaceIoFailure':
-        return `${error.path}: ${error.message}`
-      case 'JjCommandFailed':
-      case 'GitCommandFailed':
-        return `${error.command} failed (exit ${error.exitCode}): ${error.stderr.trim()}`
-      case 'WorkspaceRecipeInvalid':
-        return `${error.file ?? 'the recipe'}: ${error.problem}`
-      case 'WorkspaceSetupFailed':
-        return `setup command \`${error.command}\` exited ${error.exitCode}${error.output.trim() === '' ? '' : `: ${error.output.trim().split('\n').slice(-3).join(' | ')}`}`
-      default:
-        return error._tag
-    }
-  }
+  const reasonOf = (error: ProvisionError): string =>
+    Match.value(error).pipe(
+      Match.tag('WorkspaceExists', exists => `the thread already has a workspace at ${exists.path}`),
+      Match.tag('WorkspaceProjectNotFound', missing => `${missing.project} is not a repository, a folder of repositories, or a .code-workspace file`),
+      Match.tag('WorkspaceStorageFailure', storage => storage.message),
+      Match.tag('WorkspaceIoFailure', io => `${io.path}: ${io.message}`),
+      Match.tag('JjCommandFailed', 'GitCommandFailed', failed => `${failed.command} failed (exit ${failed.exitCode}): ${failed.stderr.trim()}`),
+      Match.tag('WorkspaceRecipeInvalid', recipe => `${recipe.file ?? 'the recipe'}: ${recipe.problem}`),
+      Match.tag(
+        'WorkspaceSetupFailed',
+        setup =>
+          `setup command \`${setup.command}\` exited ${setup.exitCode}${setup.output.trim() === '' ? '' : `: ${setup.output.trim().split('\n').slice(-3).join(' | ')}`}`,
+      ),
+      Match.orElse(other => other._tag),
+    )
 
   const hintOf = (error: ProvisionError): string =>
     'hint' in error && error.hint !== undefined
@@ -800,10 +794,7 @@ export const workspaceContributions = ({
         .filter(line => line.length > 0)
       if (files.length > maxRepairPaths) return new Map<string, OriginalBytes>()
       const at = (revision: string, file: string) =>
-        jj.raw(['file', 'show', '-r', revision, file], { cwd: options.cwd }).pipe(
-          Effect.option,
-          Effect.map(found => Option.match(found, { onNone: () => undefined, onSome: text => text })),
-        )
+        jj.raw(['file', 'show', '-r', revision, file], { cwd: options.cwd }).pipe(Effect.option, Effect.map(Option.getOrUndefined))
       const entries = yield* Effect.forEach(
         files,
         file =>

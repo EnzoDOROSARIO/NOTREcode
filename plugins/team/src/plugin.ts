@@ -24,7 +24,7 @@ import { resolveSetting } from '@notrecode/runtime-contracts/config-resolve'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type Thread, threadsGet, threadsList } from '@notrecode/threads/contracts'
 import { ChildProcessSpawner } from 'effect/process'
-import { Clock, Effect, Option, Result, Schema, Semaphore } from 'effect'
+import { Clock, Effect, Match, Option, Result, Schema, Semaphore } from 'effect'
 import { SqlClient } from 'effect/sql'
 import {
   SignedRoster,
@@ -103,39 +103,36 @@ const decodeRoster = (value: Schema.Json) =>
 const asTeamFailure =
   (operation: string) =>
   (error: PeerError | InvokeError): TeamFailure => {
-    switch (error._tag) {
-      case 'PeerCallFailed': {
-        const host = Schema.decodeUnknownOption(TeamFailure)(error.error)
-        return Option.match(host, {
-          onNone: () => failure('unreachable', `the owner installation refused ${operation}: ${JSON.stringify(error.error).slice(0, 300)}`, error.hint),
+    const refusedHere = (refusal: { readonly reason: string; readonly hint?: string | undefined }) =>
+      failure('forbidden', `${operation} was refused: ${refusal.reason}`, refusal.hint ?? 'Ask the installation that owns the team to allow it.')
+    const failedThere = (failed: { readonly reason: string; readonly hint: string }) =>
+      failure('unreachable', `${operation} failed: ${failed.reason}`, failed.hint)
+    return Match.valueTags(error, {
+      PeerCallFailed: called =>
+        Option.match(Schema.decodeUnknownOption(TeamFailure)(called.error), {
+          onNone: () => failure('unreachable', `the owner installation refused ${operation}: ${JSON.stringify(called.error).slice(0, 300)}`, called.hint),
           onSome: refused => refused,
-        })
-      }
-      case 'HostUnreachable':
-        return failure('unreachable', `${error.url} could not be reached: ${error.reason}`, error.hint)
-      case 'OperationDenied':
-      case 'ApprovalRequired':
-        return failure('forbidden', `${operation} was refused: ${error.reason}`, error.hint ?? 'Ask the installation that owns the team to allow it.')
-      case 'InvalidInput':
-        return failure('invalid', error.message, error.hint ?? 'Check the invite code and the owner url, then retry.')
-      case 'ResolutionError':
-        return failure(
+        }),
+      HostUnreachable: unreachable => failure('unreachable', `${unreachable.url} could not be reached: ${unreachable.reason}`, unreachable.hint),
+      OperationDenied: refusedHere,
+      ApprovalRequired: refusedHere,
+      InvalidInput: invalid => failure('invalid', invalid.message, invalid.hint ?? 'Check the invite code and the owner url, then retry.'),
+      ResolutionError: unresolved =>
+        failure(
           'unreachable',
-          `${operation} needs the federation plugin on this installation: ${error.message}`,
-          error.hint ?? 'Enable federation (plugins.builtin.federation.enabled), then retry.',
-        )
-      case 'PlanDrift':
-        return failure(
+          `${operation} needs the federation plugin on this installation: ${unresolved.message}`,
+          unresolved.hint ?? 'Enable federation (plugins.builtin.federation.enabled), then retry.',
+        ),
+      PlanDrift: drift =>
+        failure(
           'invalid',
-          `${operation} is pinned to a plan this kernel no longer has (${error.expected} → ${error.actual})`,
+          `${operation} is pinned to a plan this kernel no longer has (${drift.expected} → ${drift.actual})`,
           'Re-run without a pinned plan, then retry.',
-        )
-      case 'UnknownResource':
-      case 'InvalidRecord':
-        return failure('unreachable', `${operation} failed: ${error.reason}`, error.hint)
-      case 'FederationStorageFailure':
-        return failure('unreachable', `${operation} failed: ${error.message}`, error.hint)
-    }
+        ),
+      UnknownResource: failedThere,
+      InvalidRecord: failedThere,
+      FederationStorageFailure: storage => failure('unreachable', `${operation} failed: ${storage.message}`, storage.hint),
+    })
   }
 
 /**

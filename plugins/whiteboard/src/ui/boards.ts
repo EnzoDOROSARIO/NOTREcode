@@ -11,7 +11,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
-import { Effect, Layer, Queue, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Queue, Schema, Stream } from 'effect'
 import { BoardSummary, whiteboardCreate, whiteboardList, whiteboardRemove } from '../contracts.ts'
 import type { CanvasEvent } from './canvas.ts'
 
@@ -115,20 +115,14 @@ export class RemoveBoard extends Command.Service<RemoveBoard>()('whiteboard-pane
   )
 }
 
-const messageOf = (event: CanvasEvent): BoardsMessage => {
-  switch (event._tag) {
-    case 'Loaded':
-      return BoardsMessage.CanvasLoaded({ title: event.title })
-    case 'Saving':
-      return BoardsMessage.CanvasSaving()
-    case 'Saved':
-      return BoardsMessage.CanvasSaved()
-    case 'Conflict':
-      return BoardsMessage.CanvasConflict()
-    case 'Failed':
-      return BoardsMessage.Failed({ message: event.message })
-  }
-}
+const messageOf = (event: CanvasEvent): BoardsMessage =>
+  Match.valueTags(event, {
+    Loaded: loaded => BoardsMessage.CanvasLoaded({ title: loaded.title }),
+    Saving: () => BoardsMessage.CanvasSaving(),
+    Saved: () => BoardsMessage.CanvasSaved(),
+    Conflict: () => BoardsMessage.CanvasConflict(),
+    Failed: failure => BoardsMessage.Failed({ message: failure.message }),
+  })
 
 /** Excalidraw on the board, while its host element is on the page: React and the editor load here, on first open. */
 export const BoardCanvas = Mount.makeStream('WhiteboardCanvas', { args: { boardId: Schema.String } }, (element: Element, { boardId }) =>

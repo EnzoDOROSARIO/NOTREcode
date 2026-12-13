@@ -9,7 +9,7 @@ import { KernelClient } from '@notrecode/web-plugin/client'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { FocusedThread } from '@notrecode/web-plugin/focused-thread'
 import { PanelParts } from '@notrecode/web-plugin/panel'
-import { Clock, Duration, Effect, Layer, Option, Queue, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Layer, Match, Option, Queue, Schema, Stream } from 'effect'
 import { terminalClose, terminalFollow, terminalInput, terminalList, terminalOpen, terminalResize } from '../contracts.ts'
 import { excerptLabel } from './excerpt.ts'
 
@@ -233,19 +233,17 @@ export const AttachTerminal = Mount.makeStream('TerminalAttach', { args: { name:
       )
       const sizing = Effect.forever(Effect.flatMap(Queue.take(sizes), size => client.invoke(terminalResize, { name, size }).pipe(Effect.ignore)))
       const screen = client.stream(terminalFollow, { name }).pipe(
-        Stream.runForEach(event => {
-          switch (event._tag) {
-            case 'Output':
-              return Effect.sync(() => {
-                attached.write(event.text)
-                Queue.offerUnsafe(printed, event.cursor)
-              })
-            case 'Running':
-              return Queue.offer(messages, TerminalMessage.Running({ commands: event.commands }))
-            case 'Ended':
-              return Queue.offer(messages, TerminalMessage.Ended({ status: event.status, exitCode: event.exitCode }))
-          }
-        }),
+        Stream.runForEach(event =>
+          Match.valueTags(event, {
+            Output: output =>
+              Effect.sync(() => {
+                attached.write(output.text)
+                Queue.offerUnsafe(printed, output.cursor)
+              }),
+            Running: running => Queue.offer(messages, TerminalMessage.Running({ commands: running.commands })),
+            Ended: ended => Queue.offer(messages, TerminalMessage.Ended({ status: ended.status, exitCode: ended.exitCode })),
+          }),
+        ),
 
         Effect.catch(error => Queue.offer(messages, TerminalMessage.Failed({ message: describeError(error), outdated: false }))),
       )

@@ -1,7 +1,7 @@
 import { CurrentInvocation, type Invocation, type Participant, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { runsGet, runsList, runsSignal, runsStart } from '@notrecode/runs'
-import { Clock, Effect, Option, Schema, type Scope } from 'effect'
+import { Clock, Effect, Match, Option, Schema, type Scope } from 'effect'
 import {
   type Fire,
   type SourceEvent,
@@ -111,63 +111,76 @@ export const makePipeline = (options: {
   const actStep = (trigger: Trigger, action: StepAction, context: Json, produced: (subject: string) => Effect.Effect<void>) =>
     Effect.gen(function* () {
       const kernel = yield* Kernel
-      switch (action._tag) {
-        case 'Wake': {
-          const text = Template.renderText(action.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
-          const parts = [
-            { _tag: 'Text', text },
-            {
-              _tag: 'Extension',
-              kind: 'trigger.fire',
-              data: { triggerId: trigger.id, trigger: trigger.name, fire: Template.render('{{fire}}', context), event: Template.render('{{event}}', context) },
-            },
-          ] satisfies Json
-          const remembered = yield* lastAgent(action.threadId)
-          const agent = action.agent ?? remembered.agent
-          const model = action.model ?? remembered.model
-          // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
-          const started = yield* kernel
-            .invokeEncoded('agent.run', Template.present({ threadId: action.threadId, agent, model, message: { parts } }))
-            .pipe(Effect.flatMap(decodeAgentRun))
-          if (started.messageId !== undefined) yield* produced(`message:${started.messageId}`)
-          yield* produced(`run:${started.runId}`)
-          return { messageId: started.messageId ?? null, runId: started.runId, started: started.started, agent: agent ?? null } satisfies Json
-        }
-        case 'StartRun': {
-          // The run is driven in the background; the fire records its id at once (runs.start is idempotent on it).
-          const runId = WallClock.randomId()
-          const input = Template.render(action.input, context)
-          const invocation = yield* CurrentInvocation
-          yield* produced(`run:${runId}`)
-          const thread: Writable<Pick<typeof runsStart.input.Type, 'threadId'>> = {}
-          if (action.threadId !== undefined) thread.threadId = Template.renderText(action.threadId, context)
-          yield* Effect.forkIn(
-            kernel.invoke(runsStart, { kind: action.kind, input, runId, ...thread }).pipe(
-              withInvocation(invocation),
-              Effect.catchCause(cause =>
-                Effect.logWarning(`trigger ${trigger.id} started run ${runId}, which failed to drive; inspect it with runs.get`, cause),
+      return yield* Match.valueTags(action, {
+        Wake: wake =>
+          Effect.gen(function* () {
+            const text = Template.renderText(wake.message ?? 'Woken by trigger "{{trigger.name}}": {{event.summary}}', context)
+            const parts = [
+              { _tag: 'Text', text },
+              {
+                _tag: 'Extension',
+                kind: 'trigger.fire',
+                data: {
+                  triggerId: trigger.id,
+                  trigger: trigger.name,
+                  fire: Template.render('{{fire}}', context),
+                  event: Template.render('{{event}}', context),
+                },
+              },
+            ] satisfies Json
+            const remembered = yield* lastAgent(wake.threadId)
+            const agent = wake.agent ?? remembered.agent
+            const model = wake.model ?? remembered.model
+            // agent.run posts the wake only once the turn starts or joins one, so a refused wake leaves no message behind.
+            const started = yield* kernel
+              .invokeEncoded('agent.run', Template.present({ threadId: wake.threadId, agent, model, message: { parts } }))
+              .pipe(Effect.flatMap(decodeAgentRun))
+            if (started.messageId !== undefined) yield* produced(`message:${started.messageId}`)
+            yield* produced(`run:${started.runId}`)
+
+            return { messageId: started.messageId ?? null, runId: started.runId, started: started.started, agent: agent ?? null } satisfies Json
+          }),
+        StartRun: start =>
+          Effect.gen(function* () {
+            // The run is driven in the background; the fire records its id at once (runs.start is idempotent on it).
+            const runId = WallClock.randomId()
+            const input = Template.render(start.input, context)
+            const invocation = yield* CurrentInvocation
+            yield* produced(`run:${runId}`)
+            const thread: Writable<Pick<typeof runsStart.input.Type, 'threadId'>> = {}
+            if (start.threadId !== undefined) thread.threadId = Template.renderText(start.threadId, context)
+            yield* Effect.forkIn(
+              kernel.invoke(runsStart, { kind: start.kind, input, runId, ...thread }).pipe(
+                withInvocation(invocation),
+                Effect.catchCause(cause =>
+                  Effect.logWarning(`trigger ${trigger.id} started run ${runId}, which failed to drive; inspect it with runs.get`, cause),
+                ),
               ),
-            ),
-            options.scope,
-          )
-          return { runId, kind: action.kind } satisfies Json
-        }
-        case 'Invoke': {
-          const output = yield* kernel.invokeEncoded(action.operation, Template.render(action.input, context))
-          const published = decodePublished(output)
-          if (Option.isSome(published)) yield* produced(`event:${published.value.at}:${published.value.seq}`)
-          return Template.bounded(yield* toJson(output))
-        }
-        case 'Signal': {
-          const data = action.data === undefined ? undefined : Template.render(action.data, context)
-          const runId = action.runId === undefined ? undefined : Template.renderText(action.runId, context)
-          const target: Writable<Pick<typeof runsSignal.input.Type, 'runId' | 'data'>> = {}
-          if (runId !== undefined) target.runId = runId
-          if (data !== undefined) target.data = data
-          const result = yield* kernel.invoke(runsSignal, { event: Template.renderText(action.event, context), ...target })
-          return { delivered: result.delivered.map(entry => ({ runId: entry.runId, recorded: entry.recorded, state: entry.state })) } satisfies Json
-        }
-      }
+              options.scope,
+            )
+
+            return { runId, kind: start.kind } satisfies Json
+          }),
+        Invoke: invoke =>
+          Effect.gen(function* () {
+            const output = yield* kernel.invokeEncoded(invoke.operation, Template.render(invoke.input, context))
+            const published = decodePublished(output)
+            if (Option.isSome(published)) yield* produced(`event:${published.value.at}:${published.value.seq}`)
+
+            return Template.bounded(yield* toJson(output))
+          }),
+        Signal: signal =>
+          Effect.gen(function* () {
+            const data = signal.data === undefined ? undefined : Template.render(signal.data, context)
+            const runId = signal.runId === undefined ? undefined : Template.renderText(signal.runId, context)
+            const target: Writable<Pick<typeof runsSignal.input.Type, 'runId' | 'data'>> = {}
+            if (runId !== undefined) target.runId = runId
+            if (data !== undefined) target.data = data
+            const result = yield* kernel.invoke(runsSignal, { event: Template.renderText(signal.event, context), ...target })
+
+            return { delivered: result.delivered.map(entry => ({ runId: entry.runId, recorded: entry.recorded, state: entry.state })) } satisfies Json
+          }),
+      })
     })
 
   /**
@@ -280,7 +293,7 @@ export const makePipeline = (options: {
       const unreadable = mode === 'dryRun' ? [] : Template.missingEventPaths([trigger.action, trigger.dedupKey], eventJson)
       if (unreadable.length > 0) {
         const described = yield* Effect.option(kernel.invoke(triggersCheck, { type: trigger.source.type, config: trigger.source.config }))
-        const paths = Template.eventPathHint(Option.match(described, { onNone: () => null, onSome: check => check.eventData }))
+        const paths = Template.eventPathHint(Option.getOrNull(Option.map(described, check => check.eventData)))
         return yield* settle({
           ...base,
           outcome: 'failed',
