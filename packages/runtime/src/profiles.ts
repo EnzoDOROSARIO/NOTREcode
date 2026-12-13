@@ -96,6 +96,7 @@ import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 import { applyStagedRestore } from './backup-staged.ts'
 import { loadComputePlugins } from './compute-hosted.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
+import { PluginSources } from './plugin-index.ts'
 
 /**
  * A detached observer that failed shows in `health.list` instead of only in a log. A failure while observing
@@ -133,28 +134,6 @@ const trustInfoOf = (report: TrustReport): TrustInfo => ({
 /** The plugin sources a project contributes: `.notrecode/plugins` plus the directories its config declares, when they exist. */
 const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
   report.loads.directories.filter(directory => directory.exists).map(directory => ({ name: directory.name, directory: directory.directory }))
-
-const dedupeSources = (sources: ReadonlyArray<PluginSource>) =>
-  sources.filter((source, index) => sources.findIndex(other => other.directory === source.directory) === index)
-
-const isInstalledSource = (source: PluginSource) => source.name.startsWith('installed-')
-
-/**
- * Installation sources, then the installed plugins the merged config enables (a trusted project may disable one), then
- * the project's own directories.
- */
-const candidateSources = (options: {
-  readonly merged: NotrecodeConfig
-  readonly installation: NotrecodeConfig
-  readonly projectSources: ReadonlyArray<PluginSource>
-}) =>
-  dedupeSources([
-    ...options.installation.plugins.sources.filter(source => !isInstalledSource(source)),
-    ...options.merged.plugins.sources.filter(isInstalledSource),
-    ...options.projectSources,
-  ])
-
-const installedIdsOf = (sources: ReadonlyArray<PluginSource>) => sources.filter(isInstalledSource).map(source => source.name.slice('installed-'.length))
 
 type FederationModule = typeof import('@notrecode/federation')
 type FederationNodeModule = typeof import('@notrecode/federation/node')
@@ -450,7 +429,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // Project sources are installation sources plus what a (trusted) project contributes; the plugin host gates the latter.
       const installationConfig = (yield* ConfigLayers.load({ project: null, installation, store, safe })).config
       const projectSources = bootTrust === null ? [] : projectSourcesOf(bootTrust)
-      const candidates = candidateSources({ merged: loaded, installation: installationConfig, projectSources })
+      const candidates = PluginSources.candidates({ merged: loaded, installation: installationConfig, projectSources })
       const trustedNow = bootTrust === null || bootTrust.status === 'trusted'
       const activeSources = trustedNow ? candidates : installationConfig.plugins.sources
       // A worker serves what its coordinator pins; it never picks up plugin files on its own. Safe mode loads none.
@@ -549,7 +528,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         builtin: builtins.ids,
         members: builtins.members,
         definitions: builtins.definitions,
-        installed: load === 'off' ? [] : installedIdsOf(activeSources),
+        installed: load === 'off' ? [] : PluginSources.installedIds(activeSources),
         base: [...ownIds(), ...(yield* Ref.get(hostedRef)).plugins.map(plugin => plugin.id)],
         hosting: load !== 'off',
       })
@@ -727,7 +706,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               const installationSources = (yield* readDocuments().pipe(Effect.option)).pipe(
                 Option.match({ onNone: () => installationConfig.plugins.sources, onSome: each => each.freshInstallationOnly.plugins.sources }),
               )
-              yield* hosting.value.setSources(dedupeSources([...installationSources, ...nextProjectSources]))
+              yield* hosting.value.setSources(PluginSources.dedupe([...installationSources, ...nextProjectSources]))
               const outcome = yield* hosting.value.refreshSources
               if (outcome._tag === 'Kept')
                 yield* Effect.logWarning(
@@ -786,7 +765,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             if (unchanged && !force) return { generation: null, changed: [], pendingRestart: (yield* Ref.get(info)).pendingRestart } satisfies ConfigApplied
             const held = LiveConfigRules.holdRestartKeys({ running: previous.config, previous: bootState.file, next: read.fresh.config })
             const report = Option.getOrNull(yield* Ref.get(trustReport))
-            const nextCandidates = candidateSources({
+            const nextCandidates = PluginSources.candidates({
               merged: read.fresh.config,
               installation: read.freshInstallationOnly,
               projectSources: report === null ? [] : projectSourcesOf(report),
@@ -876,7 +855,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             }
             yield* Ref.set(hostedRef, hosted)
             const sources = Option.isSome(hosting) ? yield* hosting.value.sources : []
-            yield* Ref.update(activeRef, current => ({ ...current, installed: installedIdsOf(sources) }))
+            yield* Ref.update(activeRef, current => ({ ...current, installed: PluginSources.installedIds(sources) }))
             const serving = yield* Ref.get(serverRef)
             const address = Option.isSome(serving)
               ? Option.some(
