@@ -287,9 +287,11 @@ export const makeVersionUpdate = (deps: VersionUpdateDeps) => {
     readonly targetVersion?: string | undefined
     readonly refresh?: boolean | undefined
   }): Effect.fn.Return<HarnessUpdatePlan, HarnessUpdateUnavailable, Kernel> {
-    // The inventory's own failure keeps its message and hint: previewing an update needs a read that answered.
+    // The inventory's own failure keeps its message and hint: previewing an update needs a read that answered. The
+    // providers go to the read, not only to the filter below: a plan for one CLI must not probe the seven on PATH
+    // (`copilot --version` alone was 1.7 s on the audit box).
     const rows = yield* deps.inventory
-      .read({ refresh: input.refresh })
+      .read({ refresh: input.refresh, providers: input.providers })
       .pipe(Effect.mapError(error => new HarnessUpdateUnavailable({ message: error.message, hint: error.hint })))
     const selected = input.providers === undefined ? rows : rows.filter(row => input.providers?.includes(row.provider) === true)
     const managers = yield* resolveManagers
