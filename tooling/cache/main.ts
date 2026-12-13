@@ -104,7 +104,7 @@ const contextOf = (args: ReadonlyArray<string>) =>
     const signer = yield* signerFor(config, path)
     const stores: Array<Store> = [
       Stores.localStore(config.dir === '' ? path.join(config.home, '.cache/notrecode/task-cache') : config.dir),
-      ...remoteStores({
+      ...CacheUrls.remoteStores({
         urls,
         token: config.token,
         team: config.team,
