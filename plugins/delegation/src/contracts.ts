@@ -216,4 +216,24 @@ export const DelegationResults = Schema.Struct({
 })
 export type DelegationResults = typeof DelegationResults.Type
 
-export const operations = [agentDelegate, agentChildren, delegationActivity, delegationTurnChildren, delegationRunning, delegationReport]
+/**
+ * One step of `delegation.settled`: `Delegated` first, when the thread has subagents (a one-shot process then keeps the
+ * trigger supervisor up so their reports can fire), then one `Woken` per coordinator turn a report starts, oldest first.
+ */
+export const SettledStep = Schema.Union([Schema.TaggedStruct('Delegated', { children: Schema.Int }), Schema.TaggedStruct('Woken', { runId: Schema.String })])
+export type SettledStep = typeof SettledStep.Type
+
+export const delegationSettled = defineOperation({
+  id: 'delegation.settled',
+  kind: 'stream',
+  description:
+    'Follows the subagent tree under a thread until it is quiet: `Delegated` when the thread has subagents, then each coordinator turn their reports wake (`Woken`, oldest first; the next one is looked for only after the reader asked again, so it can follow one turn at a time), and the stream ends once no run of the tree works and every child that ended has reported (or its report is overdue). Ends at once when the thread delegated nothing. Read-only.',
+  input: Schema.Struct({
+    threadId: Schema.String.annotate({ description: 'The coordinator thread.' }),
+    after: Schema.String.annotate({ description: 'The turn that delegated: a wake is any later turn of the thread.' }),
+  }),
+  output: SettledStep,
+  error: DelegationError,
+})
+
+export const operations = [agentDelegate, agentChildren, delegationActivity, delegationTurnChildren, delegationRunning, delegationReport, delegationSettled]

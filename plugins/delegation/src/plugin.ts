@@ -15,6 +15,7 @@ import { triggersCreate, triggersDisable, triggersUpdate } from '@notrecode/trig
 import { Clock, Effect, Option, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { childSettled } from './child-settled.ts'
+import { settledSteps } from './settled.ts'
 import { HandbackAdvice, type HandbackAdviceMode } from './handback-advice.ts'
 import {
   agentChildren,
@@ -28,6 +29,7 @@ import {
   delegationReport,
   type DelegationResults,
   delegationRunning,
+  delegationSettled,
   delegationTurnChildren,
   operations,
   type TurnChild,
@@ -943,6 +945,10 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
         contribute(delegationActivity).impl({ name: 'threads', run: activity }),
         contribute(delegationReport).impl({ name: 'threads', run: report }),
         contribute(agentChildren).impl({ name: 'threads', run: children }),
+        contribute(delegationSettled).impl({
+          name: 'threads',
+          run: settledSteps({ children: threadId => children({ threadId }), pollEvery: '500 millis' }),
+        }),
         threadFactsContribution,
         // The delegate tool's timeline row: how many tasks it handed out, and to how many children.
         contributeUi({

@@ -1,6 +1,5 @@
-import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '@notrecode/agent-loop/contracts'
-import { type KernelShape } from '@notrecode/kernel/kernel-service'
-import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
+import { type CliFailure, failure } from '@notrecode/cli-plugin'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import {
   type PendingApproval,
   type RunEvent,
@@ -8,26 +7,25 @@ import {
   type RunSummary,
   runsApprove,
   runsGet,
-  runsList,
   runsReject,
   runsWatch,
   RunStates,
   RunWaits,
 } from '@notrecode/runs/contracts'
 import { type AttachmentInput, type MessagePart, messagesSend } from '@notrecode/threads/contracts'
-import { Cause, Clock, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
-import { cliErrors, type CliFailure } from './errors.ts'
+import { Cause, Deferred, Effect, Fiber, Option, Queue, Ref, Schema, Semaphore, Stream } from 'effect'
+import { agentEvents, agentInterrupt, agentRun, isAgentProgress, turnRunKind, type AgentEvent } from '../contracts.ts'
 
 /**
- * What a turn reaches operations through: a `Kernel` in this process, or a transport connection to the shared server. It
- * is structural rather than `Pick<KernelShape, …>` because a remote call also fails with `Disconnected`,
- * `Unauthenticated` and `ProtocolError`, which `cliErrors.renderError` already renders as a hint.
+ * What a turn reaches operations through: a `Kernel` in this process, or a transport connection to the shared server.
+ * Every call already fails with the sentence and hint a person reads (`CliFailure`): the side that builds the calls renders
+ * a wire error once, so a turn never knows whether it runs here or there. A contributed command's `Caller` is one.
  */
 export interface ReplCalls {
-  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, unknown, never>
-  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, unknown>
-  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, unknown>
-  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, unknown>
+  readonly invoke: <I, O, E>(operation: OperationDef<I, O, E, UnaryKind>, input: NoInfer<I>) => Effect.Effect<O, CliFailure>
+  readonly stream: <I, O, E>(operation: OperationDef<I, O, E, StreamKind>, input: NoInfer<I>) => Stream.Stream<O, CliFailure>
+  readonly invokeEncoded: (operationId: string, input: Schema.Json) => Effect.Effect<unknown, CliFailure>
+  readonly streamEncoded: (operationId: string, input: Schema.Json) => Stream.Stream<unknown, CliFailure>
 }
 
 /**
@@ -217,8 +215,8 @@ const afterWait = (calls: ReplCalls, runId: string, key: string) =>
 /** Follows the journal past the answered wait `key` to the run's next rest, then reads the run again. */
 const pastWait = (calls: ReplCalls, runId: string, key: string) =>
   Effect.gen(function* () {
-    yield* RunStates.untilResting(afterWait(calls, runId, key)).pipe(Effect.mapError(cliErrors.renderError))
-    return yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+    yield* RunStates.untilResting(afterWait(calls, runId, key))
+    return yield* calls.invoke(runsGet, { runId })
   })
 
 /**
@@ -229,13 +227,12 @@ const answeredElsewhere = (calls: ReplCalls, runId: string, key: string) =>
   afterWait(calls, runId, key).pipe(
     Stream.filter(entry => entry.event._tag === 'Lifecycle'),
     Stream.runHead,
-    Effect.mapError(cliErrors.renderError),
     Effect.flatMap(moved => (Option.isSome(moved) ? Effect.succeed('elsewhere' as const) : Effect.never)),
   )
 
 const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
   Effect.gen(function* () {
-    let run: RunSummary = yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))
+    let run: RunSummary = yield* calls.invoke(runsGet, { runId })
     const pastLiveWait = (key: string) => pastWait(calls, runId, key)
     while (run.state === 'waitingApproval' && run.pendingApproval !== null) {
       const pending = run.pendingApproval
@@ -249,20 +246,14 @@ const settle = <R>(calls: ReplCalls, runId: string, decide: Decide<R>) =>
       }
       const signalled =
         answer === 'approve'
-          ? yield* (
-              calls
-                // Bound to the call `decide` was shown (multiplayer M6).
-                .invoke(
-                  runsApprove,
-                  pending.request === undefined
-                    ? { runId: run.runId, approval: pending.key }
-                    : { runId: run.runId, approval: pending.key, request: pending.request.digest },
-                )
-                .pipe(Effect.mapError(cliErrors.renderError))
+          ? // Bound to the call `decide` was shown (multiplayer M6).
+            yield* calls.invoke(
+              runsApprove,
+              pending.request === undefined
+                ? { runId: run.runId, approval: pending.key }
+                : { runId: run.runId, approval: pending.key, request: pending.request.digest },
             )
-          : yield* calls
-              .invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
-              .pipe(Effect.mapError(cliErrors.renderError))
+          : yield* calls.invoke(runsReject, { runId: run.runId, approval: pending.key, reason: 'rejected by the operator from the CLI' })
       run = signalled.run
       // A live wait (an agent CLI asking mid-turn) hands the answer to the drive that asked, which keeps going on its
       // own: follow the journal past the answered wait to the next rest instead of reading a run that has not moved yet.
@@ -293,17 +284,13 @@ const answer = (
   },
 ) =>
   options.answer === 'approve'
-    ? calls
-        .invoke(runsApprove, {
-          runId: options.runId,
-          ...(options.shown === undefined ? {} : { approval: options.shown.key }),
-          ...(options.shown?.request === undefined ? {} : { request: options.shown.request }),
-          ...(options.remember === undefined ? {} : { remember: options.remember }),
-        })
-        .pipe(Effect.mapError(cliErrors.renderError))
-    : calls
-        .invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
-        .pipe(Effect.mapError(cliErrors.renderError))
+    ? calls.invoke(runsApprove, {
+        runId: options.runId,
+        ...(options.shown === undefined ? {} : { approval: options.shown.key }),
+        ...(options.shown?.request === undefined ? {} : { request: options.shown.request }),
+        ...(options.remember === undefined ? {} : { remember: options.remember }),
+      })
+    : calls.invoke(runsReject, { runId: options.runId, reason: options.reason ?? 'rejected by the operator from the CLI' })
 
 /** The journal entry that ended the wait is a park on an approval: the run waits for a person to decide a tool call. */
 const isParkedOnApproval = (resting: Option.Option<RunEvent>): boolean =>
@@ -332,7 +319,7 @@ const interruptRun = (calls: ReplCalls, runId: string, driver: Fiber.Fiber<unkno
 
 /** The failure a truncated turn reports: what stopped, and the command that shows the rest of the transcript. */
 const incompleteTurn = (threadId: string, what: string): CliFailure =>
-  cliErrors.failure(
+  failure(
     `${what} stopped before the turn finished, so the rest of its output is missing`,
     `Follow the turn again with \`notre threads tail ${threadId}\` to read what it wrote.`,
   )
@@ -373,12 +360,10 @@ const runRecordedWithin = '30 seconds'
  * fails the turn with the next step; one that exists but is quiet is waited for as before.
  */
 const awaitRecorded = Effect.fn('turn run recorded wait')(function* (calls: ReplCalls, runId: string) {
-  const recorded = yield* calls
-    .stream(runsWatch, { runId })
-    .pipe(Stream.runHead, Effect.mapError(cliErrors.renderError), Effect.timeoutOption(runRecordedWithin))
+  const recorded = yield* calls.stream(runsWatch, { runId }).pipe(Stream.runHead, Effect.timeoutOption(runRecordedWithin))
   if (Option.isSome(recorded)) return
   if (Option.isSome(yield* calls.invoke(runsGet, { runId }).pipe(Effect.option))) return
-  return yield* cliErrors.failure(
+  return yield* failure(
     `the turn never started: the server accepted the message but recorded no run ${runId.slice(0, 8)} within ${runRecordedWithin}`,
     'Send it again with `NOTRECODE_SHARED_SERVER=off notre repl` to run it in this terminal, and run `notre server restart` so the shared server starts fresh; `notre server status` names its log.',
   )
@@ -438,17 +423,13 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
         : Effect.gen(function* () {
             const attachments = start.attachments ?? []
             if (start.parts.length > 0 || attachments.length > 0)
-              yield* calls
-                .invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
-                .pipe(Effect.mapError(cliErrors.renderError))
-            const started = yield* calls
-              .invoke(agentRun, {
-                threadId: options.threadId,
-                wait: false,
-                ...(options.agent === undefined ? {} : { agent: options.agent }),
-                ...(options.model === undefined ? {} : { model: options.model }),
-              })
-              .pipe(Effect.mapError(cliErrors.renderError))
+              yield* calls.invoke(messagesSend, { thread: options.threadId, parts: start.parts, ...(attachments.length === 0 ? {} : { attachments }) })
+            const started = yield* calls.invoke(agentRun, {
+              threadId: options.threadId,
+              wait: false,
+              ...(options.agent === undefined ? {} : { agent: options.agent }),
+              ...(options.model === undefined ? {} : { model: options.model }),
+            })
 
             return { runId: started.runId, launched: started.started }
           })
@@ -457,10 +438,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
     if (options.onRun !== undefined) yield* options.onRun(runId)
     // The wait an answer takes: its journal is followed from past that park, which the terminal already showed (QA
     // 2026-12-12: `[run waitingApproval]` came back after `y`, as if the run still waited).
-    const answered =
-      start._tag === 'answer'
-        ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId }).pipe(Effect.mapError(cliErrors.renderError))).pendingApproval?.key)
-        : undefined
+    const answered = start._tag === 'answer' ? (start.shown?.key ?? (yield* calls.invoke(runsGet, { runId })).pendingApproval?.key) : undefined
 
     const following = yield* (answered === undefined ? calls.stream(runsWatch, { runId }) : afterWait(calls, runId, answered)).pipe(
       Stream.runForEach(entry =>
@@ -491,7 +469,7 @@ const runTurn = <R>(options: TurnOptions<R>): Effect.Effect<TurnOutcome, CliFail
         if (answered !== undefined) yield* pastWait(calls, runId, answered)
       } else {
         if (start._tag === 'message') yield* awaitRecorded(calls, runId)
-        const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId })).pipe(Effect.mapError(cliErrors.renderError))
+        const resting = yield* RunStates.untilResting(calls.stream(runsWatch, { runId }))
         // A run this turn started publishes `ApprovalNeeded` before it parks, so that line and the park are already on
         // their way when the journal reports the park: wait (bounded) until the follower rendered both instead of letting
         // the interrupt below drop them — `decide` may fail at once (a pipe), which skips the drain after the join and
@@ -601,7 +579,7 @@ const attachTurn = <R>(options: {
     if (Option.isSome(stopped) && !(yield* Deferred.isDone(flushed))) return yield* Effect.fail(stopped.value)
     return yield* Option.match(ended, {
       onNone: () =>
-        cliErrors.failure(
+        failure(
           `the journal of run ${options.runId} ended without a terminal state`,
           `Inspect it with \`notre runs show ${options.runId}\`, and continue it with \`notre runs resume ${options.runId}\` once the cause is fixed.`,
           'not_found',
@@ -609,80 +587,6 @@ const attachTurn = <R>(options: {
       onSome: ending => Effect.succeed({ cursor: lastSeen, state: ending.state, reason: ending.reason }),
     })
   })
-
-/** What `-p` reads of `agent.children`, called by id so the CLI works with the delegation plugin off. */
-const decodeChildren = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ threadId: Schema.String, runId: Schema.String, state: Schema.String, reported: Schema.Boolean })),
-)
-
-/** How long a child that ended may stay unreported before `-p` stops waiting for its report (a trigger that never fired). */
-const reportGraceMillis = 30_000
-
-const pollEvery = '500 millis'
-
-const childrenOf = (kernel: KernelShape, threadId: string) =>
-  kernel.invokeEncoded('agent.children', { threadId }).pipe(Effect.flatMap(decodeChildren), Effect.option)
-
-const runsOf = (kernel: KernelShape, threadId: string) => kernel.invoke(runsList, { threadId, limit: 50 }).pipe(Effect.orElseSucceed(() => []))
-
-/**
- * Whether the subagent tree under `threadId` still works: a run of one of its threads is neither terminal nor parked, or
- * a child ended and its report to its coordinator has not landed yet (within the grace window). Untraced: it is polled
- * every half second while the subagents work, and the wait itself carries the span.
- */
-const treeBusy: (input: { readonly kernel: KernelShape; readonly threadId: string; readonly now: number }) => Effect.Effect<boolean> = Effect.fnUntraced(
-  function* (input) {
-    const children = Option.getOrElse(yield* childrenOf(input.kernel, input.threadId), () => [])
-    for (const child of children) {
-      const runs = yield* runsOf(input.kernel, child.threadId)
-      if (runs.some(run => !RunStates.isResting(run.state))) return true
-      const own = runs.find(run => run.runId === child.runId)
-      if (!child.reported && own !== undefined && RunStates.isTerminal(own.state) && input.now - own.updatedAt < reportGraceMillis) return true
-      if (yield* treeBusy({ kernel: input.kernel, threadId: child.threadId, now: input.now })) return true
-    }
-
-    return false
-  },
-)
-
-/**
- * A headless turn that delegated ends before its subagents do; exiting then would strand them half-run in this process.
- * This waits until the subagent tree under the thread is quiet, following every turn its reports wake on the coordinator
- * thread (`follow` streams it like the first one), and answers the last coordinator run, or none when nothing woke it.
- * The reports are trigger fires, so the process supervises the triggers while it waits (`supervise`), as the REPL does.
- */
-const awaitDelegated = <R>(options: {
-  readonly kernel: KernelShape
-  readonly threadId: string
-  readonly firstRunId: string
-  readonly follow: (runId: string) => Effect.Effect<void, never, R>
-  readonly supervise: Effect.Effect<void, never, R>
-}): Effect.Effect<Option.Option<RunSummary>, never, R> =>
-  Effect.gen(function* () {
-    const children = yield* childrenOf(options.kernel, options.threadId)
-    if (Option.isNone(children) || children.value.length === 0) return Option.none()
-    yield* Effect.forkScoped(options.supervise)
-    const seen = new Set([options.firstRunId])
-    let last: Option.Option<RunSummary> = Option.none()
-    // A report marks its children reported and then starts the wake turn: one quiet look can fall between the two.
-    let quiet = 0
-    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- one wake turn at a time, in order
-    for (;;) {
-      const woken = (yield* runsOf(options.kernel, options.threadId))
-        .filter(run => run.kind === turnRunKind && !seen.has(run.runId))
-        .sort((left, right) => left.createdAt - right.createdAt)[0]
-      if (woken !== undefined) {
-        seen.add(woken.runId)
-        quiet = 0
-        yield* options.follow(woken.runId)
-        last = Option.fromUndefinedOr((yield* runsOf(options.kernel, options.threadId)).find(run => run.runId === woken.runId))
-        continue
-      }
-      quiet = (yield* treeBusy({ kernel: options.kernel, threadId: options.threadId, now: yield* Clock.currentTimeMillis })) ? 0 : quiet + 1
-      if (quiet >= 2) return last
-      yield* Effect.sleep(pollEvery)
-    }
-  }).pipe(Effect.scoped, Effect.withSpan('headless delegated wait', { attributes: { thread: options.threadId } }))
 
 /** The native loop's turn, or a CLI runtime's (`agent.external.claude-code`). */
 const isTurnKind = (kind: string) => kind === turnRunKind || kind.startsWith('agent.external.')
@@ -706,5 +610,5 @@ const nextRun = (options: { readonly kernel: ReplCalls; readonly threadId: strin
     Effect.orElseSucceed(() => Option.none<string>()),
   )
 
-/** One agent turn as the CLI drives it: run it, follow one it did not start, wait for the subagents it delegated to, find the turn a queued steer starts, build its stdout transcript, number its events. */
-export const turns = { run: runTurn, attach: attachTurn, awaitDelegated, nextRun, transcript: makeTranscript, sequencedEmitter }
+/** One agent turn as the CLI drives it: run it, follow one it did not start, find the turn a queued steer starts, build its stdout transcript, number its events. */
+export const turns = { run: runTurn, attach: attachTurn, nextRun, transcript: makeTranscript, sequencedEmitter }

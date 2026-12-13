@@ -26,7 +26,17 @@
     "name": "Terminal REPL",
     "description": "The terminal REPL: `notre`, `notre repl`, `-c` and `--resume`, with slash commands, `@` mentions, `!` shell commands and the thread picker.",
     "requires": {
-      "plugins": ["agent-loop", "threads", "runs", "models", "tools-core"]
-    }
+      "plugins": [
+        "agent-loop",
+        "threads",
+        "runs",
+        "models",
+        "tools-core"
+      ]
+    },
+    "extends": [
+      "./loop",
+      "./mentions"
+    ]
   }
 }

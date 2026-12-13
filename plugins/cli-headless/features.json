@@ -1,0 +1,38 @@
+{
+  "plugin": "cli-headless",
+  "features": [
+    {
+      "id": "headless-turn",
+      "title": "One headless turn as text, JSON or JSON lines",
+      "summary": "`notre -p` runs one turn: stream-json prints system, deltas, tool calls and a result with strictly increasing seq; json prints one result whose text is what text mode prints; -c and --resume continue a thread.",
+      "surfaces": ["cli"],
+      "operations": ["threads.create", "messages.send", "agent.run", "runs.watch"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/headless.test.ts",
+          "test": "stream-json from a stdin prompt: system, then deltas, tool_call, tool_result, and a completed result; seq strictly increasing"
+        },
+        {
+          "kind": "unit",
+          "file": "apps/cli/test/headless.test.ts",
+          "test": "json prints one result whose text is exactly what text mode prints"
+        }
+      ]
+    },
+    {
+      "id": "headless-delegated",
+      "title": "A headless turn waits for the subagents it delegated to",
+      "summary": "A `-p` turn that delegated follows `delegation.settled` to each coordinator turn the subagents' reports wake, and answers with the last one.",
+      "surfaces": ["cli"],
+      "operations": ["delegation.settled"],
+      "proof": [
+        {
+          "kind": "unit",
+          "file": "plugins/delegation/test/delegation.test.ts",
+          "test": "delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet"
+        }
+      ]
+    }
+  ]
+}

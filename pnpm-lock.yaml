@@ -432,6 +432,9 @@ importers:
       '@notrecode/cli-plugin':
         specifier: workspace:*
         version: link:../../packages/cli-plugin
+      '@notrecode/cli-repl':
+        specifier: workspace:*
+        version: link:../../plugins/cli-repl
       '@notrecode/code-intel':
         specifier: workspace:*
         version: link:../../plugins/code-intel
@@ -1754,6 +1757,9 @@ importers:
       '@notrecode/chat-discord':
         specifier: workspace:*
         version: link:../../plugins/chat-discord
+      '@notrecode/cli-repl':
+        specifier: workspace:*
+        version: link:../../plugins/cli-repl
       '@notrecode/comments':
         specifier: workspace:*
         version: link:../../plugins/comments
@@ -2572,6 +2578,9 @@ importers:
       '@notrecode/agent-loop':
         specifier: workspace:*
         version: link:..
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
       '@notrecode/config':
         specifier: workspace:*
         version: link:../../config
@@ -2587,6 +2596,9 @@ importers:
       '@notrecode/inbox':
         specifier: workspace:*
         version: link:../../inbox
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
       '@notrecode/kernel-test':
         specifier: workspace:*
         version: link:../../../packages/kernel/test
@@ -4034,6 +4046,123 @@ importers:
       happy-dom:
         specifier: 'catalog:'
         version: 21.0.4
+
+  plugins/cli-chat:
+    dependencies:
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/cli-repl':
+        specifier: workspace:*
+        version: link:../cli-repl
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/cli-headless:
+    dependencies:
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/cli-repl':
+        specifier: workspace:*
+        version: link:../cli-repl
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/cli-repl:
+    dependencies:
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../agent-loop
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../packages/cli-plugin
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../runs
+      '@notrecode/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../threads
+      '@notrecode/tools-core':
+        specifier: workspace:*
+        version: link:../tools-core
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+
+  plugins/cli-repl/test:
+    devDependencies:
+      '@effect/platform-node':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(redis@6.3.1)
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.7(effect@4.1.7)(vitest@5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1)))
+      '@notrecode/agent-loop':
+        specifier: workspace:*
+        version: link:../../agent-loop
+      '@notrecode/cli-plugin':
+        specifier: workspace:*
+        version: link:../../../packages/cli-plugin
+      '@notrecode/cli-repl':
+        specifier: workspace:*
+        version: link:..
+      '@notrecode/kernel':
+        specifier: workspace:*
+        version: link:../../../packages/kernel
+      '@notrecode/models':
+        specifier: workspace:*
+        version: link:../../models
+      '@notrecode/runs':
+        specifier: workspace:*
+        version: link:../../runs
+      '@notrecode/runtime':
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      '@notrecode/threads':
+        specifier: workspace:*
+        version: link:../../threads
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.7
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.2(@types/node@24.19.2)(happy-dom@21.0.4)(vite@8.4.1(@types/node@24.19.2)(esbuild@0.28.2)(jiti@2.7.0)(yaml@2.9.1))
 
   plugins/code-intel:
     dependencies:

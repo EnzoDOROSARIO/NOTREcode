@@ -47,6 +47,7 @@
     "packages/runtime → @notrecode/catch-up",
     "packages/runtime → @notrecode/chat-bridge",
     "packages/runtime → @notrecode/chat-discord",
+    "packages/runtime → @notrecode/cli-repl",
     "packages/runtime → @notrecode/comments",
     "packages/runtime → @notrecode/compositions",
     "packages/runtime → @notrecode/compute",

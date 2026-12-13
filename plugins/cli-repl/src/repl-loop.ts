@@ -385,17 +385,13 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
         const { pickerLimit, pickerPreview, threadPicker } = yield* Effect.promise(() => import('./thread-picker.ts'))
         const page = yield* calls.invoke(threadsList, { project: options.project, limit: pickerLimit })
         if (page.threads.length === 0)
-          return yield* failure(
-            `no thread in ${options.project} to resume`,
-            'Start one with a message, or `notre threads new "<title>"`.',
-            'not_found',
-          )
+          return yield* failure(`no thread in ${options.project} to resume`, 'Start one with a message, or `notre threads new "<title>"`.', 'not_found')
         const rows = yield* Effect.forEach(
           page.threads,
           thread =>
-            calls.invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 }).pipe(
-              Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) })),
-            ),
+            calls
+              .invoke(messagesList, { thread: thread.id, order: 'desc', limit: 1 })
+              .pipe(Effect.map(previewed => ({ thread, preview: pickerPreview(previewed.messages[0]) }))),
           { concurrency: 'unbounded' },
         )
         const now = yield* Clock.currentTimeMillis
@@ -778,10 +774,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           const current = yield* Ref.get(session)
           const project = current.project
           const threadId =
-            current.threadId ??
-            (yield* calls.invoke(threadsCreate, { title: ThreadTitles.fromMessage(text), project }).pipe(
-              Effect.map(thread => thread.id),
-            ))
+            current.threadId ?? (yield* calls.invoke(threadsCreate, { title: ThreadTitles.fromMessage(text), project }).pipe(Effect.map(thread => thread.id)))
           if (current.threadId === null) {
             yield* Ref.update(session, state => claimingDraft(state, threadId))
             yield* out.status(`[thread ${threadId}]`)
@@ -1051,8 +1044,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
             case 'stop':
               if (current.runId === null) yield* out.status('no turn to stop.')
               else {
-                const stopped = yield* calls
-                  .invoke(agentInterrupt, { runId: current.runId, reason: 'interrupted from the REPL' })
+                const stopped = yield* calls.invoke(agentInterrupt, { runId: current.runId, reason: 'interrupted from the REPL' })
                 yield* out.status(`[run ${stopped.runId}: ${stopped.state}]`)
               }
               return false
@@ -1070,12 +1062,11 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                   yield* out.status('no thread yet: /plan, then describe the task, and approve the plan it answers with.')
                   return false
                 }
-                const approved = yield* calls
-                  .invoke(agentPlanApprove, {
-                    threadId: current.threadId,
-                    run: false,
-                    ...(current.agent === undefined ? {} : { agent: current.agent }),
-                  })
+                const approved = yield* calls.invoke(agentPlanApprove, {
+                  threadId: current.threadId,
+                  run: false,
+                  ...(current.agent === undefined ? {} : { agent: current.agent }),
+                })
                 yield* out.status(`[plan approved: build mode, the plan is your instruction (seq ${approved.messageSeq})]`)
                 return yield* drive({ _tag: 'message', parts: [] }, current.threadId)
               }
@@ -1084,16 +1075,12 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
                 return false
               }
               const threadId =
-                current.threadId ??
-                (yield* calls.invoke(threadsCreate, { title: 'Plan', project: current.project }).pipe(
-                  Effect.map(thread => thread.id),
-                ))
+                current.threadId ?? (yield* calls.invoke(threadsCreate, { title: 'Plan', project: current.project }).pipe(Effect.map(thread => thread.id)))
               if (current.threadId === null) {
                 yield* Ref.update(session, state => claimingDraft(state, threadId))
                 yield* opened({ id: threadId, project: current.project })
               }
-              const switched = yield* calls
-                .invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
+              const switched = yield* calls.invoke(agentMode, { threadId, mode: argument === 'off' ? 'build' : 'plan' })
               yield* out.status(
                 switched.mode === 'plan'
                   ? '[plan mode: the agent only reads and answers with a plan · /plan approve builds it · /plan off]'
@@ -1145,11 +1132,7 @@ export const replLoop = <C extends ReplGenerated, R>(options: ReplLoopOptions<C,
           const answered = yield* quickAnswer(trimmed)
           if (Option.isSome(answered)) return answered.value
           return yield* send(line)
-        }).pipe(
-          Effect.catch(error =>
-            Effect.as(out.status(`error: ${error.message}\nhint: ${error.hint}`), false),
-          ),
-        )
+        }).pipe(Effect.catch(error => Effect.as(out.status(`error: ${error.message}\nhint: ${error.hint}`), false)))
 
       const initial = yield* Ref.get(session)
       yield* out.status(

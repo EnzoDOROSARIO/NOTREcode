@@ -98,6 +98,8 @@ export interface CliPreparation<P> {
    * `Caller` fails: a command that declares this never calls an operation.
    */
   readonly boot?: 'none'
+  /** `false`: boot without run recovery, so a command that only watches a run (`notre chat --follow`) never takes it over. */
+  readonly recoverRuns?: false
   /** Variables the boot reads ahead of the environment (`NOTRECODE_HOME` for a throwaway installation). */
   readonly environment?: Readonly<Record<string, string>>
   /** Handed back to `run`: the session the plugins guard, the queue they fill. */

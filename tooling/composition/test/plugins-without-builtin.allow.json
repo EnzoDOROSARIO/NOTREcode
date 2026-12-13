@@ -13,6 +13,8 @@
     "plugins/chat-bridge",
     "plugins/chat-discord",
     "plugins/checkpoints",
+    "plugins/cli-chat",
+    "plugins/cli-headless",
     "plugins/code-intel",
     "plugins/codemode",
     "plugins/compositions",

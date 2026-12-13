@@ -4,8 +4,8 @@ import type { RunSummary } from '@notrecode/runs/contracts'
 import { Effect, Fiber, Layer, type Scope, Stdio, Stream } from 'effect'
 import { bufferedOutput } from '../src/output.ts'
 import { CliSettings, type CliSettingsShape } from '../src/settings.ts'
-import { type TurnEvent, turns } from '../src/turn.ts'
-import { turnRender } from '../src/turn-render.ts'
+import { type TurnEvent, turns } from '@notrecode/agent-loop/cli/turn'
+import { turnRender } from '@notrecode/agent-loop/cli/turn-render'
 import { runCliIn, scratch, withScript } from './harness.ts'
 
 const live = (name: string, test: () => Effect.Effect<void, unknown, NodeServices.NodeServices | Scope.Scope>, timeout?: number) =>

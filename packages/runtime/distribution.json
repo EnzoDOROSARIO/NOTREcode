@@ -28,6 +28,8 @@
     "@notrecode/chat-bridge",
     "@notrecode/chat-discord",
     "@notrecode/checkpoints",
+    "@notrecode/cli-chat",
+    "@notrecode/cli-headless",
     "@notrecode/cli-repl",
     "@notrecode/code-intel",
     "@notrecode/codemode",

@@ -1,0 +1,65 @@
+{
+  "name": "@notrecode/cli-headless",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./cli/headless": "./src/cli/headless.ts"
+  },
+  "dependencies": {
+    "@notrecode/agent-loop": "workspace:*",
+    "@notrecode/cli-plugin": "workspace:*",
+    "@notrecode/cli-repl": "workspace:*",
+    "@notrecode/kernel": "workspace:*",
+    "@notrecode/runs": "workspace:*",
+    "@notrecode/runtime-contracts": "workspace:*",
+    "@notrecode/threads": "workspace:*",
+    "effect": "catalog:"
+  },
+  "notrecode": {
+    "id": "cli-headless",
+    "description": "`notre -p`: one headless agent turn (Claude Code's -p contract) as text, one JSON result or stream-json lines, waiting for the subagents it delegated to.",
+    "requires": {
+      "plugins": [
+        "agent-loop",
+        "threads",
+        "runs",
+        "cli-repl"
+      ]
+    },
+    "cli": [
+      {
+        "path": [
+          "headless"
+        ],
+        "summary": "One headless turn, printed as text, one JSON result (--output-format json) or JSON lines (stream-json); `notre -p \"<prompt>\"` is the same command.",
+        "module": "./cli/headless",
+        "export": "headless",
+        "operations": [
+          "threads.create",
+          "threads.get",
+          "threads.list",
+          "messages.send",
+          "messages.list",
+          "agent.run",
+          "agent.events",
+          "agent.interrupt",
+          "agents.list",
+          "runs.get",
+          "runs.watch",
+          "runs.approve",
+          "runs.reject",
+          "approvals.setMode",
+          "usage.report",
+          "delegation.settled"
+        ],
+        "json": "{type: 'result', subtype, is_error, result, structured_output?, session_id, threadId, runId, state, reason, num_turns, duration_ms, usage, total_cost_usd}",
+        "repl": false,
+        "remote": {
+          "localOnly": "a headless turn waits in this process for the subagents it delegated to and runs the triggers their reports fire; `notre -p --detach` hands it to the shared server instead"
+        }
+      }
+    ]
+  }
+}

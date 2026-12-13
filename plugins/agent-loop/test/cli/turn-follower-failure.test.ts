@@ -1,11 +1,11 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents, agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
-import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
+import { agentEvents, agentRun, turnRunKind } from '../../src/contracts.ts'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import { type RunDetail, type RunEvent, type RunState, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, messagesSend } from '@notrecode/threads/contracts'
 import { Cause, Effect, Exit, Option, Schema, Stream } from 'effect'
-import { CliFailure } from '../src/errors.ts'
-import { type ReplCalls, turns, type TurnEvent } from '../src/turn.ts'
+import { CliFailure, failure } from '@notrecode/cli-plugin'
+import { type ReplCalls, turns, type TurnEvent } from '../../src/cli/turn.ts'
 
 const threadId = 'thread-follower-failure'
 const runId = 'run-follower-failure'
@@ -71,7 +71,7 @@ const kernel = (): ReplCalls => ({
           : Effect.die(`the fake kernel was not asked for ${operation.id}`),
   stream: operation =>
     operation.id === agentEvents.id
-      ? Stream.concat(delivering(operation, [delta]), Stream.fail(new Error('the event stream was closed mid-turn')))
+      ? Stream.concat(delivering(operation, [delta]), Stream.fail(failure('the event stream was closed mid-turn', 'test fake')))
       : operation.id === runsWatch.id
         ? delivering(operation, [lifecycle('running', 2), lifecycle('completed', 3)])
         : Stream.die(`the fake kernel was not asked to stream ${operation.id}`),

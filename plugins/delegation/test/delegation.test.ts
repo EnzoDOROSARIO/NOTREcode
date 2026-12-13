@@ -25,7 +25,7 @@ import {
 import { runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationActivity, delegationRunning, delegationTurnChildren } from '../src/contracts.ts'
+import { agentChildren, agentDelegate, delegationActivity, delegationRunning, delegationSettled, delegationTurnChildren } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -262,6 +262,41 @@ describe('coordinator and subagents', () => {
               ['fired'],
               'one wake for the batch',
             )
+          }).pipe(Effect.provideService(CurrentInvocation, alice)),
+        )
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    // Boots the local runtime (SQLite, every built-in) and runs four scripted agent turns.
+    15_000,
+  )
+
+  it.live(
+    'delegation.settled names the subagents, then the turn their report wakes, and ends once the tree is quiet',
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-delegation-' })
+        yield* session(
+          home,
+          Effect.gen(function* () {
+            const kernel = yield* Kernel
+            yield* Effect.forkScoped(Stream.runDrain(kernel.stream(triggersRun, {})))
+
+            const quiet = yield* kernel.invoke(threadsCreate, { title: 'nothing delegated' })
+            assert.deepStrictEqual(
+              yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: quiet.id, after: 'none' })),
+              [],
+              'a thread with no subagents ends at once',
+            )
+
+            const thread = yield* kernel.invoke(threadsCreate, { title: 'fruit inventory' })
+            yield* kernel.invoke(messagesSend, { thread: thread.id, parts: [{ _tag: 'Text', text: 'Count the apples and the pears, in parallel.' }] })
+            const first = yield* kernel.invoke(agentRun, { threadId: thread.id, agent: 'coordinator', wait: true })
+            const steps = yield* Stream.runCollect(kernel.stream(delegationSettled, { threadId: thread.id, after: first.runId }))
+            const wake = (yield* kernel.invoke(runsList, { kind: 'agent.turn', threadId: thread.id })).find(run => run.runId !== first.runId)
+            assert.deepStrictEqual(steps, [
+              { _tag: 'Delegated', children: 2 },
+              { _tag: 'Woken', runId: wake?.runId ?? 'no wake turn' },
+            ])
           }).pipe(Effect.provideService(CurrentInvocation, alice)),
         )
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

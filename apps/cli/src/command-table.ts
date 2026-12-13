@@ -308,16 +308,6 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
     remote: { localOnly: 'lists the commands this CLI generates from its own cached manifest' },
   },
   {
-    path: 'chat',
-    featured: true,
-    summary: 'Send a message and run one agent turn, streaming its text; asks before tool calls. --remote runs the turn on a server.',
-    target: ops(...turnOperations),
-    json: 'RunSummary of the settled turn',
-    complete: 'thread',
-    repl: false,
-    remote: { via: 'remote' },
-  },
-  {
     path: 'server run',
     summary: 'The shared terminal server daemon: one per home, build and secret set, started on demand by the first terminal.',
     target: local('shared server daemon (long-running): one runtime per project, started on first attach'),

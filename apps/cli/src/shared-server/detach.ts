@@ -1,7 +1,7 @@
 import { installationHomeOf } from '@notrecode/runtime-contracts/cli-settings'
 import { Host } from '@notrecode/host'
 import { connect, type TransportClient } from '@notrecode/transport/client'
-import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Config, Deferred, Effect, FileSystem, Option, Path, Schema, Stdio, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { cliErrors, type CliFailure } from '../errors.ts'
 import { Output } from '../output.ts'
@@ -209,5 +209,37 @@ export const detachTurn = (options: DetachOptions): Effect.Effect<void, CliFailu
     yield* out.line(`thread ${submitted.threadId}`)
     yield* out.status(`[detached: the turn runs on the shared server as run ${submitted.runId}; follow it with \`notre threads tail ${submitted.threadId}\`]`)
   }).pipe(Effect.mapError(cliErrors.renderError))
+
+/** The prompt of `notre -p --detach`: the argument, or stdin when it is `-` or missing and stdin is not a terminal. */
+const readPrompt = (prompt: string | undefined) =>
+  Effect.gen(function* () {
+    if (prompt !== undefined && prompt !== '-') return prompt
+    const stdio = yield* Stdio.Stdio
+    if (prompt === undefined && (yield* stdio.stdinIsTerminal))
+      return yield* cliErrors.failure(
+        'no prompt: -p needs the prompt as an argument or on stdin',
+        'Run `notre -p "<prompt>" --detach`, or pipe it: `printf "<prompt>" | notre -p --detach`.',
+        'missing_required',
+      )
+    const text = yield* Stream.mkString(Stream.decodeText(stdio.stdin)).pipe(
+      Effect.mapError(error => cliErrors.failure(`stdin could not be read: ${error.message}`, 'Pass the prompt as an argument instead.')),
+    )
+    if (text.trim().length === 0)
+      return yield* cliErrors.failure('the prompt on stdin is empty', 'Pipe a non-empty prompt, or pass it as an argument.', 'missing_required')
+    return text
+  })
+
+/** A new thread's title from the prompt: its first non-empty line, cut to 80 characters (this core seam names no plugin). */
+const titleOf = (prompt: string): string => {
+  const line = (prompt.split('\n').find(candidate => candidate.trim() !== '') ?? '').replace(/\s+/gu, ' ').trim()
+  if (line === '') return 'untitled'
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+/** `notre -p "<prompt>" --detach`: read the prompt as `-p` does, then hand the turn to the shared server. */
+export const detachPrompt = (options: Omit<DetachOptions, 'prompt' | 'title'> & { readonly prompt: string | undefined }) =>
+  Effect.flatMap(readPrompt(options.prompt), prompt =>
+    detachTurn({ prompt, title: titleOf(prompt), thread: options.thread, continueLast: options.continueLast, agent: options.agent, model: options.model }),
+  )
 
 export const detach = { turn: detachTurn, findServer }

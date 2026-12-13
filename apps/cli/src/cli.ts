@@ -63,8 +63,6 @@ const described =
 
 /** Mirrors the memory contract literals; the operation schemas stay the source of truth. */
 const operationKinds = ['query', 'mutation', 'stream', 'subscription'] as const
-const outputFormats = ['text', 'json', 'stream-json'] as const
-const permissionModes = ['ask', 'auto-edit', 'full-access', 'full-auto'] as const
 const shells = ['bash', 'zsh', 'fish'] as const
 
 /** Global settings, accepted before or after any command. Their values are read from argv before parsing (`settings.ts`). */
@@ -178,79 +176,6 @@ const agentFlag = Flag.optional(Flag.String('agent')).pipe(Flag.withDescription(
 const modelFlag = Flag.optional(Flag.String('model')).pipe(
   Flag.withDescription('Model id, e.g. anthropic/claude-sonnet-4-5 (`notre models list` shows the ids).'),
 )
-const yesFlag = Flag.Boolean('yes').pipe(Flag.withDefault(false), Flag.withDescription('Approve every parked tool call without asking.'))
-const workspaceFlag = Flag.Boolean('workspace').pipe(Flag.withDefault(false), Flag.withDescription("Create the new thread's JJ workspace together with it."))
-const permissionModeFlag = Flag.optional(Flag.Literals('permission-mode', permissionModes)).pipe(
-  Flag.withDescription("Set the thread's approval mode first (approvals.setMode): ask | auto-edit | full-access (full-auto is its old name)."),
-)
-
-const chat = Command.make(
-  'chat',
-  {
-    thread: Argument.optional(Argument.String('thread')).pipe(
-      Argument.withDescription(
-        'Thread id, or "new" to create one titled from the message (or from --title). One argument alone is the message, on a new thread.',
-      ),
-    ),
-    message: Argument.optional(Argument.String('message')).pipe(Argument.withDescription('The message to post before the turn starts; omit it with --follow.')),
-    agent: agentFlag,
-    model: modelFlag,
-    yes: yesFlag,
-    permissionMode: permissionModeFlag,
-    workspace: workspaceFlag,
-    title: Flag.optional(Flag.String('title')).pipe(
-      Flag.withDescription('Title of the new thread (default: the first line of the message); the landing queue describes the landed revision with it.'),
-    ),
-    attach: Flag.String('attach').pipe(
-      Flag.atLeast(0),
-      Flag.withDescription('Send a file with the message (repeatable): images and PDFs reach vision models, any file is kept as an artifact.'),
-    ),
-    follow: Flag.Boolean('follow').pipe(
-      Flag.withDefault(false),
-      Flag.withDescription('Attach to the turn already running on the thread instead of posting a message: streams it from where another client left off.'),
-    ),
-    after: Flag.optional(Flag.Int('after')).pipe(
-      Flag.withDescription('With --follow: the `cursor` of the last line you saw, to resume with no repeated and no lost event.'),
-    ),
-    ...remoteFlags,
-  },
-  config => {
-    const thread = Option.getOrUndefined(config.thread)
-    const message = Option.getOrUndefined(config.message)
-    // `notre chat "<prompt>"` is one turn on a new thread: the explicit form `notre` names when free text is refused
-    // (`cli.barePrompt`), and the shortest way to say the thing you want done. `new` stays the thread, so `notre chat new`
-    // is still the missing message it always was.
-    const target =
-      thread !== undefined && thread !== 'new' && message === undefined && !config.follow ? { thread: 'new', message: thread } : { thread, message }
-    const resolved = target.thread
-    if (resolved === undefined)
-      return Effect.fail(
-        cliErrors.failure(
-          'notre chat needs a thread and a message',
-          'Run `notre chat "<prompt>"` for one turn on a new thread, or `notre chat <thread> --follow` to attach to the turn already running there.',
-          'missing_required',
-        ),
-      )
-    return run(
-      () => import('./commands/chat.ts'),
-      module =>
-        module.runChat({
-          thread: resolved,
-          message: target.message,
-          agent: Option.getOrUndefined(config.agent),
-          model: Option.getOrUndefined(config.model),
-          yes: config.yes,
-          permissionMode: Option.getOrUndefined(config.permissionMode),
-          workspace: config.workspace,
-          title: Option.getOrUndefined(config.title),
-          attach: config.attach,
-          follow: config.follow,
-          after: Option.getOrUndefined(config.after),
-          target: targetOf(config),
-        }),
-    )
-  },
-).pipe(described('chat'))
 
 const serveInstall = Command.make(
   'install',
@@ -799,6 +724,17 @@ const normalizeBareResume = (args: ReadonlyArray<string>): ReadonlyArray<string>
   ]
 }
 
+/**
+ * `notre -p …` is the cli-headless plugin's `headless` command: `-p`/`--print` is dropped and the word put first, so the
+ * root keeps no turn code. `--detach` stays the core shared-server door (it boots nothing here), so it is left alone.
+ */
+const printToHeadless = (args: ReadonlyArray<string>): ReadonlyArray<string> => {
+  const end = args.indexOf('--')
+  const head = end === -1 ? args : args.slice(0, end)
+  if (!head.some(arg => arg === '-p' || arg === '--print') || head.includes('--detach')) return args
+  return ['headless', ...args.filter((arg, index) => (end !== -1 && index >= end) || (arg !== '-p' && arg !== '--print'))]
+}
+
 /** The picker request `normalizeBareResume` leaves in the flag's value. */
 const bareResume = (resume: string | undefined): boolean => resume === ''
 
@@ -880,7 +816,6 @@ const root = {
     Flag.withDefault(false),
     Flag.withDescription('With -p: submit the turn to the running shared server and exit, printing the thread id (`notre server restart` starts one).'),
   ),
-  outputFormat: Flag.Literals('output-format', outputFormats).pipe(Flag.withDefault('text'), Flag.withDescription('-p output: text | json | stream-json.')),
   continueLast: Flag.Boolean('continue').pipe(
     Flag.withAlias('c'),
     Flag.withDefault(false),
@@ -894,16 +829,6 @@ const root = {
   ),
   agent: agentFlag,
   model: modelFlag,
-  yes: yesFlag,
-  permissionMode: permissionModeFlag,
-  workspace: workspaceFlag,
-  jsonSchema: Flag.optional(Flag.String('json-schema')).pipe(
-    Flag.withDescription('JSON Schema (inline or a file) the final answer must match: structured_output.'),
-  ),
-  includePartialMessages: Flag.Boolean('include-partial-messages').pipe(
-    Flag.withDefault(false),
-    Flag.withDescription('stream-json: also emit reasoning deltas and run activity events.'),
-  ),
 }
 
 const visibleNames = [...new Set(visibleCommands.map(entry => entry.path.split(' ')[0] ?? '').filter(name => name.length > 0))]
@@ -960,16 +885,10 @@ const rootHandler = (config: {
   readonly prompt: Option.Option<string>
   readonly print: boolean
   readonly detach: boolean
-  readonly outputFormat: (typeof outputFormats)[number]
   readonly continueLast: boolean
   readonly resume: Option.Option<string>
   readonly agent: Option.Option<string>
   readonly model: Option.Option<string>
-  readonly yes: boolean
-  readonly permissionMode: Option.Option<(typeof permissionModes)[number]>
-  readonly workspace: boolean
-  readonly jsonSchema: Option.Option<string>
-  readonly includePartialMessages: boolean
 }) =>
   Effect.gen(function* () {
     const prompt = Option.getOrUndefined(config.prompt)
@@ -980,23 +899,17 @@ const rootHandler = (config: {
         'invalid_value',
       )
     if (config.detach && !config.print) return yield* detachRefusal('`notre` on its own opens the REPL.', 'invalid_value')
+    // A `-p` without `--detach` never reaches the root: `printToHeadless` hands it to the cli-headless plugin.
     if (config.print)
       return yield* run(
-        () => import('./commands/headless.ts'),
+        () => import('./shared-server/detach.ts'),
         module =>
-          module.runHeadless({
+          module.detachPrompt({
             prompt,
-            detach: config.detach,
-            outputFormat: config.outputFormat,
+            thread: Option.getOrUndefined(config.resume),
             continueLast: config.continueLast,
-            resume: Option.getOrUndefined(config.resume),
             agent: Option.getOrUndefined(config.agent),
             model: Option.getOrUndefined(config.model),
-            yes: config.yes,
-            permissionMode: Option.getOrUndefined(config.permissionMode),
-            workspace: config.workspace,
-            jsonSchema: Option.getOrUndefined(config.jsonSchema),
-            includePartialMessages: config.includePartialMessages,
           }),
       )
     const stdio = yield* Stdio.Stdio
@@ -1030,7 +943,6 @@ const rootHandler = (config: {
 const builders = [
   ['status', (generated: Generated) => generatedCommands.attach(generated, status)],
   ['ops', (generated: Generated) => generatedCommands.attach(generated, ops)],
-  ['chat', (generated: Generated) => generatedCommands.attach(generated, chat)],
   ['repl', (generated: Generated) => generatedCommands.attach(generated, repl)],
   ['tui', (generated: Generated) => generatedCommands.attach(generated, tui)],
   ['guide', (generated: Generated) => generatedCommands.attach(generated, guide)],
@@ -1509,7 +1421,9 @@ export const runCli = (argv: ReadonlyArray<string>, options: RunCliOptions = {})
   // `notre help` is the word for the global --help flag, never a prompt: without this, a terminal opened the REPL with
   // "help" as its first message and created a thread titled after it. `notre help <group>` is the same word for
   // `<group> --help`, so the help screen's own hint works: one renderer, whichever spelling a person tries.
-  const typed = normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args)
+  const typed = printToHeadless(
+    normalizeBareResume(leading.args[0] === 'help' ? (leading.args.length === 1 ? ['--help'] : [...leading.args.slice(1), '--help']) : leading.args),
+  )
   const command = Effect.gen(function* () {
     const aliasConfig = yield* aliasesOf()
     // The declared aliases first: they are plain data, so `notre t l` is `notre threads list` before the guard, the manifest's

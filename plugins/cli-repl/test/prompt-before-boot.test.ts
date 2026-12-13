@@ -69,18 +69,16 @@ const environment = (lines: ReadonlyArray<string>) =>
 
 /** A loop on a fresh installation home: the REPL writes its `history` file there, never beside this test. */
 const live = (name: string, test: (dirs: { readonly home: string; readonly project: string }) => Effect.Effect<void, CliFailure>) =>
-  it.live(
-    name,
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem
-        const path = yield* Path.Path
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-repl-' })
-        const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
-        yield* fs.makeDirectory(dirs.home, { recursive: true })
-        yield* fs.makeDirectory(dirs.project, { recursive: true })
-        yield* test(dirs)
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
+  it.live(name, () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem
+      const path = yield* Path.Path
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-cli-repl-' })
+      const dirs = { home: path.join(root, 'home'), project: path.join(root, 'project') }
+      yield* fs.makeDirectory(dirs.home, { recursive: true })
+      yield* fs.makeDirectory(dirs.project, { recursive: true })
+      yield* test(dirs)
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer), Effect.orDie),
   )
 
 const noOptions = { agent: undefined, model: undefined, thread: undefined, continueLast: false, resumePick: false }

@@ -24,6 +24,8 @@ export const contributedLoaders = new Map<string, () => Promise<CliCommand>>([
   ['budgets override', () => import('@notrecode/budgets/cli/budgets').then(module => module.override)],
   ['budgets resume', () => import('@notrecode/budgets/cli/budgets').then(module => module.resume)],
   ['checkpoints rewind', () => import('@notrecode/checkpoints/cli/checkpoints').then(module => module.checkpointsRewindCommand)],
+  ['chat', () => import('@notrecode/cli-chat/cli/chat').then(module => module.chat)],
+  ['headless', () => import('@notrecode/cli-headless/cli/headless').then(module => module.headless)],
   ['compute providers', () => import('@notrecode/compute/cli/compute').then(module => module.computeProvidersCommand)],
   ['compute provision', () => import('@notrecode/compute/cli/compute').then(module => module.computeProvisionCommand)],
   ['compute list', () => import('@notrecode/compute/cli/compute').then(module => module.computeListCommand)],

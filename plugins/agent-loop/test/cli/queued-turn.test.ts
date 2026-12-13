@@ -1,8 +1,8 @@
 import { assert, describe, it } from '@effect/vitest'
-import { type OperationDef, type StreamKind, type UnaryKind } from '@notrecode/kernel/operation'
+import type { OperationDef, StreamKind, UnaryKind } from '@notrecode/kernel/operation'
 import { type RunDetail, type RunEvent, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { Effect, Option, Schema, Stream } from 'effect'
-import { type ReplCalls, turns } from '../src/turn.ts'
+import { type ReplCalls, turns } from '../../src/cli/turn.ts'
 
 const threadId = 'thread-queued'
 const first = 'run-first'

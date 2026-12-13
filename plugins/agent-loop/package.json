@@ -16,6 +16,8 @@
     "./settings": "./src/settings-contracts.ts",
     "./thread-settings": "./src/thread-settings.ts",
     "./cli/threads": "./src/cli/threads.ts",
+    "./cli/turn": "./src/cli/turn.ts",
+    "./cli/turn-render": "./src/cli/turn-render.ts",
     "./queue": "./src/queue-contracts.ts",
     "./ui/context-row": "./src/ui/context-row.ts",
     "./ui/live-work": "./src/ui/live-work.ts",
@@ -50,7 +52,11 @@
   "notrecode": {
     "id": "agent-loop",
     "extends": [
+      "./cli/turn",
+      "./cli/turn-render",
       "./context",
+      "./context-reminder",
+      "./modes",
       "./questions"
     ],
     "cli": [

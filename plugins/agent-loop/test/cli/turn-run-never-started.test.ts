@@ -1,12 +1,12 @@
 import { assert, describe, it } from '@effect/vitest'
-import { agentEvents, agentInterrupt, agentRun, turnRunKind } from '@notrecode/agent-loop/contracts'
-import { type OperationDef, type UnaryKind } from '@notrecode/kernel/operation'
+import { agentEvents, agentInterrupt, agentRun, turnRunKind } from '../../src/contracts.ts'
+import type { OperationDef, UnaryKind } from '@notrecode/kernel/operation'
 import { type RunDetail, runsGet, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, messagesSend } from '@notrecode/threads/contracts'
 import { Cause, Effect, Exit, Fiber, Option, Schema, Stream } from 'effect'
 import { TestClock } from 'effect/testing'
-import { CliFailure } from '../src/errors.ts'
-import { type ReplCalls, turns } from '../src/turn.ts'
+import { CliFailure, failure } from '@notrecode/cli-plugin'
+import { type ReplCalls, turns } from '../../src/cli/turn.ts'
 
 const threadId = 'thread-never-started'
 const runId = 'run-never-started'
@@ -56,9 +56,9 @@ const server = (options: { readonly recorded: boolean }): ReplCalls => ({
         : operation.id === runsGet.id
           ? options.recorded
             ? answering(operation, queued)
-            : Effect.fail(new Error(`run ${runId} not found`))
+            : Effect.fail(failure(`run ${runId} not found`, 'test fake'))
           : operation.id === agentInterrupt.id
-            ? Effect.fail(new Error('the quiet run is left to the test scope'))
+            ? Effect.fail(failure('the quiet run is left to the test scope', 'test fake'))
             : Effect.die(`the fake server was not asked for ${operation.id}`),
   stream: operation =>
     operation.id === agentEvents.id || operation.id === runsWatch.id ? Stream.never : Stream.die(`the fake server was not asked to stream ${operation.id}`),

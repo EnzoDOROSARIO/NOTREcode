@@ -720,6 +720,7 @@ export const builtinPlacements: ReadonlyArray<BuiltinPlacement> = [
   {"id":"fork-sync","enabled":true,"conditional":false,"operations":["fork.*"]},
   {"id":"inspect","enabled":false,"conditional":false,"operations":["ui.provenance","inspect.*"]},
   {"id":"annotations","enabled":true,"conditional":false,"operations":["annotations.*"]},
+  {"id":"cli-repl","enabled":true,"conditional":false,"operations":[]},
   {"id":"comments","enabled":true,"conditional":false,"operations":["comments.*"]},
   {"id":"keep-awake","enabled":true,"conditional":false,"operations":["keepAwake.status"]},
   {"id":"starters","enabled":false,"conditional":false,"operations":["starters.list"]},

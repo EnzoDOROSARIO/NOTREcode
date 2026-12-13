@@ -14,6 +14,7 @@ import { budgetsBuiltin } from '@notrecode/budgets/builtin'
 import { carrierIrohBuiltin } from '@notrecode/carrier-iroh/builtin'
 import { carrierLanBuiltin } from '@notrecode/carrier-lan/builtin'
 import { catchUpBuiltin } from '@notrecode/catch-up/builtin'
+import { cliReplBuiltin } from '@notrecode/cli-repl/builtin'
 import { commentsBuiltin } from '@notrecode/comments/builtin'
 import { computeBuiltin } from '@notrecode/compute/builtin'
 import { computeDockerBuiltin } from '@notrecode/compute-docker/builtin'
@@ -107,6 +108,7 @@ export type CarriedPackages = {
   readonly '@notrecode/carrier-iroh': typeof import('@notrecode/carrier-iroh/builtin')
   readonly '@notrecode/carrier-lan': typeof import('@notrecode/carrier-lan/builtin')
   readonly '@notrecode/catch-up': typeof import('@notrecode/catch-up/builtin')
+  readonly '@notrecode/cli-repl': typeof import('@notrecode/cli-repl/builtin')
   readonly '@notrecode/comments': typeof import('@notrecode/comments/builtin')
   readonly '@notrecode/compute': typeof import('@notrecode/compute/builtin')
   readonly '@notrecode/compute-docker': typeof import('@notrecode/compute-docker/builtin')
@@ -193,6 +195,7 @@ export const pluginBuiltinEntries = {
   '@notrecode/carrier-iroh': () => builtin(carrierIrohBuiltin),
   '@notrecode/carrier-lan': () => builtin(carrierLanBuiltin),
   '@notrecode/catch-up': () => builtin(catchUpBuiltin),
+  '@notrecode/cli-repl': () => builtin(cliReplBuiltin),
   '@notrecode/comments': () => builtin(commentsBuiltin),
   '@notrecode/compute': () => builtin(computeBuiltin),
   '@notrecode/compute-docker': () => builtin(computeDockerBuiltin),

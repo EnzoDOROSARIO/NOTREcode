@@ -1,8 +1,6 @@
+import { CliSettings, failure, Output } from '@notrecode/cli-plugin'
 import { type Command, Prompt } from 'effect/cli'
 import { Effect, Stdio } from 'effect'
-import { cliErrors } from './errors.ts'
-import { Output } from './output.ts'
-import { CliSettings } from './settings.ts'
 import type { Decide, Emitted, TurnEvent } from './turn.ts'
 
 /**
@@ -139,7 +137,7 @@ const oneShotDecide =
         return 'elsewhere' as const
       }
       if (!terminal)
-        return yield* cliErrors.failure(
+        return yield* failure(
           `the run needs approval for a tool call (${pending.reason}), but stdin is not a terminal`,
           `Opt in explicitly: re-run with --permission-mode auto-edit (file edits run, shell still asks) or --yes (approves every call of this run); keep it for this thread's later turns with \`notre config set approvals.mode auto-edit --thread ${run.threadId}\`; approve this parked call with \`notre runs approve ${run.runId} --yes\` (runs approve cannot ask on a pipe either).`,
         )

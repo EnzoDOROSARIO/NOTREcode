@@ -6,7 +6,8 @@ import type { EditorKey } from '../src/line-editor.ts'
 import { pickerPreview, type PickerRow, threadPicker } from '../src/thread-picker.ts'
 
 /** The recording's text with the scenario's own paths replaced: the picker draws no id, time or temp path of its own. */
-const scrubbed = (text: string, replace: ReadonlyArray<readonly [string, string]>) => replace.reduce((written, [from, to]) => written.replaceAll(from, to), text)
+const scrubbed = (text: string, replace: ReadonlyArray<readonly [string, string]>) =>
+  replace.reduce((written, [from, to]) => written.replaceAll(from, to), text)
 
 /** A thread as `threads.list` hands it over: only what the picker reads is meaningful. */
 const thread = (id: string, title: string, updatedAt: number): Thread => ({

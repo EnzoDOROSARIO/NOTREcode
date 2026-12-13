@@ -21,6 +21,8 @@
     "plugins/carrier-lan": 1,
     "plugins/catch-up": 4,
     "plugins/checkpoints": 10,
+    "plugins/cli-chat": 2,
+    "plugins/cli-headless": 3,
     "plugins/comments": 14,
     "plugins/compositions": 14,
     "plugins/compute": 6,
