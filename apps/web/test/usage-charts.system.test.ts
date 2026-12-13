@@ -5,7 +5,7 @@ import { Effect, FileSystem, Path, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { notreCli, openSession, openSettings, platform, seeAttached, seeText, settingsTab, type Viewport } from './dev-session.ts'
 import { pageCaller } from './paired-page.ts'
-import { writeScreenshotReported } from './screenshot-write.ts'
+import { writeScreenshotReported } from '@notrecode/web-testing'
 
 /**
  * Observe › Usage after dshfiles' Usage page (owner round 28, `plugins/observability/README.md`): Overview,
