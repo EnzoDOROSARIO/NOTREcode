@@ -199,3 +199,45 @@ describe('reading thread status items', () => {
     }).pipe(Effect.scoped),
   )
 })
+
+/** One item whose query never answers draws as unknown after the timeout; the items that answered keep their text. */
+describe('reading a status item that never answers', () => {
+  const quick = defineOperation({
+    id: 'demo.quick',
+    kind: 'query',
+    description: 'Answers.',
+    input: Schema.Struct({}),
+    output: Schema.Struct({ n: Schema.Int }),
+  })
+  const stuck = defineOperation({
+    id: 'demo.stuck',
+    kind: 'query',
+    description: 'Never answers.',
+    input: Schema.Struct({}),
+    output: Schema.Struct({ n: Schema.Int }),
+  })
+  const items: ReadonlyArray<UiContribution> = [
+    { _tag: 'StatusItem', plugin: 'demo', id: 'quick', title: 'Quick', query: { operation: 'demo.quick' }, label: ['quick {n}'] },
+    { _tag: 'StatusItem', plugin: 'demo', id: 'stuck', title: 'Stuck', query: { operation: 'demo.stuck' }, label: ['stuck {n}'] },
+  ]
+  const demo = definePlugin({
+    id: 'demo',
+    version: '1.0.0',
+    operations: [quick, stuck],
+    setup: Effect.succeed([
+      contributeUi({ plugin: 'demo', entries: items }),
+      contribute(quick).impl({ name: 'demo', strength: 'default', run: () => Effect.succeed({ n: 1 }) }),
+      contribute(stuck).impl({ name: 'demo', strength: 'default', run: () => Effect.never }),
+    ]),
+  })
+
+  it.live('draws it as unknown after timeoutMillis instead of holding the line', () =>
+    Effect.gen(function* () {
+      const kernel = yield* makeKernel([uiHostPlugin(), demo])
+      assert.deepStrictEqual(yield* kernel.invoke(uiStatusItems, { timeoutMillis: 20 }), [
+        { id: 'demo.quick', text: 'quick 1', tone: null },
+        { id: 'demo.stuck', text: 'Stuck ?', tone: null },
+      ])
+    }).pipe(Effect.scoped),
+  )
+})

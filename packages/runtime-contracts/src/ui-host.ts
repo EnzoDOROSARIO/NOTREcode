@@ -142,7 +142,11 @@ export const uiHostPlugin = (options: UiHostOptions = {}) =>
           strength: 'default',
           run: input =>
             Effect.flatMap(Kernel, kernel =>
-              StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), { threadId: input.threadId, probe: input.probe === true }),
+              StatusItems.read((operation, query) => kernel.invokeEncoded(operation, query), {
+                threadId: input.threadId,
+                probe: input.probe === true,
+                timeoutMillis: input.timeoutMillis,
+              }),
             ),
         }),
         contribute(uiContextCards).impl({

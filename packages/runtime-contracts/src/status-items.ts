@@ -130,14 +130,17 @@ export type StatusItemText = typeof StatusItemText.Type
  * Every status item with a text now, in declared order, read through `invoke` (an operation by id: the TUI's connection,
  * the CLI's caller): `ui.contributions`, then each item's query — its `probe` input when `probe` asks for a live check.
  * An unserved `ui.contributions` reads as no items, and an item whose query fails, or whose text is empty, is left out: a
- * status line is never worth an error.
+ * status line is never worth an error. An item whose query has not answered after `timeoutMillis` (default
+ * `defaultItemTimeoutMillis`) draws as unknown (`<title> ?`), so one slow plugin never holds the whole line.
  */
+const defaultItemTimeoutMillis = 2_000
+
 const namesThread = (input: Record<string, Schema.Json>) => Object.values(input).includes('{threadId}')
 const fillThread = (input: Record<string, Schema.Json>, threadId: string) => Record.map(input, value => (value === '{threadId}' ? threadId : value))
 
 const read = <E>(
   invoke: (operation: string, input: Schema.Json) => Effect.Effect<unknown, E>,
-  options: { readonly threadId?: string | undefined; readonly probe?: boolean } = {},
+  options: { readonly threadId?: string | undefined; readonly probe?: boolean; readonly timeoutMillis?: number | undefined } = {},
 ): Effect.Effect<ReadonlyArray<StatusItemText>> =>
   invoke('ui.contributions', {}).pipe(
     Effect.map(answer => of(Array.isArray(answer) ? answer : [])),
@@ -148,18 +151,22 @@ const read = <E>(
           const declared = (options.probe === true ? item.query.probe : undefined) ?? item.query.input ?? {}
           const input = namesThread(declared) && options.threadId === undefined ? item.query.withoutThread : declared
           if (input === undefined) return Effect.succeed([])
+          const rowOf = (shown: string, rowTone: StatusItemText['tone'], lines: ReadonlyArray<string> | undefined) => {
+            const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: rowTone }
+            if (item.section !== undefined) row.section = item.section
+            if (lines !== undefined) row.lines = lines
+            if (item.hiddenByDefault === true) row.hidden = true
+            return [row]
+          }
           return invoke(item.query.operation, options.threadId === undefined ? input : fillThread(input, options.threadId)).pipe(
             Effect.flatMap(answer => Schema.decodeUnknownEffect(Schema.Json)(answer)),
             Effect.map(answer => {
               const shown = text({ item, answer })
-              if (shown === null) return []
-              const row: Types.Mutable<StatusItemText> = { id: `${item.plugin}.${item.id}`, text: shown, tone: tone({ item, answer }) }
-              if (item.section !== undefined) row.section = item.section
-              if (item.lines !== undefined) row.lines = linesOf(answer, item.lines)
-              if (item.hiddenByDefault === true) row.hidden = true
-              return [row]
+              return shown === null ? [] : rowOf(shown, tone({ item, answer }), item.lines === undefined ? undefined : linesOf(answer, item.lines))
             }),
             Effect.orElseSucceed(() => []),
+            Effect.timeoutOption(options.timeoutMillis ?? defaultItemTimeoutMillis),
+            Effect.map(answered => Option.getOrElse(answered, () => rowOf(`${item.title} ?`, null, undefined))),
           )
         },
         { concurrency: 'unbounded' },
