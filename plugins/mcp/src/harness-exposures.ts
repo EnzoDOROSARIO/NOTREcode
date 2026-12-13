@@ -193,13 +193,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'projects.clone',
-    cli: { capabilities: ['tools', 'workspace'], positional: ['source', 'destination'] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: ['source', 'destination'] },
     render: { _tag: 'Text', lines: ['cloned {url} into {project.path}; next: notre threads new --project {project.path}'] },
   },
   {
     _tag: 'Tool',
     operation: 'projects.cloneProgress',
-    cli: { capabilities: ['tools', 'workspace'], positional: ['destination'] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: ['destination'] },
     render: { _tag: 'Text', lines: ['{progress|missing:no clone runs there}{progress.stage}[[ {progress.percent}%]]'] },
   },
   {
@@ -1564,7 +1564,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.project',
-    cli: { capabilities: ['tools', 'workspace'], positional: ['project'] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: ['project'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1579,13 +1579,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.get',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'path'], aliases: [['workspaces', 'get']], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], path: ['workspaces', 'path'], aliases: [['workspaces', 'get']], positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['{path}'] },
   },
   {
     _tag: 'Tool',
     operation: 'workspaces.status',
-    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1601,13 +1601,13 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
       ],
     },
   },
-  // The pull request family (workspace-jj; off until `workspace.pullRequests.secret` names a token): what a forge would
+  // The pull request family (workspace-jj; off until `workspace-jj.pullRequests.secret` names a token): what a forge would
   // publish, the repository's pull requests, and opening one. Opening publishes to everyone with repository access, so
   // it is destructive and takes the input's own `confirm: true`.
   {
     _tag: 'Tool',
     operation: 'workspaces.startOptions',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start-options'], flags: { project: 'project' } },
+    cli: { capabilities: ['tools', 'workspace-jj'], path: ['workspaces', 'start-options'], flags: { project: 'project' } },
     render: {
       _tag: 'Text',
       lines: [
@@ -1621,7 +1621,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'workspaces.startDefault',
     cli: {
-      capabilities: ['tools', 'workspace'],
+      capabilities: ['tools', 'workspace-jj'],
       path: ['workspaces', 'start-default'],
       positional: [{ field: 'mode' }],
       flags: { project: 'project', base: 'base' },
@@ -1631,13 +1631,18 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'workspaces.startThread',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'start'], positional: [{ field: 'title' }], flags: { project: 'project', base: 'base' } },
+    cli: {
+      capabilities: ['tools', 'workspace-jj'],
+      path: ['workspaces', 'start'],
+      positional: [{ field: 'title' }],
+      flags: { project: 'project', base: 'base' },
+    },
     render: { _tag: 'Text', lines: ['{thread.id}\t{thread.title}', 'workspace {workspace.path} · base {workspace.base}'] },
   },
   {
     _tag: 'Tool',
     operation: 'workspaces.forgeInspection',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'forge'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], path: ['workspaces', 'forge'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1655,7 +1660,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'thread.pullRequest.list',
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'pr', 'list'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], path: ['workspaces', 'pr', 'list'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1671,20 +1676,20 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'thread.pullRequest.open',
     destructive: true,
-    cli: { capabilities: ['tools', 'workspace'], path: ['workspaces', 'pr', 'open'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], path: ['workspaces', 'pr', 'open'], positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['#{number}\t{state}\t{head} → {base}\t{title}\t{url}'] },
   },
   { _tag: 'Tool', operation: 'workspaces.diff' },
   {
     _tag: 'Tool',
     operation: 'workspaces.snapshot',
-    cli: { capabilities: ['tools', 'workspace'], flags: { message: { name: 'message', aliases: ['m'] } }, positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], flags: { message: { name: 'message', aliases: ['m'] } }, positional: [threadArgument('thread')] },
     render: { _tag: 'Text', lines: ['{changeId}\t{description}'] },
   },
   {
     _tag: 'Tool',
     operation: 'workspaces.integrate',
-    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1731,7 +1736,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'workspaces.remove',
     destructive: true,
-    cli: { capabilities: ['tools', 'workspace'], positional: [threadArgument('thread')] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: [threadArgument('thread')] },
     render: {
       _tag: 'Text',
       lines: ['removed {name}\t{path}', { status: '`notre workspaces create {thread}` makes a fresh one.' }],
@@ -1744,7 +1749,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'vcs.log',
-    cli: { capabilities: ['tools', 'workspace'] },
+    cli: { capabilities: ['tools', 'workspace-jj'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1761,7 +1766,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'vcs.show',
-    cli: { capabilities: ['tools', 'workspace'], positional: ['revision'] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: ['revision'] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1778,51 +1783,81 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
   {
     _tag: 'Tool',
     operation: 'vcs.diff',
-    cli: { capabilities: ['tools', 'workspace'], positional: ['revision'] },
+    cli: { capabilities: ['tools', 'workspace-jj'], positional: ['revision'] },
     render: {
       _tag: 'Text',
       lines: ['{patch|chomp|default:no change.}', { when: '{truncated|yes:1}', lines: [{ status: 'cut at 512 KB; pass --path to read one file.' }] }],
     },
   },
-  { _tag: 'Tool', operation: 'vcs.fetch', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:fetched.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.fetch',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:fetched.}'] },
+  },
   {
     _tag: 'Tool',
     operation: 'vcs.push',
     destructive: true,
-    cli: { capabilities: ['tools', 'workspace'] },
+    cli: { capabilities: ['tools', 'workspace-jj'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:pushed.}'] },
   },
-  { _tag: 'Tool', operation: 'vcs.describe', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
-  { _tag: 'Tool', operation: 'vcs.edit', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
-  { _tag: 'Tool', operation: 'vcs.new', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.describe',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
+  },
+  { _tag: 'Tool', operation: 'vcs.edit', cli: { capabilities: ['tools', 'workspace-jj'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
+  { _tag: 'Tool', operation: 'vcs.new', cli: { capabilities: ['tools', 'workspace-jj'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
   {
     _tag: 'Tool',
     operation: 'vcs.duplicate',
-    cli: { capabilities: ['tools', 'workspace'] },
+    cli: { capabilities: ['tools', 'workspace-jj'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
   },
-  { _tag: 'Tool', operation: 'vcs.revert', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
-  { _tag: 'Tool', operation: 'vcs.rebase', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.revert',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
+  },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.rebase',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
+  },
   {
     _tag: 'Tool',
     operation: 'vcs.bookmark.set',
-    cli: { capabilities: ['tools', 'workspace'] },
+    cli: { capabilities: ['tools', 'workspace-jj'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
   },
-  { _tag: 'Tool', operation: 'vcs.tag.set', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.tag.set',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
+  },
   {
     _tag: 'Tool',
     operation: 'vcs.abandon',
     destructive: true,
-    cli: { capabilities: ['tools', 'workspace'] },
+    cli: { capabilities: ['tools', 'workspace-jj'] },
     render: { _tag: 'Text', lines: ['{output|chomp|default:done.}'] },
   },
-  { _tag: 'Tool', operation: 'vcs.undo', cli: { capabilities: ['tools', 'workspace'] }, render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] } },
+  {
+    _tag: 'Tool',
+    operation: 'vcs.undo',
+    cli: { capabilities: ['tools', 'workspace-jj'] },
+    render: { _tag: 'Text', lines: ['{output|chomp|default:undone.}'] },
+  },
   { _tag: 'Tool', operation: 'checkpoints.create' },
   {
     _tag: 'Tool',
     operation: 'checkpoints.list',
-    cli: { capabilities: ['tools', 'workspace', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
+    cli: { capabilities: ['tools', 'workspace-jj', 'checkpoints'], flags: { threadId: 'thread' }, positional: [threadArgument('threadId')] },
     render: {
       _tag: 'Text',
       lines: [
@@ -1840,7 +1875,7 @@ export const harnessExposures: ReadonlyArray<Exposure> = [
     _tag: 'Tool',
     operation: 'checkpoints.diff',
     cli: {
-      capabilities: ['tools', 'workspace', 'checkpoints'],
+      capabilities: ['tools', 'workspace-jj', 'checkpoints'],
       flags: { checkpointId: 'checkpoint', 'since.message': 'since-message', 'since.turn': 'since-turn', threadId: 'thread' },
       positional: [threadArgument('threadId')],
     },

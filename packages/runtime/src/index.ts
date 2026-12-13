@@ -2,6 +2,7 @@ import { type ProfileOptions, runtimeLayer } from './profiles.ts'
 
 export { isBuiltinEnabled } from './builtin-enabled.ts'
 export { builtin, builtinPlugins, type BuiltinManifest, type BuiltinPlugin, type RuntimeServices } from './builtins.ts'
+export { forSurface, projectEntries, serverEntries, SurfaceConfig, type SurfaceOverlay } from './surfaces.ts'
 export {
   approvalIssuers,
   contributionArrangers,

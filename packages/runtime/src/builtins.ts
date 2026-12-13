@@ -228,7 +228,7 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   leftoversBuiltin(),
   // The packages that carry their own entry, generated in `builtin-entries.gen.ts` from the distribution: declaring them
   // keeps a build that ships one of them honest, and the profile above decides which of them boot.
-  ...Object.values(pluginBuiltinEntries).map(entry => entry()),
+  ...Object.values(pluginBuiltinEntries).flatMap(entry => entry()),
 ]
 
 /**

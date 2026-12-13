@@ -1,4 +1,4 @@
-import type { ScriptedStep } from '@notrecode/models'
+import type { SerializedTurn } from '@notrecode/models'
 import { Effect, FileSystem, Path, type Schema } from 'effect'
 import type { NotrecodeClient } from '../src/index.ts'
 
@@ -23,4 +23,4 @@ export const attempt = <A>(call: () => Promise<A>) => Effect.tryPromise({ try: c
 export const scoped = (open: () => NotrecodeClient) => Effect.acquireRelease(Effect.sync(open), client => Effect.promise(() => client.close()))
 
 /** One reply that streams in two text deltas. */
-export const greeting: ReadonlyArray<ScriptedStep> = [{ text: ['Hello ', 'from the agent.'], usage: { inputTokens: 10, outputTokens: 4 } }]
+export const greeting: ReadonlyArray<SerializedTurn> = [{ text: ['Hello ', 'from the agent.'], usage: { inputTokens: 10, outputTokens: 4 } }]

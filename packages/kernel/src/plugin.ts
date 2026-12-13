@@ -1,4 +1,4 @@
-import type { Effect, Scope } from 'effect'
+import { Effect, Layer, type Scope } from 'effect'
 import type { Contribution, EachContribution } from './contribution.ts'
 import { erase } from './erase.ts'
 import type { AnyOperation } from './operation.ts'
@@ -24,3 +24,14 @@ export interface Plugin<R = never> {
 export const definePlugin = <R = never>(
   plugin: Omit<Plugin, 'setup'> & { readonly setup: Effect.Effect<ReadonlyArray<Contribution | EachContribution>, unknown, R> },
 ): Plugin<Exclude<R, Scope.Scope>> => erase(plugin)
+
+/**
+ * The plugin with services its setup needs that the runtime does not own (the tools' `Workspace`, a fetch client). The
+ * layer builds in the plugin's generation scope, so what it acquires closes with the generation.
+ */
+export const provideSetup = <R, A, RIn = never>(plugin: Plugin<R>, services: Layer.Layer<A, never, RIn>): Plugin<Exclude<R, A> | RIn> => ({
+  id: plugin.id,
+  version: plugin.version,
+  operations: plugin.operations ?? [],
+  setup: Effect.flatMap(Layer.build(services), context => Effect.provide(plugin.setup, context)),
+})

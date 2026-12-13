@@ -1,7 +1,7 @@
 {
   "regenerate": "node tooling/composition/guards.ts --write fan-in",
   "offenders": {
-    "(mean modules per unit test file)": 498.6,
+    "(mean modules per unit test file)": 539.0,
     "(unit test files)": 2334,
     "packages/design/src/css.ts": 992,
     "packages/design/src/preset.ts": 992,

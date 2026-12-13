@@ -23,7 +23,7 @@ import {
   Terminal,
 } from 'effect'
 import { type PlatformServices, cliRuntimeLayer } from '../profile.ts'
-import { loadScriptedModel } from '@notrecode/capability-builtins/scripted'
+import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { SharedServerEnvironment, type SessionRegistryShape } from './sessions.ts'
 import { type ProjectRuntimeInfo, type SharedServerHost, SharedServerRefused, sharedServerExposure, sharedServerPlugin } from './server-plugin.ts'
 
@@ -305,8 +305,7 @@ export const makeProjectRuntimes = Effect.fn('project runtimes make')(function* 
         // The project's own kernel answers `shell.environment` per thread (the tools plugin reads the sessions this boot
         // provides below): the daemon serves many terminals at once.
         plugins: [plugin],
-        scriptedTurns: scripted?.turns,
-        scriptedModel: scripted?.model,
+        scripted,
       })
       const layer = runtimeLayer.pipe(
         Layer.provideMerge(

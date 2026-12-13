@@ -36,12 +36,12 @@ The last step before publishing shows what it publishes.
 ## Fixture
 
 A scratch installation (`--home` a temp dir, scripted model, no provider key), a scratch JJ project with `origin`
-`https://github.com/example/project` (a name that exists nowhere) and `workspace.autoWorkspace` on, so the thread's
+`https://github.com/example/project` (a name that exists nowhere) and `workspace-jj.autoWorkspace` on, so the thread's
 workspace is a real JJ workspace branched from `main`. Publishing is then turned on without a credential:
 
 1. `notre config set secret-stores.writeTo file`, then `notre secrets set GITHUB` from stdin with a dummy value — the token
    is a fixture, never a real one, and stays in that scratch home;
-2. `notre config set workspace.pullRequests '{"secret":"secret:GITHUB","apiBase":"http://127.0.0.1:57188"}'`, so the
+2. `notre config set workspace-jj.pullRequests '{"secret":"secret:GITHUB","apiBase":"http://127.0.0.1:57188"}'`, so the
    GitHub half of the forge seam sends its list call to a local stub that answers `[]` (no pull request on the branch).
 
 No network call, no live installation, no repository URL or body that exists anywhere is captured. Only the panel's own

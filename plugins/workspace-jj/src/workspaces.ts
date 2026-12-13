@@ -911,7 +911,7 @@ export const workspaceContributions = ({
                     Effect.fail(
                       new ThreadsStorageFailure({
                         message: `the thread asks for its own workspace, which could not be created: ${reasonOf(error)}`,
-                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace.autoWorkspace --thread ${input.thread}\`, then send again.`,
+                        hint: `Fix the repository (${hintOf(error)}), or turn it off with \`notre config unset workspace-jj.autoWorkspace --thread ${input.thread}\`, then send again.`,
                       }),
                     ),
                   ),

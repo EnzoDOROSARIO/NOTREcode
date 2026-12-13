@@ -631,7 +631,7 @@ const scratchFleet = () =>
           builtin: {
             backlog: { enabled: true },
             plans: { enabled: true },
-            workspace: { enabled: true },
+            'workspace-jj': { enabled: true },
             reviews: { enabled: true },
             'agent-runtimes': { enabled: true },
             'integration-queue': { enabled: true, config: { remote: { name: 'origin', fetch: true, push: true } } },

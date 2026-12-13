@@ -2,20 +2,24 @@ import { assert, describe, it } from '@effect/vitest'
 import { CompositionBuiltins, type PackageManifestEntry } from '../builtins.ts'
 
 /** One workspace manifest as the generator reads it: its name, its subpaths, and the directory it sits in. */
-const manifest = (name: string, exports: Readonly<Record<string, string>>): PackageManifestEntry => ({
+const manifest = (name: string, exports: Readonly<Record<string, string>>, entries: ReadonlyArray<string> = []): PackageManifestEntry => ({
   name,
   id: name.replace('@notrecode/', ''),
   exports,
   directory: `plugins/${name.replace('@notrecode/', '')}`,
+  entries,
 })
 
 const workspace = new Map(
   [
-    manifest('@notrecode/drop', { '.': './src/index.ts', './builtin': './src/builtin.ts' }),
+    manifest('@notrecode/drop', { '.': './src/index.ts', './builtin': './src/builtin.ts' }, ['dropBuiltin']),
     manifest('@notrecode/members', { '.': './src/index.ts' }),
-    manifest('@notrecode/webmcp', { '.': './src/index.ts', './builtin': './src/builtin.ts' }),
+    manifest('@notrecode/webmcp', { '.': './src/index.ts', './builtin': './src/builtin.ts' }, ['webmcpBuiltin']),
     // A host appends these itself, so its own profile never names them.
-    manifest('@notrecode/config', { '.': './src/index.ts', './builtin': './src/builtin.ts' }),
+    manifest('@notrecode/config', { '.': './src/index.ts', './builtin': './src/builtin.ts' }, ['configBuiltin']),
+    // Two entries, neither named after the package: each is carried when the profile names its id.
+    manifest('@notrecode/processes', { '.': './src/index.ts', './builtin': './src/builtin.ts' }, ['processesBuiltin', 'processesSupervisorBuiltin']),
+    manifest('@notrecode/tools-core', { '.': './src/index.ts', './builtin': './src/builtin.ts' }, ['toolsBuiltin']),
   ].map(entry => [entry.name, entry]),
 )
 
@@ -27,9 +31,22 @@ describe('the built-in entry table', () => {
       builtinIds: ['members', 'webmcp', 'drop'],
     })
     assert.deepStrictEqual(
-      carried.map(entry => `${entry.module} ${entry.export}`),
+      carried.map(entry => `${entry.module} ${entry.exports.join(',')}`),
       ['@notrecode/drop/builtin dropBuiltin', '@notrecode/webmcp/builtin webmcpBuiltin'],
     )
+  })
+
+  it('carries every entry of a package the profile names, by the id each export is named for', () => {
+    const carried = CompositionBuiltins.carried({
+      distribution: ['@notrecode/processes', '@notrecode/tools-core'],
+      manifests: workspace,
+      builtinIds: ['tools', 'processes', 'processes-supervisor'],
+    })
+    assert.deepStrictEqual(
+      carried.map(entry => `${entry.module} ${entry.exports.join(',')}`),
+      ['@notrecode/processes/builtin processesBuiltin,processesSupervisorBuiltin', '@notrecode/tools-core/builtin toolsBuiltin'],
+    )
+    assert.include(CompositionBuiltins.render(carried), "  '@notrecode/processes': () => [builtin(processesBuiltin), builtin(processesSupervisorBuiltin)],")
   })
 
   it('leaves a package out when the profile does not name it, or it declares no entry', () => {
@@ -44,21 +61,28 @@ describe('the built-in entry table', () => {
 
   it('names a package by the plugin id its manifest declares when the name is taken', () => {
     // `@notrecode/replay` is the library, so the plugin package is `@notrecode/replay-plugin` with `notrecode.id: replay`.
-    const renamed = new Map([['@notrecode/replay-plugin', { ...manifest('@notrecode/replay-plugin', { './builtin': './src/builtin.ts' }), id: 'replay' }]])
+    const renamed = new Map([
+      ['@notrecode/replay-plugin', { ...manifest('@notrecode/replay-plugin', { './builtin': './src/builtin.ts' }, ['replayBuiltin']), id: 'replay' }],
+    ])
     const carried = CompositionBuiltins.carried({ distribution: ['@notrecode/replay-plugin'], manifests: renamed, builtinIds: ['replay'] })
     assert.deepStrictEqual(
-      carried.map(entry => `${entry.module} ${entry.export}`),
+      carried.map(entry => `${entry.module} ${entry.exports.join(',')}`),
       ['@notrecode/replay-plugin/builtin replayBuiltin'],
     )
   })
 
   it('names the export a package declares, and renders one import and one builtin() row per entry', () => {
-    assert.strictEqual(CompositionBuiltins.entryExportOf('@notrecode/drop'), 'dropBuiltin')
-    assert.strictEqual(CompositionBuiltins.entryExportOf('@notrecode/plugin-manager'), 'pluginManagerBuiltin')
-    assert.strictEqual(CompositionBuiltins.idOf('@notrecode/pr-steward'), 'pr-steward')
+    assert.strictEqual(CompositionBuiltins.idOfExport('dropBuiltin'), 'drop')
+    assert.strictEqual(CompositionBuiltins.idOfExport('prStewardBuiltin'), 'pr-steward')
+    assert.deepStrictEqual(
+      CompositionBuiltins.entryExportsIn(
+        "import x from 'y'\nexport const dropBuiltin = {}\nconst helperBuiltin = 1\nexport const dropSupervisorBuiltin = {}\n",
+      ),
+      ['dropBuiltin', 'dropSupervisorBuiltin'],
+    )
     const text = CompositionBuiltins.render(CompositionBuiltins.carried({ distribution: ['@notrecode/drop'], manifests: workspace, builtinIds: ['drop'] }))
     assert.include(text, "import { dropBuiltin } from '@notrecode/drop/builtin'")
-    assert.include(text, "  '@notrecode/drop': () => builtin(dropBuiltin),")
+    assert.include(text, "  '@notrecode/drop': () => [builtin(dropBuiltin)],")
     assert.include(text, '// Generated by node tooling/composition/builtins.ts. Do not edit.')
   })
 })

@@ -9,8 +9,8 @@ import { contextVariables } from '../src/context-env.ts'
  * are assembled from `packages/`, never from a plugin — `@notrecode/runtime` depends on every plugin, so a plugin specifier
  * in one of these files closes a cycle, and a distribution that ships without that plugin cannot start the command at
  * all. What a plugin owns reaches these files three ways instead: an operation id (the daemon names `agent.interrupt` and
- * the runs reads by id), a service tag in `@notrecode/runtime-contracts`, or the dynamic built-in entry a profile asks for
- * (`@notrecode/capability-builtins`).
+ * the runs reads by id), a service tag in `@notrecode/runtime-contracts`, or the built-in entry the distribution declares
+ * (its `./builtin` subpath, which the runtime imports).
  *
  * `/builtin` subpaths stay allowed on purpose: those modules are the entry point a profile hands the runtime, they carry
  * no plugin implementation and the runtime resolves the plugin itself when the entry is turned on.
@@ -26,15 +26,8 @@ const specifiersIn = (source: string): ReadonlyArray<{ readonly line: number; re
     specifier: match[1] ?? '',
   }))
 
-/**
- * What a core file may name: a package, the capability built-ins entry the profile composes, or any `/builtin` entry.
- * A plugin package, and every subpath of one, is what this list refuses.
- */
-const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean =>
-  specifier === '@notrecode/capability-builtins' ||
-  specifier.startsWith('@notrecode/capability-builtins/') ||
-  specifier.endsWith('/builtin') ||
-  !plugins.has(packageOf(specifier))
+/** What a core file may name: a package or any `/builtin` entry. A plugin package, and every other subpath of one, is refused. */
+const allowed = (specifier: string, plugins: ReadonlySet<string>): boolean => specifier.endsWith('/builtin') || !plugins.has(packageOf(specifier))
 
 /**
  * Known debt: `file specifier` for each plugin import a core seam still names. The thin REPL runs the cli-repl loop over the shared server's

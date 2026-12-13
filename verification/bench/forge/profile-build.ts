@@ -202,10 +202,10 @@ const program = Effect.gen(function* () {
   const pluginIds = status.plugins.builtin
   if (pluginIds.length === 0) return yield* Effect.die(new Error(`profile ${profile} resolved no built-in plugins`))
 
-  const arrays = [
-    { relativePath: 'packages/runtime/src/builtins.ts', anchor: 'export const builtinPlugins' },
-    { relativePath: 'packages/capability-builtins/src/builtins.ts', anchor: 'export const capabilityBuiltins' },
-  ].map(each => ({ ...each, absolutePath: path.join(repo, each.relativePath) }))
+  const arrays = [{ relativePath: 'packages/runtime/src/builtins.ts', anchor: 'export const builtinPlugins' }].map(each => ({
+    ...each,
+    absolutePath: path.join(repo, each.relativePath),
+  }))
   const sourceData = yield* Effect.forEach(arrays, each =>
     Effect.gen(function* () {
       const source = yield* fs.readFileString(each.absolutePath)

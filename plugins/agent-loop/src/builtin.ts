@@ -1,0 +1,29 @@
+import { AgentLoopSettings, discordReplyProfile, roleProfiles } from './settings-contracts.ts'
+import { ThreadSettings } from './thread-settings.ts'
+
+/**
+ * The `agent-loop` built-in entry, as data. The role profiles and the Discord profile join the configured agents, each
+ * unless a configured agent of its id replaces it; a role names the default agent's model, shown as its own in the
+ * Agents panel, until a save there gives it another.
+ */
+export const agentLoopBuiltin = {
+  id: 'agent-loop',
+  description: 'The native agent loop (agent.run and the agent.turn run kind).',
+  enabledByDefault: true,
+  config: AgentLoopSettings,
+  threadSettings: ThreadSettings.fields,
+  manifest: {
+    area: 'models' as const,
+    tags: ['agents'] as const,
+    requires: { plugins: ['runs', 'threads', 'models'] },
+    capabilities: { operations: ['agent.*', 'questions.*', 'turns.*', 'context.*'] },
+  },
+  load: async (config: AgentLoopSettings) => {
+    const { agentLoopPlugin } = await import('./plugin.ts')
+    const configured = config.agents ?? []
+    const defaultModel = config.defaultModel
+    const builtIns = [...roleProfiles.map(role => (defaultModel === undefined ? role : { ...role, model: defaultModel })), discordReplyProfile]
+    const agents = [...configured, ...builtIns.filter(builtIn => !configured.some(agent => agent.id === builtIn.id))]
+    return [agentLoopPlugin({ ...config, agents })]
+  },
+}

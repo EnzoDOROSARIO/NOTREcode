@@ -277,12 +277,19 @@ export const watchHotBuiltins = (options: HotBuiltinsOptions) =>
               ),
           }
         }
-        const declared = Object.values(module).find(isBuiltinEntry)
-        if (declared === undefined) return yield* Effect.fail(`${hot.entry} exports no built-in entry (an object with an id and a load)`)
+        // A package may carry several entries (processes and its supervisor): each reloads under its own id.
+        const declared = Object.values(module).filter(isBuiltinEntry)
+        if (declared.length === 0) return yield* Effect.fail(`${hot.entry} exports no built-in entry (an object with an id and a load)`)
 
-        const load = (config: never) => Promise.resolve(stampResult(declared.load(config), stamp))
-        // SAFETY: the stamped load answers what the entry's own load answers, plugins with a longer version.
-        return { hot, stamp, install: () => restoreEntry(declared.id, reloadBuiltinLoad(declared.id, load as never)) }
+        const install = () => {
+          const restores = declared.map(entry => {
+            const load = (config: never) => Promise.resolve(stampResult(entry.load(config), stamp))
+            // SAFETY: the stamped load answers what the entry's own load answers, plugins with a longer version.
+            return restoreEntry(entry.id, reloadBuiltinLoad(entry.id, load as never))
+          })
+          return () => restores.forEach(restore => restore())
+        }
+        return { hot, stamp, install }
       }).pipe(Effect.mapError(error => (error instanceof Error ? error.message : String(error))))
 
     type Prepared = Effect.Success<ReturnType<typeof prepare>>

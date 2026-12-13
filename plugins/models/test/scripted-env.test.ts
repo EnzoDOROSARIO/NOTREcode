@@ -1,10 +1,11 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import type { ModelRequest, ScriptedStep } from '../src/index.ts'
+import { type ModelRequest, ScriptedScript, type ScriptedStep } from '../src/index.ts'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { loadScriptedModel } from '../src/scripted-file.ts'
 
-const load = (turns: ReadonlyArray<object>) => Effect.map(loadScript(turns), scripted => scripted?.turns)
+const load = (turns: ReadonlyArray<object>) =>
+  Effect.map(loadScript(turns), scripted => (scripted === undefined ? undefined : ScriptedScript.steps(scripted.turns)))
 
 const loadScript = (turns: ReadonlyArray<object> | { readonly turns: ReadonlyArray<object>; readonly model?: string }) =>
   Effect.gen(function* () {

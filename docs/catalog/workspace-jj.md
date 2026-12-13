@@ -11,4 +11,4 @@ One Jujutsu workspace per thread beside the project, so parallel agents never ed
 
 ## Key settings
 
-1. `workspace.autoWorkspace`: create a workspace for a thread automatically on its first file change.
+1. `workspace-jj.autoWorkspace`: create a workspace for a thread automatically on its first file change.

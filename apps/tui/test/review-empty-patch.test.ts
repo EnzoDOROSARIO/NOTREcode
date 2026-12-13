@@ -63,7 +63,7 @@ const hugeFile = Array.from({ length: 3_000 }, (_, line) => `line ${line} ${'x'.
 
 /**
  * The file and shell tools with a root of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
- * which `@notrecode/capability-builtins` provides at the CLI's entry point, and a test has no project to resolve. The
+ * which the `tools` entry provides at setup (`plugins/tools-core/src/tools-entry.ts`), and a test has no project to resolve. The
  * workspace-jj plugin then answers `workspace.root` for the thread's own workspace, as `notre` boots it.
  */
 const toolsIn = (root: string) => {

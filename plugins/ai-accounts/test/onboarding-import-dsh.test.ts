@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { local, OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
+import { builtin, local, OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { capabilityBuiltins } from '../src/builtins.ts'
+import { aiAccountsBuiltin } from '../src/builtin.ts'
 
 /**
  * Setup's first account step brings the accounts over from DSH (plans/work/marketplace-plan.md D10; Raycast's "import
@@ -18,14 +18,15 @@ const invokeJson = (id: string, input: Schema.Json = {}) =>
     return Schema.decodeUnknownSync(Schema.Json)(yield* kernel.invokeEncoded(id, input))
   })
 
-const builtins = () => capabilityBuiltins({ project: null, platform: NodeServices.layer, enabled: new Set(['ai-accounts']), scriptedTurns: undefined })
+/** The entry the plugin declares, turned on as `notre setup` turns it on. */
+const builtins = () => [{ ...builtin(aiAccountsBuiltin), enabledByDefault: true }]
 
 const installation = (env: Readonly<Record<string, string>>) =>
   local({ project: null, pluginLoad: 'off', onlyBuiltins: ['ai-accounts'], builtins: builtins() }).pipe(
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env })))),
   )
 
-const steps = (): ReadonlyArray<OnboardingStep> => builtins().find(builtin => builtin.id === 'ai-accounts')?.manifest?.onboarding ?? []
+const steps = (): ReadonlyArray<OnboardingStep> => builtins().find(entry => entry.id === 'ai-accounts')?.manifest?.onboarding ?? []
 
 describe('the import-dsh onboarding step', () => {
   it('comes first among the account steps', () => {

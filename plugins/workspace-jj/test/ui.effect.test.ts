@@ -145,7 +145,7 @@ describe('Pull request panel on Effect UI', () => {
       if (refused._tag !== 'Failure') assert.fail('an installation without a token must refuse the list')
       const message = refused.failure.message ?? ''
       const hint = refused.failure.hint ?? ''
-      assert.include(hint, 'notre config set workspace.pullRequests.secret secret:GITHUB')
+      assert.include(hint, 'notre config set workspace-jj.pullRequests.secret secret:GITHUB')
       const s = yield* opened(PullRequestMessage.Refused({ threadId: thread, message, hint }))
       s.expect(Locator.attr('data-pull-request-refusal')).toHaveText(message)
       s.expect(Locator.attr('data-pull-request-hint')).toHaveText(hint)

@@ -1,36 +1,35 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
-import { type CapabilityBuiltinsOptions, capabilityBuiltins, offlineModelFlag, type PlatformServices } from '@notrecode/capability-builtins/builtins'
-import { capabilities, type Capability } from './capabilities.ts'
+import { capabilities, type Capability, entriesOf } from './capabilities.ts'
 import { ProfileStorageDrivers } from './profile-storage-drivers.ts'
+import { offlineModelFlag, type ScriptedModel } from '@notrecode/runtime/scripted'
 import type { StorageDriver } from '@notrecode/storage'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { builtinPlugins, local, server, type BuiltinPlugin, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
-import { Context, Effect, FileSystem, Layer, Path } from 'effect'
-import { ChildProcessSpawner } from 'effect/process'
+import {
+  builtinPlugins,
+  forSurface,
+  local,
+  server,
+  SurfaceConfig,
+  type BuiltinPlugin,
+  type RuntimeServices,
+  type ServerHandoff,
+  type SurfaceOverlay,
+} from '@notrecode/runtime'
+import { Array, Effect, type FileSystem, type Path, Record, Schema, type Types } from 'effect'
+import type { ChildProcessSpawner } from 'effect/process'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
-
-/**
- * One turn of a `NOTRECODE_SCRIPTED_MODEL` script: the shape `capabilityBuiltins` hands the models entry, read off that
- * entry's own signature so this file names no plugin (`@notrecode/models` owns it, and the CLI must not import it).
- */
-type ScriptedStep = NonNullable<CapabilityBuiltinsOptions['scriptedTurns']>[number]
 
 /** Optional capabilities: the ids live in `./capabilities.ts`, so a command that reads them never loads this profile. */
 export { capabilities, type Capability } from './capabilities.ts'
-export type { PlatformServices }
 
-/**
- * The one declaration of the capability built-ins, shared with the dev web app: it keeps them in the list even when a
- * command does not turn them on, and each entry imports its plugin only when enabled.
- */
+/** The platform services the entry point provides once (`NodeServices.layer`). */
+export type PlatformServices = FileSystem.FileSystem | Path.Path | ChildProcessSpawner.ChildProcessSpawner
+
 export interface CliBuiltinsOptions {
-  readonly project: string
   readonly enabled: ReadonlySet<Capability>
-  readonly platform: Layer.Layer<PlatformServices>
-  readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
-  /** The model a scripted turn that names none starts on, from the script's `model`; `scripted/default` when omitted. */
-  readonly scriptedModel?: string | undefined
+  /** The `NOTRECODE_SCRIPTED_MODEL` script: the models entry replays it, and a turn that names no model starts on it. */
+  readonly scripted: ScriptedModel | undefined
   /** Turn on auto-workspace provisioning for the threads this profile creates. */
   readonly autoWorkspace: boolean
   /** Load the test-only offline demo model (`NOTRECODE_OFFLINE_MODEL=1`). */
@@ -39,27 +38,34 @@ export interface CliBuiltinsOptions {
   readonly builtins?: ReadonlyArray<string>
 }
 
+type EntryConfigs = Types.Mutable<NonNullable<SurfaceOverlay['config']>>
+
 /**
- * The runtime's built-ins plus one entry per capability. Entries stay in the list even when the command does not turn
- * them on, so a config that enables one is honoured (and unknown built-in ids still fail); `enabledByDefault` is what
- * keeps `notre ops` from loading model providers, the tools and the agent loop.
+ * What this boot hands the entries over the person's own config: the test-only models, a scripted turn that names no
+ * model starting on the script's (`scripted/default` unless the file names one, or the turn fails with AgentModelMissing
+ * before any provider is reached), and `--workspace`, which forces auto-workspace for this command.
+ */
+const entryConfigs = (options: CliBuiltinsOptions): EntryConfigs => {
+  const models: Types.Mutable<Record<string, Schema.Json>> = {}
+  const configs: EntryConfigs = {}
+  if (options.scripted !== undefined) {
+    models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scripted.turns) }
+    configs['agent-loop'] = SurfaceConfig.defaults({ defaultModel: options.scripted.model ?? 'scripted/default' })
+  }
+  if (options.offlineModel === true) models['offline'] = true
+  if (!Record.isEmptyRecord(models)) configs['models'] = SurfaceConfig.forced(models)
+  if (options.autoWorkspace) configs['workspace-jj'] = SurfaceConfig.forced({ autoWorkspace: true })
+  return configs
+}
+
+/**
+ * The runtime's built-ins as the CLI boots them. Every entry stays in the list even when the command does not turn it
+ * on, so a config that enables one is honoured (and unknown built-in ids still fail); the command's capabilities decide
+ * what is on by default, which is what keeps `notre ops` from loading model providers, the tools and the agent loop.
  */
 export const cliBuiltins = (options: CliBuiltinsOptions): ReadonlyArray<BuiltinPlugin> => {
-  const entries = [
-    ...builtinPlugins,
-    pluginManagerBuiltin,
-    ...capabilityBuiltins({
-      project: options.project,
-      platform: options.platform,
-      enabled: options.enabled,
-      scriptedTurns: options.scriptedTurns,
-      scriptedModel: options.scriptedModel,
-      offlineModel: options.offlineModel === true,
-      autoWorkspace: options.autoWorkspace,
-      // The turn's context variables (`NOTRE_THREAD_ID`, `NOTRE_CLI`, …) so a nested `notre` call targets the same run.
-      turnContext: true,
-    }),
-  ]
+  const enabled = Object.fromEntries(capabilities.flatMap(capability => entriesOf(capability).map(id => [id, options.enabled.has(capability)])))
+  const entries = forSurface([...builtinPlugins, pluginManagerBuiltin], { enabled, config: entryConfigs(options) })
   // `config` comes last: its settings registry covers every entry before it, so a pinned set narrows the registry too.
   const only = options.builtins
   return withConfigBuiltin(only === undefined ? entries : entries.filter(entry => only.includes(entry.id)), { enabledByDefault: options.enabled.has('config') })
@@ -78,10 +84,8 @@ export interface CliRuntimeOptions {
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
   /** Hot plugin loading. One-shot commands pass `off` so the plugin host is never imported; `config` keeps `plugins.load`. */
   readonly pluginLoad?: 'watch' | 'once' | 'off' | 'config'
-  /** Scripted model turns (`NOTRECODE_SCRIPTED_MODEL`); turns on the scripted provider. */
-  readonly scriptedTurns: ReadonlyArray<ScriptedStep> | undefined
-  /** The model those turns start on when they name none: the file's `model`, else `scripted/default`. */
-  readonly scriptedModel?: string | undefined
+  /** The `NOTRECODE_SCRIPTED_MODEL` script; turns on the scripted provider, and its turns start on the file's model. */
+  readonly scripted: ScriptedModel | undefined
   /** `chat new --workspace`: new threads get their JJ workspace in `threads.create`. */
   readonly autoWorkspace?: boolean
   readonly mode?: 'local' | 'server'
@@ -100,25 +104,18 @@ export interface CliRuntimeOptions {
 }
 
 /**
- * The composition root of every command: the local (or server) runtime profile with the CLI's built-in list.
- * It is an effect because the tools and workspace plugins need the platform services the caller provides.
+ * The composition root of every command: the local (or server) runtime profile with the CLI's built-in list. It is an
+ * effect because it reads the storage drivers and the offline switch from the caller's services.
  */
 export const cliRuntimeLayer = Effect.fn('cli runtime layer')(function* (options: CliRuntimeOptions) {
-  // Only these three: `Effect.context` answers the caller's whole context, `Scope` included, so a built-in that provides
-  // `platform` to its setup forked into the caller's scope (the shared server's first terminal connection) instead of its
-  // generation's, and the turns of every later terminal started no run.
-  const platform = Context.pick(FileSystem.FileSystem, Path.Path, ChildProcessSpawner.ChildProcessSpawner)(yield* Effect.context<PlatformServices>())
   const onlyStorage = yield* ProfileStorageDrivers
-  const storageDrivers: Pick<CliRuntimeOptions, 'storageDrivers'> = onlyStorage.length === 0 ? {} : { storageDrivers: onlyStorage }
+  const storageDrivers: Pick<CliRuntimeOptions, 'storageDrivers'> = Array.isReadonlyArrayEmpty(onlyStorage) ? {} : { storageDrivers: onlyStorage }
   const enabled = new Set<Capability>(options.capabilities ?? capabilities)
   const pinned: Pick<CliBuiltinsOptions, 'builtins'> = options.builtins === undefined ? {} : { builtins: options.builtins }
   const narrowed: Pick<CliRuntimeOptions, 'onlyBuiltins'> = options.onlyBuiltins === undefined ? {} : { onlyBuiltins: options.onlyBuiltins }
   const builtins = cliBuiltins({
-    project: options.project,
     enabled,
-    platform: Layer.succeedContext(platform),
-    scriptedTurns: options.scriptedTurns,
-    scriptedModel: options.scriptedModel,
+    scripted: options.scripted,
     offlineModel: yield* offlineModelFlag,
     autoWorkspace: options.autoWorkspace ?? false,
     ...pinned,

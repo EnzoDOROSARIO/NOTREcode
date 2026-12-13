@@ -1,5 +1,8 @@
 import { Config, Effect, FileSystem, Option, Schema } from 'effect'
-import { ScriptedScript, type ScriptedStep, ScriptFile, SerializedTurn } from './settings.ts'
+import { ScriptedScript, ScriptFile, SerializedTurn } from './settings.ts'
+
+/** `NOTRECODE_OFFLINE_MODEL=1`, the other test-only model switch a surface reads before it boots. */
+export { offlineModelFlag } from './settings.ts'
 
 /** The environment variable that points at a JSON script of model turns. */
 const scriptedModelVariable = 'NOTRECODE_SCRIPTED_MODEL'
@@ -11,7 +14,8 @@ export class ScriptedModelInvalid extends Schema.TaggedError<ScriptedModelInvali
 
 /** The script a boot replays, and the model a turn starts with when it names none (`scripted/default` unless the file says). */
 export interface ScriptedModel {
-  readonly turns: ReadonlyArray<ScriptedStep>
+  /** The file's turns as written: the `models` entry's `scripted.turns`, which it plays through `ScriptedScript.steps`. */
+  readonly turns: ReadonlyArray<SerializedTurn>
   /** `scripted/<name>` when the file names one, else `undefined`: the turn keeps the agent's default. */
   readonly model: string | undefined
 }
@@ -26,7 +30,7 @@ const isTurnList = Schema.is(Schema.Array(SerializedTurn))
 /**
  * The scripted model turns `NOTRECODE_SCRIPTED_MODEL` names, or `undefined` when it is unset. The scripted provider is a
  * real provider (same decoding, usage, cost and spans), so demos and tests exercise the production model path without an
- * API key. With a `match`, each conversation gets its own turns (`ScriptedScript.steps`).
+ * API key. With a `match`, each conversation gets its own turns once the `models` entry plays them (`ScriptedScript.steps`).
  */
 export const loadScriptedModel: Effect.Effect<ScriptedModel | undefined, ScriptedModelInvalid, FileSystem.FileSystem> = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -63,5 +67,5 @@ export const loadScriptedModel: Effect.Effect<ScriptedModel | undefined, Scripte
       `Fix the pattern (or drop \`match\` to play the turns in file order), or unset ${scriptedModelVariable}.`,
     )
 
-  return { turns: ScriptedScript.steps(turns), model: bare || decoded.model === undefined ? undefined : `scripted/${decoded.model}` }
+  return { turns, model: bare || decoded.model === undefined ? undefined : `scripted/${decoded.model}` }
 })

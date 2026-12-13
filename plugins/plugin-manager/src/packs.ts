@@ -14,7 +14,7 @@ export const builtinPacks: ReadonlyArray<Pack> = [
       { id: 'tools' },
       { id: 'instructions' },
       { id: 'memory' },
-      { id: 'workspace' },
+      { id: 'workspace-jj' },
       { id: 'checkpoints', config: { eachTurn: true } },
       { id: 'agent-loop' },
     ],

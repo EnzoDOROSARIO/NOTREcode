@@ -131,8 +131,8 @@ const stubForge = () => {
 const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /**
- * A plugin whose setup gets services the runtime does not own, the way `@notrecode/capability-builtins` wires the tools
- * entry: the layer builds in the plugin's generation scope, so what it acquires closes with the generation.
+ * A plugin whose setup gets services the runtime does not own, the way the `tools` entry wires
+ * tools-core: the layer builds in the plugin's generation scope, so what it acquires closes with the generation.
  */
 const withServices = <Rest, A>(plugin: Plugin<Rest | A>, services: Layer.Layer<A, never, never>): Plugin<Rest> =>
   definePlugin({
@@ -194,7 +194,7 @@ describe('the pull requests screen', () => {
           // The token is a reference the server resolves; this installation reads it from the environment.
           env: { NOTRECODE_SECRET_GITHUB: 'fixture-token-never-printed' },
           // The real workspace plugin, with the forge's transport stubbed instead of reaching GitHub, and the tools its
-          // `workspace.root` contribution scopes: what an installation that configured `workspace.pullRequests.secret` runs.
+          // `workspace.root` contribution scopes: what an installation that configured `workspace-jj.pullRequests.secret` runs.
           plugins: [toolsOn(root), workspaceJjPlugin({ environment: jjIdentity, pullRequests: { secret: 'secret:GITHUB', http: forge.client } })],
         })
         yield* Effect.addFinalizer(() => connection.close)
@@ -291,8 +291,8 @@ describe('the pull requests screen', () => {
         yield* startedThread(term, frames)
 
         const refused = yield* opened(term, frames, 'the pull request refusal')
-        assert.include(refused.text, 'workspace.pullRequests.secret', 'the screen names the setting that turns publishing on')
-        assert.include(refused.text, 'notre config set workspace.pullRequests.secret', 'and the command that sets it')
+        assert.include(refused.text, 'workspace-jj.pullRequests.secret', 'the screen names the setting that turns publishing on')
+        assert.include(refused.text, 'notre config set workspace-jj.pullRequests.secret', 'and the command that sets it')
         yield* snapshot('pr-refused', refused)
 
         yield* term.press('escape', 'ctrl+q')

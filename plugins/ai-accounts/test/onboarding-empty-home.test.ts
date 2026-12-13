@@ -1,9 +1,9 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { local, OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
+import { builtin, local, OnboardingEvaluation, type OnboardingStep } from '@notrecode/runtime'
 import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from 'effect'
-import { capabilityBuiltins } from '../src/builtins.ts'
+import { aiAccountsBuiltin } from '../src/builtin.ts'
 
 /**
  * The `adopt-logins` step on a machine with no Claude Code, Codex, OpenCode, Copilot or Vibe login: it must not read ✓
@@ -61,22 +61,21 @@ const pinSignedInClis = (options: {
     )
   })
 
+/** The entry the plugin declares, turned on as `notre setup` turns it on. */
+const aiAccountsEntry = () => ({ ...builtin(aiAccountsBuiltin), enabledByDefault: true })
+
 /** A runtime on `env`, keeping only the entry the step belongs to: the check runs on what this machine really has. */
 const installation = (env: Readonly<Record<string, string>>) =>
   local({
     project: null,
     pluginLoad: 'off',
     onlyBuiltins: ['ai-accounts'],
-    builtins: capabilityBuiltins({ project: null, platform: NodeServices.layer, enabled: new Set(['ai-accounts']), scriptedTurns: undefined }),
+    builtins: [aiAccountsEntry()],
   }).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, ConfigProvider.layer(ConfigProvider.fromEnv({ env })))))
 
-/** The declared step, read off the entry a profile composes: what `onboarding.status` reports for `ai-accounts`. */
+/** The declared step, read off the plugin's entry: what `onboarding.status` reports for `ai-accounts`. */
 const adoptLoginsStep = (): OnboardingStep => {
-  const entry = capabilityBuiltins({ project: null, platform: NodeServices.layer, enabled: new Set(['ai-accounts']), scriptedTurns: undefined }).find(
-    builtin => builtin.id === 'ai-accounts',
-  )
-  assert.isDefined(entry, 'the ai-accounts entry is declared')
-  const step = entry?.manifest?.onboarding?.find(each => each.id === 'adopt-logins')
+  const step = aiAccountsEntry().manifest?.onboarding?.find(each => each.id === 'adopt-logins')
   assert.isDefined(step, 'ai-accounts declares the adopt-logins step')
   if (step === undefined) throw new Error('ai-accounts declares no adopt-logins step')
   return step

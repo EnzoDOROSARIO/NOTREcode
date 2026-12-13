@@ -290,13 +290,7 @@ describe('the full profile lists every built-in the CLI registers', () => {
             return result.stdout
           })
         // Every entry a full boot composes: the runtime's own, the plugin manager, one per capability and `config` last.
-        const registered = cliBuiltins({
-          project: dirs.project,
-          enabled: new Set(capabilities),
-          platform: NodeServices.layer,
-          scriptedTurns: undefined,
-          autoWorkspace: false,
-        }).map(entry => entry.id)
+        const registered = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false }).map(entry => entry.id)
         assert.isAbove(registered.length, 1)
 
         const listed = Schema.decodeUnknownSync(PluginRows)(yield* withOutput(['plugins', 'list', '--json'])).map(row => row.id)

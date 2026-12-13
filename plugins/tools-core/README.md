@@ -201,5 +201,5 @@ arrive, a sequence split across chunks included, and records each one through `n
    runtime without it the shell gets an empty environment unless `shell.environment` is passed.
 6. `fs.read` reads the whole file to window it (bounded by the 10 MiB limit); streaming windows are not implemented.
 7. Approval asks surface as the kernel's `ApprovalRequired`; resuming after a human approves is the runs plugin's job.
-8. `fileChanged` is a plugin option only: the `tools` builtin's config schema (`packages/capability-builtins`) does not
+8. `fileChanged` is a plugin option only: the `tools` entry's config schema (`src/builtin.ts`) does not
    expose it yet, so nothing a user types turns it on. The wiring is one `Schema.Boolean` there and one argument here.

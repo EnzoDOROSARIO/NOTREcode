@@ -304,3 +304,11 @@ export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, 
 export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
   defaultValue: () => ({}),
 })
+
+/**
+ * The installation-wide values a plugin's setup starts from: who local calls run as and the default approval mode. Like
+ * `RuntimeLocations`, it reaches a plugin without importing `@notrecode/runtime`; read it with `Effect.serviceOption`.
+ */
+export class RuntimeDefaults extends Context.Service<RuntimeDefaults, { readonly participant: Participant; readonly approvalMode: ApprovalMode }>()(
+  'notrecode/runtime/RuntimeDefaults',
+) {}

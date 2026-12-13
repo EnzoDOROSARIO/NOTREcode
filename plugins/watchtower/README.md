@@ -112,7 +112,7 @@ behind one disclosure. Not yet: release-note lines (the diff carries commits onl
 ## Open
 
 1. The CLI registers `watchtowerPlugin` (`notre op run watchtower.*` works); the script still mirrors `notre ops --json` for the `ours` column, minus the `watchtower.*` operations it loads itself.
-2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through `capability-builtins` (`weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
+2. The schedule is registered from the plugin's own setup through `triggers.create`/`update` by id; a config field for it still has to be threaded through the `watchtower` entry (`src/builtin.ts`; `weekly` today carries only `WeeklyOptions`), so the CLI/TUI path reaches it by passing the second argument.
 3. Docs-only sources (Conductor, Cursor, Zed, Amp, Delta, Factory) still show only their curated cells until an online scan through the runtime; a feed is read only for sources that list one.
 4. DSH's default `localPath` is the versioned pnpm store path of this machine; it breaks on a DSH upgrade (the scan then warns). It is a package store with no git history, so DSH's changes come from its GitHub releases feed; the runtime knows the install path and could pass it for the docs and package signals.
 5. Extra catalog features come from code (`catalog.ts`); configuration can override statuses but not add features yet.

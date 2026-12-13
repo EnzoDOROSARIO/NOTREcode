@@ -122,7 +122,7 @@ describe.concurrent('thread pull requests', () => {
         const refused = yield* Effect.result(kernel.invoke(threadPullRequestOpen, { thread: 'pr', title: 'Publish the thread change', confirm: true }))
         if (refused._tag !== 'Failure') assert.fail('an unconfigured installation must refuse')
         assert.include(refused.failure.message, 'publishing is off')
-        assert.include(refused.failure.hint, 'notre config set workspace.pullRequests.secret secret:GITHUB')
+        assert.include(refused.failure.hint, 'notre config set workspace-jj.pullRequests.secret secret:GITHUB')
       }).pipe(Effect.provide(withSecrets(token))),
     30_000,
   )

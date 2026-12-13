@@ -22,7 +22,7 @@ thread workspace, on the thread's branch: one turn edits them all, and every ope
 | `workspaces.stackDrop`       | mutation | Deletes the scratch bookmark a stack was built on, leaving every revision where it stands: what a batch does on its way out, success or failure. An absent bookmark reports `dropped: false`.                                                                                                                                                                                                                                                                                                                                                                                            |
 | `workspaces.remove`          | mutation | `jj workspace forget`, delete the folder and drop the record (and its port slot). Requires `confirm: true`; refuses unintegrated work unless `force: true`.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `workspaces.forgeInspection` | query    | What a forge would publish from the workspace: its GitHub origin split into owner and repository, its single current bookmark, whether the working copy is empty, and the base it branched from. No remote URL and no credential, so the result is safe to show or log. A multi-repository workspace reports `supported: false`.                                                                                                                                                                                                                                                         |
-| `thread.pullRequest.open`    | mutation | Publishes the workspace branch as a GitHub pull request: `{ thread, title, body?, head?, base?, confirm: true }`. Off unless `workspace.pullRequests.secret` names a token. Refuses uncommitted changes, a missing origin, an unpushed branch and a branch that already has an open pull request. Never pushes, never opens a second one.                                                                                                                                                                                                                                                |
+| `thread.pullRequest.open`    | mutation | Publishes the workspace branch as a GitHub pull request: `{ thread, title, body?, head?, base?, confirm: true }`. Off unless `workspace-jj.pullRequests.secret` names a token. Refuses uncommitted changes, a missing origin, an unpushed branch and a branch that already has an open pull request. Never pushes, never opens a second one.                                                                                                                                                                                                                                             |
 | `thread.pullRequest.list`    | query    | The repository pull requests, optionally one branch one and filtered by state. Read-only; needs the same configured token.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `workspaces.recipe`          | query    | The effective workspace recipe: `.notrecode/workspace.json` plus `.worktreeinclude` copy patterns, the workspace's port slot and resolved ports, the environment to export to setup commands and to `processes.start`, and the untracked files the recipe copies. Works as a preview before create when `project` is given.                                                                                                                                                                                                                                                              |
 
@@ -45,8 +45,8 @@ Publishing is off until the installation names a token reference:
 
 1. `notre secrets set GITHUB` (or export the variable the alias maps to) stores the token server-side. The configuration
    only ever holds `secret:GITHUB`.
-2. `notre config set workspace.pullRequests.secret secret:GITHUB` turns `thread.pullRequest.open` and
-   `thread.pullRequest.list` on. `workspace.pullRequests.apiBase` overrides `https://api.github.com` (a proxy, a test).
+2. `notre config set workspace-jj.pullRequests.secret secret:GITHUB` turns `thread.pullRequest.open` and
+   `thread.pullRequest.list` on. `workspace-jj.pullRequests.apiBase` overrides `https://api.github.com` (a proxy, a test).
 3. Without it the operations refuse with that config command, and nothing builds a transport: an installation that never
    publishes pays nothing.
 
@@ -61,21 +61,21 @@ The forge seam is `makeGitHubForge({ owner, repo, secret, client, apiBase? })` i
 
 Every refusal names one next step:
 
-| Situation                        | Next step                                                      |
-| -------------------------------- | -------------------------------------------------------------- |
-| Publishing off (no secret)       | `notre config set workspace.pullRequests.secret secret:GITHUB` |
-| No workspace, or its folder gone | `notre workspaces create <project>`                            |
-| Multi-repository workspace       | publish from a single-repository workspace                     |
-| No GitHub origin                 | `git remote add origin git@github.com:<owner>/<repo>.git`      |
-| Uncommitted changes              | `notre workspaces snapshot --message <text>`                   |
-| No single current bookmark       | `jj bookmark create <name>`                                    |
-| Branch already has an open PR    | open it, or push more commits to it                            |
-| Branch not pushed (GitHub 422)   | `jj git push --bookmark <branch>`                              |
-| Rate limit (429, or 403 with 0)  | wait for the reset (at most an hour), then retry               |
-| Missing token                    | `notre secrets set GITHUB`                                     |
-| No secret store loaded           | `notre plugins enable secrets`                                 |
-| Token refused (401/403)          | `notre secrets set <alias>` with repository access             |
-| Unreachable or unreadable answer | retry; check the machine reaches api.github.com                |
+| Situation                        | Next step                                                         |
+| -------------------------------- | ----------------------------------------------------------------- |
+| Publishing off (no secret)       | `notre config set workspace-jj.pullRequests.secret secret:GITHUB` |
+| No workspace, or its folder gone | `notre workspaces create <project>`                               |
+| Multi-repository workspace       | publish from a single-repository workspace                        |
+| No GitHub origin                 | `git remote add origin git@github.com:<owner>/<repo>.git`         |
+| Uncommitted changes              | `notre workspaces snapshot --message <text>`                      |
+| No single current bookmark       | `jj bookmark create <name>`                                       |
+| Branch already has an open PR    | open it, or push more commits to it                               |
+| Branch not pushed (GitHub 422)   | `jj git push --bookmark <branch>`                                 |
+| Rate limit (429, or 403 with 0)  | wait for the reset (at most an hour), then retry                  |
+| Missing token                    | `notre secrets set GITHUB`                                        |
+| No secret store loaded           | `notre plugins enable secrets`                                    |
+| Token refused (401/403)          | `notre secrets set <alias>` with repository access                |
+| Unreachable or unreadable answer | retry; check the machine reaches api.github.com                   |
 
 Proof: `test/github-forge.test.ts` (a recorded fixture replayed in process), `test/pull-request-contracts.test.ts`
 (`confirm` has no default) and `test/pull-requests.system.test.ts` (a real jj workspace and kernel). Follow-ups: the

@@ -1,17 +1,23 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { AgentLoopSettings, agentLoopPlugin, ThreadSettings } from '@notrecode/agent-loop'
 import { withConfigBuiltin } from '@notrecode/config/builtin'
-import { instructionsPlugin } from '@notrecode/instructions'
 import { CurrentInvocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type Plugin } from '@notrecode/kernel/plugin'
-import { memoryPlugin } from '@notrecode/memory'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { ModelsSettings, modelsPlugins, offlineModels, scriptedModels, type ScriptedStep } from '@notrecode/models'
-import { builtin, builtinPlugins, type BuiltinPlugin, localInvocation, Runtime, runtimeLayer, type RuntimeServices } from '@notrecode/runtime'
+import type { SerializedTurn } from '@notrecode/models'
+import {
+  builtinPlugins,
+  type BuiltinPlugin,
+  forSurface,
+  localInvocation,
+  Runtime,
+  runtimeLayer,
+  type RuntimeServices,
+  SurfaceConfig,
+  type SurfaceOverlay,
+} from '@notrecode/runtime'
 import { registerPluginApiModules } from '@notrecode/runtime/plugin-api-registry'
-import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Schema, Stream } from 'effect'
-import { FetchHttpClient } from 'effect/http'
+import { ConfigProvider, Context, Effect, type FileSystem, Layer, ManagedRuntime, type Path, Record, Schema, Stream, type Types } from 'effect'
 import type { ChildProcessSpawner } from 'effect/process'
 import { makeClient, type NotrecodeClient } from './client.ts'
 import type { Connection } from './connection.ts'
@@ -23,7 +29,7 @@ import type { Connection } from './connection.ts'
  */
 registerPluginApiModules(() => import('@notrecode/runtime/plugin-api-modules').then(modules => modules.pluginApiModules))
 
-/** The optional built-ins `connectLocal` adds on top of the runtime's, under the same ids (and config keys) as `notre`. */
+/** The runtime's optional built-ins `connectLocal` turns on by default, under the same ids (and config keys) as `notre`. */
 const localCapabilities = ['models', 'agent-loop', 'instructions', 'memory'] as const
 type LocalCapability = (typeof localCapabilities)[number]
 
@@ -51,10 +57,10 @@ export interface LocalOptions {
    */
   readonly config?: boolean
   /** Scripted model turns: adds the `scripted/*` provider (and makes it the default model) for demos and tests. */
-  readonly scripted?: ReadonlyArray<ScriptedStep>
+  readonly scripted?: ReadonlyArray<SerializedTurn>
   /** Tests only: adds the `offline/default` demo model, which answers how to add an account. Default false. */
   readonly offlineModel?: boolean
-  /** More built-in entries, after the SDK's. */
+  /** More built-in entries, after the SDK's; one with an id the runtime already declares replaces that entry. */
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
   /** Plugins added to every generation (your own operations, fixtures). */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -62,50 +68,22 @@ export interface LocalOptions {
   readonly platform?: Layer.Layer<PlatformServices>
 }
 
-const NoConfig = Schema.Struct({})
-
-/** The SDK's capability entries; ids match `notre`'s, so one `config.json` configures both. */
-const capabilityBuiltins = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
+/**
+ * The runtime's entries as `connectLocal` boots them: the capabilities it turns on by default, the scripted and offline
+ * models in the `models` entry's own config, and a scripted turn that names no model starting on `scripted/default`.
+ */
+const localEntries = (options: LocalOptions): ReadonlyArray<BuiltinPlugin> => {
   const enabled = new Set<LocalCapability>(options.capabilities ?? localCapabilities)
-  const scripted = options.scripted
-  return [
-    builtin({
-      id: 'models',
-      description: 'Language-model access and provider plugins; accounts come from plugins.builtin.models.config.accounts.',
-      enabledByDefault: enabled.has('models'),
-      config: ModelsSettings,
-      plugins: config => [
-        ...modelsPlugins(config, FetchHttpClient.layer),
-        ...(scripted === undefined ? [] : [scriptedModels({ turns: scripted })]),
-        ...(options.offlineModel === true ? [offlineModels()] : []),
-      ],
-    }),
-    builtin({
-      id: 'agent-loop',
-      description: 'The native agent loop (agent.run and the agent.turn run kind).',
-      manifest: { requires: { plugins: ['runs', 'threads', 'models'] } },
-      enabledByDefault: enabled.has('agent-loop'),
-      config: AgentLoopSettings,
-      threadSettings: ThreadSettings.fields,
-      plugins: config => [
-        agentLoopPlugin(config.defaultModel === undefined && scripted !== undefined ? { ...config, defaultModel: 'scripted/default' } : config),
-      ],
-    }),
-    builtin({
-      id: 'instructions',
-      description: 'AGENTS.md, CLAUDE.md and rule discovery for the project.',
-      enabledByDefault: enabled.has('instructions'),
-      config: NoConfig,
-      plugins: () => [instructionsPlugin()],
-    }),
-    builtin({
-      id: 'memory',
-      description: 'Durable notes, ranked search and prompt-ready digests.',
-      enabledByDefault: enabled.has('memory'),
-      config: NoConfig,
-      plugins: () => [memoryPlugin()],
-    }),
-  ]
+  const models: Types.Mutable<Record<string, Schema.Json>> = {}
+  const config: Types.Mutable<NonNullable<SurfaceOverlay['config']>> = {}
+  if (options.scripted !== undefined) {
+    models['scripted'] = { turns: Schema.decodeUnknownSync(Schema.Json)(options.scripted) }
+    config['agent-loop'] = SurfaceConfig.defaults({ defaultModel: 'scripted/default' })
+  }
+  if (options.offlineModel === true) models['offline'] = true
+  if (!Record.isEmptyRecord(models)) config['models'] = SurfaceConfig.forced(models)
+
+  return forSurface([...builtinPlugins, pluginManagerBuiltin], { enabled: Object.fromEntries(localCapabilities.map(id => [id, enabled.has(id)])), config })
 }
 
 const configLayer = (options: LocalOptions) => {
@@ -115,7 +93,7 @@ const configLayer = (options: LocalOptions) => {
 
 /** The local runtime layer `connectLocal` boots: the chosen profile with the runtime's and the SDK's built-ins. */
 const localRuntimeLayer = (options: LocalOptions = {}) => {
-  const entries = [...builtinPlugins, pluginManagerBuiltin, ...capabilityBuiltins(options), ...(options.builtins ?? [])]
+  const entries = [...localEntries(options), ...(options.builtins ?? [])]
   return runtimeLayer(options.profile ?? 'local', {
     ...(options.project === undefined ? {} : { project: options.project }),
     // `config` last, as in `notre`: its registry covers every entry before it.

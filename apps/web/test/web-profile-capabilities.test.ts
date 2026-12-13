@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { defaultAgentCatalog, defaultTools } from '@notrecode/agent-loop/settings'
-import { serverCapabilities } from '@notrecode/capability-builtins'
+import { projectEntries, serverEntries } from '@notrecode/runtime'
 import { devAgent, webBuiltins } from '../src/server/profile.ts'
 
 /**
@@ -9,12 +9,21 @@ import { devAgent, webBuiltins } from '../src/server/profile.ts'
  * (dogfood 2026-12-05 evening #10).
  */
 describe('the web dev profile', () => {
-  it('turns on every capability a `notre serve` server turns on', () => {
+  it('turns on every entry a `notre serve` server turns on', () => {
     const enabled = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
     assert.isTrue(enabled.has('watchtower'), 'watchtower, which `notre plugins list` names enabled, loads on the page too')
     const ids = new Set(webBuiltins({ scriptedTurns: undefined, project: '/scratch/project' }).map(entry => entry.id))
-    const missing = serverCapabilities.filter(capability => ids.has(capability) && !enabled.has(capability))
+    const missing = serverEntries.filter(id => ids.has(id) && !enabled.has(id))
     assert.deepStrictEqual(missing, [], 'no capability the server loads is off in the dev entry')
+  })
+
+  it('keeps the entries that read the project off when it serves none (the dev app without --project)', () => {
+    const enabled = new Set(webBuiltins({ scriptedTurns: undefined, project: null }).flatMap(entry => (entry.enabledByDefault ? [entry.id] : [])))
+    assert.deepStrictEqual(
+      projectEntries.filter(id => enabled.has(id)),
+      [],
+    )
+    assert.isTrue(enabled.has('workspace-jj'), 'thread workspaces stay: each thread names its own folder')
   })
 
   it("keeps the default agent's catalog, so a scratch agent reaches a plugin's tools through tools_search as on `notre serve`", () => {

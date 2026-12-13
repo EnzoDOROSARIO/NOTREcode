@@ -34,7 +34,7 @@ describe('notre profiles', () => {
             name: 'mine',
             description: 'A committed profile: full, plus auto-workspace and auto-edit approvals.',
             extends: 'full',
-            config: { plugins: { builtin: { workspace: { config: { autoWorkspace: true } } } }, approvals: { mode: 'auto-edit' } },
+            config: { plugins: { builtin: { 'workspace-jj': { config: { autoWorkspace: true } } } }, approvals: { mode: 'auto-edit' } },
           },
           null,
           2,
@@ -68,7 +68,7 @@ describe('notre profiles', () => {
         assert.isTrue(show.success, show.output)
         assert.include(show.stdout, 'extends full')
         assert.include(show.stdout, 'approvals.mode = "auto-edit"  [was "ask" · default]')
-        assert.include(show.stdout, 'workspace.autoWorkspace = true')
+        assert.include(show.stdout, 'workspace-jj.autoWorkspace = true')
 
         // The mine profile validates against every built-in's config Schema of the CLI (workspace included).
         const exported = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['profiles', 'export', 'mine', '--json'], env })

@@ -1,4 +1,3 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { Effect } from 'effect'
 import { runtimeContracts } from '../src/contracts.ts'
@@ -59,7 +58,7 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
   },
   { namespace: 'presence', entries: ['presence', 'threads'], reason: 'the threads store answers who is in a thread; the presence plugin streams it' },
   { namespace: 'processes', entries: ['processes', 'processes-supervisor'], reason: 'one process table, served in-process or by the supervisor daemon' },
-  { namespace: 'projects', entries: ['threads', 'workspace'], reason: 'projects are listed by the thread store; the workspace adds their VCS checkouts' },
+  { namespace: 'projects', entries: ['threads', 'workspace-jj'], reason: 'projects are listed by the thread store; the workspace adds their VCS checkouts' },
   { namespace: 'runs', entries: ['runs', 'tracing'], reason: 'tracing adds `runs.inspect`, the span view of one run' },
   {
     namespace: 'secrets',
@@ -82,7 +81,6 @@ const sharedNamespaces: ReadonlyArray<{ readonly namespace: string; readonly ent
     entries: ['web', 'web-app', 'web-auth', 'web-tools'],
     reason: 'the web channel (open, sign in) and, for now, the agent web tools (`web.fetch`, `web.search`)',
   },
-  { namespace: 'workspace', entries: ['tools', 'workspace'], reason: '`workspace.root` is where the file tools resolve, which the workspace entry decides' },
   {
     namespace: 'workstream',
     entries: ['workstream', 'workstream-github'],
@@ -104,15 +102,13 @@ interface Declaration {
  * operations the CLI serves itself, which no manifest declares: the registry, trust and the secret references.
  */
 const declarations = Effect.map(
-  Effect.forEach(
-    cliBuiltins({ project: '/nonexistent', enabled: new Set(capabilities), platform: NodeServices.layer, scriptedTurns: undefined, autoWorkspace: false }),
-    entry =>
-      Effect.map(Effect.orDie(entry.resolve({})), (plugins): Declaration => ({
-        entry: entry.id,
-        names: new Set([camel(entry.id), ...plugins.map(plugin => camel(plugin.id))]),
-        declared: (entry.manifest?.capabilities?.operations ?? []).filter(pattern => pattern.endsWith('.*')).map(pattern => pattern.slice(0, -2)),
-        operations: [...new Set(plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)))],
-      })),
+  Effect.forEach(cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false }), entry =>
+    Effect.map(Effect.orDie(entry.resolve({})), (plugins): Declaration => ({
+      entry: entry.id,
+      names: new Set([camel(entry.id), ...plugins.map(plugin => camel(plugin.id))]),
+      declared: (entry.manifest?.capabilities?.operations ?? []).filter(pattern => pattern.endsWith('.*')).map(pattern => pattern.slice(0, -2)),
+      operations: [...new Set(plugins.flatMap(plugin => (plugin.operations ?? []).map(operation => operation.id)))],
+    })),
   ),
   (entries): ReadonlyArray<Declaration> => [
     ...entries,

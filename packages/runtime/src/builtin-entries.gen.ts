@@ -3,18 +3,24 @@
 import { activityBuiltin } from '@notrecode/activity/builtin'
 import { advisorBuiltin } from '@notrecode/advisor/builtin'
 import { agentBrowserBuiltin } from '@notrecode/agent-browser/builtin'
+import { agentLoopBuiltin } from '@notrecode/agent-loop/builtin'
 import { agentMailBuiltin } from '@notrecode/agent-mail/builtin'
 import { agentPlanBuiltin } from '@notrecode/agent-plan/builtin'
 import { agentPresetsBuiltin } from '@notrecode/agent-presets/builtin'
+import { agentRuntimesBuiltin } from '@notrecode/agent-runtimes/builtin'
 import { agentToolkitBuiltin } from '@notrecode/agent-toolkit/builtin'
 import { agentsBuiltin } from '@notrecode/agents/builtin'
+import { aiAccountsBuiltin } from '@notrecode/ai-accounts/builtin'
 import { annotationsBuiltin } from '@notrecode/annotations/builtin'
 import { bestOfBuiltin } from '@notrecode/best-of/builtin'
 import { budgetsBuiltin } from '@notrecode/budgets/builtin'
 import { carrierIrohBuiltin } from '@notrecode/carrier-iroh/builtin'
 import { carrierLanBuiltin } from '@notrecode/carrier-lan/builtin'
 import { catchUpBuiltin } from '@notrecode/catch-up/builtin'
+import { checkpointsBuiltin } from '@notrecode/checkpoints/builtin'
 import { cliReplBuiltin } from '@notrecode/cli-repl/builtin'
+import { codeIntelBuiltin } from '@notrecode/code-intel/builtin'
+import { codemodeBuiltin } from '@notrecode/codemode/builtin'
 import { commentsBuiltin } from '@notrecode/comments/builtin'
 import { computeBuiltin } from '@notrecode/compute/builtin'
 import { computeDockerBuiltin } from '@notrecode/compute-docker/builtin'
@@ -37,17 +43,21 @@ import { hostMonitorBuiltin } from '@notrecode/host-monitor/builtin'
 import { hostOpenBuiltin } from '@notrecode/host-open/builtin'
 import { inboxBuiltin } from '@notrecode/inbox/builtin'
 import { inspectBuiltin } from '@notrecode/inspect/builtin'
+import { instructionsBuiltin } from '@notrecode/instructions/builtin'
 import { integrationQueueBuiltin } from '@notrecode/integration-queue/builtin'
 import { invitesBuiltin } from '@notrecode/invites/builtin'
 import { keepAwakeBuiltin } from '@notrecode/keep-awake/builtin'
 import { launcherBuiltin } from '@notrecode/launcher/builtin'
 import { mcpBuiltin } from '@notrecode/mcp/builtin'
+import { memoryBuiltin } from '@notrecode/memory/builtin'
+import { modelsBuiltin } from '@notrecode/models/builtin'
 import { notificationRoutingBuiltin } from '@notrecode/notification-routing/builtin'
 import { participantsBuiltin } from '@notrecode/participants/builtin'
 import { policiesBuiltin } from '@notrecode/policies/builtin'
 import { poolsBuiltin } from '@notrecode/pools/builtin'
 import { prStewardBuiltin } from '@notrecode/pr-steward/builtin'
 import { presenceBuiltin } from '@notrecode/presence/builtin'
+import { processesBuiltin, processesSupervisorBuiltin } from '@notrecode/processes/builtin'
 import { projectChecksBuiltin } from '@notrecode/project-checks/builtin'
 import { projectScriptsBuiltin } from '@notrecode/project-scripts/builtin'
 import { promptStashBuiltin } from '@notrecode/prompt-stash/builtin'
@@ -58,26 +68,31 @@ import { secretStoresBuiltin } from '@notrecode/secret-stores/builtin'
 import { secretVaultsBuiltin } from '@notrecode/secret-vaults/builtin'
 import { selfImproveBuiltin } from '@notrecode/self-improve/builtin'
 import { serverClientsBuiltin } from '@notrecode/server-clients/builtin'
+import { sessionsBuiltin } from '@notrecode/sessions/builtin'
 import { sideChatBuiltin } from '@notrecode/side-chat/builtin'
 import { skillsBuiltin } from '@notrecode/skills/builtin'
 import { spacesBuiltin } from '@notrecode/spaces/builtin'
 import { swarmBuiltin } from '@notrecode/swarm/builtin'
 import { tailscaleBuiltin } from '@notrecode/tailscale/builtin'
 import { taskCollabBuiltin } from '@notrecode/task-collab/builtin'
+import { terminalBuiltin } from '@notrecode/terminal/builtin'
 import { themesBuiltin } from '@notrecode/themes/builtin'
 import { threadNotifyBuiltin } from '@notrecode/thread-notify/builtin'
 import { threadTitlesBuiltin } from '@notrecode/thread-titles/builtin'
 import { threadsBuiltin } from '@notrecode/threads/builtin'
 import { timestampsBuiltin } from '@notrecode/timestamps/builtin'
+import { toolsBuiltin } from '@notrecode/tools-core/builtin'
 import { tuiMcpBuiltin } from '@notrecode/tui-mcp/builtin'
 import { tunnelBuiltin } from '@notrecode/tunnel/builtin'
 import { tweetContextBuiltin } from '@notrecode/tweet-context/builtin'
 import { uiKitBuiltin } from '@notrecode/ui-kit/builtin'
 import { visionBuiltin } from '@notrecode/vision/builtin'
+import { watchtowerBuiltin } from '@notrecode/watchtower/builtin'
 import { webToolsBuiltin } from '@notrecode/web-tools/builtin'
 import { webmcpBuiltin } from '@notrecode/webmcp/builtin'
 import { whiteboardBuiltin } from '@notrecode/whiteboard/builtin'
 import { workflowsBuiltin } from '@notrecode/workflows/builtin'
+import { workspaceJjBuiltin } from '@notrecode/workspace-jj/builtin'
 import { workstreamBuiltin } from '@notrecode/workstream/builtin'
 import { workstreamGithubBuiltin } from '@notrecode/workstream-github/builtin'
 import { builtin } from './builtin.ts'
@@ -97,18 +112,24 @@ export type CarriedPackages = {
   readonly '@notrecode/activity': typeof import('@notrecode/activity/builtin')
   readonly '@notrecode/advisor': typeof import('@notrecode/advisor/builtin')
   readonly '@notrecode/agent-browser': typeof import('@notrecode/agent-browser/builtin')
+  readonly '@notrecode/agent-loop': typeof import('@notrecode/agent-loop/builtin')
   readonly '@notrecode/agent-mail': typeof import('@notrecode/agent-mail/builtin')
   readonly '@notrecode/agent-plan': typeof import('@notrecode/agent-plan/builtin')
   readonly '@notrecode/agent-presets': typeof import('@notrecode/agent-presets/builtin')
+  readonly '@notrecode/agent-runtimes': typeof import('@notrecode/agent-runtimes/builtin')
   readonly '@notrecode/agent-toolkit': typeof import('@notrecode/agent-toolkit/builtin')
   readonly '@notrecode/agents': typeof import('@notrecode/agents/builtin')
+  readonly '@notrecode/ai-accounts': typeof import('@notrecode/ai-accounts/builtin')
   readonly '@notrecode/annotations': typeof import('@notrecode/annotations/builtin')
   readonly '@notrecode/best-of': typeof import('@notrecode/best-of/builtin')
   readonly '@notrecode/budgets': typeof import('@notrecode/budgets/builtin')
   readonly '@notrecode/carrier-iroh': typeof import('@notrecode/carrier-iroh/builtin')
   readonly '@notrecode/carrier-lan': typeof import('@notrecode/carrier-lan/builtin')
   readonly '@notrecode/catch-up': typeof import('@notrecode/catch-up/builtin')
+  readonly '@notrecode/checkpoints': typeof import('@notrecode/checkpoints/builtin')
   readonly '@notrecode/cli-repl': typeof import('@notrecode/cli-repl/builtin')
+  readonly '@notrecode/code-intel': typeof import('@notrecode/code-intel/builtin')
+  readonly '@notrecode/codemode': typeof import('@notrecode/codemode/builtin')
   readonly '@notrecode/comments': typeof import('@notrecode/comments/builtin')
   readonly '@notrecode/compute': typeof import('@notrecode/compute/builtin')
   readonly '@notrecode/compute-docker': typeof import('@notrecode/compute-docker/builtin')
@@ -131,17 +152,21 @@ export type CarriedPackages = {
   readonly '@notrecode/host-open': typeof import('@notrecode/host-open/builtin')
   readonly '@notrecode/inbox': typeof import('@notrecode/inbox/builtin')
   readonly '@notrecode/inspect': typeof import('@notrecode/inspect/builtin')
+  readonly '@notrecode/instructions': typeof import('@notrecode/instructions/builtin')
   readonly '@notrecode/integration-queue': typeof import('@notrecode/integration-queue/builtin')
   readonly '@notrecode/invites': typeof import('@notrecode/invites/builtin')
   readonly '@notrecode/keep-awake': typeof import('@notrecode/keep-awake/builtin')
   readonly '@notrecode/launcher': typeof import('@notrecode/launcher/builtin')
   readonly '@notrecode/mcp': typeof import('@notrecode/mcp/builtin')
+  readonly '@notrecode/memory': typeof import('@notrecode/memory/builtin')
+  readonly '@notrecode/models': typeof import('@notrecode/models/builtin')
   readonly '@notrecode/notification-routing': typeof import('@notrecode/notification-routing/builtin')
   readonly '@notrecode/participants': typeof import('@notrecode/participants/builtin')
   readonly '@notrecode/policies': typeof import('@notrecode/policies/builtin')
   readonly '@notrecode/pools': typeof import('@notrecode/pools/builtin')
   readonly '@notrecode/pr-steward': typeof import('@notrecode/pr-steward/builtin')
   readonly '@notrecode/presence': typeof import('@notrecode/presence/builtin')
+  readonly '@notrecode/processes': typeof import('@notrecode/processes/builtin')
   readonly '@notrecode/project-checks': typeof import('@notrecode/project-checks/builtin')
   readonly '@notrecode/project-scripts': typeof import('@notrecode/project-scripts/builtin')
   readonly '@notrecode/prompt-stash': typeof import('@notrecode/prompt-stash/builtin')
@@ -152,113 +177,133 @@ export type CarriedPackages = {
   readonly '@notrecode/secret-vaults': typeof import('@notrecode/secret-vaults/builtin')
   readonly '@notrecode/self-improve': typeof import('@notrecode/self-improve/builtin')
   readonly '@notrecode/server-clients': typeof import('@notrecode/server-clients/builtin')
+  readonly '@notrecode/sessions': typeof import('@notrecode/sessions/builtin')
   readonly '@notrecode/side-chat': typeof import('@notrecode/side-chat/builtin')
   readonly '@notrecode/skills': typeof import('@notrecode/skills/builtin')
   readonly '@notrecode/spaces': typeof import('@notrecode/spaces/builtin')
   readonly '@notrecode/swarm': typeof import('@notrecode/swarm/builtin')
   readonly '@notrecode/tailscale': typeof import('@notrecode/tailscale/builtin')
   readonly '@notrecode/task-collab': typeof import('@notrecode/task-collab/builtin')
+  readonly '@notrecode/terminal': typeof import('@notrecode/terminal/builtin')
   readonly '@notrecode/themes': typeof import('@notrecode/themes/builtin')
   readonly '@notrecode/thread-notify': typeof import('@notrecode/thread-notify/builtin')
   readonly '@notrecode/thread-titles': typeof import('@notrecode/thread-titles/builtin')
   readonly '@notrecode/threads': typeof import('@notrecode/threads/builtin')
   readonly '@notrecode/timestamps': typeof import('@notrecode/timestamps/builtin')
+  readonly '@notrecode/tools-core': typeof import('@notrecode/tools-core/builtin')
   readonly '@notrecode/tui-mcp': typeof import('@notrecode/tui-mcp/builtin')
   readonly '@notrecode/tunnel': typeof import('@notrecode/tunnel/builtin')
   readonly '@notrecode/tweet-context': typeof import('@notrecode/tweet-context/builtin')
   readonly '@notrecode/ui-kit': typeof import('@notrecode/ui-kit/builtin')
   readonly '@notrecode/vision': typeof import('@notrecode/vision/builtin')
+  readonly '@notrecode/watchtower': typeof import('@notrecode/watchtower/builtin')
   readonly '@notrecode/web-tools': typeof import('@notrecode/web-tools/builtin')
   readonly '@notrecode/webmcp': typeof import('@notrecode/webmcp/builtin')
   readonly '@notrecode/whiteboard': typeof import('@notrecode/whiteboard/builtin')
   readonly '@notrecode/workflows': typeof import('@notrecode/workflows/builtin')
+  readonly '@notrecode/workspace-jj': typeof import('@notrecode/workspace-jj/builtin')
   readonly '@notrecode/workstream': typeof import('@notrecode/workstream/builtin')
   readonly '@notrecode/workstream-github': typeof import('@notrecode/workstream-github/builtin')
 }
 
 /**
- * One row per package in `CarriedPackages`, keyed by the package that carries it: a build that keeps a row while
- * dropping the package fails to typecheck here, before a boot reaches it.
+ * One row per package in `CarriedPackages`, keyed by the package that carries it, with every entry it declares: a
+ * build that keeps a row while dropping the package fails to typecheck here, before a boot reaches it.
  */
 export const pluginBuiltinEntries = {
-  '@notrecode/activity': () => builtin(activityBuiltin),
-  '@notrecode/advisor': () => builtin(advisorBuiltin),
-  '@notrecode/agent-browser': () => builtin(agentBrowserBuiltin),
-  '@notrecode/agent-mail': () => builtin(agentMailBuiltin),
-  '@notrecode/agent-plan': () => builtin(agentPlanBuiltin),
-  '@notrecode/agent-presets': () => builtin(agentPresetsBuiltin),
-  '@notrecode/agent-toolkit': () => builtin(agentToolkitBuiltin),
-  '@notrecode/agents': () => builtin(agentsBuiltin),
-  '@notrecode/annotations': () => builtin(annotationsBuiltin),
-  '@notrecode/best-of': () => builtin(bestOfBuiltin),
-  '@notrecode/budgets': () => builtin(budgetsBuiltin),
-  '@notrecode/carrier-iroh': () => builtin(carrierIrohBuiltin),
-  '@notrecode/carrier-lan': () => builtin(carrierLanBuiltin),
-  '@notrecode/catch-up': () => builtin(catchUpBuiltin),
-  '@notrecode/cli-repl': () => builtin(cliReplBuiltin),
-  '@notrecode/comments': () => builtin(commentsBuiltin),
-  '@notrecode/compute': () => builtin(computeBuiltin),
-  '@notrecode/compute-docker': () => builtin(computeDockerBuiltin),
-  '@notrecode/compute-hetzner': () => builtin(computeHetznerBuiltin),
-  '@notrecode/compute-local': () => builtin(computeLocalBuiltin),
-  '@notrecode/compute-microvm': () => builtin(computeMicrovmBuiltin),
-  '@notrecode/compute-ssh': () => builtin(computeSshBuiltin),
-  '@notrecode/decide': () => builtin(decideBuiltin),
-  '@notrecode/delegation': () => builtin(delegationBuiltin),
-  '@notrecode/diagrams': () => builtin(diagramsBuiltin),
-  '@notrecode/disk': () => builtin(diskBuiltin),
-  '@notrecode/drop': () => builtin(dropBuiltin),
-  '@notrecode/evals': () => builtin(evalsBuiltin),
-  '@notrecode/federation': () => builtin(federationBuiltin),
-  '@notrecode/fleet': () => builtin(fleetBuiltin),
-  '@notrecode/fork-sync': () => builtin(forkSyncBuiltin),
-  '@notrecode/goals': () => builtin(goalsBuiltin),
-  '@notrecode/handoff': () => builtin(handoffBuiltin),
-  '@notrecode/host-monitor': () => builtin(hostMonitorBuiltin),
-  '@notrecode/host-open': () => builtin(hostOpenBuiltin),
-  '@notrecode/inbox': () => builtin(inboxBuiltin),
-  '@notrecode/inspect': () => builtin(inspectBuiltin),
-  '@notrecode/integration-queue': () => builtin(integrationQueueBuiltin),
-  '@notrecode/invites': () => builtin(invitesBuiltin),
-  '@notrecode/keep-awake': () => builtin(keepAwakeBuiltin),
-  '@notrecode/launcher': () => builtin(launcherBuiltin),
-  '@notrecode/mcp': () => builtin(mcpBuiltin),
-  '@notrecode/notification-routing': () => builtin(notificationRoutingBuiltin),
-  '@notrecode/participants': () => builtin(participantsBuiltin),
-  '@notrecode/policies': () => builtin(policiesBuiltin),
-  '@notrecode/pools': () => builtin(poolsBuiltin),
-  '@notrecode/pr-steward': () => builtin(prStewardBuiltin),
-  '@notrecode/presence': () => builtin(presenceBuiltin),
-  '@notrecode/project-checks': () => builtin(projectChecksBuiltin),
-  '@notrecode/project-scripts': () => builtin(projectScriptsBuiltin),
-  '@notrecode/prompt-stash': () => builtin(promptStashBuiltin),
-  '@notrecode/replay-plugin': () => builtin(replayBuiltin),
-  '@notrecode/runs': () => builtin(runsBuiltin),
-  '@notrecode/secret-sharing': () => builtin(secretSharingBuiltin),
-  '@notrecode/secret-stores': () => builtin(secretStoresBuiltin),
-  '@notrecode/secret-vaults': () => builtin(secretVaultsBuiltin),
-  '@notrecode/self-improve': () => builtin(selfImproveBuiltin),
-  '@notrecode/server-clients': () => builtin(serverClientsBuiltin),
-  '@notrecode/side-chat': () => builtin(sideChatBuiltin),
-  '@notrecode/skills': () => builtin(skillsBuiltin),
-  '@notrecode/spaces': () => builtin(spacesBuiltin),
-  '@notrecode/swarm': () => builtin(swarmBuiltin),
-  '@notrecode/tailscale': () => builtin(tailscaleBuiltin),
-  '@notrecode/task-collab': () => builtin(taskCollabBuiltin),
-  '@notrecode/themes': () => builtin(themesBuiltin),
-  '@notrecode/thread-notify': () => builtin(threadNotifyBuiltin),
-  '@notrecode/thread-titles': () => builtin(threadTitlesBuiltin),
-  '@notrecode/threads': () => builtin(threadsBuiltin),
-  '@notrecode/timestamps': () => builtin(timestampsBuiltin),
-  '@notrecode/tui-mcp': () => builtin(tuiMcpBuiltin),
-  '@notrecode/tunnel': () => builtin(tunnelBuiltin),
-  '@notrecode/tweet-context': () => builtin(tweetContextBuiltin),
-  '@notrecode/ui-kit': () => builtin(uiKitBuiltin),
-  '@notrecode/vision': () => builtin(visionBuiltin),
-  '@notrecode/web-tools': () => builtin(webToolsBuiltin),
-  '@notrecode/webmcp': () => builtin(webmcpBuiltin),
-  '@notrecode/whiteboard': () => builtin(whiteboardBuiltin),
-  '@notrecode/workflows': () => builtin(workflowsBuiltin),
-  '@notrecode/workstream': () => builtin(workstreamBuiltin),
-  '@notrecode/workstream-github': () => builtin(workstreamGithubBuiltin),
-} satisfies { readonly [Name in keyof CarriedPackages]: () => BuiltinPlugin }
+  '@notrecode/activity': () => [builtin(activityBuiltin)],
+  '@notrecode/advisor': () => [builtin(advisorBuiltin)],
+  '@notrecode/agent-browser': () => [builtin(agentBrowserBuiltin)],
+  '@notrecode/agent-loop': () => [builtin(agentLoopBuiltin)],
+  '@notrecode/agent-mail': () => [builtin(agentMailBuiltin)],
+  '@notrecode/agent-plan': () => [builtin(agentPlanBuiltin)],
+  '@notrecode/agent-presets': () => [builtin(agentPresetsBuiltin)],
+  '@notrecode/agent-runtimes': () => [builtin(agentRuntimesBuiltin)],
+  '@notrecode/agent-toolkit': () => [builtin(agentToolkitBuiltin)],
+  '@notrecode/agents': () => [builtin(agentsBuiltin)],
+  '@notrecode/ai-accounts': () => [builtin(aiAccountsBuiltin)],
+  '@notrecode/annotations': () => [builtin(annotationsBuiltin)],
+  '@notrecode/best-of': () => [builtin(bestOfBuiltin)],
+  '@notrecode/budgets': () => [builtin(budgetsBuiltin)],
+  '@notrecode/carrier-iroh': () => [builtin(carrierIrohBuiltin)],
+  '@notrecode/carrier-lan': () => [builtin(carrierLanBuiltin)],
+  '@notrecode/catch-up': () => [builtin(catchUpBuiltin)],
+  '@notrecode/checkpoints': () => [builtin(checkpointsBuiltin)],
+  '@notrecode/cli-repl': () => [builtin(cliReplBuiltin)],
+  '@notrecode/code-intel': () => [builtin(codeIntelBuiltin)],
+  '@notrecode/codemode': () => [builtin(codemodeBuiltin)],
+  '@notrecode/comments': () => [builtin(commentsBuiltin)],
+  '@notrecode/compute': () => [builtin(computeBuiltin)],
+  '@notrecode/compute-docker': () => [builtin(computeDockerBuiltin)],
+  '@notrecode/compute-hetzner': () => [builtin(computeHetznerBuiltin)],
+  '@notrecode/compute-local': () => [builtin(computeLocalBuiltin)],
+  '@notrecode/compute-microvm': () => [builtin(computeMicrovmBuiltin)],
+  '@notrecode/compute-ssh': () => [builtin(computeSshBuiltin)],
+  '@notrecode/decide': () => [builtin(decideBuiltin)],
+  '@notrecode/delegation': () => [builtin(delegationBuiltin)],
+  '@notrecode/diagrams': () => [builtin(diagramsBuiltin)],
+  '@notrecode/disk': () => [builtin(diskBuiltin)],
+  '@notrecode/drop': () => [builtin(dropBuiltin)],
+  '@notrecode/evals': () => [builtin(evalsBuiltin)],
+  '@notrecode/federation': () => [builtin(federationBuiltin)],
+  '@notrecode/fleet': () => [builtin(fleetBuiltin)],
+  '@notrecode/fork-sync': () => [builtin(forkSyncBuiltin)],
+  '@notrecode/goals': () => [builtin(goalsBuiltin)],
+  '@notrecode/handoff': () => [builtin(handoffBuiltin)],
+  '@notrecode/host-monitor': () => [builtin(hostMonitorBuiltin)],
+  '@notrecode/host-open': () => [builtin(hostOpenBuiltin)],
+  '@notrecode/inbox': () => [builtin(inboxBuiltin)],
+  '@notrecode/inspect': () => [builtin(inspectBuiltin)],
+  '@notrecode/instructions': () => [builtin(instructionsBuiltin)],
+  '@notrecode/integration-queue': () => [builtin(integrationQueueBuiltin)],
+  '@notrecode/invites': () => [builtin(invitesBuiltin)],
+  '@notrecode/keep-awake': () => [builtin(keepAwakeBuiltin)],
+  '@notrecode/launcher': () => [builtin(launcherBuiltin)],
+  '@notrecode/mcp': () => [builtin(mcpBuiltin)],
+  '@notrecode/memory': () => [builtin(memoryBuiltin)],
+  '@notrecode/models': () => [builtin(modelsBuiltin)],
+  '@notrecode/notification-routing': () => [builtin(notificationRoutingBuiltin)],
+  '@notrecode/participants': () => [builtin(participantsBuiltin)],
+  '@notrecode/policies': () => [builtin(policiesBuiltin)],
+  '@notrecode/pools': () => [builtin(poolsBuiltin)],
+  '@notrecode/pr-steward': () => [builtin(prStewardBuiltin)],
+  '@notrecode/presence': () => [builtin(presenceBuiltin)],
+  '@notrecode/processes': () => [builtin(processesBuiltin), builtin(processesSupervisorBuiltin)],
+  '@notrecode/project-checks': () => [builtin(projectChecksBuiltin)],
+  '@notrecode/project-scripts': () => [builtin(projectScriptsBuiltin)],
+  '@notrecode/prompt-stash': () => [builtin(promptStashBuiltin)],
+  '@notrecode/replay-plugin': () => [builtin(replayBuiltin)],
+  '@notrecode/runs': () => [builtin(runsBuiltin)],
+  '@notrecode/secret-sharing': () => [builtin(secretSharingBuiltin)],
+  '@notrecode/secret-stores': () => [builtin(secretStoresBuiltin)],
+  '@notrecode/secret-vaults': () => [builtin(secretVaultsBuiltin)],
+  '@notrecode/self-improve': () => [builtin(selfImproveBuiltin)],
+  '@notrecode/server-clients': () => [builtin(serverClientsBuiltin)],
+  '@notrecode/sessions': () => [builtin(sessionsBuiltin)],
+  '@notrecode/side-chat': () => [builtin(sideChatBuiltin)],
+  '@notrecode/skills': () => [builtin(skillsBuiltin)],
+  '@notrecode/spaces': () => [builtin(spacesBuiltin)],
+  '@notrecode/swarm': () => [builtin(swarmBuiltin)],
+  '@notrecode/tailscale': () => [builtin(tailscaleBuiltin)],
+  '@notrecode/task-collab': () => [builtin(taskCollabBuiltin)],
+  '@notrecode/terminal': () => [builtin(terminalBuiltin)],
+  '@notrecode/themes': () => [builtin(themesBuiltin)],
+  '@notrecode/thread-notify': () => [builtin(threadNotifyBuiltin)],
+  '@notrecode/thread-titles': () => [builtin(threadTitlesBuiltin)],
+  '@notrecode/threads': () => [builtin(threadsBuiltin)],
+  '@notrecode/timestamps': () => [builtin(timestampsBuiltin)],
+  '@notrecode/tools-core': () => [builtin(toolsBuiltin)],
+  '@notrecode/tui-mcp': () => [builtin(tuiMcpBuiltin)],
+  '@notrecode/tunnel': () => [builtin(tunnelBuiltin)],
+  '@notrecode/tweet-context': () => [builtin(tweetContextBuiltin)],
+  '@notrecode/ui-kit': () => [builtin(uiKitBuiltin)],
+  '@notrecode/vision': () => [builtin(visionBuiltin)],
+  '@notrecode/watchtower': () => [builtin(watchtowerBuiltin)],
+  '@notrecode/web-tools': () => [builtin(webToolsBuiltin)],
+  '@notrecode/webmcp': () => [builtin(webmcpBuiltin)],
+  '@notrecode/whiteboard': () => [builtin(whiteboardBuiltin)],
+  '@notrecode/workflows': () => [builtin(workflowsBuiltin)],
+  '@notrecode/workspace-jj': () => [builtin(workspaceJjBuiltin)],
+  '@notrecode/workstream': () => [builtin(workstreamBuiltin)],
+  '@notrecode/workstream-github': () => [builtin(workstreamGithubBuiltin)],
+} satisfies { readonly [Name in keyof CarriedPackages]: () => ReadonlyArray<BuiltinPlugin> }

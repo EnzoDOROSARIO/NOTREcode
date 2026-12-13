@@ -128,7 +128,7 @@ export const reviewExposures: ReadonlyArray<Exposure> = [
     // returns: the thread's changes, with the review group's spelling as the alias.
     cli: {
       // The change set lives in the thread workspace: the one-shot command boots workspace-jj to read it.
-      capabilities: ['workspace'],
+      capabilities: ['workspace-jj'],
       path: ['threads', 'changes'],
       positional: [{ field: 'threadId', env: 'NOTRE_THREAD_ID' }],
       flags: { threadId: 'thread' },

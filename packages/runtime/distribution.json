@@ -136,7 +136,6 @@
   ],
   "core": [
     "@notrecode/agent-loop",
-    "@notrecode/capability-builtins",
     "@notrecode/checkpoints",
     "@notrecode/cli-repl",
     "@notrecode/config",
@@ -529,6 +528,70 @@
           },
           "disk": {
             "source": "notrecode:standard"
+          },
+          "models": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "tools": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "instructions": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "memory": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "workspace-jj": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "checkpoints": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "processes": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "processes-supervisor": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "terminal": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "code-intel": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "agent-loop": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "codemode": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "watchtower": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "sessions": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "ai-accounts": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "agent-runtimes": {
+            "source": "notrecode:standard",
+            "enabled": false
           }
         }
       }

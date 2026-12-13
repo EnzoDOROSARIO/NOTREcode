@@ -150,7 +150,7 @@ describe('GitLab forge adapter', () => {
       const refused = yield* Effect.result(ForgeSelection.of({ remote: 'git@code.example:grp/proj.git', apiBase: undefined }))
       if (refused._tag !== 'Failure') assert.fail('an unknown host must refuse')
       assert.include(refused.failure.message, 'code.example')
-      assert.include(refused.failure.hint, 'notre config set workspace.pullRequests.apiBase')
+      assert.include(refused.failure.hint, 'notre config set workspace-jj.pullRequests.apiBase')
       assert.include(refused.failure.hint, 'https://code.example/api/v4')
     }),
   )

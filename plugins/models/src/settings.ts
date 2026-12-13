@@ -1,4 +1,4 @@
-import { Schema } from 'effect'
+import { Config, Effect, Schema } from 'effect'
 import { ModelId, Account, ModelRoute, Price, ReasoningEffort, type ModelRequest } from './contracts.ts'
 
 /**
@@ -220,3 +220,12 @@ export class ScriptedScript {
   static readonly steps = (turns: ReadonlyArray<SerializedTurn>): ReadonlyArray<ScriptedStep> =>
     turns.some(turn => turn.match !== undefined) ? routed(turns) : turns.map(toTurn)
 }
+
+/**
+ * `NOTRECODE_OFFLINE_MODEL=1`: the test-only switch that loads the offline demo model (the models entry's `offline`), for
+ * harnesses and scripted sessions that need a turn to answer without an account. Unset, unreadable or anything but true: off.
+ */
+export const offlineModelFlag = Config.Boolean('NOTRECODE_OFFLINE_MODEL').pipe(
+  Config.withDefault(false),
+  Effect.orElseSucceed(() => false),
+)

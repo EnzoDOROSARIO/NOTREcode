@@ -1,0 +1,33 @@
+import { Schema } from 'effect'
+import { SandboxOptions } from './sandbox-settings.ts'
+
+export const ToolsConfig = Schema.Struct({
+  readRoots: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      'Folders a read reaches beyond the project, as absolute paths (`~` is the home folder): the file tools and a linked image open an absolute path inside one, so a file of another project shows in the thread. No extra folders are allowed unless configured. A hidden folder at the top of each (`~/.ssh`) and `.env` files stay closed; writes and the shell stay in the project.',
+  }),
+  sandbox: Schema.optionalKey(SandboxOptions).annotate({
+    description: 'The OS sandbox around `shell.run`: `off` by default, `enforce` to run every command confined and refuse when the mechanism is missing.',
+  }),
+  riskAdvice: Schema.optionalKey(Schema.Literals(['off', 'decide', 'gate'])).annotate({
+    description:
+      'A second opinion on each parked approval, from `decide.ask`: `off` (default) parks the call as the approval mode decided; `decide` asks a judge whether the described call is low risk and appends its answer to the reason a person reads — `advisor: looks routine`, or `advisor: risky, <why>`. It never approves, never changes the mode, and an abstain or timeout adds nothing. Costs one judge call per park, so it stays off until asked for. `gate` also asks it about each call the approval mode would let run and parks the ones it finds risky; it never lets through a call the mode parks.',
+  }),
+})
+export type ToolsConfig = typeof ToolsConfig.Type
+
+/**
+ * The `tools` built-in entry, as data: the file and shell tools scoped to the project, and the default approval policy
+ * beside them (a different policy can replace this entry). Needs a project: a boot without one loads no tool.
+ */
+export const toolsBuiltin = {
+  id: 'tools',
+  description: 'File and shell tools, scoped to the project (or the thread workspace when workspace-jj records one).',
+  enabledByDefault: true,
+  config: ToolsConfig,
+  manifest: { area: 'general' as const, tags: ['agents'] as const, capabilities: { operations: ['fs.*', 'shell.*', 'workspace.*'] } },
+  load: async (config: ToolsConfig) => {
+    const { toolsPlugins } = await import('./tools-entry.ts')
+    return toolsPlugins(config)
+  },
+}

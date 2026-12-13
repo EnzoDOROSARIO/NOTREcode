@@ -1,24 +1,10 @@
-import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import { builtinPlugins } from '@notrecode/runtime'
-import { capabilityBuiltins } from '../../../packages/capability-builtins/src/builtins.ts'
 import { withConfigBuiltin } from '../src/builtin.ts'
 import { SettingsCatalog } from '../src/index.ts'
 import { Option, Schema } from 'effect'
 
-/**
- * The capability entries are a profile's (`apps/cli/src/profile.ts` composes them): the agent runtimes' own config
- * reaches the settings registry through them, and nothing else in this package boots one, so the test composes the
- * declaration directly; no entry's `load` runs here.
- */
-const capabilityEntries = capabilityBuiltins({
-  project: '/p/notrecode',
-  platform: NodeServices.layer,
-  enabled: new Set(),
-  scriptedTurns: undefined,
-})
-
-const registry = SettingsCatalog.make({ builtins: withConfigBuiltin([...builtinPlugins, ...capabilityEntries]) })
+const registry = SettingsCatalog.make({ builtins: withConfigBuiltin(builtinPlugins) })
 
 /**
  * A built-in config field's `description` and `default` reach the registry only from the annotated Schema: annotating

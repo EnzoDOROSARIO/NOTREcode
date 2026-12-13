@@ -56,8 +56,7 @@ describe('built-in plugin conformance', () => {
         const path = yield* Path.Path
         const here = import.meta.dirname
         const repo = path.join(here, '..', '..', '..')
-        const project = yield* fs.makeTempDirectoryScoped({ prefix: 'conformance-project-' })
-        const builtins = cliBuiltins({ project, enabled: new Set(capabilities), platform: NodeServices.layer, scriptedTurns: undefined, autoWorkspace: false })
+        const builtins = cliBuiltins({ enabled: new Set(capabilities), scripted: undefined, autoWorkspace: false })
 
         const reports = yield* Effect.gen(function* () {
           const kernel = yield* Kernel

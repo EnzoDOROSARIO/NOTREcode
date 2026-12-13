@@ -8,6 +8,7 @@ import { healthReport } from '@notrecode/observability'
 import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { Effect, FileSystem, Layer, Path, Schema } from 'effect'
 import { DoctorReport } from '@notrecode/runtime-contracts/doctor'
+import { builtinPlugins } from '../src/builtins.ts'
 import { local, type ProfileOptions, Runtime } from '../src/index.ts'
 import { PluginOperationFailed, pluginsList } from '../src/plugin-switch-contracts.ts'
 import { environment, platform, scratch, toolchainOnPath } from './harness.ts'
@@ -230,6 +231,9 @@ const selectedAgentPlugin = (options: { readonly agent: string; readonly served:
       }),
     ]),
   })
+
+/** The built-ins without the real model registry and agent loop, whose operations the model-check fixtures stand in for. */
+const withoutModelBuiltins = builtinPlugins.filter(entry => entry.id !== 'models' && entry.id !== 'agent-loop')
 
 /** One process lifetime on `home`, as an entry point runs it: `use` runs inside the runtime layer, closed when it ends. */
 const session = <A, E>(options: {
@@ -539,7 +543,12 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: false })] },
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            builtins: withoutModelBuiltins,
+            plugins: [selectedAgentPlugin({ agent: 'codex', served: false })],
+          },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
@@ -561,7 +570,12 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [selectedAgentPlugin({ agent: 'codex', served: true })] },
+          profile: {
+            project: dirs.project,
+            pluginLoad: 'off',
+            builtins: withoutModelBuiltins,
+            plugins: [selectedAgentPlugin({ agent: 'codex', served: true })],
+          },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))
@@ -582,7 +596,7 @@ describe('installation.doctor', () => {
         const dirs = yield* scratch
         yield* session({
           home: dirs.home,
-          profile: { project: dirs.project, pluginLoad: 'off', plugins: [subscriptionOnlyPlugin] },
+          profile: { project: dirs.project, pluginLoad: 'off', builtins: withoutModelBuiltins, plugins: [subscriptionOnlyPlugin] },
           use: Effect.gen(function* () {
             const kernel = yield* Kernel
             const report = Schema.decodeUnknownSync(DoctorReport)(yield* kernel.invokeEncoded('installation.doctor', {}))

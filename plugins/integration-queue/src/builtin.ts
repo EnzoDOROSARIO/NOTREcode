@@ -19,7 +19,7 @@ export const integrationQueueBuiltin = {
   manifest: {
     tags: ['vcs', 'agents'] as const,
     area: 'models' as const,
-    requires: { plugins: ['runs', 'workspace'] },
+    requires: { plugins: ['runs', 'workspace-jj'] },
     capabilities: { operations: ['integrations.*', 'landing.*'] },
   },
   load: loadQueue,

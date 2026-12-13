@@ -44,5 +44,4 @@ export {
   SelectInput,
 } from './contracts.ts'
 export { profileEnvironment, type ProfileEnvironment } from './drivers.ts'
-export { aiAccountsModelsPlugin } from './models-routing.ts'
 export { aiAccountsPlugin, AiAccountsOptions } from './plugin.ts'

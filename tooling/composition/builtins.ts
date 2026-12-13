@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
+import { Array, Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 
 /**
  * `node tooling/composition/builtins.ts <root> [--check]`: writes `packages/runtime/src/builtin-entries.gen.ts`.
@@ -55,13 +55,13 @@ const Distribution = Schema.Struct({
   }),
 })
 
-/** One package that carries its own entry: the module to import, and the export its table row names. */
+/** One package that carries its own entries: the module to import, and the exports its table row names. */
 interface CarriedEntry {
   readonly name: string
   /** The specifier the generated table imports: the package's `./builtin` subpath. */
   readonly module: string
-  /** The export its `./builtin` module declares, `<short name>Builtin` as `dropBuiltin` for `@notrecode/drop`. */
-  readonly export: string
+  /** The entries its `./builtin` module declares that the profile names, as `dropBuiltin` for the `drop` id. */
+  readonly exports: ReadonlyArray<string>
 }
 
 /** A manifest as `carriedEntries` reads it: its name, its subpaths, and where it sits for an error to name. */
@@ -72,20 +72,27 @@ export interface PackageManifestEntry {
   readonly id: string
   /** Repository-relative, as `plugins/drop`. */
   readonly directory: string
+  /** The `export const <id>Builtin` names its `./builtin` module declares, in source order. */
+  readonly entries: ReadonlyArray<string>
 }
 
-/** `@notrecode/drop` → `drop`, the built-in id a package that carries an entry is named by. */
+/** The package's short name: `@notrecode/drop` → `drop`, the id a package without `notrecode.id` declares. */
 const builtinIdOf = (name: string) => name.split('/')[1] ?? name
 
-/** The export a `./builtin` module declares: `@notrecode/drop` → `dropBuiltin`, `@notrecode/plugin-manager` → `pluginManagerBuiltin`. */
-const exportOfId = (id: string) => `${id.replace(/-([a-z0-9])/gu, (_match, letter: string) => letter.toUpperCase())}Builtin`
+/**
+ * The built-in id an entry export is named for: `dropBuiltin` → `drop`, `processesSupervisorBuiltin` →
+ * `processes-supervisor`. A package may carry several entries (processes and its supervisor), each under its own id.
+ */
+const idOfExport = (name: string) => name.replace(/Builtin$/u, '').replace(/[A-Z]/gu, letter => `-${letter.toLowerCase()}`)
 
-const entryExportOf = (name: string) => exportOfId(builtinIdOf(name))
+/** The `export const <id>Builtin` declarations of a `./builtin` module's source. */
+const entryExportsIn = (source: string): ReadonlyArray<string> =>
+  [...source.matchAll(/^export const ([a-z][A-Za-z0-9]*Builtin)\b/gmu)].map(match => match[1] ?? '').filter(name => name !== '')
 
 /**
- * The packages that carry their own entry, in the order the distribution ships them. A package is carried when it
- * declares a `./builtin` subpath and the default profile names its built-in id: the profile is the ordered set a release
- * boots, so one it does not name is a host's to append.
+ * The packages that carry their own entries, in the order the distribution ships them. A package is carried when it
+ * declares a `./builtin` subpath and the default profile names one of its entries' ids: the profile is the ordered set a
+ * release boots, so an entry it does not name is a host's to append.
  */
 const carriedEntries = (options: {
   readonly distribution: ReadonlyArray<string>
@@ -96,8 +103,8 @@ const carriedEntries = (options: {
   return options.distribution.flatMap(name => {
     const manifest = options.manifests.get(name)
     if (manifest === undefined || manifest.exports['./builtin'] === undefined) return []
-    if (!named.has(manifest.id)) return []
-    return [{ name, module: `${name}/builtin`, export: exportOfId(manifest.id) }]
+    const exports = manifest.entries.filter(entry => named.has(idOfExport(entry)))
+    return Array.isReadonlyArrayEmpty(exports) ? [] : [{ name, module: `${name}/builtin`, exports }]
   })
 }
 
@@ -105,7 +112,7 @@ const carriedEntries = (options: {
 const render = (entries: ReadonlyArray<CarriedEntry>): string =>
   [
     header,
-    ...entries.map(entry => `import { ${entry.export} } from '${entry.module}'`),
+    ...entries.map(entry => `import { ${entry.exports.join(', ')} } from '${entry.module}'`),
     "import { builtin } from './builtin.ts'",
     "import type { BuiltinPlugin } from './builtins.ts'",
     '',
@@ -124,12 +131,12 @@ const render = (entries: ReadonlyArray<CarriedEntry>): string =>
     '}',
     '',
     '/**',
-    ' * One row per package in `CarriedPackages`, keyed by the package that carries it: a build that keeps a row while',
-    ' * dropping the package fails to typecheck here, before a boot reaches it.',
+    ' * One row per package in `CarriedPackages`, keyed by the package that carries it, with every entry it declares: a',
+    ' * build that keeps a row while dropping the package fails to typecheck here, before a boot reaches it.',
     ' */',
     'export const pluginBuiltinEntries = {',
-    ...entries.map(entry => `  '${entry.name}': () => builtin(${entry.export}),`),
-    '} satisfies { readonly [Name in keyof CarriedPackages]: () => BuiltinPlugin }',
+    ...entries.map(entry => `  '${entry.name}': () => [${entry.exports.map(name => `builtin(${name})`).join(', ')}],`),
+    '} satisfies { readonly [Name in keyof CarriedPackages]: () => ReadonlyArray<BuiltinPlugin> }',
     '',
   ].join('\n')
 
@@ -137,10 +144,10 @@ const render = (entries: ReadonlyArray<CarriedEntry>): string =>
 export class CompositionBuiltins {
   /** The file the table is written to. */
   static readonly file = builtinEntriesFile
-  /** The built-in id a package that carries an entry is named by: `@notrecode/drop` → `drop`. */
-  static readonly idOf = builtinIdOf
-  /** The export a `./builtin` module declares, by convention: `@notrecode/drop` → `dropBuiltin`. */
-  static readonly entryExportOf = entryExportOf
+  /** The built-in id an entry export is named for: `dropBuiltin` → `drop`. */
+  static readonly idOfExport = idOfExport
+  /** The entry exports a `./builtin` module's source declares. */
+  static readonly entryExportsIn = entryExportsIn
   static readonly carried = carriedEntries
   static readonly render = render
 }
@@ -164,11 +171,14 @@ const manifestsOf = Effect.fn('manifests of')(function* (root: string) {
           message: `${where} declares ./builtin as a condition map, not a module path`,
           hint: `Write "./builtin": "./src/builtin.ts" in ${where}/package.json: the table imports the module directly.`,
         })
+      const module = builtin === undefined ? undefined : path.join(root, where, builtin)
+      const source = module !== undefined && (yield* fs.exists(module)) ? yield* fs.readFileString(module) : ''
       found.set(manifest.name, {
         name: manifest.name,
         id: manifest.notrecode?.id ?? builtinIdOf(manifest.name),
         exports: manifest.exports === undefined ? {} : Record.filter(manifest.exports, (value): value is string => typeof value === 'string'),
         directory: where,
+        entries: entryExportsIn(source),
       })
     }
   }

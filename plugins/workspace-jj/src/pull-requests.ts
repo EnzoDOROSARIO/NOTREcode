@@ -95,7 +95,7 @@ interface Forge {
 /**
  * Which forge a workspace publishes to, and what it needs: GitHub from `<owner>/<repository>`, GitLab from one project
  * path (subgroups included). GitLab is picked by the remote host, because a self-hosted GitLab cannot be told from any
- * other host: `gitlab.com`, else `workspace.pullRequests.apiBase` when the installation sets the API origin of its own
+ * other host: `gitlab.com`, else `workspace-jj.pullRequests.apiBase` when the installation sets the API origin of its own
  * GitLab. Any other host is refused with that setting, never guessed.
  */
 export type ForgeTarget =
@@ -116,7 +116,7 @@ const parseRemote = (url: string): { readonly host: string; readonly path: strin
 
 /**
  * Which forge a remote publishes to. Pure and total over the URL: an installation that publishes to `github.com` or
- * `gitlab.com` needs no setting, and a self-hosted GitLab is the one the `workspace.pullRequests.apiBase` origin names.
+ * `gitlab.com` needs no setting, and a self-hosted GitLab is the one the `workspace-jj.pullRequests.apiBase` origin names.
  */
 export const ForgeSelection = {
   /** The forge of one remote, or the refusal that names the setting when the host is neither public forge nor named. */
@@ -128,7 +128,7 @@ export const ForgeSelection = {
           refused(
             // The wording the pull request tests assert; the hint carries the GitLab case.
             'This workspace has no GitHub origin remote.',
-            'Add one inside the workspace (`git remote add origin git@github.com:<owner>/<repo>.git`, or a GitLab one once `workspace.pullRequests.apiBase` names that host), then retry.',
+            'Add one inside the workspace (`git remote add origin git@github.com:<owner>/<repo>.git`, or a GitLab one once `workspace-jj.pullRequests.apiBase` names that host), then retry.',
           ),
         )
       if (remote.host === 'github.com') {
@@ -149,7 +149,7 @@ export const ForgeSelection = {
       return Effect.fail(
         refused(
           `The origin host ${remote.host} is not a forge this installation publishes to.`,
-          `Name that host GitLab API in the setting (\`notre config set workspace.pullRequests.apiBase https://${remote.host}/api/v4\`), then retry: GitHub and gitlab.com need no setting.`,
+          `Name that host GitLab API in the setting (\`notre config set workspace-jj.pullRequests.apiBase https://${remote.host}/api/v4\`), then retry: GitHub and gitlab.com need no setting.`,
         ),
       )
     }),
@@ -174,7 +174,7 @@ export const pullRequestContributions = (deps: PullRequestDependencies): Readonl
 
   const off = refused(
     'Pull request publishing is off: this installation configures no forge token reference.',
-    'Turn it on with `notre config set workspace.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
+    'Turn it on with `notre config set workspace-jj.pullRequests.secret secret:GITHUB` (the alias, never the token itself), then retry.',
   )
 
   /** A workspace read failure as a refusal naming one next step. */

@@ -64,7 +64,7 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     ...(options.workspaces === undefined
       ? []
       : [
-          entry('workspace', () => [
+          entry('workspace-jj', () => [
             withSetupServices<SqlClient.SqlClient, NodeServices.NodeServices>(
               workspaceJjPlugin({ environment: jjEnvironment, ...options.workspaces }),
               NodeServices.layer,

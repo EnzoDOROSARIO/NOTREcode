@@ -58,10 +58,10 @@ export const session = <A, E>(options: SessionOptions, use: Effect.Effect<A, E, 
     project: null,
     pluginLoad: 'off',
     builtins: [
-      ...builtinPlugins.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace'),
+      ...builtinPlugins.filter(each => each.id !== 'best-of' && each.id !== 'project-checks' && each.id !== 'workspace-jj'),
       entry('models', () => [modelsPlugin(), scriptedModels({ turns: options.turns })]),
       entry('tools', () => [tools]),
-      entry('workspace', () => [workspaces]),
+      entry('workspace-jj', () => [workspaces]),
       entry('agent-loop', () => [
         agentLoopPlugin({ defaultModel: 'scripted/default', agents: [{ id: 'worker', systemPrompt: 'WORKER: attempt the task, answer briefly.', tools: [] }] }),
       ]),

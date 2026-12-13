@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
     "./context": "./src/context-contracts.ts",
     "./context-reminder": "./src/context-reminder.ts",

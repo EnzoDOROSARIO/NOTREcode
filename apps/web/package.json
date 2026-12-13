@@ -34,7 +34,6 @@
     "@notrecode/backup": "workspace:*",
     "@notrecode/best-of": "workspace:*",
     "@notrecode/budgets": "workspace:*",
-    "@notrecode/capability-builtins": "workspace:*",
     "@notrecode/catch-up": "workspace:*",
     "@notrecode/chat-bridge": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",

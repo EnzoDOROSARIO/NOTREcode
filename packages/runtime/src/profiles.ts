@@ -61,6 +61,7 @@ import {
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
+import { lastEntryPerId } from './surfaces.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import {
   type InstallationDocument,
@@ -77,7 +78,7 @@ import {
 import { ConfigStores } from './config-store.ts'
 import { notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
-import { HostLifetime, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
+import { HostLifetime, RuntimeDefaults, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
 import { LiveConfigRules, type LiveState } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
@@ -125,7 +126,7 @@ const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
 export interface ProfileOptions {
   /** The project directory whose `.notrecode/` is read. Default: the current directory. `null`: no project. */
   readonly project?: string | null
-  /** The built-in list. Default `builtinPlugins`; extend it to add a built-in. */
+  /** The built-in list. Default `builtinPlugins`; extend it to add a built-in, or list an id again to replace its entry. */
   readonly builtins?: ReadonlyArray<BuiltinPlugin>
   /** Plugins an entry point adds to the base set (an app's run kinds, a test's fixtures). They never hot-reload. */
   readonly plugins?: ReadonlyArray<Plugin<RuntimeServices>>
@@ -264,6 +265,7 @@ const withRuntimeServices = <R>(options: {
       Effect.provideService(RuntimeLocations, { home: config.home, dataDir: config.dataDir, project: config.project }),
       Effect.provideService(RuntimeServerAddress, { host: config.server.host, port: config.server.port }),
       Effect.provideService(HostLifetime, options.lifetime),
+      Effect.provideService(RuntimeDefaults, { participant: config.participant, approvalMode: config.approvals.mode }),
     )
   }),
 })
@@ -326,7 +328,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       })
       const config = withOverrides(loaded, activeSources)
       const lifetime = { submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false }
-      const catalog = options.builtins ?? builtinPlugins
+      // One entry per id: a host that lists the distribution's entries and then its own for an id replaces that entry.
+      const catalog = lastEntryPerId(options.builtins ?? builtinPlugins)
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.

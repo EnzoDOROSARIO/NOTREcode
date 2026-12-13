@@ -117,6 +117,7 @@ describe('local profile', () => {
               'project-scripts',
               'host-monitor',
               'reviews',
+              'replay',
               'workflows',
               'agent-mail',
               'thread-notify',
@@ -150,6 +151,7 @@ describe('local profile', () => {
               'diagrams',
               'fork-sync',
               'annotations',
+              'cli-repl',
               'comments',
               'keep-awake',
               'side-chat',
@@ -160,6 +162,8 @@ describe('local profile', () => {
               // Distributed last: it reads thread titles and publishes the low-space notice, so it loads once every plugin
               // it reads is up.
               'disk',
+              'models',
+              'agent-loop',
             ],
           })
           assert.isNumber(info.bootMillis)

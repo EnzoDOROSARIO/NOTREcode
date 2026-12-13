@@ -22,7 +22,6 @@
     "@notrecode/annotations": "workspace:*",
     "@notrecode/assist": "workspace:*",
     "@notrecode/budgets": "workspace:*",
-    "@notrecode/capability-builtins": "workspace:*",
     "@notrecode/checkpoints": "workspace:*",
     "@notrecode/cli-chat": "workspace:*",
     "@notrecode/cli-headless": "workspace:*",

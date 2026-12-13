@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
 import type { ModelRequest, ScriptedStep } from '@notrecode/models'
+import { ScriptedScript } from '@notrecode/models/settings'
 import { ConfigProvider, Effect, FileSystem, Path } from 'effect'
 import { loadScriptedTurns } from '../src/server/scripted.ts'
 
@@ -12,7 +13,10 @@ const load = (turns: ReadonlyArray<object>) =>
     const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-web-scripted-' })
     const file = path.join(directory, 'turns.json')
     yield* fs.writeFileString(file, JSON.stringify(turns))
-    return yield* loadScriptedTurns.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ NOTRECODE_SCRIPTED_MODEL: file }))))
+    const loaded = yield* loadScriptedTurns.pipe(Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ NOTRECODE_SCRIPTED_MODEL: file }))))
+
+    // The steps the models plugin plays from them.
+    return loaded === undefined ? undefined : ScriptedScript.steps(loaded)
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer))
 
 const ask = (first: string): ModelRequest => ({ model: 'scripted/default', messages: [{ role: 'user', content: first }] })

@@ -42,8 +42,8 @@ const config = { plugins: { builtin: { inbox: { enabled: false } } } }
 
 /**
  * The file and shell tools with a workspace of their own: the SDK's connection carries neither `Workspace` nor `ShellJobs`,
- * which the profile that boots tools-core provides at its entry point (`@notrecode/capability-builtins`), and a test has no
- * project to resolve. Same wiring, one temporary root.
+ * which the `tools` entry provides at setup (`plugins/tools-core/src/tools-entry.ts`), and a test has no project
+ * to resolve. Same wiring, one temporary root.
  */
 const toolsIn = (root: string) => {
   const tools = toolsCorePlugin()

@@ -66,7 +66,7 @@
     },
     {
       "package": "@notrecode/tools-core",
-      "reason": "static import: plugins/tweet-context/src/animation-frames.ts → @notrecode/tools-core/workspace; plugins/host-open/src/plugin.ts → @notrecode/tools-core/workspace; packages/capability-builtins/src/builtins.ts → @notrecode/tools-core/sandbox-settings"
+      "reason": "static import: plugins/tweet-context/src/animation-frames.ts → @notrecode/tools-core/workspace; plugins/host-open/src/plugin.ts → @notrecode/tools-core/workspace"
     },
     {
       "package": "@notrecode/triggers",

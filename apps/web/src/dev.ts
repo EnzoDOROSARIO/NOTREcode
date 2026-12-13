@@ -7,7 +7,7 @@ import { Config, ConfigProvider, Console, Context, Effect, FileSystem, Layer, Op
 import { Command, Flag } from 'effect/cli'
 import { createServer, loadEnv } from 'vite'
 import { demoToolsPlugin } from './server/demo-tool.ts'
-import { offlineModelFlag } from '@notrecode/capability-builtins/builtins'
+import { offlineModelFlag } from '@notrecode/runtime/scripted'
 import { webBuiltins } from './server/profile.ts'
 import { loadScriptedTurns } from './server/scripted.ts'
 import { webViteConfig } from './vite-config.ts'

@@ -2,7 +2,17 @@ import { Kernel } from '@notrecode/kernel/kernel-service'
 import { Notices } from '@notrecode/kernel/notices'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { pluginManagerBuiltin } from '@notrecode/plugin-manager/builtin'
-import { Runtime, Secrets, builtinPlugins, type BuiltinPlugin, local, withLocalParticipant, type RuntimeServices, type ServerHandoff } from '@notrecode/runtime'
+import {
+  Runtime,
+  Secrets,
+  builtinPlugins,
+  type BuiltinPlugin,
+  local,
+  serverEntries,
+  withLocalParticipant,
+  type RuntimeServices,
+  type ServerHandoff,
+} from '@notrecode/runtime'
 import { Config, Context, Effect, FileSystem, Option, type Path, Ref, Stdio, type Stream, type Terminal } from 'effect'
 import type { ServeRestarted, ServeRestartFailed } from '@notrecode/runtime-contracts/serve-restart'
 import { cliErrors } from './errors.ts'
@@ -14,10 +24,10 @@ import { narrowWatch, watchedKernel } from './exposed/watched-kernel.ts'
 import { settleNarrowed, unlessWidened } from './exposed/widened.ts'
 import { noticeSink } from './notices.ts'
 import { Output } from './output.ts'
-import { serverCapabilities } from '@notrecode/capability-builtins'
-import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
+import { capabilities, type Capability, entriesOf } from './capabilities.ts'
+import type { PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
-import { loadScriptedModel } from '@notrecode/capability-builtins/scripted'
+import { loadScriptedModel } from '@notrecode/runtime/scripted'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
 import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
@@ -197,7 +207,7 @@ export const withCoreRuntime = Effect.fn('with core runtime')(function* <A, E>(
   const keep = options.secrets === true ? keptForSecrets : []
   const coreOptions = {
     project,
-    builtins: [...builtinPlugins, pluginManagerBuiltin, ...capabilityPlaceholders].filter(
+    builtins: [...builtinPlugins.filter(entry => !capabilityEntryIds.has(entry.id)), pluginManagerBuiltin, ...capabilityPlaceholders].filter(
       entry => only === undefined || only.includes(entry.id) || keep.includes(entry.id),
     ),
     pluginLoad,
@@ -257,11 +267,18 @@ export interface CliRuntimeOptions {
   }
 }
 
+/** The capabilities every server profile turns on: `notre serve`, the CLI's full profile and the dev web app share one list. */
+const serverCapabilities: ReadonlyArray<Capability> = capabilities.filter(capability => capability === 'config' || serverEntries.includes(capability))
+
+/** The entries only the full profile loads: what a capability switches, and the opt-in runtimes and code mode. */
+const capabilityEntryIds = new Set([...capabilities.flatMap(entriesOf), 'agent-runtimes', 'codemode'])
+
 /**
- * The capability entries under their ids, loading nothing: a core command never needs them, but a config file that
- * configures one (`notre config set models.attemptsPerModel 2`) must not make it fail as an unknown built-in.
+ * The capability entries under their ids, loading nothing: a core command never needs them, even when the config turns
+ * one on, but a config file that configures one (`notre config set models.attemptsPerModel 2`) must not make it fail as
+ * an unknown built-in.
  */
-const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...serverCapabilities, 'sessions', 'ai-accounts', 'agent-runtimes'].map(id => ({
+const capabilityPlaceholders: ReadonlyArray<BuiltinPlugin> = [...capabilityEntryIds].map(id => ({
   id,
   description: `${id} (loaded by the full CLI profile)`,
   enabledByDefault: false,
@@ -302,8 +319,7 @@ export const withCliRuntime = Effect.fn('with cli runtime')(function* <A, E>(
   const baseOptions = {
     project,
     recoverRuns: options.recoverRuns ?? !scopedRead,
-    scriptedTurns: scripted?.turns,
-    scriptedModel: scripted?.model,
+    scripted,
     ...pinned,
     ...(capabilityList === undefined ? {} : { capabilities: capabilityList }),
     pluginLoad,
