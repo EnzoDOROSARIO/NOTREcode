@@ -277,12 +277,13 @@ describe('web: two browsers, one invitation', () => {
                   // carries `@guest` as its ceiling, whatever the server exposes.
                   expose: ['@default', '@ui', '@admin'],
                 },
-                // One second, so `2 watching` and the shared composer appear inside the test's own deadline. The
+                // Presence is off in the shipped profile (fdd717fa76f6) and this proof shows its `2 watching`, so it is turned
+                // on here. One second, so `2 watching` and the shared composer appear inside the test's own deadline. The
                 // invitation link is built on the tailnet origin (`invites.create` refuses a loopback one), which
                 // Chromium resolves to this machine.
                 plugins: {
                   builtin: {
-                    presence: { config: { heartbeatMillis: 1000 } },
+                    presence: { enabled: true, config: { heartbeatMillis: 1000 } },
                     'web-auth': { config: { publicUrl } },
                   },
                 },

@@ -16,6 +16,13 @@ describe('web dev config', () => {
     assert.deepStrictEqual(devConfig({ ...base, enable: ['ai-accounts'] }).plugins.builtin['ai-accounts'], { enabled: true, config: { dshCredentials: false } })
   })
 
+  it('turns presence on with a heartbeat, which the shipped profile leaves off and only an on presence reads', () => {
+    assert.deepStrictEqual(devConfig({ ...base, presenceHeartbeatMillis: 1000 }).plugins.builtin['presence'], {
+      enabled: true,
+      config: { heartbeatMillis: 1000 },
+    })
+  })
+
   it('keeps the settings already in the home under the dev config, which wins where both set one (--keep-config)', () => {
     const seed = {
       server: { port: 8123 },

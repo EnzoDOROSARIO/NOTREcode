@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
 import { Effect } from 'effect'
-import { openSession, platform, type Viewport, waitStep } from '@notrecode/web-testing'
+import { notreCli, openSession, platform, type Viewport, waitStep } from '@notrecode/web-testing'
 
 /**
  * A phone's thread header keeps its title and its model chip readable, and a failed turn's line keeps its own space
@@ -37,7 +37,9 @@ describe('the thread header on a phone', () => {
       () =>
         Effect.gen(function* () {
           // One scripted answer, then a provider failure: the second turn ends the run failed, with its reason drawn.
-          const { paths, open, pageErrors } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { fail: 'server' }]))
+          const { paths, open, pageErrors, home } = yield* openSession(JSON.stringify([{ text: ['Done.'] }, { fail: 'server' }]))
+          // Presence is off in the shipped profile (fdd717fa76f6); its chip is the action a phone header keeps pinned.
+          yield* notreCli(home, ['plugins', 'enable', 'presence'])
           const page = yield* open(desktop)
           yield* ready(page)
           yield* type(page, 'A second thread with a title long enough to truncate')

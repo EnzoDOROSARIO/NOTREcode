@@ -209,8 +209,9 @@ describe('web: the shared composer’s etiquette', () => {
                 plugins: {
                   builtin: {
                     'web-auth': { config: { publicUrl: `http://${tailnetHost}:${String(port)}` } },
-                    // A one-second heartbeat, so each page hears the other arrive and binds the shared draft within the waits.
-                    presence: { config: { heartbeatMillis: 1_000 } },
+                    // Off in the shipped profile (fdd717fa76f6), and the shared draft binds only once presence lists both pages;
+                    // a one-second heartbeat, so each page hears the other arrive and binds the shared draft within the waits.
+                    presence: { enabled: true, config: { heartbeatMillis: 1_000 } },
                     drafts: { enabled: true },
                     'agent-loop': { config: { agents: [{ id: 'default', model: 'scripted/default', approvalMode: 'ask' }] } },
                   },

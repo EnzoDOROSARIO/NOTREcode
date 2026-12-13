@@ -152,7 +152,8 @@ export const devConfig = (options: {
   const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(
     options.enable.filter(id => id !== 'federation' && id !== 'fleet').map(id => [id, { enabled: true }]),
   )
-  if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { config: { heartbeatMillis: options.presenceHeartbeatMillis } }
+  // Presence is off in the shipped profile: a heartbeat is only read by an on presence, so asking for one turns it on.
+  if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { enabled: true, config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
   if (options.modelsAccounts !== undefined) builtin.models = { config: { accounts: options.modelsAccounts } }
   if (options.webmcpReads === true) builtin.webmcp = { config: { reads: true } }
