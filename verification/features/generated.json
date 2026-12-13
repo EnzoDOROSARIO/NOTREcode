@@ -484,12 +484,16 @@
         "files": [
           "apps/cli/artifacts/generated/questions.ask.txt",
           "apps/cli/artifacts/generated/questions.answer.txt",
+          "apps/cli/artifacts/generated/questions.proposeAnswer.txt",
+          "apps/cli/artifacts/generated/questions.withdraw.txt",
           "apps/cli/artifacts/generated/questions.get.txt",
           "apps/cli/artifacts/generated/questions.list.txt"
         ],
         "from": [
           "op:questions.ask",
           "op:questions.answer",
+          "op:questions.proposeAnswer",
+          "op:questions.withdraw",
           "op:questions.get",
           "op:questions.list"
         ]
@@ -840,10 +844,12 @@
     "annotations/send": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/messages.send.txt"
+          "apps/cli/artifacts/generated/messages.send.txt",
+          "apps/cli/artifacts/generated/annotations.send.txt"
         ],
         "from": [
-          "op:messages.send"
+          "op:messages.send",
+          "op:annotations.send"
         ]
       },
       "web": {
@@ -1187,10 +1193,12 @@
     "disk/usage": {
       "cli": {
         "files": [
+          "apps/cli/artifacts/generated/disk.usage.txt",
           "apps/cli/artifacts/generated/disk.scan.txt",
           "apps/cli/artifacts/generated/disk.headroom.txt"
         ],
         "from": [
+          "op:disk.usage",
           "op:disk.scan",
           "op:disk.headroom"
         ]
@@ -1548,6 +1556,7 @@
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/tools.list.txt",
+          "apps/cli/artifacts/generated/tools.ids.txt",
           "apps/cli/artifacts/generated/tools.search.txt",
           "apps/cli/artifacts/generated/tools.describe.txt",
           "apps/cli/artifacts/generated/tools.call.txt",
@@ -1555,6 +1564,7 @@
         ],
         "from": [
           "op:tools.list",
+          "op:tools.ids",
           "op:tools.search",
           "op:tools.describe",
           "op:tools.call",
@@ -1739,10 +1749,14 @@
     "observability/usage": {
       "cli": {
         "files": [
-          "apps/cli/artifacts/generated/usage.report.txt"
+          "apps/cli/artifacts/generated/usage.report.txt",
+          "apps/cli/artifacts/generated/usage.requests.txt",
+          "apps/cli/artifacts/generated/usage.dashboard.txt"
         ],
         "from": [
-          "op:usage.report"
+          "op:usage.report",
+          "op:usage.requests",
+          "op:usage.dashboard"
         ]
       }
     },
@@ -2790,11 +2804,13 @@
       "cli": {
         "files": [
           "apps/cli/artifacts/generated/servers.check.txt",
-          "apps/cli/artifacts/generated/servers.add.txt"
+          "apps/cli/artifacts/generated/servers.add.txt",
+          "apps/cli/artifacts/generated/servers.suggest.txt"
         ],
         "from": [
           "op:servers.check",
-          "op:servers.add"
+          "op:servers.add",
+          "op:servers.suggest"
         ]
       }
     },
