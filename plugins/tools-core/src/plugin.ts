@@ -14,7 +14,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { CurrentInvocation, type Participant } from '@notrecode/kernel/invocation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { SharedServerEnvironment } from '@notrecode/runtime-contracts/shared-server'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Record } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { anyPathOperations, shellEnvironment, toolOperations, workspaceReadRoots, workspaceRoot } from './contracts.ts'
 import { type FileChangedOptions, makeFileChanged, resolveFileChanged } from './file-changed.ts'
@@ -129,7 +129,7 @@ export const toolsCorePlugin = (options: ToolsCoreOptions = {}) =>
           Effect.gen(function* () {
             const env = yield* (yield* Host).env
 
-            return { env: Object.fromEntries(Object.entries(env).flatMap(([name, value]) => (value === undefined ? [] : [[name, value]]))) }
+            return { env: Record.filter(env, (value): value is string => value !== undefined) }
           }),
       })
       // A kernel the shared server booted reads its sessions: the terminal a thread is bound to answers instead of this

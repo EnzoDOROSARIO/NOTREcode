@@ -363,17 +363,16 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
             ),
           ),
           Effect.map(option =>
-            Option.match(option, {
-              onNone: () => null,
-              onSome: group => ({
+            Option.getOrNull(
+              Option.map(option, group => ({
                 calls: group.calls,
                 inputTokens: group.inputTokens,
                 outputTokens: group.outputTokens,
                 cachedTokens: group.cachedTokens,
                 cacheWriteTokens: group.cacheWriteTokens,
                 costMicros: group.costMicros,
-              }),
-            }),
+              })),
+            ),
           ),
           Effect.catch(() => Effect.succeed(null)),
         )
@@ -383,10 +382,7 @@ export const swarmPlugin = (options: SwarmOptions = {}) =>
         Effect.option(kernel.invoke(usageRequests, { thread, limit: 200 })).pipe(
           Effect.map(option => Option.flatMap(option, page => Option.fromUndefinedOr(oldestOf(page.requests)))),
           Effect.map(option =>
-            Option.match(option, {
-              onNone: () => null,
-              onSome: entry => ({ cachedTokens: entry.cachedTokens, inputTokens: entry.inputTokens, at: entry.at }),
-            }),
+            Option.getOrNull(Option.map(option, entry => ({ cachedTokens: entry.cachedTokens, inputTokens: entry.inputTokens, at: entry.at }))),
           ),
           Effect.catch(() => Effect.succeed(null)),
         )

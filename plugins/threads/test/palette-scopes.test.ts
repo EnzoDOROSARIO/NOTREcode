@@ -1,16 +1,14 @@
 import { assert, describe, it } from '@effect/vitest'
 import { UiContribution } from '@notrecode/runtime-contracts/ui'
-import { Schema } from 'effect'
+import { Record, Schema } from 'effect'
 import { threadsList, threadsSearch } from '../src/contracts.ts'
 import { threadsFacts } from '../src/facts-contracts.ts'
 import { messagesPaletteScope, threadsPaletteScope } from '../src/ui-metadata.ts'
 
 /** The palette's Threads and Messages tabs: each query the page fills in is one these operations take. */
 
-const filled = (input: Readonly<Record<string, Schema.Json>>) =>
-  Object.fromEntries(
-    Object.entries(input).map(([key, value]) => [key, value === '{limit}' ? 6 : value === '{targets}' ? ['t1'] : value === '{query}' ? 'release' : value]),
-  )
+const filled = (input: Record.ReadonlyRecord<string, Schema.Json>) =>
+  Record.map(input, value => (value === '{limit}' ? 6 : value === '{targets}' ? ['t1'] : value === '{query}' ? 'release' : value))
 
 describe('the threads plugin’s palette scopes', () => {
   it('decode as UI contributions, and every query they name takes the input the palette sends', () => {

@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { improveApply, improveDismiss, improveProposals, improveReview, Proposal } from '../contracts.ts'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -380,8 +380,8 @@ const reviewedNotice = (created: number, warnings: ReadonlyArray<string>): strin
     ? `No new finding.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
     : `${TextKit.plural({ count: created, one: 'new finding' })}.${warnings.length === 0 ? '' : ` ${warnings.join(' ')}`}`
 
-const without = <Value>(record: Readonly<Record<string, Value>>, key: string): Record<string, Value> =>
-  Object.fromEntries(Object.entries(record).filter(([other]) => other !== key))
+const without = <Value>(record: Record.ReadonlyRecord<string, Value>, key: string): Record.ReadonlyRecord<string, Value> =>
+  Record.filter(record, (_, other) => other !== key)
 
 /** One row: what the finding is, its one action, and the fold it opens. */
 const proposalRow = ImproveDef.fragment((h, model: ImproveModel, proposal: ProposalRow) => {
@@ -479,7 +479,7 @@ const targetWords = {
   test: 'Test',
   'plugin-fix': 'Plugin fix',
   docs: 'Docs',
-} as const satisfies Record<ProposalRow['target'], string>
+} as const satisfies Record.ReadonlyRecord<ProposalRow['target'], string>
 
 /** Everything the row folded away: the other quotes, how many events stood behind them, and the two commands that prove it. */
 const evidenceView = ImproveDef.fragment((h, proposal: ProposalRow) => {

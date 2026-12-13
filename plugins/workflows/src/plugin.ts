@@ -55,7 +55,7 @@ const projectOf = Effect.fn('project of')(function* (
   if (invocation.scope.thread === undefined) return undefined
   const held = yield* Effect.option(kernel.invoke(threadsGet, { thread: invocation.scope.thread }))
 
-  return Option.match(held, { onNone: () => undefined, onSome: thread => thread.project ?? undefined })
+  return Option.getOrUndefined(Option.map(held, thread => thread.project ?? undefined))
 })
 
 /** Waits until a subagent's run reaches a terminal state, or the window closes on it. */

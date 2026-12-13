@@ -1,7 +1,7 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { RunState, RunStates, runsGet, runsWatch } from '@notrecode/runs'
 import { type Message, messagesWatch, participantKinds } from '@notrecode/threads/contracts'
-import { Effect, Option, Ref, Schema, Stream } from 'effect'
+import { Effect, Option, Record, Ref, Schema, Stream } from 'effect'
 import { SourceFailed, type SourceEvent } from '../contracts.ts'
 import { triggerSource } from '../source.ts'
 import { type Json, Template } from '../template.ts'
@@ -81,7 +81,7 @@ export const runSource = triggerSource({
           const settledBefore = Template.objectOf(previous['settled'] ?? null)
           const state = yield* Ref.make({
             after: Object.fromEntries(runIds.map(runId => [runId, numberAt(after, runId) ?? 0])),
-            settled: Object.fromEntries(Object.entries(settledBefore).filter(([, value]) => typeof value === 'string')),
+            settled: Record.filter(settledBefore, value => typeof value === 'string'),
             emitted: previous['emitted'] === true,
           })
 
@@ -112,7 +112,7 @@ export const runSource = triggerSource({
                       yield* Ref.update(state, current => ({ ...current, emitted: true }))
                       const runs = yield* Effect.forEach(runIds, runData)
 
-                      const counts = runs.reduce<Record<string, number>>((tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }), {})
+                      const counts = runs.reduce<Record.ReadonlyRecord<string, number>>((tally, run) => ({ ...tally, [run.state]: (tally[run.state] ?? 0) + 1 }), {})
                       return Option.some<SourceEvent>({
                         key: `runs:all:${runIds.toSorted().join(',')}`,
                         subject: null,

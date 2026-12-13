@@ -1,4 +1,4 @@
-import { Effect, Layer, Option, Schema } from 'effect'
+import { Effect, Layer, Option, Record, Schema } from 'effect'
 import { Mac, SecureRandom } from 'effect/crypto'
 import { type Json, Template } from './template.ts'
 
@@ -55,11 +55,11 @@ const reject = (status: number, reason: string): Verdict => ({ _tag: 'Rejected',
 export const verifyDelivery = Effect.fn('delivery verify')(function* (input: {
   readonly config: WebhookConfig
   readonly secret: string
-  readonly headers: Readonly<Record<string, string>>
+  readonly headers: Record.ReadonlyRecord<string, string>
   readonly body: string
   readonly now: number
 }) {
-  const headers = Object.fromEntries(Object.entries(input.headers).map(([name, value]) => [name.toLowerCase(), value]))
+  const headers = Record.mapKeys(input.headers, name => name.toLowerCase())
   const parsed = Option.getOrElse(decodeBody(input.body), (): Json => ({ raw: input.body.slice(0, 4_000) }))
   const compare = (given: string | undefined, signed: string) =>
     Effect.map(hmacHex(input.secret, signed), expected => {

@@ -1,5 +1,5 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, FileSystem, Option, type Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, type Path, Record, Schema } from 'effect'
 import { WorkspaceIoFailure, WorkspaceRecipeInvalid } from './contracts.ts'
 
 /** One named port in a recipe. Each workspace gets `base + slot`, so two workspaces of a project never clash. */
@@ -33,8 +33,8 @@ type WorkspaceRecipe = typeof WorkspaceRecipe.Type
 export interface RecipeDefinition {
   readonly setup: ReadonlyArray<string>
   readonly copy: ReadonlyArray<string>
-  readonly ports: Readonly<Record<string, number>>
-  readonly env: Readonly<Record<string, string>>
+  readonly ports: Record.ReadonlyRecord<string, number>
+  readonly env: Record.ReadonlyRecord<string, string>
   /** `true` only when the project set it: absent means secrets a copy rule matches stay in the project. */
   readonly allowSecrets: boolean
 }
@@ -198,12 +198,12 @@ const nextSlot = (used: ReadonlyArray<number>): number => {
 }
 
 /** Named ports resolved for a slot: `app: 3000` in slot 2 is 3002. */
-const resolvedPorts = (ports: Readonly<Record<string, number>>, slot: number): Readonly<Record<string, number>> =>
-  Object.fromEntries(Object.entries(ports).map(([name, port]) => [name, port + slot]))
+const resolvedPorts = (ports: Record.ReadonlyRecord<string, number>, slot: number): Record.ReadonlyRecord<string, number> =>
+  Record.map(ports, port => port + slot)
 
 /** `app` and `api_server` become `NOTRECODE_PORT_APP` / `NOTRECODE_PORT_API_SERVER`, the same names `processes.start` exports. */
-const portEnvironment = (ports: Readonly<Record<string, number>>): Readonly<Record<string, string>> =>
-  Object.fromEntries(Object.entries(ports).map(([name, port]) => [`NOTRECODE_PORT_${name.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}`, String(port)]))
+const portEnvironment = (ports: Record.ReadonlyRecord<string, number>): Record.ReadonlyRecord<string, string> =>
+  Record.mapEntries(ports, (port, name) => [`NOTRECODE_PORT_${name.toUpperCase().replace(/[^A-Z0-9]+/gu, '_')}`, String(port)])
 
 /**
  * The environment the recipe exports to setup commands and to processes started in the workspace. `PORT` names the
@@ -216,7 +216,7 @@ const recipeEnvironment = (options: {
   readonly thread: string
 }) => {
   const ports = resolvedPorts(options.definition.ports, options.slot)
-  const environment = Object.assign({}, Object.fromEntries(Object.entries(options.definition.env)), portEnvironment(ports), {
+  const environment = Object.assign({}, options.definition.env, portEnvironment(ports), {
     NOTRECODE_WORKSPACE_SLOT: String(options.slot),
     NOTRECODE_WORKSPACE_PATH: options.workspacePath,
     NOTRECODE_WORKSPACE_THREAD: options.thread,

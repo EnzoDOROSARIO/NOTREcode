@@ -181,7 +181,7 @@ const elsewhereScreen: ScreenSpec = {
     },
   ],
   // Enter opens the thread a row's data names, and nothing on a row that names none (a server, a silent machine).
-  open: row => Option.match(threadOf(row.data), { onNone: () => null, onSome: named => named.thread }),
+  open: row => Option.getOrNull(Option.map(threadOf(row.data), named => named.thread)),
 }
 
 export default elsewhereScreen

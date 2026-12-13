@@ -507,17 +507,14 @@ const readOutcome = (run: FaultRun) =>
       const kernel = yield* makeKernel([runsOptions(), harnessPlugin(run.ledger)]).pipe(Effect.provideContext(services))
       const timeline = yield* kernel.invoke(runsTimeline, { runId: RUN_ID })
 
-      const output = Option.match(
-        Option.flatMap(row, entry => Option.fromNullishOr(entry.output)),
-        { onNone: () => null, onSome: text => Option.getOrNull(decodeOutput(text)) },
-      )
+      const output = Option.getOrNull(Option.flatMap(Option.flatMap(row, entry => Option.fromNullishOr(entry.output)), decodeOutput))
       const applied = run.ledger.entries
         .filter(entry => entry.outcome === 'applied')
         .map(entry => `${entry.kind}:${entry.key}`)
         .sort()
       const outcome: Outcome = {
         state: Option.match(view, { onNone: () => 'absent', onSome: value => value.state }),
-        reason: Option.match(view, { onNone: () => null, onSome: value => value.reason }),
+        reason: Option.getOrNull(Option.map(view, value => value.reason)),
         output,
         compensation: Option.flatMap(row, entry => Option.fromNullishOr(entry.compensation)).pipe(Option.getOrNull),
         committed: [...committed].sort(),

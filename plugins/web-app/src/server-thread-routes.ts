@@ -13,7 +13,7 @@ import { FsFailure } from '@notrecode/tools-core/contracts'
 import { JournalError, runsApprove, runsGet, runsList, runsReject, runsWatch } from '@notrecode/runs/contracts'
 import { type Message, type MessagesEvent, messagesList, messagesSend, messagesWatch, threadsGet, ThreadsStorageFailure } from '@notrecode/threads/contracts'
 import { encodedOperation } from '@notrecode/transport/client'
-import { Duration, Effect, Exit, Option, Schedule, Schema, Stream } from 'effect'
+import { Duration, Effect, Exit, Option, Record, Schedule, Schema, Stream } from 'effect'
 import { webServerTurns } from './contracts.ts'
 import type { ServerLinks } from './server-links.ts'
 import { ServerThreadIds } from './server-thread-ids.ts'
@@ -24,10 +24,12 @@ const opaqueKeys = new Set(['input', 'output', 'pin'])
 
 type Json = Schema.Json
 
+const isJsonArray = (json: Json): json is Schema.JsonArray => Array.isArray(json)
+
 const walk = (json: Json, field: (key: string, value: Json) => Json): Json => {
-  if (Array.isArray(json)) return json.map(each => walk(each, field))
+  if (isJsonArray(json)) return json.map(each => walk(each, field))
   if (json === null || typeof json !== 'object') return json
-  return Object.fromEntries(Object.entries(json).map(([key, value]) => [key, opaqueKeys.has(key) ? value : field(key, value)]))
+  return Record.map(json, (value, key) => (opaqueKeys.has(key) ? value : field(key, value)))
 }
 
 /** An input in the server's own terms: each `server:<name>/<id>` of that server becomes its plain id. */

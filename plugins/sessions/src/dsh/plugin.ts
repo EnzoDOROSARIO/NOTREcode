@@ -261,7 +261,7 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
       const openLog = (session: string) =>
         Effect.gen(function* () {
           const summary = yield* summaryOf(session)
-          const cwd = Option.match(summary, { onNone: () => null, onSome: row => row.cwd })
+          const cwd = Option.getOrNull(Option.map(summary, row => row.cwd))
           const file = yield* logPathOf(session, cwd)
           if (Option.isNone(file))
             return yield* new ThreadNotFound({ thread: `${dshThreadPrefix}${session}`, hint: 'DSH has no session by this id on this machine.' })

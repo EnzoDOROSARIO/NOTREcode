@@ -295,7 +295,7 @@ export const triggersPlugin = (options: TriggersOptions = {}) => {
             updatedAt: at,
             summary: described.summary,
             fires: Option.match(existing, { onNone: () => 0, onSome: stored => stored.trigger.fires }),
-            lastFiredAt: Option.match(existing, { onNone: () => null, onSome: stored => stored.trigger.lastFiredAt }),
+            lastFiredAt: Option.getOrNull(Option.map(existing, stored => stored.trigger.lastFiredAt)),
           }
           const creator = Option.match(existing, { onNone: () => invocation.participant, onSome: stored => stored.trigger.creator })
           const trigger: Trigger = creator === undefined ? base : { ...base, creator }

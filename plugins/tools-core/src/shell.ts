@@ -3,7 +3,7 @@ import { type WireError } from '@notrecode/kernel/errors'
 import { CurrentInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { makeOscScanner, type TerminalNotification } from '@notrecode/inbox/osc'
-import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, type Scope, Stream } from 'effect'
+import { Clock, Context, Deferred, Duration, Effect, Fiber, Layer, Option, type PlatformError, Record, type Scope, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { JobNotFound, type ShellJob, shellEnvironment, shellKill, shellOutput, shellRun, type shellStatuses, ShellFailure } from './contracts.ts'
 import type { ToolLimits } from './limits.ts'
@@ -191,10 +191,8 @@ const secretName = /SECRET|TOKEN|PASSW|PASSPHRASE|API_?KEY|ACCESS_?KEY|PRIVATE_?
 /** Matches the pattern but carries a socket path, not a secret: version control over SSH needs it. */
 const keptNames = new Set(['SSH_AUTH_SOCK'])
 
-const withoutSecrets = (environment: Readonly<Record<string, string | undefined>>): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(environment).flatMap(([name, value]) => (value === undefined || (secretName.test(name) && !keptNames.has(name)) ? [] : [[name, value]])),
-  )
+const withoutSecrets = (environment: Record.ReadonlyRecord<string, string | undefined>) =>
+  Record.filter(environment, (value, name): value is string => value !== undefined && !(secretName.test(name) && !keptNames.has(name)))
 
 interface Outcome {
   readonly status: ShellStatus
@@ -203,7 +201,7 @@ interface Outcome {
 
 export interface ShellOptions {
   /** Base environment before secrets are removed. */
-  readonly environment: Readonly<Record<string, string | undefined>>
+  readonly environment: Record.ReadonlyRecord<string, string | undefined>
   /** `true` runs `/bin/sh -c`; a path names another POSIX shell. */
   readonly shell: boolean | string
 }

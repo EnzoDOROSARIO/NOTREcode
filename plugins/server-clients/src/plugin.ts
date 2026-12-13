@@ -171,7 +171,7 @@ const titlesOf = (options: {
       ids.filter(id => !known.has(id)),
       id =>
         kernel.invokeEncoded('threads.get', { thread: id }).pipe(
-          Effect.map(thread => [id, Option.match(ThreadTitle(thread), { onNone: () => null, onSome: each => each.title || null })] as const),
+          Effect.map(thread => [id, Option.getOrNull(Option.map(ThreadTitle(thread), each => each.title || null))] as const),
           Effect.catchCause(() => Effect.succeed([id, null] as const)),
         ),
       { concurrency: 8 },

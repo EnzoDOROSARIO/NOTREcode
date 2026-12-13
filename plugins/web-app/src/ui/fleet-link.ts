@@ -32,10 +32,14 @@ const watch = (threadId: string): Stream.Stream<FleetLink | null, never, KernelC
     Effect.flatMap(decodeServers),
     Effect.flatMap(answer =>
       Effect.map(Clock.currentTimeMillis, readAt =>
-        Option.match(Option.fromNullishOr(answer.servers.find(server => server.name === host)), {
-          onNone: () => null,
-          onSome: server => ({ host, status: server.status ?? 'unknown', lastSeenAt: server.lastSeenAt ?? null, readAt }),
-        }),
+        Option.getOrNull(
+          Option.map(Option.fromNullishOr(answer.servers.find(server => server.name === host)), server => ({
+            host,
+            status: server.status ?? 'unknown',
+            lastSeenAt: server.lastSeenAt ?? null,
+            readAt,
+          })),
+        ),
       ),
     ),
     Effect.orElseSucceed(() => null),

@@ -94,7 +94,7 @@ const makeSkills = Effect.fn('skills make')(function* (options: SkillsOptions) {
         path: folder,
         files: yield* filesOf(folder),
         pack: Option.match(link, {
-          onNone: () => Option.match(marker, { onNone: () => null, onSome: value => value.pack }),
+          onNone: () => Option.getOrNull(Option.map(marker, value => value.pack)),
           onSome: target => `link:${target}`,
         }),
       }

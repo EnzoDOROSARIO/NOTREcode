@@ -201,7 +201,7 @@ export const repairStackConflict = (deps: StackRepairDependencies, request: Stac
       .split('\n')
       .map(line => line.trim())
       .filter(line => line.length > 0)
-      .flatMap(line => Option.match(decodePathJson(line), { onNone: () => [], onSome: value => [value] }))
+      .flatMap(line => Option.toArray(decodePathJson(line)))
     if (paths.length === 0) return refused(`the unit's rebase reports no conflicted path`)
     const unsafe = paths.find(candidate => !safeConflictPath(candidate))
     if (unsafe !== undefined) return refused(`the conflict names \`${unsafe}\`, which is not a repository-relative path`)

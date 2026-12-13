@@ -2509,12 +2509,11 @@ const makeThreadList = (compact: boolean) =>
                     .attr('data-tip', thread.title)
                     .attr('data-tip-when', 'cut')
                     .children(thread.title),
-                  ...Option.match(creator, {
-                    onNone: () => [],
-                    onSome: (id: string) => [
+                  ...Option.toArray(
+                    Option.map(creator, (id: string) =>
                       h.span.attr('data-creator', id).attr('data-tip', `started by ${id}`).class(classes(styles.creator, truncate)).children(id),
-                    ],
-                  }),
+                    ),
+                  ),
                   // A thread another installation hosts says so beside its title: the word carries it, the colour does not.
                   ...(isRemoteThread(thread.id)
                     ? [

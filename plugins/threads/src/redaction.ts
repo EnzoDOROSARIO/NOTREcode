@@ -1,9 +1,11 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, type Schema } from 'effect'
+import { Effect, Match, Record, type Schema } from 'effect'
 import { type Message, type MessagePart, type MessagesEvent, messagesList, messagesWatch } from './contracts.ts'
 
 type Json = typeof Schema.Json.Type
+
+const isJsonArray = (value: Json): value is Schema.JsonArray => Array.isArray(value)
 
 const defaultPatterns: ReadonlyArray<RegExp> = [/\bsk-[A-Za-z0-9_-]{8,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g]
 
@@ -18,24 +20,18 @@ export const agentRedactionPlugin = (options: { readonly patterns?: ReadonlyArra
   const redactText = (text: string) => patterns.reduce((redacted, pattern) => redacted.replace(pattern, replacement), text)
   const redactJson = (value: Json): Json => {
     if (typeof value === 'string') return redactText(value)
-    if (Array.isArray(value)) return value.map(redactJson)
-    if (value !== null && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, redactJson(entry)]))
+    if (isJsonArray(value)) return value.map(redactJson)
+    if (value !== null && typeof value === 'object') return Record.map(value, redactJson)
     return value
   }
-  const redactPart = (part: MessagePart): MessagePart => {
-    switch (part._tag) {
-      case 'Text':
-        return { _tag: 'Text', text: redactText(part.text) }
-      case 'ToolCall':
-        return { _tag: 'ToolCall', callId: part.callId, tool: part.tool, input: redactJson(part.input) }
-      case 'ToolResult':
-        return { _tag: 'ToolResult', callId: part.callId, output: redactJson(part.output), isError: part.isError }
-      case 'Extension':
-        return { _tag: 'Extension', kind: part.kind, data: redactJson(part.data) }
-      case 'AttachmentRef':
-        return part
-    }
-  }
+  const redactPart = (part: MessagePart): MessagePart =>
+    Match.valueTags(part, {
+      Text: (text): MessagePart => ({ _tag: 'Text', text: redactText(text.text) }),
+      ToolCall: (call): MessagePart => ({ _tag: 'ToolCall', callId: call.callId, tool: call.tool, input: redactJson(call.input) }),
+      ToolResult: (result): MessagePart => ({ _tag: 'ToolResult', callId: result.callId, output: redactJson(result.output), isError: result.isError }),
+      Extension: (extension): MessagePart => ({ _tag: 'Extension', kind: extension.kind, data: redactJson(extension.data) }),
+      AttachmentRef: (attachment): MessagePart => attachment,
+    })
   const redactMessage = (message: Message): Message => ({ ...message, parts: message.parts.map(redactPart) })
   const redactEvent = (event: MessagesEvent): MessagesEvent =>
     event._tag === 'Snapshot'

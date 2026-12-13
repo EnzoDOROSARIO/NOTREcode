@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Console, Effect, FileSystem, Path, Schema, Stdio } from 'effect'
+import { Console, Effect, FileSystem, Path, Record, Schema, Stdio } from 'effect'
 
 /**
  * `node tooling/composition/builtins.ts <root> [--check]`: writes `packages/runtime/src/builtin-entries.gen.ts`.
@@ -67,7 +67,7 @@ interface CarriedEntry {
 /** A manifest as `carriedEntries` reads it: its name, its subpaths, and where it sits for an error to name. */
 export interface PackageManifestEntry {
   readonly name: string
-  readonly exports: Readonly<Record<string, string>>
+  readonly exports: Record.ReadonlyRecord<string, string>
   /** The plugin id: its `notrecode.id`, else the package's short name (`@notrecode/replay-plugin` declares `replay`). */
   readonly id: string
   /** Repository-relative, as `plugins/drop`. */
@@ -168,7 +168,7 @@ const manifestsOf = (root: string) =>
         found.set(manifest.name, {
           name: manifest.name,
           id: manifest.notrecode?.id ?? builtinIdOf(manifest.name),
-          exports: Object.fromEntries(Object.entries(manifest.exports ?? {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string')),
+          exports: manifest.exports === undefined ? {} : Record.filter(manifest.exports, (value): value is string => typeof value === 'string'),
           directory: where,
         })
       }

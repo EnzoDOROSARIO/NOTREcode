@@ -54,10 +54,7 @@ export const makeServerRowsStore: Effect.Effect<ServerRowsStore> = Effect.gen(fu
         stored =>
           new Map(
             stored.flatMap(row =>
-              Option.match(decodeRows(row.rows), {
-                onNone: () => [],
-                onSome: rows => [[row.server, { rows, answeredAt: row.answered_at }] as const],
-              }),
+              Option.toArray(Option.map(decodeRows(row.rows), rows => [row.server, { rows, answeredAt: row.answered_at }] as const)),
             ),
           ),
       ),
