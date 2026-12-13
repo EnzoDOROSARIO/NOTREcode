@@ -15,6 +15,7 @@ import {
   LandingWriteFailed,
 } from './contracts.ts'
 import { LandingQueueFiles } from './landing-fleet.ts'
+import { requireMergeable } from './mergeability.ts'
 
 /**
  * The fleet landing queue, read from the files the shell consumer owns and written under the same lock it pops with.
@@ -167,6 +168,7 @@ const enqueueViaQadd = Effect.fn('fleet queue enqueue')(function* (deps: Landing
         hint: 'Point `integration-queue.fleet.qadd` at the fleet’s `qadd.sh`, or queue the line with `bash /path/to/qadd.sh <id12> <bookmark>`.',
       }),
     )
+  yield* requireMergeable({ spawner: deps.spawner, repo: fleet.repo, id: input.id })
   const ran = yield* captureProcess({
     command: 'bash',
     args: [script, input.id, input.bookmark],

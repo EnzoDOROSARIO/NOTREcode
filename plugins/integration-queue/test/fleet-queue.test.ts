@@ -13,6 +13,7 @@ import { SqlitePlatform } from '@notrecode/storage-sqlite'
 import { Effect, FileSystem, Path } from 'effect'
 import { landingDrop, landingEnqueue, landingHistory, landingQueue, landingReorder } from '../src/contracts.ts'
 import { integrationQueuePlugin } from '../src/index.ts'
+import { scratchJjRepo } from './scratch-jj-repo.ts'
 
 /**
  * The fleet's landing queue, read from the two files the lead's scripts own (`land-queue.txt` and `landq/ledger.tsv`).
@@ -252,7 +253,8 @@ describe('landing writes', () => {
         const fs = yield* FileSystem.FileSystem
         const path = yield* Path.Path
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-' })
-        const allowed = yield* fs.makeTempDirectoryScoped({ prefix: 'notrecode-landing-fleet-allowed-' })
+        const scratch = yield* scratchJjRepo
+        const allowed = scratch.repo
         const fleet = yield* copyFixtures
         // A stand-in for the lead's qadd: the adapter contract is the argv, the two env paths, and the queue it leaves.
         const script = path.join(directory, 'qadd-fake.sh')
@@ -277,10 +279,10 @@ describe('landing writes', () => {
             fleet: { queue: fleet.queue, ledger: fleet.ledger, qadd: script, repo: allowed },
           }),
         ]).pipe(Effect.provide(SqlitePlatform.node({ filename: path.join(directory, 'integrations.db') })))
-        const entries = yield* kernel.invoke(landingEnqueue, { id: 'ff00ff00ff00', bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
+        const entries = yield* kernel.invoke(landingEnqueue, { id: scratch.clean, bookmark: 'l-r121-new' }).pipe(withInvocation(alice))
         assert.strictEqual(entries.length, 23)
         assert.strictEqual(entries[22]?.bookmark, 'l-r121-new')
-        assert.include(yield* fs.readFileString(fleet.queue), 'ff00ff00ff00 l-r121-new')
+        assert.include(yield* fs.readFileString(fleet.queue), `${scratch.clean} l-r121-new`)
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     25_000,
   )
