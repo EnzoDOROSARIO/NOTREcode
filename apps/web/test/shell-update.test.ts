@@ -8,6 +8,8 @@ import { LayoutMessage } from '@notrecode/docklayout/ui/model'
 import { Effect, Layer, Stream } from 'effect'
 import { SceneKernel } from '../../../tooling/ui-scenes/kernel.ts'
 import { KernelClient } from '../src/web/kernel-client.ts'
+import type { AgentInfo } from '@notrecode/agent-loop/contracts'
+import { newThreadModelKey } from '../src/web/shell/new-thread-model.ts'
 import { lastThreadPanelKey } from '../src/web/shell/last-thread.ts'
 import { railOfferedKey } from '../src/web/shell/rail-offers.ts'
 import { SettingsSectionsMessage } from '../src/web/shell/settings-sections-part.ts'
@@ -48,6 +50,7 @@ const fresh = (): void => {
   globalThis.localStorage.removeItem(layoutKey)
   globalThis.localStorage.removeItem(railOfferedKey)
   globalThis.localStorage.removeItem(lastThreadPanelKey)
+  globalThis.localStorage.removeItem(newThreadModelKey)
 }
 
 /** The page's place writer and the layers its Commands run with, for one case. */
@@ -418,6 +421,62 @@ describe('a reload keeps the thread you used last', () => {
       const synced = yield* page.step(reloaded, ShellMessage.SyncedThreadPanels())
       assert.strictEqual(ShellRead.focusedPanel(synced.panels.layout)?.id, 'p5', 'the usage tab is still the focused one')
       assert.strictEqual(ShellRead.currentThreadId(synced), 'tB', 'and the thread is the one used last, not the first thread tab')
+    }).pipe(Effect.scoped),
+  )
+})
+
+describe('a new thread starts on the model picked last (owner, 2026-12-13)', () => {
+  const agent = (fields: Partial<AgentInfo> & { readonly id: string }): AgentInfo => ({
+    description: '',
+    model: null,
+    systemPrompt: '',
+    tools: [],
+    approvalMode: 'ask',
+    maxSteps: null,
+    isDefault: false,
+    ...fields,
+  })
+  const catalog = ShellMessage.PickerCatalog({
+    agents: [
+      agent({ id: 'notrecode', name: 'Agent', isDefault: true }),
+      agent({
+        id: 'claude-code',
+        name: 'Claude Code',
+        external: true,
+        modelChoices: [{ id: 'claude-code/opus', source: 'discovered', accounts: [], available: true }],
+      }),
+    ],
+    models: [],
+    accounts: [],
+  })
+  const pickOpus = ShellMessage.PickerRan({ key: 'choice:claude-code:claude-code/opus', effort: null, account: null })
+  const newThreadView = (model: ShellModel) => {
+    const panel = shownPanel(model)
+    assert.strictEqual(panel === undefined ? undefined : ShellLayout.threadOf(panel), '', 'the shown tab is the new-thread page')
+    const view = panel === undefined ? undefined : model.threads[panel.id]?.threadView
+    if (view === undefined) throw new Error('the new-thread page has no panel')
+    return view
+  }
+
+  it.effect('a pick in a thread is what the next New thread starts on, also after a reload, until Use for new threads', () =>
+    Effect.gen(function* () {
+      fresh()
+      const page = yield* harness
+      const opened = yield* page.step(yield* page.withThreadA, catalog)
+      const picked = yield* page.step(opened, pickOpus)
+      assert.strictEqual(picked.newThreadModel?.route?.model, 'claude-code/opus')
+
+      const fresher = yield* page.step(picked, ShellMessage.RequestedThreadPanel({ request: { threadId: '', title: '', newTab: true, panel: '' } }))
+      const started = newThreadView(yield* page.step(fresher, ShellMessage.SyncedThreadPanels()))
+      assert.isTrue(started.agentPicked, 'the new-thread page starts on a pick, not on the installation route')
+      assert.strictEqual(started.route?.model, 'claude-code/opus')
+      assert.strictEqual(started.agent.id, 'claude-code')
+
+      assert.strictEqual(shell.init('').model.newThreadModel?.route?.model, 'claude-code/opus', 'a reload of this browser keeps the pick')
+
+      const handed = yield* page.step(picked, ShellMessage.InstallationRouteSaved())
+      assert.isNull(handed.newThreadModel, 'Use for new threads names what new threads start on')
+      assert.isNull(shell.init('').model.newThreadModel)
     }).pipe(Effect.scoped),
   )
 })

@@ -75,6 +75,18 @@ const SettingsIndexSchema = Schema.Struct({
   modified: Schema.Array(Schema.String),
 })
 
+/** The agent and model a thread runs with, as the picker chose them. */
+export const AgentChoice = Schema.Struct({
+  id: Schema.String,
+  model: Schema.String,
+  effort: Schema.optionalKey(Schema.String),
+  route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
+  accountName: Schema.optionalKey(Schema.String),
+  /** The agent profile picked in the composer's agent select, apart from the model; `''` is the default profile. */
+  role: Schema.optionalKey(Schema.String),
+})
+export type AgentChoice = typeof AgentChoice.Type
+
 export const ShellModel = Schema.Struct({
   status: Schema.String,
   /** The reconnect attempt waiting out its delay (the bar counts down to `at`), or null while connected or dialing. */
@@ -132,18 +144,9 @@ export const ShellModel = Schema.Struct({
   /** Every plugin's settings and which differ from the defaults, read while Settings shows: what its search reads. */
   settingsIndex: SettingsIndexSchema,
   /** The agent and model each thread runs with, chosen in the picker; absent means the installation default. */
-  agentChoices: Schema.Record(
-    Schema.String,
-    Schema.Struct({
-      id: Schema.String,
-      model: Schema.String,
-      effort: Schema.optionalKey(Schema.String),
-      route: Schema.optionalKey(Schema.NullOr(ThreadModelRoute)),
-      accountName: Schema.optionalKey(Schema.String),
-      /** The agent profile picked in the composer's agent select, apart from the model; `''` is the default profile. */
-      role: Schema.optionalKey(Schema.String),
-    }),
-  ),
+  agentChoices: Schema.Record(Schema.String, AgentChoice),
+  /** What a new-thread page starts on (`new-thread-model.ts`): the model this browser picked last, in any thread; `null`: none. */
+  newThreadModel: Schema.NullOr(AgentChoice),
   palette: PaletteState,
   /** The id of the control the palette was opened from: Cancel and Escape give it the focus back while it is mounted. */
   paletteFocus: Schema.String,
