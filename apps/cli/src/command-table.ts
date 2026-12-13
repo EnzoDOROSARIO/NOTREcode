@@ -39,6 +39,12 @@ export interface CommandEntry {
   readonly replaces?: ReadonlyArray<string> | undefined
   /** Generated from an exposed operation (`exposed/plan.ts`), never written in this file. */
   readonly generated?: true
+  /**
+   * A read whose operations the shipped exposure snapshot cannot classify (an internal operation another plugin owns,
+   * `tools.ids`): the row itself declares what it does. Every command that changes something leaves this off, and the
+   * command budget and the boot-set checks read it instead of guessing.
+   */
+  readonly readOnly?: true
   /** The plugin owning this static command contribution. */
   /**
    * An interactive surface no plugin owns (`repl`, `tui`): the pre-boot off-plugin lookup and the cached manifest are
@@ -427,6 +433,16 @@ const coreCommandTable: ReadonlyArray<CommandEntry> = [
       'The tools this installation exposes, one id per line, a page at a time (`--limit`, `--offset`, `--query`); `notre tools describe <id…>` prints their input and output schemas.',
     target: ops('tools.ids'),
     json: '{tools: [{id}], total, offset, more}',
+    readOnly: true,
+    replaces: ['tools.list'],
+    remote: { via: 'remote' },
+  },
+  {
+    path: 'tools list',
+    summary: 'The same page `notre tools` prints: the word people type for it answers the same bytes.',
+    target: ops('tools.ids'),
+    json: '{tools: [{id}], total, offset, more}',
+    readOnly: true,
     remote: { via: 'remote' },
   },
   {

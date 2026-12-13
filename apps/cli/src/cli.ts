@@ -484,26 +484,51 @@ const logs = Command.make(
     ),
 ).pipe(described('logs'))
 
-const toolsList = Command.make(
-  'tools',
-  {
-    limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription(`Tools per page (default ${String(40)}).`)),
-    offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many tools: the page starts there.')),
-    query: Flag.optional(Flag.String('query')).pipe(Flag.withDescription('Only ids containing this text.')),
-    ...remoteFlags,
-  },
-  config =>
-    run(
-      () => import('./commands/tools.ts'),
-      module =>
-        module.tools.list({
-          limit: Option.getOrElse(() => module.tools.defaultToolsLimit)(config.limit),
-          offset: Option.getOrElse(() => 0)(config.offset),
-          query: Option.getOrUndefined(config.query),
-          target: targetOf(config),
-        }),
-    ),
-).pipe(described('tools'))
+const toolsSelection = {
+  operations: repeated('operations', 'Only these operation ids (repeatable): `notre tools --operations a --operations b`.'),
+  include: repeated('include', 'Extra ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).'),
+  exclude: repeated('exclude', 'Ids or `prefix.*` patterns to leave out (repeatable).'),
+  scope: Flag.optional(Flag.String('scope')).pipe(Flag.withDescription('`exposed` (default; what plugins marked) or `all` (every unary operation).')),
+}
+
+/** `notre tools`: the page of ids, and the `list` verb people type for it (`notre tools list` answers the same bytes). */
+const toolsPage = (verb: string) =>
+  Command.make(
+    verb,
+    {
+      limit: Flag.optional(Flag.Int('limit')).pipe(Flag.withDescription('Tools per page (default 40).')),
+      offset: Flag.optional(Flag.Int('offset')).pipe(Flag.withDescription('Skip this many tools: the page starts there.')),
+      query: Flag.optional(Flag.String('query')).pipe(Flag.withDescription('Only ids containing this text.')),
+      ...toolsSelection,
+      ...remoteFlags,
+    },
+    config => {
+      const scope = Option.getOrUndefined(config.scope)
+      if (scope !== undefined && scope !== 'exposed' && scope !== 'all')
+        return Effect.fail(cliErrors.failure(`--scope takes exposed or all, not ${scope}`, 'Run `notre tools --help` for its flags.', 'invalid_value'))
+      return run(
+        () => import('./commands/tools.ts'),
+        module =>
+          module.tools.list({
+            limit: Option.getOrElse(() => module.tools.defaultToolsLimit)(config.limit),
+            offset: Option.getOrElse(() => 0)(config.offset),
+            query: Option.getOrUndefined(config.query),
+            operations: config.operations,
+            include: config.include,
+            exclude: config.exclude,
+            scope,
+            target: targetOf(config),
+          }),
+      )
+    },
+  )
+
+/**
+ * The `tools` group: the page itself, its `list` verb (the word people type for it), and every generated verb exposures
+ * declare under `tools.*` (`describe`, `search`, …). One `withSubcommands` call, because effect/cli keeps only the last.
+ */
+const toolsGroup = (generated: Generated) =>
+  toolsPage('tools').pipe(generatedCommands.withGenerated(generated, 'tools', [toolsPage('list').pipe(described('tools list'))]), described('tools'))
 
 const tool = Command.make(
   'tool',
@@ -1063,7 +1088,7 @@ const builders = [
   ['setup', (generated: Generated) => generatedCommands.attach(generated, setup)],
   ['trust', (generated: Generated) => trust(generated)],
   ['logs', () => logs],
-  ['tools', (generated: Generated) => generatedCommands.attach(generated, toolsList)],
+  ['tools', (generated: Generated) => toolsGroup(generated)],
   ['tool', (generated: Generated) => generatedCommands.attach(generated, tool)],
   ['lkg', (generated: Generated) => lkg(generated)],
   ['upgrade', () => upgrade],

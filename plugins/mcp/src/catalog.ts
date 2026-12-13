@@ -44,9 +44,15 @@ export const defaultExposures: ReadonlyArray<Exposure> = [
   { _tag: 'Tool', operation: 'inbox.counts' },
   { _tag: 'Tool', operation: 'tools.list' },
   {
-    _tag: 'Internal',
+    _tag: 'Tool',
+    // The selection of tools.list without building its JSON Schemas: agent-loop, tools.search and the runtime server call
+    // it in-process, `notre tools` reads it locally and, since the compact listing, over `--remote` too (`notre tools`
+    // otherwise answers locally what it should ask the server for).
     operation: 'tools.ids',
-    reason: 'the selection of tools.list without its JSON Schemas: agent-loop, tools.search and the runtime server call it; tools.list is the exposed read',
+    cli: { path: ['tools', 'ids'] },
+    // One id per line: the whole answer of this read. A generated verb that prints raw JSON has nothing declaring
+    // whether that JSON is the answer (`cli-output-inventory`, "every generated verb declares what a person sees").
+    render: { _tag: 'Text', lines: [{ each: 'operations', lines: ['{.}'] }] },
   },
   { _tag: 'Tool', operation: 'tools.search', cli: { positional: ['query'] } },
   { _tag: 'Tool', operation: 'tools.describe', cli: { positional: ['operations'] } },

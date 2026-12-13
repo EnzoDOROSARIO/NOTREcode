@@ -1,5 +1,6 @@
 import type { KernelShape, PlanExplanation } from '@notrecode/kernel'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Array, Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import type { ToolsListInput } from '@notrecode/mcp/contracts'
 import type { Caller } from '../caller.ts'
 import { type ExposedOperation, type Manifest, type ManifestInspection, manifestFile } from './manifest-file.ts'
 import { configNamesPlugins, locate, offOwnerOf, pluginState } from './plugin-state.ts'
@@ -156,9 +157,25 @@ const listedToolIds = Effect.fn('exposed tools list')(function* (caller: Caller,
  * building one JSON Schema per tool. Here for the same reason: a command module reads the catalog through this file, never
  * by importing the plugin's contract.
  */
-const listedToolCatalog = Effect.fn('exposed tools ids')(function* (caller: Caller, operations?: ReadonlyArray<string>) {
+/** The selection `tools.ids` takes, writable here: the contract's own fields with their readonly lifted for the build. */
+type ToolsSelection = { -readonly [Key in keyof ToolsListInput]: ToolsListInput[Key] }
+
+const listedToolCatalog = Effect.fn('exposed tools ids')(function* (
+  caller: Caller,
+  input: {
+    readonly operations?: ReadonlyArray<string> | undefined
+    readonly include?: ReadonlyArray<string> | undefined
+    readonly exclude?: ReadonlyArray<string> | undefined
+    readonly scope?: 'exposed' | 'all' | undefined
+  } = {},
+) {
   const { toolsIds } = yield* Effect.promise(() => import('@notrecode/mcp/contracts'))
-  return yield* caller.invoke(toolsIds, operations === undefined ? {} : { operations })
+  const selection: ToolsSelection = {}
+  if (input.operations !== undefined && Array.isReadonlyArrayNonEmpty(input.operations)) selection.operations = input.operations
+  if (input.include !== undefined && Array.isReadonlyArrayNonEmpty(input.include)) selection.include = input.include
+  if (input.exclude !== undefined && Array.isReadonlyArrayNonEmpty(input.exclude)) selection.exclude = input.exclude
+  if (input.scope !== undefined) selection.scope = input.scope
+  return yield* caller.invoke(toolsIds, selection)
 })
 
 /** `tools.list` in this kernel, written as the manifest for the signature computed now. */

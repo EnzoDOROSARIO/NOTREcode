@@ -27,11 +27,25 @@ const defaultToolsLimit = 40
  * 180 KB — and points at `notre tools describe <id…>`, which keeps them. The MCP surface keeps asking `tools.list` with
  * its schemas: the default there is unchanged.
  */
-const list = (options: { readonly limit: number; readonly offset: number; readonly query: string | undefined; readonly target: RemoteTarget }) =>
+const list = (options: {
+  readonly limit: number
+  readonly offset: number
+  readonly query: string | undefined
+  readonly operations: ReadonlyArray<string>
+  readonly include: ReadonlyArray<string>
+  readonly exclude: ReadonlyArray<string>
+  readonly scope: 'exposed' | 'all' | undefined
+  readonly target: RemoteTarget
+}) =>
   withCaller(options.target, {}, caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const catalog = yield* listedCatalog(caller)
+      const catalog = yield* listedCatalog(caller, {
+        operations: options.operations,
+        include: options.include,
+        exclude: options.exclude,
+        scope: options.scope,
+      })
       const wanted = options.query?.toLowerCase()
       const matched = catalog.operations.filter(id => wanted === undefined || id.toLowerCase().includes(wanted)).toSorted()
       const page = matched.slice(options.offset, options.offset + options.limit)

@@ -295,11 +295,12 @@ describe('planning commands from exposure', () => {
       const spec = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', ...command.path]))
       assert.isDefined(spec, `notre ${command.path.join(' ')} parses`)
     }
-    // `tools` is a hand-written leaf: the generated `tools search` became its subcommand, and `notre tools` still runs.
+    // `tools` is a hand-written group: its own `list` verb (the word people type for the page) comes first, then the
+    // generated `tools search`, and `notre tools` still runs.
     const tools = Option.getOrUndefined(CommandSpec.resolve(cli, ['notre', 'tools']))
     assert.deepStrictEqual(
       tools?.subcommands.map(sub => sub.name),
-      ['search'],
+      ['list', 'search'],
     )
     assert.deepStrictEqual(
       exposedPlan.entries(plan).map(entry => entry.path),

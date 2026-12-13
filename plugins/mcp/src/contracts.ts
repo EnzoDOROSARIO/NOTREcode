@@ -115,13 +115,14 @@ export const ResourceDescriptor = Schema.Struct({
 export type ResourceDescriptor = typeof ResourceDescriptor.Type
 
 export const ToolsListInput = Schema.Struct({
-  /** Only these operation ids. */
-  operations: Schema.optionalKey(Schema.Array(Schema.String)),
-  /** `exposed` (default): what plugins marked plus `include`; `all`: every unary operation in the registry. */
-  scope: Schema.optionalKey(Schema.Literals(['exposed', 'all'])),
-  /** Extra operation ids or `prefix.*` patterns to expose on top of the marked ones. */
-  include: Schema.optionalKey(Schema.Array(Schema.String)),
-  exclude: Schema.optionalKey(Schema.Array(Schema.String)),
+  operations: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Only these operation ids (repeatable).' }),
+  scope: Schema.optionalKey(Schema.Literals(['exposed', 'all'])).annotate({
+    description: '`exposed` (default): what plugins marked plus `include`; `all`: every unary operation in the registry.',
+  }),
+  include: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description: 'Extra operation ids or `prefix.*` patterns to expose on top of the marked ones (repeatable).',
+  }),
+  exclude: Schema.optionalKey(Schema.Array(Schema.String)).annotate({ description: 'Ids or `prefix.*` patterns to leave out (repeatable).' }),
 })
 export type ToolsListInput = typeof ToolsListInput.Type
 

@@ -17,16 +17,16 @@ describe('exposed tools and MCP servers on the CLI', () => {
       Effect.gen(function* () {
         const dirs = yield* scratch
         const run = (args: ReadonlyArray<string>) => runCliIn({ home: dirs.home, project: dirs.project, args })
-        const listed = yield* run(['tools', '--json'])
+        // `notre tools` is a page of ids since `l-cmd-tools-fast`: the catalog with its schemas and resources is
+        // `notre tools describe <id…>` and the MCP surface's own `tools.list`.
+        // One page holds 40 ids (the default), so this read takes the whole catalog to name the tools it asserts.
+        const listed = yield* run(['tools', '--json', '--limit', '5000'])
         assert.isTrue(listed.success, listed.output)
-        const catalog = parse<{ tools: ReadonlyArray<{ operation: string; readOnly: boolean }>; resources: ReadonlyArray<{ uri: string }> }>(listed.stdout)
-        const operations = catalog.tools.map(tool => tool.operation)
-        assert.includeMembers(operations, ['threads.list', 'threads.create', 'messages.send', 'tools.list'])
+        const catalog = parse<{ tools: ReadonlyArray<{ id: string }>; total: number }>(listed.stdout)
+        const operations = catalog.tools.map(tool => tool.id)
+        assert.isAbove(catalog.total, 100, 'the listing counts every exposed tool')
+        assert.includeMembers(operations, ['runs.list', 'threads.create', 'messages.send'])
         assert.notInclude(operations, 'runs.recover')
-        assert.includeMembers(
-          catalog.resources.map(resource => resource.uri),
-          ['notrecode://threads', 'notrecode://events'],
-        )
 
         const created = yield* run(['tool', 'threads.create', 'title=from the tool command', '--json'])
         assert.isTrue(created.success, created.output)
@@ -42,8 +42,9 @@ describe('exposed tools and MCP servers on the CLI', () => {
         const malformed = yield* run(['tool', 'threads.list', 'includeArchived:=yes'])
         assert.strictEqual(malformed.failure?.code, 'invalid_value')
       }),
-    // Each command boots a full runtime in-process (about 300 ms here).
-    10_000,
+    // Each command boots a full runtime in-process (about 300 ms here), and this one reads the whole catalog in one page
+    // (`--limit 5000`) to name tools on later pages: 10 s left no room for that on a loaded worker.
+    20_000,
   )
 
   live(

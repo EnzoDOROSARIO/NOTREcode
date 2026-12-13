@@ -55,10 +55,13 @@ export const unknownOperations = (entry: CommandEntry): ReadonlyArray<string> =>
   operationsOf(entry).filter(operation => readOnlyOperations.get(operation) === undefined)
 
 /**
- * A command whose every named operation is a read. A local command (a help screen, a store under the home) names no
- * operation, so the budget file classifies it by path in `skipped`.
+ * A command whose every named operation is a read. A hand-written row may declare it when the snapshot cannot classify its
+ * operations (`readOnly: true`, `tools.ids`): the row is the declaration, so the budget covers it like any other read. A
+ * local command (a help screen, a store under the home) names no operation, so the budget file classifies it by path in
+ * `skipped`.
  */
 export const isReadOnlyCommand = (entry: CommandEntry): boolean =>
-  entry.target.kind === 'operations' &&
-  entry.target.operations.length > 0 &&
-  entry.target.operations.every(operation => readOnlyOperations.get(operation) === true)
+  entry.readOnly === true ||
+  (entry.target.kind === 'operations' &&
+    entry.target.operations.length > 0 &&
+    entry.target.operations.every(operation => readOnlyOperations.get(operation) === true))

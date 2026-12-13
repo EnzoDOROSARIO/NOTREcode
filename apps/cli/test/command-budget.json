@@ -17,6 +17,14 @@
       "spawns": 119,
       "bytes": 5862
     },
+    "tools": {
+      "spawns": 0,
+      "bytes": 0
+    },
+    "tools list": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "activity": {
       "spawns": 0,
       "bytes": 0
@@ -255,7 +263,7 @@
     },
     "host metrics": {
       "spawns": 5,
-      "bytes": 246748
+      "bytes": 189172
     },
     "host processes": {
       "spawns": 0,
@@ -302,8 +310,8 @@
       "bytes": 4227
     },
     "installation updates": {
-      "spawns": 7,
-      "bytes": 4545
+      "spawns": 8,
+      "bytes": 4662
     },
     "installation version": {
       "spawns": 3,
@@ -625,6 +633,10 @@
       "spawns": 0,
       "bytes": 0
     },
+    "tools ids": {
+      "spawns": 0,
+      "bytes": 0
+    },
     "tools search": {
       "spawns": 0,
       "bytes": 0
@@ -647,7 +659,7 @@
     },
     "tunnel status": {
       "spawns": 1,
-      "bytes": 29061
+      "bytes": 28995
     },
     "turns summary": {
       "spawns": 0,
@@ -771,7 +783,6 @@
     "chat": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "plugins forget": "cannot tell: plugins.forget is not in the shipped exposure snapshot",
     "logs": "cannot tell: processes.follow is not in the shipped exposure snapshot",
-    "tools": "cannot tell: tools.ids is not in the shipped exposure snapshot",
     "acp": "cannot tell: agent.run, agent.events, runs.watch is not in the shipped exposure snapshot",
     "accounts provision plan": "cannot tell: accounts.provision.plan is not in the shipped exposure snapshot",
     "accounts provision approve": "cannot tell: accounts.provision.approve is not in the shipped exposure snapshot",

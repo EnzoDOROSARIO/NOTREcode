@@ -1,8 +1,5 @@
 $ notre tools --operations threads.list --operations messages.list
-messages.list	read	One page of a thread. `order: "desc"` (default "asc") reads newest first; `cursor` is the last `seq` of the previous page. `next` is the cursor of the following page, null on the last one. `correlationId` keeps only the messages posted under that id.
-threads.list	read	One page of threads, most recently updated first (ties broken by id). Archived threads are left out unless `includeArchived` is true. `cursor` is the `next` of the previous page; `next` is null on the last page. `empty` names the threads on the page nothing was ever sent in.
-notrecode://threads	resource	Threads, most recently updated first.
-notrecode://runs	resource	Durable runs and their states.
-notrecode://inbox	resource	The caller's attention inbox: approvals, failures, finished runs and mentions.
-notrecode://events	resource	Recent harness events (MCP notifications, plugin events).
+messages.list
+threads.list
+2 of 2 tools · `notre tools describe <id…>` prints the schemas; `notre tools --limit <n>` pages them
 
