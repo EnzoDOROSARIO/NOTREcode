@@ -9,8 +9,6 @@ import { CaptureFreshness } from '../freshness.ts'
  * runners themselves, so a checkout, a rebase or a clock never makes a picture look fresh or stale.
  */
 
-const repository = (path: Path.Path) => path.resolve(import.meta.dirname, '../../..')
-
 /** A scratch repository with one plugin view and its proofs:generate pair. */
 const scratch = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem
@@ -111,26 +109,6 @@ describe('capture freshness', () => {
         yield* write('plugins/demo/src/store.ts', 'export const store = 1\n')
         assert.deepStrictEqual(yield* CaptureFreshness.stale(root), [])
       }).pipe(Effect.scoped),
-    )
-
-    /**
-     * The gate: every committed scene and panel capture of this repository was taken from the UI source it shows. A red
-     * run lists each stale view and the command that refreshes it (`node --run captures:check` prints the same).
-     * Its own budget: it hashes every plugin's UI in the repository (6 s quiet, past the 10 s default on a loaded lander).
-     */
-    it.effect(
-      'every committed capture is newer than its view’s UI source',
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path
-          const stale = yield* CaptureFreshness.stale(repository(path))
-          assert.deepStrictEqual(
-            stale.map(group => `${group.key}: ${group.refresh}`),
-            [],
-            'these views changed since their captures; run the commands listed',
-          )
-        }),
-      30_000,
     )
   })
 })

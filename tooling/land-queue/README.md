@@ -46,7 +46,8 @@ verdict or sat in its own wait.
    whose token no longer names the lock is not pushed (an aged lease is not a reason): the batch re-gates, and twice in a row refuses
    it. Main moving under the gate also re-gates instead of forcing.
 5. **Compatibility.** Each `run` first imports `land-remote.txt` (one branch per line) as enqueues, and appends the
-   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh`, copies the
+   lander's output to `land-queue.log`, which `auto-fix.sh` reads. After a push it starts `main-check.sh` and the
+   `retake_main` command (see Captures), copies the
    lander's `known-reds.txt` and `flakes.txt`, and appends the batch's gate record to `~/fleet/gates.jsonl` on that
    lander.
 6. **State any lander can reach.** The consumer mirrors the lander's `test-map/`, gate records, known reds and flakes in
@@ -63,6 +64,18 @@ verdict or sat in its own wait.
 8. **macOS-only frames.** Only a Mac refreshes or checks the `caffeinate` TUI frames (`apps/tui/test/__screens__`). A
    Linux lander leaves them alone and its verdict carries `frames=mac-only`, so a Mac session knows the refresh is owed.
 
+## Captures
+
+A capture conflict never refuses a line. Both resolvers (`land-git.sh` and `tooling/land-line/land-line.sh`) take main's
+side of a conflicted picture or capture stamp, a deletion included, and put every stamp that commit changed back to
+main's (`tooling/land-line/classify.sh` `capture`), so the group reads stale instead of trusted. After each push the
+queue runs the `retake_main` command, `RETAKE_MAIN_WORKTREE=<a clone it owns> bash tooling/land-queue/retake-main.sh`:
+it retakes every group `node --run captures:check` calls stale on main and pushes the pictures and stamps as one
+fast-forward commit with no gate (only `capture` paths; anything else a retake wrote is named and discarded). A retake
+that fails is named in `retake-main.log` and skipped for `RETAKE_MAIN_BACKOFF` seconds. Run it on the machine the
+committed pictures came from: font rendering differs per OS. A batch gating while it pushes finds main moved and
+re-gates once. `test/capture-conflict-stub.sh` and `test/retake-main-stub.sh` prove both halves.
+
 ## Configuration
 
 Nothing is derived from a home directory: every location comes from two files `setup-lander.sh` writes from explicit
@@ -75,7 +88,7 @@ flags, or from an explicit variable. A missing file or key is an error that name
    are written shell-quoted, so a remote PATH like `$HOME/.nix-profile/bin` expands on the shard host. Without it,
    `land-git.sh` answers `HOST_FAILED missing-config: …` per line and the queue requeues the batch elsewhere.
 2. **`landq.conf`, on the queue host** (`setup-lander.sh --queue --config <path> --fleet … --state … --repo …`, optional
-   `--delete-landed`, `--main-check`, `--stats-cmd`, `--never`, `--origin`, and one `--host
+   `--delete-landed`, `--main-check`, `--retake-main`, `--stats-cmd`, `--never`, `--origin`, and one `--host
    <name>[,ssh=<alias>][,config=<lander.conf there>][,cmd=<land-git command>]` per candidate, in failover order).
    `landq.sh` reads `LANDQ_CONFIG`, else `landq.conf` beside itself. The probe reports `missing-config` (no `config=`,
    no file there, or a key missing) and `missing-scripts` (the `cmd=` script, or a gate helper on main) and skips that

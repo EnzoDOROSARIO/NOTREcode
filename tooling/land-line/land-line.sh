@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # land-line.sh <tip-commit-id> <bookmark> [--forget-workspace <name>]
 # Rebase one landing line onto main@origin, take main's side of generated files and size budgets, set
-# every size budget from the build measured on the integrated tree, refuse stale captures, then push the line as
-# <bookmark> and hand it to the fleet lander. See README.md for the environment it reads.
+# every size budget from the build measured on the integrated tree, then push the line as <bookmark> and hand it to the
+# fleet lander. See README.md for the environment it reads.
 set -u
 # Every jj call is scripted: never a pager, never color. Reads whose answer an unrecorded edit cannot change add
 # --ignore-working-copy through `jjr`, so the lander's own working copy is not snapshotted by each of them.
@@ -51,8 +51,8 @@ tip() { jjr log -r "$TB" --no-graph -T 'commit_id.short(12)' 2>/dev/null; }
 first_conflict() { jjr log -r "main@origin::$(tip) & conflicts()" --reversed --no-graph -T 'commit_id.short(12)++"\n"' | head -1; }
 for r in $(jjr log -r "roots(main@origin..$(tip))" --no-graph -T 'commit_id.short(12)++" "'); do jj rebase -s "$r" -d main@origin >/dev/null 2>&1; done
 
-# The budget files and pictures take main's side (budgets are set from the measured build below, and a stale picture is
-# caught by captures:check); generated files take main's copy and are regenerated. A plan or doc both sides only added
+# The budget files and pictures take main's side (budgets are set from the measured build below, and main retakes a stale
+# picture after the push); generated files take main's copy and are regenerated. A plan or doc both sides only added
 # to keeps both additions, and the flat stamps file merges key by key (resolve.sh). A CLI render-parity recording or a TUI
 # frame takes the line's side: the gate's tests re-run it on the integrated tree and judge it. Anything else is a real
 # conflict.
@@ -96,39 +96,12 @@ $RAISES
 Changelog: none" >/dev/null
   T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
 fi
-# A capture main left stale under the line is retaken here, one group at a time, and committed on the line; a group with
-# no known retake, or one still stale after its retake, refuses the line as before.
-retake_stale() {
-  local out groups g
-  out=$(timeout 900 node --run captures:check 2>&1)
-  case "$out" in *"every committed capture"*) return 0 ;; esac
-  groups=$(echo "$out" | sed -nE 's/^✗ ((panel|scene):[A-Za-z0-9._-]+):.*/\1/p')
-  [ -n "$groups" ] || return 1
-  for g in $groups; do
-    case $g in
-      panel:*) NOTRECODE_SCREENSHOTS=1 timeout 900 node --run proofs:generate -- --group "$g" >/dev/null 2>&1 ;;
-      scene:*)
-        NOTRECODE_SCREENSHOTS=1 NOTRECODE_SCENE_PLUGINS="${g#scene:}" timeout 900 \
-          pnpm exec vitest run --project system apps/web/test/scene-captures.system.test.ts -t 'opens every scene' >/dev/null 2>&1 ;;
-    esac || return 1
-  done
-  echo $groups
-}
-RETAKEN=$(retake_stale)
-if [ -n "$RETAKEN" ] && [ -n "$(jj diff --name-only 2>/dev/null)" ]; then
-  jj describe -m "test(web): retake $RETAKEN on today's main
-
-Changelog: none" >/dev/null
-  T=$(jj log -r @ --no-graph -T 'commit_id.short(12)'); jj new >/dev/null 2>&1
-  echo "$B: retook $RETAKEN"
-fi
-CC=$(timeout 900 node --run captures:check 2>&1 | tail -3); echo "$B: captures: $(echo "$CC" | tail -1)"
+# Stale captures are not this line's to retake: main retakes them after the push (tooling/land-queue/retake-main.sh).
 # Every revision decides its changelog line at landing (WH29): `Changelog: <sentence>` or `Changelog: none`. Warned,
 # not refused, while the habit forms; plans:check names each revision that decided nothing.
 MISSING=$(node tooling/plans-check/main.ts --revset "main@origin..$T" 2>&1 | grep -c 'missing-changelog' || true)
 [ "${MISSING:-0}" != 0 ] && echo "$B: WARNING $MISSING revision(s) without a Changelog: line (node tooling/plans-check/main.ts --revset 'main@origin..$T' lists them)"
 jj new main@origin >/dev/null 2>&1
-case "$CC" in *"every committed capture"*) ;; *) echo "$B: STALE captures, not landing"; echo "$CC"; exit 3 ;; esac
 
 jj bookmark set "$B" -r "$T" --allow-backwards >/dev/null 2>&1
 jj git push -b "$B" >/dev/null 2>&1 || { echo "$B: push refused"; exit 4; }

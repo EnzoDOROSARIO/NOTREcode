@@ -11,7 +11,7 @@
 #     [--max-workers <n>] [--max-workers-under-load <n> [--load-limit <load1, default 16>]]
 #
 #   setup-lander.sh --queue --config <path> --fleet <dir> --state <dir> --repo <dir> \
-#     [--delete-landed <file>] [--main-check <file>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] \
+#     [--delete-landed <file>] [--main-check <file>] [--retake-main <command>] [--stats-cmd <command>] [--never "<host> ..."] [--origin <url>] \
 #     --host <name>[,ssh=<alias>][,config=<lander.conf>][,when=unreachable][,cmd=<command>] ...   (one per candidate, in order)
 set -uo pipefail
 mode=lander
@@ -53,7 +53,7 @@ mkdir -p "$(dirname "$out")"
 {
   echo "# landq.conf — written by setup-lander.sh $(date '+%F %T'); read by landq.sh. Hosts are candidates in order."
   kv fleet fleet; kv state state; kv repo repo; kv delete_landed delete-landed; kv main_check main-check
-  kv stats_cmd stats-cmd; kv never never; kv origin origin
+  kv retake_main retake-main; kv stats_cmd stats-cmd; kv never never; kv origin origin
   for h in "${hosts[@]}"; do echo "host $h"; done
 } >"$out"
 echo "setup-lander: wrote $out ($(printf '%s\n' "${hosts[@]}" | wc -l | tr -d ' ') candidate(s))"

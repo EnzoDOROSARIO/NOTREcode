@@ -36,7 +36,7 @@
 set -uo pipefail
 # Every location comes from landq.conf (written by setup-lander.sh --queue) or an explicit variable; nothing is derived
 # from a home directory. LANDQ_CONFIG names the file (default: landq.conf beside this script). Keys: fleet, state, repo,
-# delete_landed, main_check, stats_cmd, never, origin, then ordered `host <name>[,ssh=<alias>][,config=<lander.conf on
+# delete_landed, main_check, retake_main, stats_cmd, never, origin, then ordered `host <name>[,ssh=<alias>][,config=<lander.conf on
 # that host>][,when=unreachable][,cmd=<land-git command>]` lines: the failover order. `when=unreachable` makes a host the
 # last resort: it is picked only when every earlier candidate is unreachable or down (the queue host itself, `local`).
 CONF=${LANDQ_CONFIG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/landq.conf}
@@ -45,7 +45,7 @@ if [ -f "$CONF" ]; then
   while IFS= read -r line || [ -n "$line" ]; do
     case $line in
       host\ *) CONF_HOSTS+=("${line#host }") ;;
-      fleet=* | state=* | repo=* | delete_landed=* | main_check=* | stats_cmd=* | never=* | origin=*) eval "conf_$line" ;;
+      fleet=* | state=* | repo=* | delete_landed=* | main_check=* | retake_main=* | stats_cmd=* | never=* | origin=*) eval "conf_$line" ;;
     esac
   done <"$CONF"
 elif [ -n "${LANDQ_CONFIG:-}" ]; then
@@ -100,6 +100,9 @@ REPO=${LANDQ_REPO:-${conf_repo:-$Q/git}}
 # Optional: unset means that step is off (no branch deletion, no main-check, stats from the mirror only).
 DELETE_LANDED=${LANDQ_DELETE_LANDED:-${conf_delete_landed:-}}
 MAIN_CHECK=${LANDQ_MAIN_CHECK:-${conf_main_check:-}}
+# A command that retakes the captures main left stale and pushes them (tooling/land-queue/retake-main.sh, with its
+# RETAKE_MAIN_WORKTREE): a capture conflict takes main's side, so main retakes after every push, never the line.
+RETAKE_MAIN=${LANDQ_RETAKE_MAIN:-${conf_retake_main:-}}
 STATS_CMD=${LANDQ_STATS_CMD:-${conf_stats_cmd:-}}
 mkdir -p "$Q"; touch "$L"
 
@@ -372,6 +375,7 @@ record_verdicts() { # record_verdicts <seq:branch>... < lander output
     esac
   done
   if [ -n "$MAIN_CHECK" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash "$MAIN_CHECK" >>main-check.log 2>&1 &); fi
+  if [ -n "$RETAKE_MAIN" ] && printf '%s\n' "$out" | grep -q ' PUSHED '; then (cd "$FLEET" && nohup bash -c "$RETAKE_MAIN" >>retake-main.log 2>&1 &); fi
   scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_KNOWN_REDS)")" "$FLEET/known-reds.txt" 2>/dev/null || true
   scp -q -o ConnectTimeout=8 "$(rpath "$LANDER" "$(henv "$LANDER" LANDER_FLAKES)")" "$FLEET/flakes.txt" 2>/dev/null || true
   # The lander's gate records (one JSON line per gate, tooling/land-queue/gates.ts), mirrored beside the ledger.
