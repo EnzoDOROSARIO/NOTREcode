@@ -1,5 +1,5 @@
 import type { ArrangementSpec, ContributionRef, Rearrangement } from '@notrecode/kernel/arrangement'
-import { Hash, Option, Schema } from 'effect'
+import { Hash, Option, Record, Schema } from 'effect'
 import type { ConfigureChange } from './contracts.ts'
 import { type BlockUse, type CompositionDocument, type ContributionRule, ruleKey, ScopeRefSchema } from './format.ts'
 
@@ -33,14 +33,14 @@ interface Provenanced {
 interface ResolvedRule {
   readonly contribution: string
   readonly operation: string | undefined
-  readonly fields: Readonly<Partial<Record<RuleField, Provenanced>>>
+  readonly fields: Partial<Record.ReadonlyRecord<RuleField, Provenanced>>
 }
 
 export interface ResolvedComposition {
   readonly sources: ReadonlyArray<CompositionSource>
   readonly rules: ReadonlyArray<ResolvedRule>
   /** Operation id → option key → value with provenance. */
-  readonly options: Readonly<Record<string, Readonly<Record<string, Provenanced>>>>
+  readonly options: Record.ReadonlyRecord<string, Record.ReadonlyRecord<string, Provenanced>>
   readonly uses: ReadonlyArray<{ readonly use: BlockUse; readonly source: string }>
   readonly warnings: ReadonlyArray<string>
   /** Content address of what changes plans (rules and blocks), part of the kernel's pin identity. Empty: nothing to arrange. */
@@ -58,8 +58,8 @@ const asJson = (value: unknown): Schema.Json => (value === undefined ? null : to
  * installation/org policy, plan 01 §Scopes); its rule is kept without that field and the warning says so.
  */
 const resolveComposition = (layers: ReadonlyArray<CompositionLayer>, unloaded: ReadonlyArray<CompositionSource> = []): ResolvedComposition => {
-  const rules = new Map<string, { contribution: string; operation: string | undefined; fields: Partial<Record<RuleField, Provenanced>> }>()
-  const options: Record<string, Record<string, Provenanced>> = {}
+  const rules = new Map<string, { contribution: string; operation: string | undefined; fields: { [Field in RuleField]?: Provenanced } }>()
+  const options: { [operation: string]: { [name: string]: Provenanced } } = {}
   const uses = new Map<string, { readonly use: BlockUse; readonly source: string }>()
   const warnings: Array<string> = []
   for (const layer of layers) {
@@ -164,8 +164,9 @@ const arrangementOf = (resolved: ResolvedComposition): ArrangementSpec => ({
 /** Applies `changes` to a document: each change upserts its rule (fields merged), `reset` removes it; options merge per key. */
 const applyChanges = (document: CompositionDocument, changes: ReadonlyArray<ConfigureChange>): CompositionDocument => {
   const rules = new Map((document.contributions ?? []).map(rule => [ruleKey(rule), rule]))
-  const operations: Record<string, { options?: Record<string, Schema.Json> }> = Object.fromEntries(
-    Object.entries(document.operations ?? {}).map(([id, settings]) => [id, settings.options === undefined ? {} : { options: { ...settings.options } }]),
+  const operations = Record.map(
+    document.operations ?? {},
+    (settings): { options?: Record.ReadonlyRecord<string, Schema.Json> } => (settings.options === undefined ? {} : { options: { ...settings.options } }),
   )
   for (const change of changes) {
     if (change.contribution !== undefined) {

@@ -2,7 +2,7 @@ import { artifactsGet } from '@notrecode/artifacts/contracts'
 import { Caller, type CallerShape, CliFailure, type CommandServices, defineCliCommand, failure, Output, render, renderElement } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { Base64 } from 'effect/encoding'
-import { Effect, FileSystem, Path, Redacted, Result, Schema, Stdio, Stream } from 'effect'
+import { Effect, FileSystem, Path, Record, Redacted, Result, Schema, Stdio, Stream } from 'effect'
 import { Prompt } from 'effect/cli'
 import {
   type Drop,
@@ -274,10 +274,9 @@ const sendDrop = (options: DropSendOptions) =>
           envelope: yield* sealedPayloadOf({ secret: Redacted.value(read.value), recipient: found.participant, key: found.key, dropId, expiresAt }),
         }
       }
-      const present = Object.fromEntries(
-        Object.entries({ note: options.note, ttlSeconds: options.ttlSeconds, id: dropId, expiresAt, thread: options.thread }).filter(
-          ([, value]) => value !== undefined,
-        ),
+      const present = Record.filter(
+        { note: options.note, ttlSeconds: options.ttlSeconds, id: dropId, expiresAt, thread: options.thread },
+        value => value !== undefined,
       )
       const result = yield* caller.invoke(dropSend, { target: chosen.target, payload, ...present })
       yield* render(
@@ -316,7 +315,7 @@ const listTargets = (options: { readonly query: string | undefined; readonly thr
   withDrop(caller =>
     Effect.gen(function* () {
       const out = yield* Output
-      const query = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
+      const query = Record.filter(options, value => value !== undefined)
       const page = yield* caller.invoke(dropTargets, query)
       const ids = page.targets.map(candidate => describeTarget(candidate.target))
       yield* render(

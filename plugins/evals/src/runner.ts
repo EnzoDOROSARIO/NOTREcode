@@ -574,9 +574,9 @@ export const makeRunner = (services: RunnerServices) => {
           : yield* scorers.score({ workspace, task: cell.task, reply, judge: input.judge.judge })
         const judgeCostMicros = (yield* input.judge.spent) - judgedBefore
         const missed = scored.lines.filter(line => line.score < 1).map(line => `${line.label}: ${line.reason}`)
-        const state = Option.match(summary, { onNone: () => undefined, onSome: value => value.state })
+        const state = Option.getOrUndefined(Option.map(summary, value => value.state))
         const cost = recordedCost({ usage, stopped: turn.stopped, estimateMicros: turn.estimateMicros })
-        const reason = Option.match(summary, { onNone: () => null, onSome: value => value.reason })
+        const reason = Option.getOrNull(Option.map(summary, value => value.reason))
         const detail = detailOf({
           turn,
           state,

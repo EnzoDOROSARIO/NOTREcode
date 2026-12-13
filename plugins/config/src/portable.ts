@@ -1,4 +1,4 @@
-import { Effect, Result, Schema } from 'effect'
+import { Effect, Record, Result, Schema } from 'effect'
 import { Base64Url } from 'effect/encoding'
 import { ConfigExport, ConfigImportInvalid, configExportFormat, configExportVersion } from './contracts.ts'
 
@@ -90,7 +90,7 @@ const redactSecrets = (value: Schema.Json, at: string, redacted: Array<string>, 
   }
   if (Array.isArray(value)) return value.map((item, index) => redactSecrets(item, `${at}[${index}]`, redacted, field))
   if (typeof value === 'object' && value !== null)
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, redactSecrets(item, `${at}.${key}`, redacted, key)]))
+    return Record.map(value, (item, key) => redactSecrets(item, `${at}.${key}`, redacted, key))
   return value
 }
 

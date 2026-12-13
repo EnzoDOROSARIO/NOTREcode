@@ -18,7 +18,7 @@ import {
   budgetsStatus,
 } from '../contracts.ts'
 import { runsGet } from '@notrecode/runs/contracts'
-import { Clock, Effect, Option, Schema, Terminal } from 'effect'
+import { Clock, Effect, Option, Record, Schema, Terminal } from 'effect'
 import { Caller, type CallerShape, Output, defineCliCommand, failure, padToWidth, render } from '@notrecode/cli-plugin'
 import { presentation } from '@notrecode/cli-plugin/presentation'
 import { TextKit } from '@notrecode/runtime-contracts/text'
@@ -30,7 +30,7 @@ const amounts = {
   wallMillis: value => `${Math.round(value / 1000)}s`,
   quotaPercent: value => `${value}%`,
   quotaShare: value => `${value}%`,
-} satisfies Record<BudgetMetric, (value: number) => string>
+} satisfies Record.ReadonlyRecord<BudgetMetric, (value: number) => string>
 
 const amount = (metric: BudgetMetric, value: number) => amounts[metric](value)
 
@@ -435,8 +435,8 @@ const save = Effect.fn('budgets save')(function* (flags: SetFlags) {
   const currentFrom = Option.getOrNull(Option.flatMap(current, budget => Option.fromUndefinedOr(budget.from)))
   const shareRule = flags.metric === 'quotaShare' || Option.match(current, { onNone: () => false, onSome: budget => budget.metric === 'quotaShare' })
   const start = from ?? currentFrom ?? (shareRule || flags.windows !== undefined ? yield* Clock.currentTimeMillis : undefined)
-  const given = Object.fromEntries(
-    Object.entries({
+  const given = Record.filter(
+    {
       scope: flags.scope,
       subject: flags.subject,
       metric: flags.metric,
@@ -453,7 +453,8 @@ const save = Effect.fn('budgets save')(function* (flags: SetFlags) {
       windows: flags.windows,
       from: start,
       until: yield* parseMoment('until', flags.until),
-    }).filter(([, value]) => value !== undefined),
+    },
+    value => value !== undefined,
   )
   const budget = { ...Option.getOrElse(current, () => ({})), ...given, id: flags.id }
   const decoded = yield* caller.invoke(budgetsSet, yield* setInput({ budget, resume: flags.resume }))

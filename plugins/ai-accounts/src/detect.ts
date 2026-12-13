@@ -1,4 +1,4 @@
-import { Config, Effect, type FileSystem, Option, type Path } from 'effect'
+import { Config, Effect, type FileSystem, Option, type Path, Record } from 'effect'
 import { Host } from '@notrecode/host'
 import { InstallationDirectories } from '@notrecode/runtime-contracts/installation-directories'
 import type { Account, AccountKind, AuthStatus, DetectedLogin } from './contracts.ts'
@@ -7,7 +7,7 @@ import { drivers, type ProfileEnvironment } from './drivers.ts'
 export type CliKind = Exclude<AccountKind, 'api'>
 
 /** Where each official CLI keeps its default profile on this machine, honoring the variables that move it. */
-export type DefaultProfiles = Readonly<Record<CliKind, string>>
+export type DefaultProfiles = Record.ReadonlyRecord<CliKind, string>
 
 const optionalVariable = (name: string) => Effect.map(Config.option(Config.String(name)), Option.getOrUndefined)
 
@@ -44,7 +44,7 @@ const defaultProfiles = Effect.fn('default profiles')(function* (path: Path.Path
  * Credential variables are still removed (`null`), so an inherited key never bills instead of the login.
  */
 const defaultProfileEnvironment = (environment: ProfileEnvironment): ProfileEnvironment =>
-  Object.fromEntries(Object.entries(environment).filter(([, value]) => value === null))
+  Record.filter(environment, value => value === null)
 
 const labels = {
   claude: 'Claude Code',
@@ -52,7 +52,7 @@ const labels = {
   opencode: 'OpenCode',
   copilot: 'GitHub Copilot CLI',
   vibe: 'Mistral Vibe',
-} satisfies Record<CliKind, string>
+} satisfies Record.ReadonlyRecord<CliKind, string>
 
 /** The kinds `accounts.adopt` handles, in the order setup offers them. */
 const cliKinds: ReadonlyArray<CliKind> = ['claude', 'codex', 'opencode', 'copilot', 'vibe']

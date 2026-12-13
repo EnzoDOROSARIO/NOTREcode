@@ -22,7 +22,7 @@ const jsonOf = (schema: Schema.Top): Schema.Json =>
 const jsonRecordOf = (schema: Schema.Top): Readonly<Record<string, Schema.Json>> => {
   const json = jsonOf(schema)
   if (typeof json !== 'object' || json === null || Array.isArray(json)) throw new Error('a JSON Schema document is an object')
-  return Object.fromEntries(Object.entries(json))
+  return json
 }
 
 /** `web.regions`' schema as the registry sends it: its item source and the page's own region names. */

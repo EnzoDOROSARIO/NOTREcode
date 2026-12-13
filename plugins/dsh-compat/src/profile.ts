@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Effect, FileSystem, Option, Path, Record, Result, Schema } from 'effect'
 import { parse } from 'yaml'
 import { DshCompatError, type ProfileRow, type SkippedRow } from './contracts.ts'
 import { DshNaming } from './naming.ts'
@@ -102,9 +102,7 @@ const safeConfig = (value: RowValue | undefined): Schema.Json => {
   if (isExpression(value)) return null
   if (Array.isArray(value)) return value.map(safeConfig)
   if (typeof value === 'object' && value !== null)
-    return Object.fromEntries(
-      Object.entries(value).flatMap(([key, child]) => (DshNaming.isSecretKey(key) || isExpression(child) ? [] : [[key, safeConfig(child)]])),
-    )
+    return Record.filterMap(value, (child, key) => (DshNaming.isSecretKey(key) || isExpression(child) ? Result.failVoid : Result.succeed(safeConfig(child))))
   if (value === undefined) return null
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' || value === null ? value : String(value)
 }

@@ -1,4 +1,4 @@
-import { Effect } from 'effect'
+import { Effect, Record } from 'effect'
 import { Digest, Mac } from 'effect/crypto'
 import { Hex } from 'effect/encoding'
 
@@ -11,7 +11,7 @@ interface SignRequestInput {
   readonly method: string
   readonly url: string | URL
   /** Extra headers to sign, such as `x-amz-content-sha256`. `host` and `x-amz-date` are added when absent. */
-  readonly headers?: Readonly<Record<string, string>> | undefined
+  readonly headers?: Record.ReadonlyRecord<string, string> | undefined
   /** Hex SHA-256 of the request body: `x-amz-content-sha256` for S3, the empty body's hash otherwise. */
   readonly payloadHash: string
   readonly region: string
@@ -24,7 +24,7 @@ interface SignRequestInput {
 
 export interface SignedRequest {
   /** The headers to send: the signed set (lowercased) plus `authorization`. */
-  readonly headers: Readonly<Record<string, string>>
+  readonly headers: Record.ReadonlyRecord<string, string>
 }
 
 /** The same credentials as {@link SignRequestInput}, for a URL whose signature travels in its query string. */
@@ -35,7 +35,7 @@ interface PresignInput {
    * Extra headers the signature covers, such as `content-type`, so the URL is valid only for a body of that type. The
    * caller must send each one with exactly this value. `host` is always signed and filled in from the URL.
    */
-  readonly headers?: Readonly<Record<string, string>> | undefined
+  readonly headers?: Record.ReadonlyRecord<string, string> | undefined
   readonly region: string
   readonly service: string
   readonly accessKeyId: string
@@ -51,7 +51,7 @@ interface PresignedRequest {
   /** The whole URL to send, query signature included. */
   readonly url: string
   /** The headers the caller must send verbatim (minus `host`, which an HTTP client sets itself). */
-  readonly headers: Readonly<Record<string, string>>
+  readonly headers: Record.ReadonlyRecord<string, string>
   /** Epoch milliseconds after which the signature stops being accepted. */
   readonly expiresAt: number
 }
@@ -88,13 +88,13 @@ const canonicalQueryOf = (url: URL, exclude?: string | undefined) =>
     .map(([name, value]) => `${name}=${value}`)
     .join('&')
 
-const signedOf = (headers: Record<string, string>): SignedRequest => ({ headers })
+const signedOf = (headers: Record.ReadonlyRecord<string, string>): SignedRequest => ({ headers })
 
 /** One header value as AWS canonicalizes it: trimmed, inner runs of whitespace collapsed. */
 const normalizeValue = (value: string) => value.trim().replace(/\s+/gu, ' ')
 
 /** The canonical header block: the signed names, sorted, one `name:value` line each, as AWS hashes them. */
-const canonicalHeadersOf = (headers: Readonly<Record<string, string>>) =>
+const canonicalHeadersOf = (headers: Record.ReadonlyRecord<string, string>) =>
   Object.keys(headers)
     .sort()
     .map(name => `${name}:${headers[name] ?? ''}\n`)
@@ -141,7 +141,7 @@ export const signRequest = Effect.fn('sigv4 sign request')(function* (input: Sig
   const url = input.url instanceof URL ? input.url : new URL(input.url)
   const amzDate = input.headers?.['x-amz-date'] ?? amzDateOf(input.now)
   const headers = { host: url.host, ...input.headers, 'x-amz-date': amzDate }
-  const canonical: Record<string, string> = Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), normalizeValue(value)]))
+  const canonical = Record.mapEntries(headers, (value, name) => [name.toLowerCase(), normalizeValue(value)])
   const names = Object.keys(canonical).sort()
   const signedHeaders = names.join(';')
   const canonicalRequest = [
@@ -176,7 +176,7 @@ export const presign = Effect.fn('sigv4 presign')(function* (input: PresignInput
   const amzDate = amzDateOf(input.now)
   const date = amzDate.slice(0, 8)
   const scope = `${date}/${input.region}/${input.service}/aws4_request`
-  const sent = Object.fromEntries(Object.entries(input.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value] as const))
+  const sent = Record.mapEntries(input.headers ?? {}, (value, name) => [name.toLowerCase(), value])
   const signed = { host: url.host, ...sent }
   url.searchParams.set('X-Amz-Algorithm', algorithm)
   url.searchParams.set('X-Amz-Credential', `${input.accessKeyId}/${scope}`)
@@ -201,7 +201,7 @@ interface VerifyPresignedInput {
   readonly method: string
   readonly url: string | URL
   /** The headers the request actually carries, lowercased, including `host` when the platform sends one. */
-  readonly headers: Readonly<Record<string, string>>
+  readonly headers: Record.ReadonlyRecord<string, string>
   readonly region: string
   readonly service: string
   readonly secretAccessKey: string

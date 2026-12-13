@@ -1,4 +1,4 @@
-import { Duration, Effect, Option, PlatformError, Ref, Schema, Stream } from 'effect'
+import { Duration, Effect, Option, PlatformError, Record, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { AccountKind } from './contracts.ts'
 import { drivers, profileEnvironment, type CliOutput, type ProfileEnvironment } from './drivers.ts'
@@ -66,7 +66,7 @@ export const deviceLoginShapes = {
     prompt: /one-time code[:：]?/iu,
     code: codeGrammar,
   },
-} as const satisfies Record<DeviceLoginProvider, DeviceLoginShape>
+} as const satisfies Record.ReadonlyRecord<DeviceLoginProvider, DeviceLoginShape>
 
 /** Credentials that authenticate the CLI another way than the grant this login is about to make. */
 const scrubbedCredentials = {
@@ -313,9 +313,7 @@ const exchange = (
 ): Effect.Effect<Exchange, DeviceLoginFailed> =>
   Effect.scoped(
     Effect.gen(function* () {
-      const environment = Object.fromEntries(
-        Object.entries(deviceLoginEnvironment(provider, options.profileDir)).map(([name, value]) => [name, value ?? undefined]),
-      )
+      const environment = Record.map(deviceLoginEnvironment(provider, options.profileDir), value => value ?? undefined)
       const handle = yield* options.spawner
         .spawn(
           ChildProcess.make(options.binary, [...args], {

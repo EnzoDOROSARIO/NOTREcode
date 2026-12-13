@@ -104,6 +104,7 @@ type CandidateRow = typeof CandidateRow.Type
 
 const decodeBatches = Schema.decodeUnknownEffect(Schema.Array(BatchRow))
 const decodeCandidates = Schema.decodeUnknownEffect(Schema.Array(CandidateRow))
+const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
 const TurnInput = Schema.Struct({ agent: Schema.String, model: Schema.String })
 const decodeTurnInput = Schema.decodeUnknownOption(TurnInput)
@@ -125,7 +126,7 @@ const decodeUsage = Schema.decodeUnknownOption(UsageOutput)
 const Signalled = Schema.Struct({ recorded: Schema.Boolean, run: Schema.Struct({ runId: Schema.String, state: Schema.String }) })
 const decodeSignalledOption = Schema.decodeUnknownOption(Signalled)
 const decodeSignalled = (value: unknown): string | undefined =>
-  Option.match(decodeSignalledOption(value), { onNone: () => undefined, onSome: signalled => signalled.run.state })
+  Option.getOrUndefined(Option.map(decodeSignalledOption(value), signalled => signalled.run.state))
 
 const InnerFailure = Schema.Struct({ _tag: Schema.String, message: Schema.optionalKey(Schema.String), hint: Schema.optionalKey(Schema.String) })
 const decodeInner = Schema.decodeUnknownOption(InnerFailure)
@@ -202,8 +203,6 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
         Effect.flatMap(sql`SELECT * FROM best_of_batches WHERE thread = ${thread} ORDER BY created_at DESC LIMIT 20`, decodeBatches).pipe(
           Effect.mapError(storage('read batches')),
         )
-
-      const decodeIds = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String })))
 
       /**
        * What a batch id, or the unique prefix a person copies out of `notre best-of list`, names. The list prints the first
@@ -424,29 +423,26 @@ export const bestOfPlugin = (options: BestOfOptions = {}) =>
           const evidence: BestOfEvidence = {
             ...candidate,
             state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
-            reason: Option.match(run, { onNone: () => null, onSome: detail => detail.reason }),
-            diffstat: Option.match(patch, {
-              onNone: () => null,
-              onSome: value => {
+            reason: Option.getOrNull(Option.map(run, detail => detail.reason)),
+            diffstat: Option.getOrNull(
+              Option.map(patch, value => {
                 const stat = diffstatOf(value.patch, value.truncated)
                 return { files: [...stat.files], added: stat.added, removed: stat.removed, truncated: stat.truncated }
-              },
-            }),
-            checks: Option.match(Option.flatMap(checks, decodeChecks), {
-              onNone: () => null,
-              onSome: value => ({ done: value.done, freshness: value.freshness, reason: value.reason }),
-            }),
-            usage: Option.match(group, {
-              onNone: () => null,
-              onSome: value => ({
+              }),
+            ),
+            checks: Option.getOrNull(
+              Option.map(Option.flatMap(checks, decodeChecks), value => ({ done: value.done, freshness: value.freshness, reason: value.reason })),
+            ),
+            usage: Option.getOrNull(
+              Option.map(group, value => ({
                 calls: value.calls,
                 inputTokens: value.inputTokens,
                 outputTokens: value.outputTokens,
                 cachedTokens: value.cachedTokens,
                 costMicros: value.costMicros,
                 estimatedCalls: value.estimatedCalls,
-              }),
-            }),
+              })),
+            ),
           }
           return evidence
         })

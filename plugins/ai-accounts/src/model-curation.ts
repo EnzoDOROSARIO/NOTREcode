@@ -1,5 +1,5 @@
 import type { Kernel } from '@notrecode/kernel/kernel-service'
-import { Effect, Option } from 'effect'
+import { Effect, Option, Record } from 'effect'
 import { type Account, type AccountKind, AccountNotFound, InvalidAccount } from './contracts.ts'
 import { type AccountModelRow, type AccountModelSettings, type AccountModelSettingsChange } from './panel-contracts.ts'
 import { defaultModelSettings, type Store, type StoredModelSettings } from './store.ts'
@@ -30,7 +30,7 @@ const effortsByKind = {
   opencode: [],
   copilot: [],
   vibe: [],
-} satisfies Readonly<Record<AccountKind, ReadonlyArray<string>>>
+} satisfies Record.ReadonlyRecord<AccountKind, ReadonlyArray<string>>
 
 const effortsOf = (kind: AccountKind): ReadonlyArray<string> => effortsByKind[kind]
 
@@ -112,8 +112,8 @@ const toggled = (ids: ReadonlyArray<string>, id: string, included: boolean): Rea
 const listHint = (account: string) => `List the account's models with accounts.modelSettings { "account": "${account}" }.`
 
 /** `record` without `id`, then with `id` set to `value` unless it is null. */
-const withEntry = <A>(record: Readonly<Record<string, A>>, id: string, value: A | null): Record<string, A> => {
-  const rest = Object.fromEntries(Object.entries(record).filter(([key]) => key !== id))
+const withEntry = <A>(record: Record.ReadonlyRecord<string, A>, id: string, value: A | null): Record.ReadonlyRecord<string, A> => {
+  const rest = Record.filter(record, (_, key) => key !== id)
   return value === null ? rest : { ...rest, [id]: value }
 }
 

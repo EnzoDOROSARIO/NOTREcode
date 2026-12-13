@@ -2,7 +2,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { contribute } from '@notrecode/kernel/contribution'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Effect, Schema, Stream } from 'effect'
+import { Effect, Record, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { accountsAdd, accountsQuota } from '../src/contracts.ts'
 import { accountsKernel } from './harness.ts'
@@ -114,7 +114,7 @@ const fakeWorker = definePlugin({
                 Effect.gen(function* () {
                   const handle = yield* spawner.spawn(
                     ChildProcess.make(input.binary, [...input.args], {
-                      env: Object.fromEntries(Object.entries(input.env ?? {}).map(([name, value]) => [name, value ?? undefined])),
+                      env: Record.map(input.env ?? {}, value => value ?? undefined),
                       extendEnv: true,
                       stdin: (input.stdin ?? null) === null ? 'ignore' : 'pipe',
                       stdout: 'pipe',

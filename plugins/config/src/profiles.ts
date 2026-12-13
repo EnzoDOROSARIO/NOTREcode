@@ -1,6 +1,6 @@
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
 import { ConfigLayers, distributionProfile, type ProfileConfig, ProfileName, type ResolvedProfile, UserProfileFile, UserProfiles } from '@notrecode/runtime'
-import { Effect, Option, Schema } from 'effect'
+import { Effect, Option, Record, Schema } from 'effect'
 import { ConfigConfirmationRequired, ConfigImportInvalid, ConfigValueInvalid } from './contracts.ts'
 import { ConfigShare, SecretReferences } from './portable.ts'
 import {
@@ -45,6 +45,7 @@ const isJsonObject = (value: Schema.Json): value is { readonly [key: string]: Sc
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
 const JsonRecord = Schema.Record(Schema.String, Schema.Json)
+const BuiltinSettings = Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) }))
 const toJson = (value: unknown) => Effect.orDie(Schema.decodeUnknownEffect(JsonRecord)(value))
 
 const decodeProfile = Schema.decodeUnknownEffect(UserProfileFile)
@@ -371,7 +372,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
     Effect.gen(function* () {
       if (names.length === 0) return { builtin: {}, outside: [] }
       const listed = Option.getOrElse(Schema.decodeUnknownOption(PackRows)(yield* options.packs), () => [])
-      const builtin: Record<string, { enabled: true; config?: Schema.Json }> = {}
+      const builtin: { [id: string]: { enabled: true; config?: Schema.Json } } = {}
       const outside: Array<string> = []
       for (const name of names) {
         const pack = listed.find(each => each.name === name)
@@ -443,7 +444,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
         })
       // Only what a snapshot is made of travels: no parents, no imports, no appearance — pinned settings and references.
       if (!isJsonObject(raw)) return yield* importInvalid('a share string holds a JSON object and this one does not')
-      const snapshot = Object.fromEntries(Object.entries(raw).filter(([key]) => snapshotFields.has(key)))
+      const snapshot = Record.filter(raw, (_, key) => snapshotFields.has(key))
       const bytes = JSON.stringify(snapshot).length
       if (bytes > maxImportBytes)
         return yield* new ProfileRefused({
@@ -534,18 +535,13 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       yield* UserProfiles.partsFor({ profile: input.name, entry, document: parent.document })
     }
     if (input.approvals !== undefined) yield* ConfigAccess.ensureHuman('approvals.mode', 'profile')
-    const builtin: Record<string, { enabled?: boolean; config?: Schema.Json }> = {}
+    const builtin: { [id: string]: { enabled?: boolean; config?: Schema.Json } } = {}
     let mode = input.approvals
     if (input.fromCurrent === true) {
       const layers = yield* options.config.readLayers({ project })
       for (const document of [layers.installation.document, layers.project?.active === true ? layers.project.document : {}]) {
         const entries = ConfigDocument.getAt(document, ['plugins', 'builtin'])
-        const decoded = Option.getOrElse(
-          Schema.decodeUnknownOption(
-            Schema.Record(Schema.String, Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean), config: Schema.optionalKey(Schema.Json) })),
-          )(entries ?? {}),
-          () => ({}),
-        )
+        const decoded = Option.getOrElse(Schema.decodeUnknownOption(BuiltinSettings)(entries ?? {}), () => ({}))
         for (const [id, settings] of Object.entries(decoded)) builtin[id] = { ...builtin[id], ...settings }
       }
       const current = registry.byKey.get('approvals.mode')
@@ -732,7 +728,7 @@ export const makeProfileService = (options: ProfileServiceOptions) => {
       ...decoded.config,
       ...(decoded.config?.plugins === undefined
         ? {}
-        : { plugins: { ...decoded.config.plugins, builtin: Object.fromEntries(Object.entries(builtin).filter(([id]) => known.has(id))) } }),
+        : { plugins: { ...decoded.config.plugins, builtin: Record.filter(builtin, (_, id) => known.has(id)) } }),
     }
     yield* validateConfig(checked)
     // A snapshot's settings apply through the same registry as the leaf's: validate them like the leaf's own.

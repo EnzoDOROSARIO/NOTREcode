@@ -82,7 +82,7 @@ export class LoadDecisions extends Command.Service<LoadDecisions>()('decisions/L
           return DecisionsMessage.Loaded({
             callers: [...callers],
             models: [...callable(list, Option.getOrUndefined(recommendation))],
-            recommended: Option.match(recommendation, { onNone: () => null, onSome: value => (value.fallback ? null : value.recommended) }),
+            recommended: Option.getOrNull(Option.map(recommendation, value => (value.fallback ? null : value.recommended))),
             judge: typeof judge === 'string' ? judge : null,
             jev: Option.match(jev, { onNone: () => false, onSome: value => value.enabled === true }),
           })

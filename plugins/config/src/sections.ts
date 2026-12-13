@@ -1,5 +1,5 @@
 import type { KernelShape } from '@notrecode/kernel/kernel-service'
-import { Effect, Schema } from 'effect'
+import { Effect, Record, Schema } from 'effect'
 import {
   type CompositionsSection,
   ConfigImportInvalid,
@@ -51,7 +51,7 @@ const owners = {
   skills: { plugin: 'skills', operation: 'skills.list' },
   themes: { plugin: 'themes', operation: 'themes.export' },
   compositions: { plugin: 'compositions', operation: 'compositions.get' },
-} satisfies Readonly<Record<SectionName, { readonly plugin: string; readonly operation: string }>>
+} satisfies Record.ReadonlyRecord<SectionName, { readonly plugin: string; readonly operation: string }>
 
 /** The name the exporting device's own arrangement travels under: layouts stay per device, a preset travels. */
 const currentLayoutPreset = 'Current layout'
@@ -111,9 +111,7 @@ const exportSkills = Effect.fn('config export skills')(function* (kernel: Sectio
   const skills = yield* Effect.forEach(rows, row =>
     Effect.map(call(kernel, 'skills.get', { name: row.name, files: true }, SkillContents), detail => ({
       name: row.name,
-      files: Object.fromEntries(
-        Object.entries(detail.contents ?? {}).map(([file, text]) => [file, String(SecretReferences.redact(text, `skills:${row.name}/${file}`, redacted))]),
-      ),
+      files: Record.map(detail.contents ?? {}, (text, file) => String(SecretReferences.redact(text, `skills:${row.name}/${file}`, redacted))),
     })),
   )
 

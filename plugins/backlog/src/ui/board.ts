@@ -15,7 +15,7 @@ import { PageDialog } from '@notrecode/web-plugin/dialog'
 import { describeError } from '@notrecode/web-plugin/errors'
 import { SelectField } from '@notrecode/web-plugin/select-field'
 import { PanelUrl, type PanelUrlValues } from '@notrecode/web-plugin/url-state'
-import { Clock, Context, Effect, Layer, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Layer, Record, Schema, Stream } from 'effect'
 import { BoardView, BoardViews, type Group } from '../board-view.ts'
 import { Capture } from '../capture.ts'
 import {
@@ -64,7 +64,7 @@ export const boardUrl = PanelUrl.make({
 
 /** The view the address bar names; a value this build does not know opens the default. */
 export const viewFromUrl = (values: PanelUrlValues<typeof boardUrl.fields>): BoardView =>
-  BoardViews.fromParams(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== '')))
+  BoardViews.fromParams(Record.filter(values, value => value !== ''))
 
 /** A property menu: what the next pick sets on the picked items (or the caret's item). */
 const MenuKind = Schema.Literals(['status', 'priority', 'assignee', 'labels', 'estimate', 'due'])
@@ -1680,7 +1680,7 @@ const categoryOf = (model: BacklogModel, status: string): ColumnCategory => mode
 
 const columnName = (model: BacklogModel, status: string) => model.columns.find(column => column.id === status)?.name ?? status
 
-const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Readonly<Record<Priority, string>>
+const priorityNames = { none: 'No priority', urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low' } satisfies Record.ReadonlyRecord<Priority, string>
 
 const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const
 
@@ -2292,7 +2292,7 @@ const propertyNames = {
   estimate: 'Estimate',
   due: 'Due date',
   subs: 'Sub-items',
-} satisfies Readonly<Record<(typeof BoardViews.properties)[number], string>>
+} satisfies Record.ReadonlyRecord<(typeof BoardViews.properties)[number], string>
 
 const groupingNames = {
   status: 'Status',
@@ -2301,9 +2301,10 @@ const groupingNames = {
   label: 'Label',
   parent: 'Parent',
   none: 'No grouping',
-} satisfies Readonly<Record<(typeof BoardViews.groupings)[number], string>>
-const orderingNames = { manual: 'Manual', priority: 'Priority', created: 'Created', updated: 'Updated', due: 'Due date' } satisfies Readonly<
-  Record<(typeof BoardViews.orderings)[number], string>
+} satisfies Record.ReadonlyRecord<(typeof BoardViews.groupings)[number], string>
+const orderingNames = { manual: 'Manual', priority: 'Priority', created: 'Created', updated: 'Updated', due: 'Due date' } satisfies Record.ReadonlyRecord<
+  (typeof BoardViews.orderings)[number],
+  string
 >
 
 const checkbox = (h: Html.H<BacklogMessage>, options: { id: string; label: string; checked: boolean; toggle: BacklogMessage }) =>
@@ -2406,8 +2407,8 @@ const menuTitles = {
   labels: 'Label',
   estimate: 'Estimate',
   due: 'Due date',
-} satisfies Readonly<Record<MenuKind, string>>
-const menuKeysShown = { status: 'S', priority: 'P', assignee: 'A', labels: 'L', estimate: '⇧E', due: '⇧D' } satisfies Readonly<Record<MenuKind, string>>
+} satisfies Record.ReadonlyRecord<MenuKind, string>
+const menuKeysShown = { status: 'S', priority: 'P', assignee: 'A', labels: 'L', estimate: '⇧E', due: '⇧D' } satisfies Record.ReadonlyRecord<MenuKind, string>
 const menuHints = {
   status: '',
   priority: '',
@@ -2415,7 +2416,7 @@ const menuHints = {
   labels: 'label',
   estimate: 'points, or empty to clear',
   due: 'YYYY-MM-DD, or empty to clear',
-} satisfies Readonly<Record<MenuKind, string>>
+} satisfies Record.ReadonlyRecord<MenuKind, string>
 
 /** The picked items and the menu a key or a button opened, floating at the bottom like Linear's selection bar. */
 const pickBar = ({ h, model }: Board) => {
@@ -2751,9 +2752,10 @@ const sheet = ({ h, model }: Board) => {
     )
 }
 
-const layoutNames = { board: 'Board', list: 'List', feed: 'Feed' } satisfies Readonly<Record<(typeof BoardViews.layouts)[number], string>>
-const layoutGlyphs = { board: Glyphs.mark.board, list: Glyphs.mark.list, feed: Glyphs.mark.feed } satisfies Readonly<
-  Record<(typeof BoardViews.layouts)[number], string>
+const layoutNames = { board: 'Board', list: 'List', feed: 'Feed' } satisfies Record.ReadonlyRecord<(typeof BoardViews.layouts)[number], string>
+const layoutGlyphs = { board: Glyphs.mark.board, list: Glyphs.mark.list, feed: Glyphs.mark.feed } satisfies Record.ReadonlyRecord<
+  (typeof BoardViews.layouts)[number],
+  string
 >
 
 /** The filters a link or the display set, as chips a click removes (Linear's filter bar). */

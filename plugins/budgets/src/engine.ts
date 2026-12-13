@@ -820,7 +820,7 @@ export const makeEngine = (options: EngineOptions) => {
       const project =
         input.thread === undefined
           ? null
-          : Option.match(yield* Effect.option(kernel.invoke(threadsGet, { thread: input.thread })), { onNone: () => null, onSome: thread => thread.project })
+          : Option.getOrNull(Option.map(yield* Effect.option(kernel.invoke(threadsGet, { thread: input.thread })), thread => thread.project))
       const budgets = (yield* active).filter(budget => input.id === undefined || budget.id === input.id)
       const statuses = yield* Effect.forEach(budgets, budget =>
         Effect.gen(function* () {

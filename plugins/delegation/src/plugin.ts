@@ -651,7 +651,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
                 task: row.task,
                 state: Option.match(run, { onNone: () => 'unknown', onSome: detail => detail.state }),
                 reported: row.reported_at !== null,
-                result: Option.match(Option.fromNullishOr(yield* lastResult(row.child_thread)), { onNone: () => null, onSome: text => text.slice(0, 2_000) }),
+                result: Option.getOrNull(Option.map(Option.fromNullishOr(yield* lastResult(row.child_thread)), text => text.slice(0, 2_000))),
                 triggerId: row.trigger_id,
               }
 
@@ -789,7 +789,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
             result: result === '' ? null : result,
             detail: detail === null || detail.trim() === '' ? null : TextKit.clip({ text: detail.trim(), max: 4_000 }),
             startedAt: Option.match(run, { onNone: () => input.row.created_at, onSome: found => found.createdAt }),
-            finishedAt: settled ? Option.match(run, { onNone: () => null, onSome: found => found.updatedAt }) : null,
+            finishedAt: settled ? Option.getOrNull(Option.map(run, found => found.updatedAt)) : null,
             current,
             steps: [],
             model,

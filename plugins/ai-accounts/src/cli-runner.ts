@@ -1,6 +1,6 @@
 import { type WireError } from '@notrecode/kernel/errors'
 import { Kernel } from '@notrecode/kernel/kernel-service'
-import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Ref, Schema, Stream } from 'effect'
+import { Deferred, Duration, Effect, Fiber, Option, PlatformError, Record, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, type ChildProcessSpawner } from 'effect/process'
 import type { CliOutput, ProfileEnvironment } from './drivers.ts'
 import { ShellCommands } from './drivers.ts'
@@ -96,8 +96,8 @@ export interface CliRunner {
   readonly run: (call: CliCall) => Effect.Effect<CliOutput, CliUnavailable, Kernel>
 }
 
-const environmentOf = (environment: ProfileEnvironment): Record<string, string | undefined> =>
-  Object.fromEntries(Object.entries(environment).map(([name, value]) => [name, value ?? undefined]))
+const environmentOf = (environment: ProfileEnvironment): Record.ReadonlyRecord<string, string | undefined> =>
+  Record.map(environment, value => value ?? undefined)
 
 const bounded = (lines: Ref.Ref<ReadonlyArray<string>>, line: string) =>
   Ref.update(lines, current => (current.length >= maxLines ? current : [...current, line]))

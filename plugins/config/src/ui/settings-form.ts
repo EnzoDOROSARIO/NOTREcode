@@ -2,7 +2,7 @@ import { Command, Component, Subscription, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { configChanges, configGet, configSchema, configSet, configUnset, EffectiveSetting, PluginSettings, SettingInfo } from '@notrecode/config/contracts'
-import { Effect, Option, Schema, Stream } from 'effect'
+import { Effect, Option, Record, Schema, Stream } from 'effect'
 import { InstallationVersion, installationVersion, type PluginDetail, pluginsConfigure, pluginsInfo } from '@notrecode/plugin-manager/contracts'
 import { PluginVersions } from '@notrecode/plugin-manager/plugin-versions'
 import { iconMasks } from '@notrecode/web-plugin/icons'
@@ -396,7 +396,7 @@ const shapeFor = (info: SettingInfo): Shape => {
 
 /** The slot items the registry holds, by slot, in their declared order: what Page regions names its rows from. */
 const slotItemsOf = (entries: ReadonlyArray<UiContribution>) => {
-  const bySlot: Record<string, Array<{ readonly id: string; readonly title: string; readonly plugin: string }>> = {}
+  const bySlot: { [slot: string]: Array<{ readonly id: string; readonly title: string; readonly plugin: string }> } = {}
   for (const entry of entries)
     if (entry._tag === 'SlotItem') (bySlot[entry.slot] ??= []).push({ id: entry.id, title: entry.title ?? entry.id, plugin: entry.plugin })
   return bySlot
@@ -437,9 +437,8 @@ const sourceOf =
   (source: SettingSource): ReadonlyArray<SourceItem> | undefined =>
     model.sources[SettingShape.sourceKey(source)] ?? undefined
 
-const withoutKey = <A>(record: { readonly [key: string]: A }, key: string) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key))
-const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string) =>
-  Object.fromEntries(Object.entries(record).filter(([name]) => !name.startsWith(prefix)))
+const withoutKey = <A>(record: { readonly [key: string]: A }, key: string) => Record.filter(record, (_, name) => name !== key)
+const withoutPrefix = <A>(record: { readonly [key: string]: A }, prefix: string) => Record.filter(record, (_, name) => !name.startsWith(prefix))
 
 const draftKey = (key: string, path: ReadonlyArray<string>) => `${key}::${path.join('/')}`
 
@@ -851,7 +850,7 @@ const layerWords = {
   project: 'Project',
   thread: 'Thread',
   env: 'Environment',
-} satisfies Record<EffectiveSetting['source'], string>
+} satisfies Record.ReadonlyRecord<EffectiveSetting['source'], string>
 
 /** The strongest loaded layer that sets the value at `path` inside a setting, in a person's words. */
 const layerOf = (setting: EffectiveSetting, path: ReadonlyArray<string>): string | undefined => {
@@ -1330,14 +1329,13 @@ export const ConfigNoDeps = ConfigDef.make({
         pluginNames: pluginNames ?? {},
         error: '',
         // The theme the page painted stays shown until a read has it: a read that left before its save is not the answer.
-        pending: Object.fromEntries(
-          Object.entries($.model.pending).filter(
-            ([key, value]) =>
-              $.model.errors[key] !== undefined ||
-              // An outside plugin's edit stays shown until `plugins.info` reads it back.
-              outside.some(id => key.startsWith(`${id}.`)) ||
-              (key === themeKey && JSON.stringify(value) !== JSON.stringify(settings.find(setting => setting.key === key)?.value ?? null)),
-          ),
+        pending: Record.filter(
+          $.model.pending,
+          (value, key) =>
+            $.model.errors[key] !== undefined ||
+            // An outside plugin's edit stays shown until `plugins.info` reads it back.
+            outside.some(id => key.startsWith(`${id}.`)) ||
+            (key === themeKey && JSON.stringify(value) !== JSON.stringify(settings.find(setting => setting.key === key)?.value ?? null)),
         ),
       })
       const reads = [...unasked.values()].map(source => LoadSource.make({ source }))
@@ -1351,7 +1349,7 @@ export const ConfigNoDeps = ConfigDef.make({
             plugins: [...$.model.plugins.filter(entry => entry.id !== plugin.id), plugin],
             outside: [...$.model.outside.filter(id => id !== plugin.id), plugin.id],
             settings: [...$.model.settings.filter(setting => setting.plugin !== plugin.id), ...settings],
-            pending: Object.fromEntries(Object.entries($.model.pending).filter(([key]) => $.model.errors[key] !== undefined)),
+            pending: Record.filter($.model.pending, (_, key) => $.model.errors[key] !== undefined),
           }),
     ToggledGroup: ($, { plugin }) =>
       $.evolve({

@@ -64,17 +64,17 @@ export interface ReportInput {
 }
 
 const clientRow = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
-  Option.match(pkg.client, {
-    onNone: () => [],
-    onSome: file => [
-      {
+  Option.toArray(
+    Option.map(
+      pkg.client,
+      (file): SkippedRow => ({
         kind: 'client',
         name: file.slice(pkg.root.length + 1),
         reason:
           'React client half (DSH slots, settings pages, composer actions): not mounted. NOTREcode web is Effect UI; React islands in a docklayout panel are not built (dsh-compat README, Gaps 1)',
-      },
-    ],
-  })
+      }),
+    ),
+  )
 
 const patchRows = (pkg: DshPackage): ReadonlyArray<SkippedRow> =>
   pkg.disables.map(id => ({

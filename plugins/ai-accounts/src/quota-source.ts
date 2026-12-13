@@ -1,6 +1,6 @@
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import { type SourceEvent, SourceFailed, triggerSource } from '@notrecode/triggers'
-import { Clock, Duration, Effect, Option, Schema, Stream } from 'effect'
+import { Clock, Duration, Effect, Option, Record, Schema, Stream } from 'effect'
 import { type AccountView, accountsList, type Quota } from './contracts.ts'
 
 /** Where an account stands, as far as a trigger cares: under its line, out of plan, or fine. */
@@ -61,12 +61,12 @@ const heldOf = (track: Track): Held => {
   return held
 }
 
-const checkpoint = (tracks: Readonly<Record<string, Track>>): SourceEvent => ({
+const checkpoint = (tracks: Record.ReadonlyRecord<string, Track>): SourceEvent => ({
   key: null,
   subject: null,
   summary: '',
   data: null,
-  cursor: { levels: Object.fromEntries(Object.entries(tracks).map(([account, track]) => [account, heldOf(track)])) },
+  cursor: { levels: Record.map(tracks, heldOf) },
   checkpoint: true,
 })
 
@@ -89,12 +89,12 @@ const crossing = (previous: Level | undefined, next: Level): Crossing | null => 
   return null
 }
 
-const fired = (accountId: string, quota: Quota, event: Crossing, levels: Readonly<Record<string, Track>>): SourceEvent => ({
+const fired = (accountId: string, quota: Quota, event: Crossing, levels: Record.ReadonlyRecord<string, Track>): SourceEvent => ({
   key: `quota:${accountId}:${event}:${quota.checkedAt}`,
   subject: `account:${accountId}`,
   summary: `${accountId} quota ${event}${quota.remainingPercent === null ? '' : ` (${quota.remainingPercent}% left)`}`,
   data: { account: accountId, event, remainingPercent: quota.remainingPercent, exhaustedUntil: quota.exhaustedUntil },
-  cursor: { levels: Object.fromEntries(Object.entries(levels).map(([account, track]) => [account, heldOf(track)])) },
+  cursor: { levels: Record.map(levels, heldOf) },
 })
 
 /** What a reading leaves for the next poll: its level, its timestamp, and the spent windows that can still reset under it. */
@@ -124,7 +124,7 @@ const confirmed = (quota: Quota, held: Track, now: number): boolean => {
  * The level of every account a reading covers, and what it crossed. A reading that says nothing leaves the account where
  * it stood, so a passed cool-down, an unread quota and a failed read all keep the last exhausted checkpoint.
  */
-const observed = (views: ReadonlyArray<AccountView>, previous: Readonly<Record<string, Track>>, belowPercent: number, now: number) => {
+const observed = (views: ReadonlyArray<AccountView>, previous: Record.ReadonlyRecord<string, Track>, belowPercent: number, now: number) => {
   const tracks = { ...previous }
   const crossed: Array<{ readonly account: string; readonly quota: Quota; readonly event: Crossing }> = []
   for (const view of views) {
@@ -177,7 +177,7 @@ export const accountQuotaSource = triggerSource({
     const start = {
       levels: Option.getOrNull(
         Option.map(decodeCursor(context.cursor), cursor =>
-          Object.fromEntries(Object.entries(cursor.levels).map(([account, held]) => [account, trackOf(held)])),
+          Record.map(cursor.levels, trackOf),
         ),
       ),
     }
