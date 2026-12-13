@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import type { Page } from '@playwright/test'
-import { Effect, FileSystem, Path, Schema } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema } from 'effect'
 import { invokeOperation, jj } from '@notrecode/kernel-test/child'
 import {
   fill,
@@ -134,9 +134,11 @@ const backupActions = ['[data-action="backup"]', '[data-action="preview"]']
 const restoreConfirmActions = ['[data-restore-plan] [data-action="restore"]', '#page-dialog-confirm', '#page-dialog-cancel']
 
 /** The Health state a background failure leaves behind, decoded from `health.list` as the panel reads it. */
-const HealthAnswer = Schema.Struct({
-  entries: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.String, state: Schema.String })),
-})
+const HealthAnswer = Schema.fromJsonString(
+  Schema.Struct({
+    entries: Schema.Array(Schema.Struct({ key: Schema.String, source: Schema.String, state: Schema.String })),
+  }),
+)
 
 /**
  * A real background failure for the Health tab: spans go to an OTLP endpoint nothing listens on, so the export fails
@@ -157,11 +159,11 @@ const failTraceExport = (call: DoorCall) =>
 /** Waits on the reported failure itself (not a timer): `health.list` over the app's own door, bounded. */
 const waitForHealthEntry = (call: DoorCall) =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const answer = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(HealthAnswer))(yield* call('health.list', {}))
-      if (answer.entries.length > 0) return
-      yield* Effect.sleep('250 millis')
-    }
+    const answer = yield* call('health.list', {}).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(HealthAnswer)),
+      Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: reported => reported.entries.length > 0, times: 39 }),
+    )
+    if (answer.entries.length > 0) return
     return yield* Effect.die(new Error('no background failure reached health.list: the trace export reported nothing'))
   })
 

@@ -29,7 +29,7 @@ const slowFirstResponse = (delay: '500 millis' | '10 seconds') =>
     setup: Effect.succeed([
       contribute(modelsInvoke).around({
         name: 'slow',
-        wrap: next => input => Stream.unwrap(Effect.as(Effect.sleep(delay), next(input))),
+        wrap: next => input => Stream.unwrap(Effect.delay(Effect.succeed(next(input)), delay)),
       }),
     ]),
   })

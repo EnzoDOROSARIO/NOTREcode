@@ -7,7 +7,7 @@ import { human } from '@notrecode/kernel-test/invocation'
 import { threadsCreate, threadsList } from '@notrecode/threads/contracts'
 import { connect } from '@notrecode/transport/client'
 import { webLogin, webRedeem, webRevoke, webSessions } from '@notrecode/web-auth/contracts'
-import { Effect, FileSystem, Layer, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Effect, FileSystem, Layer, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Runtime, server } from '../src/index.ts'
@@ -152,7 +152,7 @@ describe('the served web UI on the server profile', () => {
             const kernel = yield* Kernel
             const { running, minted, code } = yield* mintLogin({})
             assert.isTrue(minted.link.startsWith(`${running.url}/#login=`), 'the link names the address the server bound')
-            assert.isAbove(minted.expiresAt, Date.now())
+            assert.isAbove(minted.expiresAt, yield* Clock.currentTimeMillis)
 
             const exchanged = yield* post({
               url: `${running.url}/web/login`,
@@ -423,7 +423,7 @@ describe('sign-in requests approved by the owner', () => {
             assert.strictEqual(asked.status, 200, asked.body)
             const request = created(asked.body)
             assert.match(request.matchCode, /^[a-z]+-[a-z]+$/u, 'the owner compares two words')
-            assert.isAbove(request.expiresAt, Date.now())
+            assert.isAbove(request.expiresAt, yield* Clock.currentTimeMillis)
             // The page is unauthenticated: it gets the bare command and a flag for the non-default home, never the path.
             assert.strictEqual(request.approveCommand, `notre approve ${request.matchCode}`)
             assert.isTrue(request.otherHome)
@@ -513,8 +513,11 @@ describe('sign-in requests approved by the owner', () => {
             const running = Option.getOrThrow((yield* Runtime).server)
             const request = created((yield* requestAccess(running.url)).body)
             const pending = pendingList((yield* postInvokeBody(running.url, 'web.accessRequests', ownerToken, {})).body)
-            yield* Effect.sleep('1100 millis')
-            assert.deepStrictEqual(tagOnly((yield* requestStatus(running.url, request.requestId)).body), 'Expired')
+            const status = yield* requestStatus(running.url, request.requestId).pipe(
+              Effect.map(answer => tagOnly(answer.body)),
+              Effect.repeat({ schedule: Schedule.spaced('100 millis'), until: tag => tag === 'Expired', times: 30 }),
+            )
+            assert.deepStrictEqual(status, 'Expired')
             const late = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: pending.requests[0]?.id ?? '' })
             assert.strictEqual(late.status, 422, 'an expired request is never approved')
             const byCode = yield* postInvokeBody(running.url, 'web.approveAccess', ownerToken, { id: request.matchCode })

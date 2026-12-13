@@ -1,6 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from 'effect'
 import { FetchHttpClient, HttpClient, HttpClientRequest } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { serveUnit, type ServiceCommand } from '../src/commands/serve-install.ts'
@@ -54,7 +55,7 @@ const lint = (file: string, cwd: string) => run('plutil', ['-lint', file], cwd)
 const asJson = (file: string, cwd: string) => run('plutil', ['-convert', 'json', '-o', '-', file], cwd)
 
 /** A label nothing else on this machine holds, so a stale registration or a real install can never be touched. */
-const uniqueLabel = () => `dev.notrecode.launchd-proof.${globalThis.crypto.randomUUID().slice(0, 8)}`
+const uniqueLabel = () => `dev.notrecode.launchd-proof.${WallClock.randomId().slice(0, 8)}`
 
 /** The generated agent, with only its `Label` replaced: the production label would boot the owner's own service. */
 const agentFor = (options: Parameters<typeof serveUnit.launchdAgent>[0], label: string) =>
@@ -91,29 +92,18 @@ const escapeProof = (input: { readonly file: string; readonly text: string; read
 
 /** Waits for a probe to hold, polling a signal (a file line, a registration) rather than sleeping a fixed time. */
 const waitFor = <R>(probe: Effect.Effect<boolean, never, R>, attempts: number) =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < attempts; attempt += 1) {
-      if (yield* probe) return true
-      yield* Effect.sleep('250 millis')
-    }
-
-    return false
-  })
+  probe.pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: held => held, times: attempts - 1 }))
 
 /** The `http://127.0.0.1:<port>` line `notre serve` prints once it is bound; launchd redirects it into the agent's log. */
 const boundAddress = (logFile: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    for (let attempt = 0; attempt < 160; attempt += 1) {
-      if (yield* fs.exists(logFile)) {
-        const written = yield* fs.readFileString(logFile)
-        const line = /^http:\/\/127\.0\.0\.1:\d+$/mu.exec(written)?.[0]
-        if (line !== undefined) return Option.some(line)
-      }
-      yield* Effect.sleep('250 millis')
-    }
-
-    return Option.none<string>()
+    const readLine = Effect.gen(function* () {
+      if (!(yield* fs.exists(logFile))) return Option.none<string>()
+      const written = yield* fs.readFileString(logFile)
+      return Option.fromNullishOr(/^http:\/\/127\.0\.0\.1:\d+$/mu.exec(written)?.[0])
+    })
+    return yield* readLine.pipe(Effect.repeat({ schedule: Schedule.spaced('250 millis'), until: Option.isSome, times: 159 }))
   })
 
 /** `GET <url>`: the status and body a caller would see, as a failure when the connection is refused. */

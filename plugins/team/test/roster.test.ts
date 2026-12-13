@@ -149,6 +149,7 @@ describe('team roster over federation', () => {
 
         // An expired code joins nothing, and the joiner sees the owner's own reason across the wire.
         const short = yield* a.kernel.invoke(teamInvite, { team, ttlMs: 1 }).pipe(as(owner))
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the owner's kernel judges the 1 ms expiry on its live clock, and a join attempt before it would succeed
         yield* Effect.sleep(Duration.millis(5))
         const expired = yield* Effect.exit(c.kernel.invoke(teamJoin, { url: a.url, code: short.code }).pipe(as(eve)))
         assert.isTrue(Exit.isFailure(expired))

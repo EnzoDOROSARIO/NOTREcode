@@ -96,6 +96,7 @@ export interface Seen {
  * A timer on the real clock, for a bound. `it.effect` hands the test a TestClock that nothing advances during the test,
  * so `Effect.sleep` or `Effect.timeout` never fires there: the wait below would hang until vitest's own timeout.
  */
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the one real-clock bound a TestClock-driven wait needs, explained above
 const realSleep = (milliseconds: number): Effect.Effect<void> => Effect.promise(() => new Promise<void>(resolve => setTimeout(resolve, milliseconds)))
 
 /**

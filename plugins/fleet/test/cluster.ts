@@ -4,7 +4,7 @@ import * as NodeSocket from '@effect/platform-node/NodeSocket'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type Plugin } from '@notrecode/kernel/plugin'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
-import { Effect, FileSystem, Layer, Path } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schedule } from 'effect'
 import { Digest } from 'effect/crypto'
 import type { CostModel, TestFile } from '../src/contracts.ts'
 import { fleetEnroll, fleetPlugin } from '../src/index.ts'
@@ -80,7 +80,7 @@ export const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(bod
 export const waitForEmptyRunDirectories = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
-    while ((yield* fs.readDirectory(directory)).length > 0) yield* Effect.sleep('25 millis')
+    yield* fs.readDirectory(directory).pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), until: entries => entries.length === 0 }))
   }).pipe(Effect.timeout('10 seconds'))
 
 /**

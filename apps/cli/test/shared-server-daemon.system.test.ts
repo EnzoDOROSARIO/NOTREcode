@@ -261,6 +261,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
         )
 
         // Two idle windows later, without any connection, the project must still be loaded: reconnecting boots nothing.
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- proves a non-event (no unload) across the daemon's real idle window; no signal exists for it
         yield* Effect.sleep('2500 millis')
         yield* Effect.scoped(
           Effect.gen(function* () {
@@ -272,6 +273,7 @@ describe('notre server run: one daemon, one runtime per project', () => {
 
         // Cancel the run: nothing holds the project now, so it unloads and the next attach boots it again.
         yield* Effect.scoped(attach().pipe(Effect.flatMap(client => client.invoke(runsCancel, { runId }))))
+        // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the unload has no signal a client can watch: polling would attach and reload the only project
         yield* Effect.sleep('2500 millis')
         yield* Effect.scoped(attach())
         assert.strictEqual(yield* boots(), 2, 'the project unloaded once its waiting run ended')

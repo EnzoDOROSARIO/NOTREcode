@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
+import { Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schedule, Schema, Stream } from 'effect'
 import { Socket } from 'effect/socket'
 import { type FleetExecEvent, fleetExec, FleetFailure } from '../src/contracts.ts'
 import { fleetEnroll, fleetOperationIds, fleetPlugin } from '../src/index.ts'
@@ -34,9 +34,7 @@ const hangScript = 'console.log("pid:" + process.pid); setInterval(() => {}, 1_0
 
 /** Polls an OS fact that sends no signal: a bounded wait, then the assertion decides. */
 const waitUntilGone = (pid: number) =>
-  Effect.gen(function* () {
-    while (yield* isAlive(pid)) yield* Effect.sleep('25 millis')
-  }).pipe(Effect.timeout('5 seconds'))
+  isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('25 millis'), while: alive => alive }), Effect.asVoid, Effect.timeout('5 seconds'))
 
 /** A worker whose `onMessage` is observable, so a test can prove the coordinator sent `Cancel`. */
 const startObservedWorker = Effect.fn('exec test worker')(function* (input: { readonly workerId: string }) {

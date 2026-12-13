@@ -1,7 +1,7 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { Host } from '@notrecode/host'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, FileSystem, Path, Schema, Stream } from 'effect'
+import { Effect, FileSystem, Path, Schedule, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { version as cliVersion } from '../src/version.ts'
 
@@ -32,12 +32,8 @@ const ProcessRow = Schema.Struct({ name: Schema.String, status: Schema.String, p
 const waitForExit = (pid: number) =>
   Effect.gen(function* () {
     const host = yield* Host
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      if (!(yield* host.isAlive(pid))) return true
-      yield* Effect.sleep('100 millis')
-    }
-
-    return !(yield* host.isAlive(pid))
+    const alive = yield* host.isAlive(pid).pipe(Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: stillAlive => stillAlive, times: 50 }))
+    return !alive
   })
 
 describe('the Node bundle copied out of the checkout', () => {

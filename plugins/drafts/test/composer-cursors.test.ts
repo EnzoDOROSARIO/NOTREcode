@@ -5,7 +5,7 @@ import { assert, describe, it } from '@effect/vitest'
 import { CurrentInvocation, withInvocation, type Invocation } from '@notrecode/kernel/invocation'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { SqlitePlatform } from '@notrecode/storage-sqlite'
-import { Effect, FileSystem, Layer, Path, Stream } from 'effect'
+import { Effect, FileSystem, Layer, Path, Schedule, Stream } from 'effect'
 import { draftsPlugin } from '../src/plugin.ts'
 import { foldCursors, shouldShare, type SharedPresence } from '../src/ui/composer-cursors.ts'
 import { createCursorOverlay } from '../src/ui/cursor-overlay.ts'
@@ -66,14 +66,10 @@ const typeInto = (field: HTMLTextAreaElement, text: string): void => {
 
 /** Waits on a browser's DOM/state, as a page waits on the server: polls the signal, never a fixed delay. */
 const until = <A>(label: string, read: () => A | undefined): Effect.Effect<A, Error> =>
-  Effect.gen(function* () {
-    for (let attempt = 0; attempt < 400; attempt += 1) {
-      const value = read()
-      if (value !== undefined) return value
-      yield* Effect.sleep(10)
-    }
-    return yield* Effect.fail(new Error(`timed out waiting for ${label}`))
-  })
+  Effect.sync(read).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('10 millis'), until: value => value !== undefined, times: 399 }),
+    Effect.flatMap(value => (value === undefined ? Effect.fail(new Error(`timed out waiting for ${label}`)) : Effect.succeed(value))),
+  )
 
 const presence = (names: ReadonlyArray<{ readonly id: string; readonly name: string }>): SharedPresence => ({
   heartbeatMillis: 1_000,

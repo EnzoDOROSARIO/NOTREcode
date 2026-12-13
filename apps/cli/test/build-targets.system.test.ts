@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schema, Stream } from 'effect'
+import { Deferred, Effect, FileSystem, Option, Path, PlatformError, Schedule, Schema, Stream } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 
@@ -64,14 +64,10 @@ const waitForExit = (pid: number) => {
       return false
     }
   }
-  return Effect.gen(function* () {
-    for (let attempt = 0; attempt < 50; attempt += 1) {
-      if (!alive()) return true
-      yield* Effect.sleep('100 millis')
-    }
-
-    return !alive()
-  })
+  return Effect.sync(alive).pipe(
+    Effect.repeat({ schedule: Schedule.spaced('100 millis'), while: stillAlive => stillAlive, times: 50 }),
+    Effect.map(stillAlive => !stillAlive),
+  )
 }
 
 const SumsLine = Schema.String.check(

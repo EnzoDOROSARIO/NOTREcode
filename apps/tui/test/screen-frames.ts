@@ -1,4 +1,4 @@
-import { Effect, Ref } from 'effect'
+import { Effect, Ref, Schedule } from 'effect'
 import { darkTheme } from '../src/app/theme.ts'
 import { view } from '../src/app/view.ts'
 import { maskFrameText } from '../src/replay/frames.ts'
@@ -26,7 +26,7 @@ interface Frames {
 }
 
 const attempts = 400
-const interval = '25 millis'
+const poll = Schedule.spaced('25 millis')
 
 /**
  * Waits for the app code's first answer, then for a frame matching `predicate`. The first wait is the loop scheduling the
@@ -51,12 +51,8 @@ export const liveFrameMatching = (frames: Frames, predicate: (seen: Seen) => boo
  */
 export const frameMatching = (frames: Frames, predicate: (seen: Seen) => boolean, what: string): Effect.Effect<Seen> =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const seen = yield* frames.latest
-      if (seen !== null && predicate(seen)) return seen
-      yield* Effect.sleep(interval)
-    }
-    const seen = yield* frames.latest
+    const seen = yield* frames.latest.pipe(Effect.repeat({ schedule: poll, until: latest => latest !== null && predicate(latest), times: attempts }))
+    if (seen !== null && predicate(seen)) return seen
     return yield* Effect.die(new Error(`no frame showing ${what} after ${(attempts * 25) / 1000} s; last frame:\n${seen?.text ?? '(none)'}`))
   })
 
@@ -66,11 +62,7 @@ export const frameMatching = (frames: Frames, predicate: (seen: Seen) => boolean
  */
 export const callsUntil = <A>(calls: Ref.Ref<ReadonlyArray<A>>, count: number, what: string): Effect.Effect<ReadonlyArray<A>> =>
   Effect.gen(function* () {
-    for (let attempt = 0; attempt < attempts; attempt++) {
-      const all = yield* Ref.get(calls)
-      if (all.length >= count) return all
-      yield* Effect.sleep(interval)
-    }
-    const all = yield* Ref.get(calls)
+    const all = yield* Ref.get(calls).pipe(Effect.repeat({ schedule: poll, until: seen => seen.length >= count, times: attempts }))
+    if (all.length >= count) return all
     return yield* Effect.die(new Error(`no ${what} after ${(attempts * 25) / 1000} s; the calls were:\n${all.map(call => JSON.stringify(call)).join('\n')}`))
   })

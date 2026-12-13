@@ -161,9 +161,9 @@ describe.skipIf(absent)('iroh carrier', () => {
       })
       const first = yield* Deferred.await(reported).pipe(Effect.timeoutOption(Duration.millis(400)))
       if (Option.isSome(first)) assert.isTrue(first.value === null || first.value.length === 0, `no relay was configured: ${JSON.stringify(first.value)}`)
-      const leaked = yield* Effect.race(
-        Deferred.await(announced).pipe(Effect.map(urls => urls.length > 0)),
-        Effect.sleep(Duration.millis(600)).pipe(Effect.map(() => false)),
+      const leaked = yield* Deferred.await(announced).pipe(
+        Effect.timeoutOption(Duration.millis(600)),
+        Effect.map(urls => Option.isSome(urls) && urls.value.length > 0),
       )
       yield* Effect.promise(() => watch.stop())
       assert.isFalse(leaked, 'relays disabled, so no home relay may appear after the bind')

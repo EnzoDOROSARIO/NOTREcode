@@ -1,5 +1,5 @@
 import { assert, describe, it } from '@effect/vitest'
-import { Config, Duration, Effect, FileSystem, Path, Schema } from 'effect'
+import { Config, DateTime, Duration, Effect, FileSystem, Path, Schema } from 'effect'
 import { buildCli, freePort, installation, jjRepository, json, notre, notreOk, platform, serve } from './support/installation.ts'
 import { type LongRunning, run, spawnLongRunning, succeeded } from './support/processes.ts'
 
@@ -459,7 +459,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         assert.strictEqual(yield* liveProcessesOn(host, `${remoteRoot}/home`, home.root), 0, 'the target left no process running')
 
         const record = {
-          at: new Date().toISOString(),
+          at: DateTime.formatIso(yield* DateTime.now),
           source: { platform: here, node: globalThis.process.version },
           target: { platform: host.platform, node: host.nodeVersion, jj: host.jjVersion },
           directions,

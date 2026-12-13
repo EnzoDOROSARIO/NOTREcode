@@ -33,6 +33,7 @@ if (profile?.spawnLog !== undefined) appendFileSync(profile.spawnLog, `${rest.jo
 /** A CLI that never answers: the probe must be bounded, not hang the command (measured: `codex login status` stuck). */
 const hang = () => {
   if (profile?.hangMs === undefined) return false
+  // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the fake CLI process really hangs, the probe's timeout is what is tested
   setTimeout(() => {}, profile.hangMs)
   return true
 }
@@ -71,6 +72,7 @@ const claude = () => {
         write({ type: 'control_response', response: { subtype: 'error', request_id: message.request_id, error: 'Not logged in · Please run /login' } })
         return
       }
+      // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a fake CLI process answering late in real time, as the real one does
       setTimeout(() => answerUsage(message), profile.usageDelayMs ?? 0)
     })
     return

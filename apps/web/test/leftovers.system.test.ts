@@ -41,6 +41,7 @@ const seedExpiredArtifact = (options: { readonly home: string; readonly project:
     )
     if (Number(code) !== 0) return yield* Effect.die(new Error(`artifacts.put exited ${Number(code)}: ${stdout}`))
     // The artifact's own expiry (one second) is the grace period the owner reads: wait until it is past.
+    // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the expiry is judged by a separate server process's real clock; 1 s is the shortest ttl artifacts.put accepts
     yield* Effect.sleep('1200 millis')
   })
 

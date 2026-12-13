@@ -81,6 +81,7 @@ describe('a turn prints every run event the journal holds', () => {
               agent: undefined,
               model: undefined,
               decide: () => Effect.succeed('approve'),
+              // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- the regression needs a renderer really slower than the run, in real time
               emit: ({ event }) => Effect.sleep('60 millis').pipe(Effect.andThen(Effect.sync(() => events.push(event)))),
             })
             const journal = yield* kernel.stream(runsWatch, { runId: run.run.runId }).pipe(

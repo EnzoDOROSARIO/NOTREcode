@@ -14,6 +14,7 @@ export const recordingBootStep = 1_000
 
 const realSleep = (duration: Duration.Duration) =>
   Effect.callback<void>((resume, signal) => {
+    // oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- this is the real-time sleep of the recording Clock itself
     const timer = setTimeout(() => resume(Effect.void), Duration.toMillis(duration))
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
   })

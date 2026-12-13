@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { makeKernel } from '@notrecode/kernel/kernel'
-import { Console, Effect, FileSystem, Path, Schema } from 'effect'
+import { Clock, Console, Effect, FileSystem, Path, Random, Schema } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
 import { makePluginHost, type ReloadOutcome } from '../../../src/index.ts'
 import { probe } from './probe.ts'
@@ -55,6 +55,7 @@ const swapsOf = (args: ReadonlyArray<string>) => {
 }
 
 /** One macrotask: `FinalizationRegistry` cleanup callbacks are queued as a task, never as a microtask. */
+// oxlint-disable-next-line notrecode/no-wall-clock-in-tests -- a zero-delay macrotask, not a wait: no Effect primitive yields to the task queue
 const turn = Effect.promise(() => new Promise<void>(resolve => setTimeout(resolve, 0)))
 
 /**
@@ -79,7 +80,7 @@ const run = Effect.gen(function* () {
     })
   const swaps = swapsOf(global.process.argv)
   // Inside this package, so the plugin files resolve `@notrecode/kernel` and `effect` like an installed plugin does.
-  const root = path.join(import.meta.dirname, '.runtime', `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  const root = path.join(import.meta.dirname, '.runtime', `${yield* Clock.currentTimeMillis}-${(yield* Random.next).toString(36).slice(2)}`)
   const source = path.join(root, 'installation')
   const file = path.join(source, 'collect.plugin.ts')
   const probeUrl = (yield* Effect.orDie(path.toFileUrl(path.join(import.meta.dirname, 'probe.ts')))).href
