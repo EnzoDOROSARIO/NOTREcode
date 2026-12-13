@@ -52,6 +52,20 @@ const orderThreads = (threads: ReadonlyArray<Thread>, sort: ThreadSort): Readonl
   )
 
 /**
+ * The rows a run works on, in an order a message or a running/waiting flip never changes (owner, 2026-12-13): newest
+ * started first, oldest started first, or by title. `updatedAt` moves on every message, so it would shuffle the rows a
+ * person is watching; `createdAt` does not, so only a thread starting or ending its run moves a row.
+ */
+const orderActive = (threads: ReadonlyArray<Thread>, sort: ThreadSort): ReadonlyArray<Thread> =>
+  [...threads].sort(
+    sort === 'oldest'
+      ? (left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id)
+      : sort === 'title'
+        ? (left, right) => left.title.localeCompare(right.title)
+        : (left, right) => right.createdAt - left.createdAt || left.id.localeCompare(right.id),
+  )
+
+/**
  * The threads the list draws for its `filter`: every unarchived one, the ones the caller has not read, or the archived
  * ones. An archived thread is read-only, so it is never in the others. Working and Done read the rows' facts, so the
  * list narrows those itself; here they are every unarchived thread.
@@ -160,6 +174,7 @@ export class ThreadRow {
   static readonly initialsOf = initialsOf
   static readonly creator = creator
   static readonly orderThreads = orderThreads
+  static readonly orderActive = orderActive
   static readonly drawnThreads = drawnThreads
   static readonly projectGroups = projectGroups
   static readonly hostGroups = hostGroups

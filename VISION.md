@@ -459,6 +459,8 @@ Status: ✓ done · ◐ partly built · ○ not built · ✗ rejected or deferre
 
 146. ✓ The version control graph reads like the JJ panel: a flat toolbar, colored lanes, inline bookmark and workspace chips, one title and age per row, and arrows plus Enter for keyboard navigation. missing: physical-phone and dark-mode captures.
 
+147. ◐ Active threads keep their order in the thread list: a message landing in one, or its turn pausing between running and waiting, never moves its row; only starting or ending a run moves it. missing: browser evidence on desktop and phone.
+
 ## 11. Distribution: federation, fleet, relay and pools
 
 1. ✓ Installations and participants have self-certifying identities. A thread's identity never depends on where it is hosted.
