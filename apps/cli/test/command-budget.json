@@ -222,12 +222,12 @@
       "bytes": 0
     },
     "fork preview": {
-      "spawns": 6,
-      "bytes": 4644
+      "spawns": 10,
+      "bytes": 5701
     },
     "fork status": {
-      "spawns": 6,
-      "bytes": 4644
+      "spawns": 8,
+      "bytes": 5182
     },
     "goals show": {
       "spawns": 0,
@@ -255,7 +255,7 @@
     },
     "host metrics": {
       "spawns": 5,
-      "bytes": 191986
+      "bytes": 182200
     },
     "host processes": {
       "spawns": 0,
@@ -302,8 +302,8 @@
       "bytes": 4227
     },
     "installation updates": {
-      "spawns": 6,
-      "bytes": 4324
+      "spawns": 10,
+      "bytes": 5758
     },
     "installation version": {
       "spawns": 3,
@@ -478,8 +478,8 @@
       "bytes": 0
     },
     "questions board": {
-      "spawns": 1,
-      "bytes": 40012
+      "spawns": 2,
+      "bytes": 40072
     },
     "questions get": {
       "spawns": 0,
@@ -651,7 +651,7 @@
     },
     "tunnel status": {
       "spawns": 1,
-      "bytes": 28993
+      "bytes": 28998
     },
     "turns summary": {
       "spawns": 0,
@@ -718,8 +718,8 @@
       "bytes": 0
     },
     "workstream asks list": {
-      "spawns": 1,
-      "bytes": 40012
+      "spawns": 2,
+      "bytes": 40072
     },
     "workstream asks stale": {
       "spawns": 0,
@@ -730,8 +730,8 @@
       "bytes": 0
     },
     "workstream board": {
-      "spawns": 1,
-      "bytes": 40012
+      "spawns": 2,
+      "bytes": 40072
     },
     "workstream check": {
       "spawns": 1,

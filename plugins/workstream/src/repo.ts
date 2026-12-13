@@ -191,6 +191,18 @@ const canonicalRoot = Effect.fn('workstream root canonical')(
  * Every revision the board stages from, in one `jj log`: commits on trunk naming work, commits off trunk naming work
  * (built, not landed), the window's landed commits with a `Changelog:` line, and the asks' `rev:` commits that exist.
  */
+/** The template and parser of one board revision row: every board read prints and reads the same fields. */
+const boardRevisionTemplate = `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ if(self.contained_in("::trunk()"), "1", "0") ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ description ++ "\\x1e"`
+
+const boardRevisionRows = (output: string) =>
+  output
+    .split(recordSeparator)
+    .filter(record => record.trim().length > 0)
+    .map(record => {
+      const [change = '', commit = '', trunk = '', seconds = '', ...description] = record.replace(/^\n/u, '').split(fieldSeparator)
+      return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
+    })
+
 const boardRevisions = Effect.fn('workstream board revisions read')(function* (input: {
   readonly root: string
   readonly revs: ReadonlyArray<string>
@@ -199,24 +211,31 @@ const boardRevisions = Effect.fn('workstream board revisions read')(function* (i
   const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
   const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
   const revset = `(::trunk() & description(substring:"Work-")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-")) | (::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:"))${revs}`
-  const output = yield* jj({
-    root: input.root,
-    args: [
-      'log',
-      '--no-graph',
-      '-r',
-      revset,
-      '-T',
-      `change_id ++ "\\x1f" ++ commit_id ++ "\\x1f" ++ if(self.contained_in("::trunk()"), "1", "0") ++ "\\x1f" ++ committer.timestamp().format("%s") ++ "\\x1f" ++ description ++ "\\x1e"`,
-    ],
-  })
-  return output
-    .split(recordSeparator)
-    .filter(record => record.trim().length > 0)
-    .map(record => {
-      const [change = '', commit = '', trunk = '', seconds = '', ...description] = record.replace(/^\n/u, '').split(fieldSeparator)
-      return { change, commit, onTrunk: trunk === '1', at: Number(seconds) * 1000, description: description.join(fieldSeparator) }
-    })
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+  return boardRevisionRows(output)
+})
+
+/**
+ * The board rows that follow the call rather than the repository's life, so a cached read always asks for them fresh: the
+ * window's `Changelog:` commits (they follow `since`), the work commits off trunk (a thread's in-flight work) and the
+ * revisions the asks name. Together with the cached trunk `Work-` rows they are the rows the full read answers with.
+ */
+const boardBounded = Effect.fn('workstream board bounded revisions read')(function* (input: {
+  readonly root: string
+  readonly revs: ReadonlyArray<string>
+  readonly since: number
+}) {
+  const after = new Date(input.since).toISOString().replace(/\.\d{3}Z$/u, 'Z')
+  const revs = [...new Set(input.revs)].map(rev => ` | present(${rev})`).join('')
+  const revset = `(::trunk() & committer_date(after:"${after}") & description(substring:"Changelog:")) | ((::visible_heads() ~ ::trunk()) & description(substring:"Work-"))${revs}`
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', revset, '-T', boardRevisionTemplate] })
+  return boardRevisionRows(output)
+})
+
+/** The commit `trunk()` names right now: one small read, and the point a cached board is up to date at. */
+const boardTrunkHead = Effect.fn('workstream board trunk head read')(function* (input: { readonly root: string }) {
+  const output = yield* jj({ root: input.root, args: ['log', '--no-graph', '-r', 'trunk()', '-T', 'commit_id'] })
+  return output.trim()
 })
 
 /** The trunk commits since `since` that touched the work files, newest first and at most `limit`, with their authors. */
@@ -324,6 +343,8 @@ export const WorkstreamRepo = {
   commitTimes,
   canonicalRoot,
   boardRevisions,
+  boardBounded,
+  boardTrunkHead,
   workCommits,
   workDiffs,
 }

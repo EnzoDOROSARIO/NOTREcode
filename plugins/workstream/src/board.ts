@@ -13,7 +13,7 @@ import { WorkstreamTrailers } from './trailers.ts'
  * landing-queue place, and the landed `Changelog:` lines of the window. The same inputs give the same rows.
  */
 
-interface BoardRevision {
+export interface BoardRevision {
   readonly change: string
   readonly commit: string
   readonly onTrunk: boolean

@@ -45,6 +45,7 @@ import { waitingQuestionsOf } from './waiting-questions.ts'
 import { WorkstreamStale } from './stale.ts'
 import { WorkstreamRecap } from './recap.ts'
 import { WorkstreamRepo } from './repo.ts'
+import { makeBoardCacheStore, readCachedBoardRevisions } from './board-cache.ts'
 import { makeLinkStore, migrations } from './store.ts'
 import { workCard, workOpenCommand, workPanel, threadWorkChip } from './ui-metadata.ts'
 
@@ -347,6 +348,7 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
       yield* migrate({ plugin: 'workstream', migrations })
       const store = makeLinkStore(sql)
       const history = WorkstreamHistory.makeStore(sql)
+      const boardCache = makeBoardCacheStore(sql)
       const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
 
       const readWindow = (input: { readonly root?: string | undefined; readonly from: string; readonly to?: string | undefined }) =>
@@ -619,7 +621,9 @@ export const workstreamPlugin = (options: WorkstreamOptions = {}) =>
         Effect.gen(function* () {
           const files = workFiles(yield* WorkstreamRepo.workingFiles({ root: input.root, roots }))
           const revs = files.flatMap(file => file.asks.flatMap(ask => ask.revs))
-          const revisions = input.jj ? yield* WorkstreamRepo.boardRevisions({ root: input.root, revs, since: input.since }) : []
+          // The cached read answers the same rows with a walk bounded by whether trunk moved; a cache that fails falls back
+          // to the full read inside it, so the board never reads less than it did.
+          const revisions = input.jj ? yield* readCachedBoardRevisions({ store: boardCache, root: input.root, roots, revs, since: input.since }) : []
           return {
             error: null,
             ...WorkstreamBoard.compute({

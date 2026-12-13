@@ -2,6 +2,7 @@ import type { Migration } from '@notrecode/storage'
 import { Effect, Schema } from 'effect'
 import { SqlClient } from 'effect/sql'
 import { ThreadNode, WorkstreamFailure } from './contracts.ts'
+import { boardCacheMigration } from './board-cache.ts'
 import { WorkstreamHistory } from './history.ts'
 
 /**
@@ -35,6 +36,7 @@ export const migrations: ReadonlyArray<Migration> = [
   },
   WorkstreamHistory.migration,
   WorkstreamHistory.cacheMigration,
+  boardCacheMigration,
 ]
 
 const Row = Schema.Struct({ id: Schema.String, kind: Schema.String, title: Schema.String, path: Schema.String, linkedAt: Schema.Number })
