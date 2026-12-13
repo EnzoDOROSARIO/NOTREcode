@@ -181,13 +181,12 @@ describe('config merge', () => {
 })
 
 describe('exposure groups', () => {
-  it('a client token gets plugin installs and reverts only through @admin', () => {
+  // The plugin manager's installs are pinned where the CLI adds that plugin: apps/cli/test/exposure-audiences.test.ts.
+  it('a client token gets plugin reverts only through @admin', () => {
     const plain = expand(['@default'])
     assert.include(plain, 'plugins.list')
-    assert.notInclude(plain, 'plugins.install')
     assert.notInclude(plain, 'plugins.revert')
-    const admin = expand(['@default', '@admin'])
-    assert.includeMembers(admin, ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
+    assert.include(expand(['@default', '@admin']), 'plugins.revert')
   })
 
   it('@ui adds what a full client needs; @tools is resolved by the server, never an operation id', () => {

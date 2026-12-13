@@ -87,10 +87,11 @@ describe('exposure groups the web UI depends on', () => {
     }
   })
 
+  // The `profiles.*` half (the config plugin the CLI adds) is pinned in apps/cli/test/exposure-audiences.test.ts.
   it('serves the reads the Profile tab and the thread header open, never to a @default token', () => {
     const plain = expand(['@default'])
     const ui = expand(['@default', '@ui'])
-    for (const operation of ['profiles.list', 'profiles.get', 'agentPresets.list', 'agentPresets.resolve', 'todos.get']) {
+    for (const operation of ['agentPresets.list', 'agentPresets.resolve', 'todos.get']) {
       assert.notInclude(plain, operation, `${operation} is a page read, not a @default client read`)
       assert.include(ui, operation, `the owner's page reads ${operation}`)
     }
@@ -98,7 +99,7 @@ describe('exposure groups the web UI depends on', () => {
 
   it("keeps the web's installation writes on @admin, so a page token cannot change the installation", () => {
     const ui = expand(['@default', '@ui'])
-    for (const operation of ['profiles.use', 'checks.run', 'processes.restart']) {
+    for (const operation of ['checks.run', 'processes.restart']) {
       assert.notInclude(ui, operation, `${operation} writes the installation, a repository or a process: not a @ui write`)
       assert.include(expand(['@default', '@ui', '@admin']), operation, `the owner's page reaches ${operation}`)
     }
@@ -287,6 +288,7 @@ const operationsThePageInvokes = Effect.gen(function* () {
   })
   const contractOf = new Map<string, string>()
   const ownerOnly = new Set<string>()
+  const declared = new Set<string>()
   for (const { file, text } of definitionTexts) {
     for (const match of text.matchAll(/export const (\w+)\s*=\s*defineOperation\(\{/gu)) {
       const name = match[1]
@@ -294,8 +296,10 @@ const operationsThePageInvokes = Effect.gen(function* () {
       const found = /id:\s*'([^']+)'/u.exec(head)
       const operation = found?.[1]
       if (name === undefined || operation === undefined) continue
-      // The contract's own flag (`ownerOnly: true`, next to `id` and `kind`): the owner alone reaches it.
+      // The contract's own flags, next to `id` and `kind`: `ownerOnly: true` (the owner alone reaches it) and the
+      // audiences it declares (`exposure: [...]`), which reach a group even where this runtime does not load its plugin.
       if (/\n\s*ownerOnly:\s*true,/u.test(head)) ownerOnly.add(operation)
+      if (/\n\s*exposure:\s*\['/u.test(head)) declared.add(operation)
       const previous = contractOf.get(name)
       assert.isTrue(
         previous === undefined || previous === operation,
@@ -341,7 +345,7 @@ const operationsThePageInvokes = Effect.gen(function* () {
   }
 
   assert.isAbove(invoked.size, 60, "the call-site scan reached the page's operations")
-  return { invoked, ownerOnly }
+  return { invoked, ownerOnly, declared }
 })
 
 /**
@@ -359,10 +363,10 @@ describe('the operations the page invokes', () => {
       'are all named by an exposure group or declared owner-only by their contract',
       () =>
         Effect.gen(function* () {
-          const { invoked, ownerOnly } = yield* operationsThePageInvokes
+          const { invoked, ownerOnly, declared } = yield* operationsThePageInvokes
           for (const operation of ['web.accessRequests', 'web.approveAccess', 'web.denyAccess'])
             assert.isTrue(invoked.has(operation), `the Access requests panel invokes ${operation}; the scan missed the island`)
-          const named = [...expand(['@default', '@ui', '@admin']), ...ownerOnly]
+          const named = [...expand(['@default', '@ui', '@admin']), ...ownerOnly, ...declared]
           const refused = new Map(refusedByDesign.map(entry => [entry.operation, entry.reason]))
           const missing = [...invoked]
             .filter(([operation]) => !named.includes(operation) && !refused.has(operation))

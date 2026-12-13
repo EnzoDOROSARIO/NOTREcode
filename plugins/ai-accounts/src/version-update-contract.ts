@@ -10,6 +10,7 @@ const HarnessUpdateError = Schema.Union([HarnessUpdateUnavailable, HarnessUpdate
 export const harnessUpdatePlan = defineOperation({
   id: 'harness.updatePlan',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Preview updating the local harness CLIs: one row per CLI with the installer that owns it, the exact argv notrecode would run, the version it targets and how to undo it. Changes nothing and installs nothing; a Nix- or manually-installed CLI is described, never modified. Pass the printed planId to harness.update. For every enrolled machine instead, run `notre harness plan fleet` (harness.fleetPlan).',
   input: Schema.Struct({
@@ -33,6 +34,7 @@ export const harnessUpdatePlan = defineOperation({
 export const harnessUpdateNow = defineOperation({
   id: 'harness.updateNow',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Update the selected local harness CLIs in one call: plan, then run only the rows that plan marked ready, then re-read each executable to prove its version changed. Runs only when the user asked: it needs confirm:true and is the operation the Update action of a harness.update-available notification runs. A Nix- or manually-installed CLI is described, never modified.',
   input: Schema.Struct({
@@ -52,6 +54,7 @@ export const harnessUpdateNow = defineOperation({
 export const harnessUpdate = defineOperation({
   id: 'harness.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Update the selected local harness CLIs through the installer that owns them, then re-read each executable to prove the version changed: an exit code alone is not success. Runs only when the user asked: it needs the planId `harness.updatePlan` printed and confirm:true, refuses a plan whose owner or target changed since, and never modifies a Nix store path or a manual install. For an enrolled machine (`notre harness update fleet`), each machine runs its own update after checking the grant its owner issued here.',
   input: Schema.Struct({

@@ -44,6 +44,7 @@ export class ReleaseTrustUnavailable extends Schema.TaggedError<ReleaseTrustUnav
 export const releasesVerify = defineOperation({
   id: 'releases.verify',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Verify a downloaded notrecode release binary before anything runs it: its SHA-256 must match SHA256SUMS, AND a Sigstore build-provenance attestation must verify for the configured release repository, workflow and `cli-v*` tag (through `gh attestation verify`). Runs nothing from the artifact; anything missing fails closed with the command to run instead.',
   input: Schema.Struct({

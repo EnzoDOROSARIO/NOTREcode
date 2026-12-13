@@ -189,6 +189,7 @@ export type PluginDetail = typeof PluginDetail.Type
 export const pluginsInfo = defineOperation({
   id: 'plugins.info',
   kind: 'query',
+  exposure: ['default'],
   description:
     'One plugin in detail: config and its JSON Schema, what each config file says, requirements, lock entry, onboarding steps, and its catalog pitch and use cases.',
   input: Schema.Struct({ id: Schema.String }),
@@ -225,6 +226,7 @@ export type InstallResult = typeof InstallResult.Type
 export const pluginsInstall = defineOperation({
   id: 'plugins.install',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Install a plugin from a local directory, a git URL or an npm package into the installation plugin directory, record it in plugins.lock.json, enable it and load it live. Runs only when the user asked.',
   input: InstallInput,
@@ -235,6 +237,7 @@ export const pluginsInstall = defineOperation({
 export const pluginsUpdate = defineOperation({
   id: 'plugins.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Fetch installed plugins again from their source (a branch moves, an npm range resolves anew) and load the new content. A new version that requests more permissions fails with PluginPermissionsMissing until `grant` lists them. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.optionalKey(Schema.String), grant: Schema.optionalKey(Schema.Array(GrantToken)) }),
@@ -245,6 +248,7 @@ export const pluginsUpdate = defineOperation({
 export const pluginsSync = defineOperation({
   id: 'plugins.sync',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Make the installed plugins match plugins.lock.json: fetch each at its locked commit or version and verify its content hash. Use after copying a lockfile to another machine. Runs only when the user asked.',
   input: Schema.Struct({}),
@@ -255,6 +259,7 @@ export const pluginsSync = defineOperation({
 export const pluginsRemove = defineOperation({
   id: 'plugins.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description: 'Remove an installed plugin: its files, lock entry and settings. Destructive: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ id: Schema.String, confirm: Schema.Literal(true) }),
   output: ChangeResult,
@@ -304,6 +309,7 @@ export type PluginAnatomy = typeof PluginAnatomy.Type
 export const pluginsAnatomy = defineOperation({
   id: 'plugins.anatomy',
   kind: 'query',
+  exposure: ['default'],
   description:
     "What one plugin is made of and what it reaches: the operations it serves, its contributions to other plugins' operations by phase, the UI it adds (panels, slot items, Settings pages, page commands), its CLI commands and TUI screens, its setting keys, the plugins it requires and the ones that depend on it.",
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }) }),
@@ -327,6 +333,7 @@ export type PluginImpact = typeof PluginImpact.Type
 export const pluginsImpact = defineOperation({
   id: 'plugins.impact',
   kind: 'query',
+  exposure: ['default'],
   description:
     'What turning one plugin off would do, before anything changes: the plugins that go off with it, the ones that lose a feature, and the UI that disappears. `plugins.disable` with `withDependents: true` turns the listed plugins off together.',
   input: Schema.Struct({ id: Schema.String.annotate({ description: 'The plugin id, as `plugins.list` shows it.' }) }),
@@ -347,6 +354,7 @@ export type PluginAsset = typeof PluginAsset.Type
 export const pluginsAsset = defineOperation({
   id: 'plugins.asset',
   kind: 'query',
+  exposure: ['default'],
   description:
     "One screenshot a plugin's manifest declares (`screenshots[].file`), read from its installed package: never a path the manifest does not list, never a file a link takes outside the package, at most 2 MB.",
   input: Schema.Struct({
@@ -360,6 +368,7 @@ export const pluginsAsset = defineOperation({
 export const pluginsConfigure = defineOperation({
   id: 'plugins.configure',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Validate a plugin's config against its Schema, write it to the installation (default) or project config and reload. Invalid config fails with each issue's path. `config: null` restores the defaults. Runs only when the user asked.",
   input: Schema.Struct({ id: Schema.String, config: Schema.NullOr(Schema.Json), ...Scope }),
@@ -499,6 +508,7 @@ export type InstallationVersion = typeof InstallationVersion.Type
 export const installationVersion = defineOperation({
   id: 'installation.version',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'Which notrecode this installation runs: its version, the commit it was built from with that commit’s GitHub page, and the commit’s time. A release binary answers from its build stamp, a source checkout from git; what nobody can tell is null. Changes nothing.',
   input: Schema.Struct({}),
@@ -508,6 +518,7 @@ export const installationVersion = defineOperation({
 export const installationUpdates = defineOperation({
   id: 'installation.updates',
   kind: 'query',
+  exposure: ['ui'],
   description:
     'The revisions the NOTREcode checkout this installation runs from is behind its remote branch, as last fetched: how many, the newest 50 (id, subject, author), the files they change, whether the update can apply itself and the commands to update by hand. Never fetches (`installation.fetchUpdates` does). Changes nothing.',
   input: Schema.Struct({}),
@@ -518,6 +529,7 @@ export const installationUpdates = defineOperation({
 export const installationFetchUpdates = defineOperation({
   id: 'installation.fetchUpdates',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Fetch the remote branch of the NOTREcode checkout this installation runs from, then answer what `installation.updates` answers. Touches only the remote-tracking refs, never the checkout. Runs only when the user asked.',
   input: Schema.Struct({}),
@@ -543,6 +555,7 @@ export type UpdateApplied = typeof UpdateApplied.Type
 export const installationUpdate = defineOperation({
   id: 'installation.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Move the NOTREcode checkout this installation runs from onto its fetched remote branch (a git fast-forward, or `jj new <branch>@<remote>` for a jj checkout), then install when the lockfile changed and rebuild the CLI bundle. Refuses a diverged history or local changes, naming them, with the commands to update by hand. Pushes nothing and restarts nothing: `next` names the restart that finishes it. Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({ confirm: Schema.Literal(true) }),
@@ -721,6 +734,7 @@ export type PackSummary = typeof PackSummary.Type
 export const packsList = defineOperation({
   id: 'packs.list',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Packs: the built-in ones, those saved under <home>/packs and those installed from elsewhere, with their contents (plugins, agents, skills, triggers, MCP servers, prompts), whether each is applied and when it was installed.',
   input: Schema.Struct({}),
@@ -743,6 +757,7 @@ const PackSelector = {
 export const packsPreview = defineOperation({
   id: 'packs.preview',
   kind: 'query',
+  exposure: ['default'],
   description:
     'What installing (or updating) a pack would add, change, leave unchanged, remove or skip, item by item, with the operation applying each; a Claude Code plugin also lists the parts that have no notrecode equivalent. Changes nothing.',
   input: Schema.Struct({ ...PackSelector, ...Scope }),
@@ -769,6 +784,7 @@ export type PackApplyResult = typeof PackApplyResult.Type
 export const packsInstall = defineOperation({
   id: 'packs.install',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Install a pack by name, document or source (a pack directory, a Claude Code plugin folder or marketplace entry, a git URL): plugins and config presets in one reload, then agents, skills, MCP servers, triggers and prompts through their own operations, recording each item so packs.remove can undo it. packs.preview shows the same items first. Overwrites what it lists: requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({
@@ -814,6 +830,7 @@ export type PresetChoice = typeof PresetChoice.Type
 export const packsRemove = defineOperation({
   id: 'packs.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     "Undo an installed pack: remove each item it added and restore each item it changed (plugins, config, agents, skills, MCP servers, triggers, prompts), newest first, then delete its installation record. `restore` says what puts an option back: `restored` writes the value from the installation record as it was before the pack (default, the whole option is the pack's); `patched` puts back only the option the pack changed and keeps what changed since, and a switch the pack turned on that the record shows was off is left as it is (`kept`: a preset never disables a plugin) unless `choices` names it as `restored`. Destructive: requires confirm: true. Runs only when the user asked.",
   input: Schema.Struct({
@@ -835,6 +852,7 @@ export const packsRemove = defineOperation({
 export const packsUpdate = defineOperation({
   id: 'packs.update',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Bring an installed pack to a new version: read it again from where it was installed (or from `pack`/`source`), then add, change and remove items so the installation matches it; the result lists the diff (packs.preview shows it first). Requires confirm: true. Runs only when the user asked.',
   input: Schema.Struct({
@@ -855,6 +873,7 @@ export const packsUpdate = defineOperation({
 export const packsExport = defineOperation({
   id: 'packs.export',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The current setup as a pack document (schema 2): enabled plugins (all, or `plugins`) with their source and lock entry and every non-default config, the agent loop's named agents, installed skills, triggers, MCP servers (secret references only) and saved prompts; `include` limits the parts. Share it, or save it under <home>/packs/<name>.json.",
   input: Schema.Struct({
@@ -977,6 +996,7 @@ export const presetsInstall = defineOperation({
 export const onboardingStatus = defineOperation({
   id: 'onboarding.status',
   kind: 'query',
+  exposure: ['default'],
   description:
     "What setup is still missing (a model account, trust for this project, a first thread…) and each enabled plugin's onboarding steps, each with its check result, a hint and the operation that fixes it. `plugin` limits it to one plugin; `required` leaves out the optional steps, whose checks may scan the catalog or run each official CLI.",
   input: Schema.Struct({ plugin: Schema.optionalKey(Schema.String), required: Schema.optionalKey(Schema.Boolean) }),
@@ -987,6 +1007,7 @@ export const onboardingStatus = defineOperation({
 export const onboardingSkip = defineOperation({
   id: 'onboarding.skip',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Marks one setup step skipped (or, with `skipped: false`, offered again), so `notre setup` and the first-run checklist stop asking; a skipped step never blocks completion. Stored under the NOTREcode home. Runs only when the user asked.',
   input: Schema.Struct({ plugin: Schema.String, id: Schema.String, skipped: Schema.optionalKey(Schema.Boolean) }),
@@ -1001,6 +1022,7 @@ export const onboardingSkip = defineOperation({
 export const onboardingPlace = defineOperation({
   id: 'onboarding.place',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     'Records where the person is in setup (a setup page screen such as `accounts`, or a step `<plugin>/<id>`) so the next visit, on the web or `notre setup`, opens there; an empty screen records that setup was finished and forgets the place. Only the user’s own setup state. Runs only when the user asked.',
   input: Schema.Struct({
@@ -1017,6 +1039,7 @@ export const onboardingPlace = defineOperation({
 export const onboardingExplainRepo = defineOperation({
   id: 'onboarding.explainRepo',
   kind: 'mutation',
+  exposure: ['default'],
   description:
     "Setup's first task: opens a thread titled Explain this repo in `project` (default: the server's own), switches it to plan mode so nothing is changed, posts a request to explain the project and starts the turn on `route` (an agent id such as codex or claude-code, or a model id, as models.recommend lists under `starts`; omitted or empty: what a new thread starts with). Spends that account's tokens: runs only when the user asked.",
   input: Schema.Struct({
@@ -1050,6 +1073,7 @@ export type IsolationStatus = typeof IsolationStatus.Type
 export const pluginsIsolation = defineOperation({
   id: 'plugins.isolation',
   kind: 'query',
+  exposure: ['default'],
   description:
     'Whether this machine can take the network away from isolated plugins that were not granted `net` (sandbox-exec on macOS, unshare on Linux, or plugins.isolationNetwork.denyWrapper), and which installed plugins are refused because it cannot. Starts nothing.',
   input: Schema.Struct({}),
@@ -1060,6 +1084,7 @@ export const pluginsIsolation = defineOperation({
 export const pluginsAllowNetwork = defineOperation({
   id: 'plugins.allowNetwork',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Lets a refused isolated plugin start without a network sandbox: `target` is a plugin id (grant it `net`, recorded in plugins.lock.json; plugins.enable with a narrower grant reverses it) or `allowUnenforced` (set plugins.isolationNetwork.allowUnenforced in the installation config, for every such plugin, until it is unset). Runs only when the user asked.',
   input: Schema.Struct({ target: Schema.NonEmptyString }),
@@ -1084,6 +1109,7 @@ export type PluginPermissions = typeof PluginPermissions.Type
 export const pluginsPermissions = defineOperation({
   id: 'plugins.permissions',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'What each plugin may do: its trust tier (in-process or isolated), the permissions its manifest requests, those the user granted (recorded in plugins.lock.json) and those still missing. `id` limits it to one plugin.',
   input: Schema.Struct({ id: Schema.optionalKey(Schema.String) }),
@@ -1143,6 +1169,7 @@ export type CreateResult = typeof CreateResult.Type
 export const pluginsCreate = defineOperation({
   id: 'plugins.create',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Scaffold a new plugin (manifest, contract, implementation, plugin, a test through a real kernel, README) into the project plugin directory, run its tests, and with `activate: true` install and load it live once they pass (isolated with the permissions its manifest declares; `grant: ["trusted"]` runs it in-process). The way an agent extends notrecode: create, edit the files, `plugins.update`. Runs only when the user asked.',
   input: CreateInput,
@@ -1273,6 +1300,7 @@ export type MarketPack = typeof MarketPack.Type
 export const pluginsCatalog = defineOperation({
   id: 'plugins.catalog',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The marketplace: every plugin this installation can run and every plugin its catalog sources (`notrecode.catalog.json` files, each cached for hours) list, with its pitch, use cases, feature lines, screenshots, area, tags, whether it is on, the source to install it from, the catalog that lists it and its signature verdict. Built-ins come from the build itself (no docs build needed). When two catalogs list one id the first source wins. An unreachable catalog is one row in `sources`, never an error. `query` keeps the plugins whose name, pitch, features or tags mention every word of it. `packs` are the pack releases a version 2 catalog lists.',
   input: Schema.Struct({
@@ -1309,6 +1337,7 @@ export const pluginsCatalogCheckSource = defineOperation({
 export const pluginsCatalogSources = defineOperation({
   id: 'plugins.catalog.sources',
   kind: 'query',
+  exposure: ['default'],
   description:
     'The catalog sources Discover reads, in order (the first wins an id clash), each with its state, last good fetch, release count, how many releases arrived since its previous copy, shadowed ids and what went wrong. `refresh` fetches every source now; `source` fetches only the one named (a source name or URL), leaving the others on their cached copies. Changes nothing.',
   input: Schema.Struct({
@@ -1322,6 +1351,7 @@ export const pluginsCatalogSources = defineOperation({
 export const pluginsCatalogAddSource = defineOperation({
   id: 'plugins.catalog.addSource',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Adds a plugin catalog source after the ones Discover reads (an https URL of a notrecode.catalog.json, or github:owner/repo[#ref][:path]) and reloads the plugin manager. Runs only when the user asked.',
   input: Schema.Struct({
@@ -1335,6 +1365,7 @@ export const pluginsCatalogAddSource = defineOperation({
 export const pluginsCatalogRemoveSource = defineOperation({
   id: 'plugins.catalog.removeSource',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Removes one plugin catalog source, by its name or URL as plugins.catalog.sources lists it, and reloads the plugin manager; its plugins leave Discover, installed ones stay. plugins.catalog.addSource puts it back. Runs only when the user asked.',
   input: Schema.Struct({ source: Schema.NonEmptyString.annotate({ description: 'The name or URL of the source, as plugins.catalog.sources lists it.' }) }),
@@ -1355,6 +1386,7 @@ export const RecommendedPlugin = Schema.Struct({
 export const pluginsRecommended = defineOperation({
   id: 'plugins.recommended',
   kind: 'query',
+  exposure: ['default'],
   description:
     "The plugins the first run's Recommended plugins step offers: the built-ins whose catalog page says recommended and that are off here, and the public catalog's recommended plugins this installation does not have. `decided` is true once the person answered the step (plugins.applyRecommended), or when there is nothing left to offer. Changes nothing.",
   input: Schema.Struct({}),
@@ -1365,6 +1397,7 @@ export const pluginsRecommended = defineOperation({
 export const pluginsApplyRecommended = defineOperation({
   id: 'plugins.applyRecommended',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Answers the Recommended plugins setup step: turns on each picked built-in and installs each picked index plugin from its source, then records the step as answered, also when nothing was picked. A plugin that asks for permissions is not installed: the answer names the command that installs it with them. Runs only when the user asked.',
   input: Schema.Struct({

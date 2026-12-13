@@ -19,4 +19,18 @@ describe('the exposure audiences', () => {
     it(`${group} serves exactly the pinned operations`, () => {
       assert.deepStrictEqual([...new Set(expand([group]))].sort(), [...expected].sort())
     })
+
+  it('serves plugin installs to @admin only', () => {
+    assert.notInclude(expand(['@default', '@ui']), 'plugins.install')
+    assert.includeMembers(expand(['@default', '@admin']), ['plugins.install', 'plugins.remove', 'plugins.revert', 'packs.install'])
+  })
+
+  it('serves the Profile tab reads to a full client and keeps switching profiles on @admin', () => {
+    for (const operation of ['profiles.list', 'profiles.get']) {
+      assert.notInclude(expand(['@default']), operation, `${operation} is a page read, not a @default client read`)
+      assert.include(expand(['@default', '@ui']), operation, `the owner's page reads ${operation}`)
+    }
+    assert.notInclude(expand(['@default', '@ui']), 'profiles.use', 'profiles.use writes the installation: not a @ui write')
+    assert.include(expand(['@admin']), 'profiles.use')
+  })
 })

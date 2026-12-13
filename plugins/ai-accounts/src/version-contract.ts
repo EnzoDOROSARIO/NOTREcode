@@ -53,6 +53,7 @@ export class HarnessInventoryUnavailable extends Schema.TaggedError<HarnessInven
 export const harnessVersions = defineOperation({
   id: 'harness.versions',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Inventory local harness CLI versions and path-based install ownership without reading provider profiles. Use refresh to allow public registry lookups; registry versions are untrusted and no updates are installed.',
   input: Schema.Struct({

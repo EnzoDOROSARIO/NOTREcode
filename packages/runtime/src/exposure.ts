@@ -12,15 +12,6 @@ const listedDefault: ReadonlyArray<string> = [
   // JSON Schema contracts with fingerprints: what a client or plugin in another language checks compatibility against.
   'operations.contracts',
   'trust.status',
-  // Settings a client reads: the effective value and where it came from, what differs from the defaults, search, schema.
-  // Safe here: a credential setting holds a `secret:ALIAS` reference, never a secret value, and the config service only
-  // asks whether an alias resolves.
-  'config.get',
-  'config.diff',
-  'config.search',
-  'config.schema',
-  // Settings › History: the remembered changes, values and references only like the reads above.
-  'config.history',
   // Effective settings for a thread (references and variable names only, never a secret value).
   'config.resolve',
   'installation.doctor',
@@ -40,31 +31,9 @@ const listedDefault: ReadonlyArray<string> = [
   'plugins.outcomes',
   // The plugin manager's reads: what the Plugins page and the first-run screen show.
   'plugins.list',
-  // The marketplace Discover and the first-run card draw: pitches, features and on/off, no config or secret.
-  'plugins.catalog',
-  // Which catalogs Discover reads and whether each answered: names, addresses and counts, nothing private.
-  'plugins.catalog.sources',
-  // What the first run's Recommended plugins step offers: names and pitches of plugins that are off or not installed.
-  'plugins.recommended',
-  'plugins.info',
-  'plugins.anatomy',
-  'plugins.impact',
-  'plugins.asset',
-  'packs.list',
-  'packs.preview',
-  'packs.export',
-  'onboarding.status',
-  // The first-run checklist's reads, and skipping a step (only the user's own setup state).
-  'onboarding.skip',
-  // Resumable setup: where the person left it, the same kind of own setup state as a skipped step.
-  'onboarding.place',
-  // Setup's first task, Explain this repo: a thread, a message and a turn, the calls the composer makes itself.
-  'onboarding.explainRepo',
   // An empty thread's three starter tasks: the project's README title, its scripts, its TODO lines and the paths those
   // name, all inside the project a caller already reads threads of. Never a file's contents.
   'starters.list',
-  'accounts.detect',
-  'plugins.isolation',
   // Skills the Plugins page shows with each pack.
   'usage.report',
   // Observe › Usage › Requests: the model-call log (models, projects, thread ids, timing), the same rows usage.report totals.
@@ -296,97 +265,20 @@ const listedAdmin: ReadonlyArray<string> = [
   'plugins.revert',
   // Forgetting the versions that were rejected rewrites the plugin history the next boot reads.
   'plugins.forget',
-  'plugins.install',
-  'plugins.create',
   // A backup holds the whole installation; a restore replaces it.
   'installation.backup',
   'installation.restorePreview',
   'installation.restore',
-  'plugins.update',
-  'plugins.sync',
-  'plugins.remove',
   'plugins.enable',
   'plugins.disable',
-  'plugins.configure',
-  // Which catalogs Discover reads is installation config, like plugins.configure.
-  'plugins.catalog.addSource',
-  'plugins.catalog.removeSource',
-  // Answering the Recommended plugins step turns plugins on and installs them.
-  'plugins.applyRecommended',
-  'packs.install',
-  'packs.remove',
-  'packs.update',
-  // First-run actions that change what runs: adopting CLI logins, network for isolated plugins, trusting the project,
-  // settings (approvals, the default model) and reading other tools' session archives.
-  'accounts.adopt',
-  // Folding the account ids that share one CLI home rewrites stored runs, threads and config: the owner's call.
-  'accounts.mergeHomes',
-  // Importing another harness's accounts (DSH) reads that harness's store and attaches CLI homes on this machine.
-  'accounts.importFrom',
-  // Local executable paths and opt-in public registry requests belong to the installation owner.
-  'harness.versions',
-  // Fetching the NOTREcode checkout's remote and fast-forwarding the checkout the server runs from (Update NOTREcode): the
-  // owner's decision, like replacing a CLI; the update itself still needs `confirm: true`.
-  'installation.fetchUpdates',
-  'installation.update',
   // Raising git, jj, node or pnpm through this machine's package manager changes the tools every turn runs: owner only,
   // off until `doctor.toolchainUpgrade` is set, and a person at the installation besides.
   'toolchain.upgrade',
-  // Previewing and then replacing a CLI on this machine rewrites an executable every turn runs: owner only, and the
-  // update itself still needs `confirm: true` plus the planId the person approved.
-  'harness.updatePlan',
-  'harness.update',
-  // Planning and running an update in one call, which is what a notification's Update action and a panel's per-row
-  // button ask for: the same executable write, so the same owner-only group, never a paired device's shortcut.
-  'harness.updateNow',
-  // Maintenance consent: who may ask this machine to update its CLIs, which machines this installation may ask, and what
-  // each batch did. Issuing a grant hands another machine authority over this one's executables, so it stays with the
-  // owner; receipts name machine ids and versions of every machine's CLIs, so they read as level with the grant.
-  'harness.grants',
-  'harness.grant',
-  'harness.grantRevoke',
-  'harness.peers',
-  'harness.peerEnroll',
-  'harness.peerRemove',
-  'harness.receipts',
-  // Previewing and running a fleet plan asks those machines to update themselves under their own grants: the same
-  // owner-only decision as the local update, one plan for many machines.
-  'harness.fleetPlan',
-  'harness.fleetUpdate',
-  // Verifying a downloaded release reads a file the caller names and runs `gh attestation verify`: owner only, like
-  // anything else that decides whether bytes may be executed here.
-  'releases.verify',
-  // Settings › Accounts' writes: adding one creates a profile directory on this machine, and signing in prints the
-  // provider's command. An interactive login stays local (`accounts.login` refuses it to a transport caller).
-  'accounts.add',
-  'accounts.login',
-  // The account cards' Enable toggle: an owner's choice of which subscriptions this installation spends.
-  'accounts.enable',
-  'accounts.disable',
-  // A chip's "Use this account for this thread": which subscription a thread spends is the owner's choice too.
-  'accounts.useForThread',
-  // The AI accounts panel's writes: renaming, ordering, an account's model curation and lifting a quota hold decide what
-  // this installation's subscriptions offer and spend, so they stay with the owner like enable and disable.
-  'accounts.update',
-  'accounts.move',
-  'accounts.modelSettings.update',
-  'accounts.clearRefusal',
   // Reconciling the accounts an active profile declares creates or adopts accounts: an owner write like add.
-  'accounts.declare',
-  'plugins.allowNetwork',
   'trust.grant',
-  'config.set',
-  // Settings › Profile's "Use": choosing the installation's active profile writes a config value, like `config.set`.
-  'profiles.use',
-  // Writing settings, importing a whole configuration, and the writes that touch a repository or a running process.
-  'config.unset',
-  'config.undo',
-  'config.revert',
-  'config.import',
   // Exporting the whole configuration hands out every setting, secret references and share strings included: it is the
   // same decision as importing one. Signing a capability lets a peer act as this installation on a resource, and accepting
   // one lets it act here; neither was in a group, so a server that serves `@default` refused them while a local run worked.
-  'config.export',
   'capabilities.grant',
   'capabilities.accept',
   'workspaces.create',
@@ -433,8 +325,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'compute.provision',
   'compute.release',
   'compute.fork',
-  // A terminal panel's shell is the whole machine: the plugin refuses anyone but the owner, and only an owner's page asks.
-  'plugins.permissions',
   // Running the project's declared checks executes its commands in the thread's workspace: the same decision as
   // starting a process, above. The Results card's "Run again" is the owner's action.
   'checks.run',
@@ -649,35 +539,9 @@ const listedUi: ReadonlyArray<string> = [
   'fleet.hosts',
   // Add a machine lists the tailnet's computers that could join (a read).
   'fleet.candidates',
-  // Settings › Accounts reads the stored accounts and asks a CLI for its sign-in state. Adding one, signing one in and
-  // adopting a detected login touch the user's subscriptions and profile directories: those stay with `@admin`.
-  'accounts.list',
-  // Every account view (the status bar, the AI accounts panel, Settings › Accounts) reads again on each stored write.
-  'accounts.watch',
-  // The status bar's per-account working count.
-  'accounts.working',
-  // The status bar's "In use by this thread".
-  'accounts.thread',
-  'accounts.status',
-  'accounts.quota',
-  // The status bar re-reads stale quotas when it mounts, opens and each minute: only readings past the TTL run a CLI.
-  'accounts.refresh',
-  // One enabled account's own model catalogue, read by that account's CLI in its profile: a Settings › Accounts read.
-  'accounts.models',
-  // The AI accounts panel's reads: one account's models with its own settings, the accounts routing skips and how they
-  // recover, and the built-in providers listed under the accounts.
-  'accounts.modelSettings',
-  'accounts.recovery',
-  // Settings › Profile: the profiles in effect here and one profile's detail (the theme and layout the page applies).
-  // Switching is `profiles.use`, an installation write that stays @admin.
-  'profiles.list',
-  'profiles.get',
   // What this installation is: a full client names it, a `@default`-only token does not.
-  'federation.installation.info',
-  // The status bar's `Update · N` and the Update NOTREcode panel: how far the checkout is behind, as last fetched (a read).
-  'installation.updates',
+  'installation.info',
   // Which notrecode this is (Settings › General's About): the version and the commit a bug report names.
-  'installation.version',
   'tools.list',
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
@@ -744,8 +608,6 @@ const listedUi: ReadonlyArray<string> = [
   'push.list',
   'push.subscribe',
   'push.unsubscribe',
-  // A live view follows the settings this process writes (the theme and the Settings page follow their own writes).
-  'config.changes',
   // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
   // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
   // listing and revoking sessions stay `@admin`.
