@@ -78,7 +78,7 @@ export const TimelineMessage = UiSchema.TaggedEnum({
   ToggledMessageMenu: { key: Schema.String },
   ClosedMessageMenu: {},
   /** The pointer or focus reached an image a message names: the preview card shows that one. */
-  HoveredImage: { uri: Schema.String },
+  HoveredImage: { uri: Schema.String, name: Schema.String },
   /** The preview card asked to open, for the trigger it names, or to close. */
   RequestedPreview: { trigger: Schema.NullOr(Schema.String) },
   ClosedPreview: {},
@@ -1090,8 +1090,11 @@ const dividerOf = (at: number, now: number): string => {
   return /^\d/u.test(clock) ? `Today ${clock}` : clock
 }
 
-/** The image preview card: the image it shows, whether it is open and the trigger it is placed against. */
-const Preview = Schema.Struct({ uri: Schema.String, open: Schema.Boolean, trigger: Schema.NullOr(Schema.String) })
+/**
+ * The image preview card: the image it shows, the file name it is written under (a copy the message carries loads from an
+ * `artifact:` uri, which names nothing), whether it is open and the trigger it is placed against.
+ */
+const Preview = Schema.Struct({ uri: Schema.String, name: Schema.String, open: Schema.Boolean, trigger: Schema.NullOr(Schema.String) })
 
 const TimelineModel = Schema.Struct({
   facts: TimelineFacts,
@@ -1268,7 +1271,7 @@ export const Timeline = TimelineDef.make({
       copied: '',
       menu: '',
       registry: pageRegistry.of().version(),
-      preview: { uri: '', open: false, trigger: null },
+      preview: { uri: '', name: '', open: false, trigger: null },
       mentionLabels: {},
       anchors: {},
     }),
@@ -1319,8 +1322,8 @@ export const Timeline = TimelineDef.make({
     OpenedImage: ($, { uri }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImage({ uri })),
     OpenedImageMenu: ($, { uri, x, y }) => $.evolve({ preview: { ...$.model.preview, open: false } }).emit(TimelineEvents.OpenedImageMenu({ uri, x, y })),
     BrokeImage: ($, { uri, src }) => $.emit(TimelineEvents.BrokeImage({ uri, src })),
-    HoveredImage: ($, { uri }) =>
-      $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri } }).emit(TimelineEvents.PreviewedImage({ uri })),
+    HoveredImage: ($, { uri, name }) =>
+      $.model.preview.uri === uri ? $.evolve({}) : $.evolve({ preview: { ...$.model.preview, uri, name } }).emit(TimelineEvents.PreviewedImage({ uri })),
     RequestedPreview: ($, { trigger }) => $.evolve({ preview: { ...$.model.preview, open: $.model.preview.uri !== '', trigger } }),
     ClosedPreview: $ => $.evolve({ preview: { ...$.model.preview, open: false } }),
     OpenedPanel: ($, { kind, params }) => $.emit(TimelineEvents.OpenedPanel({ kind, params })),
@@ -1431,8 +1434,8 @@ export const Timeline = TimelineDef.make({
               .attr('data-image-ref', image.uri)
               .attr('aria-label', `Open ${image.name}`)
               .class(styles.imageRef)
-              .on('mouseenter', TimelineMessage.HoveredImage({ uri }))
-              .on('focus', TimelineMessage.HoveredImage({ uri }))
+              .on('mouseenter', TimelineMessage.HoveredImage({ uri, name: image.name }))
+              .on('focus', TimelineMessage.HoveredImage({ uri, name: image.name }))
               .on('click', TimelineMessage.OpenedImage({ uri }))
               .on('contextmenu', ({ x, y }) => TimelineMessage.OpenedImageMenu({ uri, x, y }), { preventDefault: true })
               .on('keydown', ({ key }) => (key === 'Enter' || key === ' ' ? TimelineMessage.OpenedImage({ uri }) : undefined))
@@ -1505,11 +1508,7 @@ export const Timeline = TimelineDef.make({
       const uri = model.preview.uri
       const src = uri === '' ? '' : sourceOf(facts, uri)
       const problem = facts.unreadable[uri]
-      const name =
-        uri
-          .replace(/[?#].*$/u, '')
-          .split('/')
-          .at(-1) ?? uri
+      const name = model.preview.name
       const image = () => {
         if (problem !== undefined) return h.div.class(styles.previewEmpty).attr('role', 'alert').children(problem)
         if (src === '') return h.div.class(styles.previewEmpty).attr('aria-busy', 'true').children('Reading the image…')

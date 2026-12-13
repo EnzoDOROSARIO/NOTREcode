@@ -585,6 +585,19 @@ describe('a picture an answer shows in place', () => {
     }),
   )
 
+  it.effect('a linked path its message carries a copy of previews the copy under the name the text wrote', () =>
+    Effect.gen(function* () {
+      const s = yield* opened('t-embed-ref', {
+        items: [shown({ text: 'Before: [screenshot](shots/before.png).', media: { 'shots/before.png': copy } })],
+        thumbs: { [copy]: served },
+      })
+      s.focus(Locator.attr('data-image-ref', 'shots/before.png')).emitted(TimelineEvents.PreviewedImage({ uri: copy }))
+      s.childEmit(PreviewCard, 'image-preview', PreviewCardEvents.RequestedOpen({ triggerId: 'image-ref-m10-0-1', reason: 'trigger-focus' }))
+      s.expect(Locator.inside(Locator.attr('data-image-preview', copy), Locator.attr('alt', 'before.png'))).toHaveAttribute('src', served)
+      s.expect(Locator.attr('data-part', 'image-preview-name')).toHaveText('before.png')
+    }),
+  )
+
   it.effect('a picture of known size holds its box while it loads, and keeps it once drawn (no jump in the column)', () =>
     Effect.gen(function* () {
       const sized = { ...shown({ text: '![the desktop](/tmp/desk.png)', media: { '/tmp/desk.png': copy } }), sizes: { [copy]: { width: 1280, height: 720 } } }
