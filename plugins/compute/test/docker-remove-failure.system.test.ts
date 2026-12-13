@@ -1,7 +1,7 @@
 import { assert, describe, it } from '@effect/vitest'
 import { dockerComputePlugin } from '@notrecode/compute-docker'
 import { Effect, FileSystem, Path, Redacted } from 'effect'
-import { computeAdapterDestroy, computeAdapterStart, ComputeFailure } from '../src/index.ts'
+import { computeAdapterDestroy, computeAdapterStart, ComputeFailure } from '../src/contracts.ts'
 import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

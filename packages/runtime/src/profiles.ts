@@ -23,13 +23,14 @@ import { BootTrace } from '@notrecode/kernel/boot-trace'
 import { layer as kernelLayer } from '@notrecode/kernel/kernel'
 import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { type ObserverFailureHandler } from '@notrecode/kernel/plan'
-import { definePlugin, type Plugin } from '@notrecode/kernel/plugin'
+import { type Plugin } from '@notrecode/kernel/plugin'
 import { sqlDecisionRing } from '@notrecode/observability/decisions-sql'
 import { reportHealth } from '@notrecode/observability/health'
 import { sqlUsageStore } from '@notrecode/observability/usage-store-sql'
 import { makeRelayCarriers, RelayCarriers } from '@notrecode/relay/carrier'
 import { makeRelayPortals, RelayPortals } from '@notrecode/relay/config'
 import { RelayPeerApp } from '@notrecode/relay/config'
+import { FederationPeerClient } from '@notrecode/federation/services'
 // Contracts only: the runs plugin itself (and XState) loads with its built-in, not with every module that boots a runtime.
 import { type RecoveryReport, runsRecover } from '@notrecode/runs/contracts'
 import { openStorage, type StorageDriver } from '@notrecode/storage'
@@ -59,12 +60,8 @@ import {
   Stream,
 } from 'effect'
 import * as Digest from 'effect/crypto/Digest'
-import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
-import { integrationQueueBuiltin, integrationQueueSubmitOnlyLoad } from '@notrecode/integration-queue/builtin'
-import { builtin } from './builtin.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
-import { TriggersRuntime } from './triggers-builtin.ts'
 import {
   type InstallationDocument,
   type InvalidConfig,
@@ -80,6 +77,7 @@ import {
 import { ConfigStores } from './config-store.ts'
 import { notificationInstallationLayer } from './notification-installation.ts'
 import { makeFederationMount } from './federation-mount.ts'
+import { HostLifetime, RuntimeServerAddress } from '@notrecode/runtime-contracts/services'
 import { makeWebAppMount } from './web-mount.ts'
 import { LiveConfigRules, type LiveState } from './live-config.ts'
 import { withLocalParticipant } from './participant.ts'
@@ -96,8 +94,6 @@ import { makeProjectTrust } from './trust.ts'
 import { approvalIssuers, contributionArrangers, coreScopeModel } from './vocabulary.ts'
 import { bootRecovery, recoveryConcurrency } from './boot-recovery.ts'
 import { applyStagedRestore } from './backup-staged.ts'
-import { loadComputePlugins } from './compute-hosted.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
 import { PluginSources } from './plugin-index.ts'
 
 /**
@@ -114,17 +110,6 @@ const reportObserverFailure: ObserverFailureHandler = failure =>
         cause: failure.cause,
       })
 
-interface HostedExtras {
-  /** Built-in ids to list in `runtime.info`, in load order. */
-  readonly ids: ReadonlyArray<string>
-  /** Plugins the runtime hosts on top of its built-ins; they need nothing beyond the entry's platform services. */
-  readonly plugins: ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>>
-  /** Operation ids a hosted plugin serves, added to the transport exposure (fleet's coordinator). */
-  readonly expose: ReadonlyArray<string>
-}
-
-const federationUrl = (config: NotrecodeConfig) => config.federation.publicUrl ?? `http://${config.server.host}:${config.server.port}`
-
 const trustInfoOf = (report: TrustReport): TrustInfo => ({
   project: report.project,
   status: report.status,
@@ -136,95 +121,6 @@ const trustInfoOf = (report: TrustReport): TrustInfo => ({
 /** The plugin sources a project contributes: `.notrecode/plugins` plus the directories its config declares, when they exist. */
 const projectSourcesOf = (report: TrustReport): ReadonlyArray<PluginSource> =>
   report.loads.directories.filter(directory => directory.exists).map(directory => ({ name: directory.name, directory: directory.directory }))
-
-type FederationModule = typeof import('@notrecode/federation')
-type FederationNodeModule = typeof import('@notrecode/federation/node')
-type RelayPeerModule = typeof import('@notrecode/relay/peer')
-type FleetModule = typeof import('@notrecode/fleet')
-
-/**
- * Federation as a runtime built-in: ensure the installation identity (created on first boot), load the plugin, and
- * register the peer-facing app so the server profile mounts it beside the transport. The identity lives exactly as long
- * as the runtime's generation, like every other plugin resource.
- */
-const hostedFederation = (
-  federation: FederationModule,
-  node: FederationNodeModule,
-  url: string,
-  settings: NotrecodeConfig['federation'],
-  relay: RelayPeerModule,
-) =>
-  definePlugin({
-    id: federation.federationPlugin.id,
-    version: federation.federationPlugin.version,
-    operations: federation.federationPlugin.operations ?? [],
-    setup: Effect.gen(function* () {
-      // Peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others stay plain HTTP.
-      const services = yield* Layer.build(
-        node.layerFederatedInstallation({ url, peerHttpClient: peer => relay.makeRelayHttpClient({ underlying: peer.client, identity: peer.identity }) }),
-      )
-      const contributions = yield* Effect.provideContext(
-        federation.makeFederationPlugin({ redaction: settings.redaction, peerTimeoutMs: settings.peerTimeoutMs }).setup,
-        services,
-      )
-      const installation = Context.get(services, federation.LocalInstallation)
-      const identities = Context.get(services, federation.KeyIdentities)
-      const events = Context.get(services, federation.FederationEvents)
-      const mount = yield* FederationMount
-      yield* Ref.set(
-        mount,
-        Option.some(kernel => federation.makeFederationApp({ kernel, identities, installation: installation.identity, events })),
-      )
-
-      return contributions
-    }),
-  })
-
-/**
- * The optional built-ins, imported only when config enables them: the fleet coordinator (server profile only) and the
- * federation identity plus peer-facing app. Keeping the imports dynamic is what keeps a default boot free of them.
- */
-const loadHostedExtras = Effect.fn('runtime hosted extras')(function* (options: { readonly profile: Profile; readonly config: NotrecodeConfig }) {
-  const plugins: Array<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> = []
-  const ids: Array<string> = []
-  const expose: Array<string> = []
-
-  if (options.profile === 'server' && options.config.fleet.enabled) {
-    const fleet: FleetModule = yield* Effect.promise(() => loadPlugin('@notrecode/fleet'))
-    const settings = options.config.fleet
-    plugins.push(
-      fleet.hostedFleetPlugin({
-        listen: settings.listen,
-        leaseTtlMs: settings.leaseTtlMs,
-        heartbeatMs: settings.heartbeatMs,
-        commandTimeoutMs: settings.commandTimeoutMs,
-        testCommand: settings.testCommand,
-        minFreeDiskMb: settings.minFreeDiskMb,
-        // The rejoin tokens live in the installation's data directory, so a restart of `notre serve` admits its workers again.
-        stateDirectory: options.config.dataDir,
-      }),
-    )
-    ids.push('fleet')
-    expose.push(...fleet.fleetOperationIds)
-    // On-demand workers ride on the coordinator: `fleet.compute.enabled` adds compute and its enabled adapters.
-    if (settings.compute?.enabled === true) {
-      const hosted = yield* loadComputePlugins(settings.compute)
-      plugins.push(...hosted.plugins)
-      ids.push(...hosted.ids)
-      expose.push(...hosted.expose)
-    }
-  }
-
-  if (options.config.federation.enabled) {
-    const federation: FederationModule = yield* Effect.promise(() => loadPlugin('@notrecode/federation'))
-    const node: FederationNodeModule = yield* Effect.promise(() => import('@notrecode/federation/node'))
-    const relay: RelayPeerModule = yield* Effect.promise(() => import('@notrecode/relay/peer'))
-    plugins.push(hostedFederation(federation, node, federationUrl(options.config), options.config.federation, relay))
-    ids.push('federation')
-  }
-
-  return { ids, plugins, expose } satisfies HostedExtras
-})
 
 export interface ProfileOptions {
   /** The project directory whose `.notrecode/` is read. Default: the current directory. `null`: no project. */
@@ -291,30 +187,6 @@ export interface ProfileOptions {
   readonly hot?: boolean
 }
 
-/** What the hosting process says about its own lifetime: `submitOnly` boots record durably and pump nothing. */
-interface HostLifetimeShape {
-  readonly submitOnly?: boolean
-}
-
-/**
- * Who owns the fibers a boot starts, as a property of the host process: a one-shot `notre` command exits after its call, so
- * a pump forked into it would die and leave its target claimed, while a server, daemon or embedded kernel pumps and
- * recovers. Default: long-lived, which is every runtime that outlives one call.
- */
-const HostLifetime = Context.Reference<HostLifetimeShape>('notrecode/runtime/HostLifetime', {
-  defaultValue: (): HostLifetimeShape => ({ submitOnly: false }),
-})
-
-/**
- * The built-in list a boot composes. A one-shot process keeps the integration queue's declaration but asks it to submit
- * only: a pump forked into a process that exits leaves its target claimed, which is what a landing nobody finished looks
- * like. Every other entry is untouched, so the catalog stays the same data on every host.
- */
-const hostLifetimeCatalog = (catalog: ReadonlyArray<BuiltinPlugin>, submitOnly: boolean): ReadonlyArray<BuiltinPlugin> =>
-  submitOnly
-    ? catalog.map(entry => (entry.id === 'integration-queue' ? builtin({ ...integrationQueueBuiltin, load: integrationQueueSubmitOnlyLoad }) : entry))
-    : catalog
-
 /** The bus settings a runtime starts with: the installation's, else the profile's default, never SQLite for `:memory:`. */
 const eventSettings = (config: NotrecodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {
   const configured = config.events?.backend ?? fallback
@@ -364,12 +236,14 @@ const profileJson = (config: ProfileConfig): JsonObject =>
 
 /**
  * Gives a plugin's setup the configuration of the generation it is built for, so a rebuilt built-in reads the new
- * `RuntimeConfig` (the kernel captured the boot one). Getters keep plugins whose operations change at run time working.
+ * `RuntimeConfig` (the kernel captured the boot one), and the host's lifetime, its locations and its server address.
+ * Getters keep plugins whose operations change at run time working.
  */
 const withRuntimeServices = <R>(options: {
   readonly plugin: Plugin<R>
   readonly config: Effect.Effect<NotrecodeConfig>
   readonly profile: Effect.Effect<ResolvedProfile | null>
+  readonly lifetime: { readonly submitOnly?: boolean }
 }): Plugin<R> => ({
   get id() {
     return options.plugin.id
@@ -386,7 +260,9 @@ const withRuntimeServices = <R>(options: {
     return yield* options.plugin.setup.pipe(
       Effect.provideService(RuntimeConfig, config),
       Effect.provideService(RuntimeProfile, profile),
-      Effect.provideService(RuntimeLocations, { home: config.home, project: config.project }),
+      Effect.provideService(RuntimeLocations, { home: config.home, dataDir: config.dataDir, project: config.project }),
+      Effect.provideService(RuntimeServerAddress, { host: config.server.host, port: config.server.port }),
+      Effect.provideService(HostLifetime, options.lifetime),
     )
   }),
 })
@@ -449,14 +325,19 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         plugins: { ...file.plugins, load, sources: load === 'off' ? [] : sources },
       })
       const config = withOverrides(loaded, activeSources)
-      const lifetime = yield* HostLifetime
-      const catalog = hostLifetimeCatalog(options.builtins ?? builtinPlugins, lifetime.submitOnly ?? options.submitOnly ?? false)
+      const lifetime = { submitOnly: (yield* HostLifetime).submitOnly ?? options.submitOnly ?? false }
+      const catalog = options.builtins ?? builtinPlugins
       // A boot that loads plugin files composes every enabled built-in, whatever narrowing a one-shot query asked for
       // (`onlyBuiltins`): a plugin file may target any built-in's operations — the guide's `exposeTools` targets mcp's
       // `tools.exposed` — so a narrowed base rejects the whole file with `contributions target unknown operation`.
       const narrowing = load === 'off' && options.onlyBuiltins !== undefined ? { only: options.onlyBuiltins } : {}
-      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, ...narrowing }))
-      const hostedRef = yield* Ref.make(yield* loadHostedExtras({ profile, config }))
+      const builtins = yield* BootTrace.phase('plugin resolution', resolveBuiltins({ builtins: catalog, config, profile, ...narrowing }))
+      // What the enabled entries serve to clients beyond `server.expose` (`BuiltinPlugin.exposes`: fleet's worker calls).
+      const exposedBy = (ids: ReadonlyArray<string>) => {
+        const enabled = new Set(ids)
+
+        return catalog.filter(entry => enabled.has(entry.id)).flatMap(entry => entry.exposes ?? [])
+      }
       const federationMount = yield* makeFederationMount
       const webAppMount = yield* makeWebAppMount
       yield* fs.makeDirectory(config.dataDir, { recursive: true })
@@ -468,7 +349,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         project: config.project,
         participant: config.participant,
         sqlite: config.sqlite,
-        plugins: { load, sources: load === 'off' ? [] : activeSources, builtin: [...builtins.ids, ...(yield* Ref.get(hostedRef)).ids] },
+        plugins: { load, sources: load === 'off' ? [] : activeSources, builtin: builtins.ids },
         approvals: config.approvals.mode,
         trust: bootTrust === null ? null : trustInfoOf(bootTrust),
         bootMillis: null,
@@ -490,7 +371,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
       // The resolved user profile, for what a plugin cannot read from the merged configuration (the accounts it declares).
       const profileRef = yield* Ref.make<ResolvedProfile | null>(layers.profile)
       const currentProfile = Effect.flatMap(Ref.get(profileRef), resolved => Effect.succeed(resolved))
-      const servicesOf = <R>(plugin: Plugin<R>) => withRuntimeServices({ plugin, config: currentConfig, profile: currentProfile })
+      const servicesOf = <R>(plugin: Plugin<R>) => withRuntimeServices({ plugin, config: currentConfig, profile: currentProfile, lifetime })
       // audit-justified unbounded-queue: one event per applied config change, at human speed
       const appliedHub = yield* PubSub.unbounded<ConfigApplied>()
       const applyRef = yield* Ref.make<Option.Option<(force: boolean) => Effect.Effect<ConfigApplied, PluginApplyFailed>>>(Option.none())
@@ -507,16 +388,12 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
 
       const ownPlugin = runtimePlugin(info, paths.project, options.server?.restart)
       const extraPlugins = (options.plugins ?? []).map(servicesOf)
-      const baseOf = (
-        resolved: ReadonlyArray<Plugin<RuntimeServices>>,
-        hosted: HostedExtras,
-      ): ReadonlyArray<Plugin<RuntimeServices | ChildProcessSpawner.ChildProcessSpawner>> => [
+      const baseOf = (resolved: ReadonlyArray<Plugin<RuntimeServices>>): ReadonlyArray<Plugin<RuntimeServices>> => [
         ownPlugin,
         ...resolved.map(servicesOf),
-        ...hosted.plugins.map(servicesOf),
         ...extraPlugins,
       ]
-      const base = baseOf(builtins.plugins, yield* Ref.get(hostedRef))
+      const base = baseOf(builtins.plugins)
 
       // Trust state the plugin host gates on, and the report the running info shows. Both change only through `trust.*`
       // or a changed trust policy.
@@ -533,7 +410,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         members: builtins.members,
         definitions: builtins.definitions,
         installed: load === 'off' ? [] : PluginSources.installedIds(activeSources),
-        base: [...ownIds(), ...(yield* Ref.get(hostedRef)).plugins.map(plugin => plugin.id)],
+        base: ownIds(),
         hosting: load !== 'off',
       })
       const installedSettings = yield* Ref.make(config.plugins.installed)
@@ -607,6 +484,14 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         sqlDecisionRing(),
         sqlUsageStore,
         Layer.succeed(FederationMount, federationMount),
+        // Federation's peer calls to a `relays://` host go through its relay, signed in as this installation (VT8); others
+        // stay plain HTTP. Imported only when the federation built-in sets up, so a default boot never evaluates the relay.
+        Layer.succeed(FederationPeerClient, options =>
+          Effect.flatMap(
+            Effect.promise(() => import('@notrecode/relay/peer')),
+            relay => relay.makeRelayHttpClient({ underlying: options.client, identity: options.identity }),
+          ),
+        ),
         // Empty until the `web-app` built-in registers its page and session resolver; the server profile reads both.
         Layer.succeed(WebAppMount, webAppMount),
         // Paired installations reach the same peer app through the relay (`relay.pair`); empty until federation registers it.
@@ -739,8 +624,8 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const serverRef = yield* Ref.make<Option.Option<ServerControl>>(Option.none())
 
         /**
-         * Turns the configuration documents into what runs: trust policy re-evaluated, built-ins and hosted extras
-         * re-resolved, installed sources re-listed, one make-before-break swap, then the server re-keyed or rebound.
+         * Turns the configuration documents into what runs: trust policy re-evaluated, built-ins re-resolved, installed
+         * sources re-listed, one make-before-break swap, then the server re-keyed or rebound.
          * `restart` keys keep their running value and are listed in `runtime.info.pendingRestart`.
          */
         const applyLock = yield* Semaphore.make(1)
@@ -776,7 +661,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               ...LiveConfigRules.changedRuntimeKeys(previous.file, read.fresh.config),
               ...LiveConfigRules.changedBuiltins(previous.file, read.fresh.config).map(id => `plugins.builtin.${id}`),
             ]
-            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, ...narrowing }).pipe(Effect.mapError(applyFailed))
+            const resolved = yield* resolveBuiltins({ builtins: catalog, config: next, profile, ...narrowing }).pipe(Effect.mapError(applyFailed))
             // A built-in switched on by this apply is on probation from its first setup: metered, then health-checked.
             const servingBuiltins = new Set((yield* Ref.get(activeRef)).builtin)
             const turnedOn = resolved.ids.filter(id => !servingBuiltins.has(id))
@@ -786,10 +671,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               const owner = ownerOf.get(plugin.id)
               return owner === undefined ? Effect.succeed(plugin) : probation.instrument(owner, plugin)
             })
-            const previousHosted = yield* Ref.get(hostedRef)
-            const hostedChanged = !sameJson(previous.config.fleet, next.fleet) || !sameJson(previous.config.federation, next.federation)
-            const hosted = hostedChanged ? yield* loadHostedExtras({ profile, config: next }) : previousHosted
-            const nextBase = baseOf(metered, hosted)
+            const nextBase = baseOf(metered)
             const hosting = yield* Ref.get(hostRef)
             // Setups of the next generation read what is active (the manager marks MCP tools only when mcp loads) and the
             // next configuration (`withRuntimeServices`); a rejected generation restores all three.
@@ -798,7 +680,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
               builtin: resolved.ids,
               members: resolved.members,
               definitions: resolved.definitions,
-              base: [...ownIds(), ...hosted.plugins.map(plugin => plugin.id)],
+              base: ownIds(),
             }))
             const previousSettings = yield* Ref.getAndSet(installedSettings, next.plugins.installed)
             yield* Ref.set(live, { config: next, file: read.fresh.config, installation: freshInstallation.raw, project: nextProject, profile: nextProfile })
@@ -808,7 +690,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
             const previousInfo = yield* Ref.getAndUpdate(info, current => ({
               ...current,
               approvals: next.approvals.mode,
-              plugins: { ...current.plugins, builtin: [...resolved.ids, ...hosted.ids] },
+              plugins: { ...current.plugins, builtin: resolved.ids },
               pendingRestart,
             }))
             const previousMount = yield* Ref.getAndSet(federationMount, Option.none())
@@ -854,7 +736,6 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                 ),
               )
             }
-            yield* Ref.set(hostedRef, hosted)
             const sources = Option.isSome(hosting) ? yield* hosting.value.sources : []
             yield* Ref.update(activeRef, current => ({ ...current, installed: PluginSources.installedIds(sources) }))
             const serving = yield* Ref.get(serverRef)
@@ -863,7 +744,7 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
                   (yield* serving.value
                     .update({
                       config: next,
-                      extraExpose: hosted.expose,
+                      extraExpose: exposedBy(resolved.ids),
                       mounts: yield* federationRoutes,
                       web: webAppMount,
                     })
@@ -916,12 +797,11 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const background = yield* Scope.fork(yield* Effect.scope)
         if (profile === 'server') {
           const module = yield* serverModule
-          const hosted = yield* Ref.get(hostedRef)
           const control = yield* module.startServer({
             config,
             kernel: shape,
             connections,
-            extraExpose: hosted.expose,
+            extraExpose: exposedBy(builtins.ids),
             mounts: yield* federationRoutes,
             web: webAppMount,
             handoff: options.server?.handoff,
@@ -931,37 +811,25 @@ export const runtimeLayer = (profile: Profile, options: ProfileOptions = {}) =>
         const backgroundStarted = yield* Ref.make(false)
         const startBackground = Effect.gen(function* () {
           if (profile !== 'server' || (yield* Ref.getAndSet(backgroundStarted, true))) return
-          // A served installation keeps its triggers firing for as long as it serves (`plugins.builtin.triggers.config.supervise`).
-          if (TriggersRuntime.supervise(config) && operations.some(operation => operation.id === 'triggers.run'))
-            yield* Effect.forkIn(
-              shape.streamEncoded('triggers.run', {}).pipe(
-                Stream.runDrain,
-                Effect.catchCause(cause => Effect.logWarning('the trigger supervisor stopped; restart notre serve, or run notre triggers run', cause)),
-              ),
-              background,
-            )
-          // A served installation with the chat bridge on keeps its chat connection (the Discord Gateway) while it serves.
-          if (operations.some(operation => operation.id === 'chatBridge.serve'))
-            yield* Effect.forkIn(
-              shape.streamEncoded('chatBridge.serve', {}).pipe(
-                Stream.runDrain,
-                Effect.catchCause(cause =>
-                  Effect.logWarning('the chat bridge stopped listening; run notre chat-bridge status, then restart notre serve', cause),
+          // Every enabled entry's `serves` streams (`relay.serve`, `chatBridge.serve`, `triggers.run`) run while this
+          // server serves; `when` reads the entry's own config.
+          const served = new Set(builtins.ids)
+          const streams = catalog
+            .filter(entry => served.has(entry.id))
+            .flatMap(entry => (entry.serves ?? []).filter(serve => serve.when === undefined || serve.when(config.plugins.builtin[entry.id]?.config ?? {})))
+            .filter(serve => operations.some(operation => operation.id === serve.operation))
+          yield* Effect.forEach(
+            streams,
+            serve =>
+              Effect.forkIn(
+                shape.streamEncoded(serve.operation, {}).pipe(
+                  Stream.runDrain,
+                  Effect.catchCause(cause => Effect.logWarning(serve.hint, cause)),
                 ),
+                background,
               ),
-              background,
-            )
-          // A served installation with the relay built-in on keeps its outbound relay connection while it serves.
-          if (operations.some(operation => operation.id === 'relay.serve'))
-            yield* Effect.forkIn(
-              shape.streamEncoded('relay.serve', {}).pipe(
-                Stream.runDrain,
-                Effect.catchCause(cause =>
-                  Effect.logWarning('the relay connection stopped; check plugins.builtin.relay.config.url, then restart notre serve', cause),
-                ),
-              ),
-              background,
-            )
+            { discard: true },
+          )
         })
         if (options.server?.handoff === undefined) yield* startBackground
         const watchConfig = options.watchConfig ?? (profile === 'server' || load === 'watch')

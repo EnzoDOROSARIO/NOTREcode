@@ -108,9 +108,9 @@ export const MicrovmComputeOptions = Schema.Struct({
 export type MicrovmComputeOptions = typeof MicrovmComputeOptions.Type
 
 /**
- * `fleet.compute.microvmCloud`: provider `microvm-cloud`, libkrun microVMs on Microsandbox's managed cloud, driven through
- * its pinned CLI. Off unless `enabled`. It spends money on someone else's hardware and holds a credential, so every value
- * is explicit: no image, binary, key or coordinator URL is ever guessed, and nothing falls back to a local sandbox.
+ * `compute-microvm.cloud`: provider `microvm-cloud`, libkrun microVMs on Microsandbox's managed cloud, driven through
+ * its pinned CLI. Off until `cloud` is set. It spends money on someone else's hardware and holds a credential, so every
+ * value is explicit: no image, binary, key or coordinator URL is ever guessed, and nothing falls back to a local sandbox.
  *
  * The shapes below are plain strings on purpose: an installation that gets one wrong is told which setting to fix by the
  * plugin (`compute.providers` shows the hint), instead of by a Schema error it cannot act on.
@@ -144,3 +144,13 @@ export const MicrovmCloudOptions = Schema.Struct({
   callTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 3_600_000 }))),
 })
 export type MicrovmCloudOptions = typeof MicrovmCloudOptions.Type
+
+/**
+ * `plugins.builtin.compute-microvm.config`: provider `microvm` on the hosts above, plus provider `microvm-cloud` once
+ * `cloud` is set (it spends money on someone else's hardware, so it stays off until then).
+ */
+export const MicrovmSettings = Schema.Struct({
+  ...MicrovmComputeOptions.fields,
+  cloud: Schema.optionalKey(MicrovmCloudOptions),
+})
+export type MicrovmSettings = typeof MicrovmSettings.Type

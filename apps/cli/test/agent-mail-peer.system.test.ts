@@ -121,7 +121,7 @@ const waitForTurn = (installation: Installation) =>
 
 const configOf = (port: number, participant: { readonly id: string; readonly kind: string }) => ({
   server: { host: '127.0.0.1', port, tokens: [] },
-  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+  plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
   participant,
 })
 

@@ -42,7 +42,7 @@ describe('compute-local', () => {
       const { kernel } = yield* kernelWith(homeRoot => localComputePlugin({ homeRoot, nodePath: 'node' }))
       const [info] = yield* kernel.invoke(computeProviders, {})
       assert.isFalse(info?.configured)
-      assert.include(info?.hint ?? '', 'fleet.compute.local.nodePath')
+      assert.include(info?.hint ?? '', 'compute-local.nodePath')
       const error = yield* Effect.flip(kernel.invoke(computeProvision, { provider: 'local' }))
       assert.strictEqual(error._tag, 'ComputeNotConfigured')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),

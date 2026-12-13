@@ -232,9 +232,16 @@ describe('the persistent fleet coordinator lane', () => {
           JSON.stringify({
             trust: { default: 'trusted' },
             // An ephemeral bind would move the coordinator on every restart while the worker keeps dialling the address
-            // it was given, so the listen port is pinned here — what a service file's `fleet.listen.port` does.
-            fleet: { enabled: true, minFreeDiskMb: 256, leaseTtlMs: 4_000, heartbeatMs: 1_000, listen: { host: '127.0.0.1', port: fleetPort } },
-            plugins: { builtin: { 'integration-queue': { enabled: true } } },
+            // it was given, so the listen port is pinned here — what a service file's `plugins.builtin.fleet.config.listen.port` does.
+            plugins: {
+              builtin: {
+                fleet: {
+                  enabled: true,
+                  config: { minFreeDiskMb: 256, leaseTtlMs: 4_000, heartbeatMs: 1_000, listen: { host: '127.0.0.1', port: fleetPort } },
+                },
+                'integration-queue': { enabled: true },
+              },
+            },
           }),
         )
 

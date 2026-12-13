@@ -91,7 +91,7 @@ export const ImageRecipe = Schema.Struct({
 })
 export type ImageRecipe = typeof ImageRecipe.Type
 
-export const ImageBuilt = Schema.Struct({
+const ImageBuilt = Schema.Struct({
   host: Schema.String,
   /** Absolute path of the ext4 image on the host: use it as the host's `rootfsImage`. */
   path: Schema.String,
@@ -103,7 +103,7 @@ export const ImageBuilt = Schema.Struct({
   cached: Schema.Boolean,
   sizeMb: Schema.Int,
 })
-export type ImageBuilt = typeof ImageBuilt.Type
+type ImageBuilt = typeof ImageBuilt.Type
 
 export const microvmImageBuild = defineOperation({
   id: 'compute.microvm.image.build',

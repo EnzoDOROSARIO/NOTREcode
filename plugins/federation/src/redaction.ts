@@ -6,7 +6,7 @@ import { Config, Effect, Option, Schema } from 'effect'
  * prefixes (the home directory by default); `Env` redacts the values of named environment variables; `Pattern` is any
  * regular expression.
  */
-export const RedactionRule = Schema.Union([
+const RedactionRule = Schema.Union([
   Schema.TaggedStruct('Secrets', {}),
   Schema.TaggedStruct('Paths', { prefixes: Schema.Array(Schema.NonEmptyString), replacement: Schema.optionalKey(Schema.String) }),
   Schema.TaggedStruct('Env', { names: Schema.Array(Schema.NonEmptyString) }),
@@ -17,9 +17,9 @@ export const RedactionRule = Schema.Union([
     replacement: Schema.optionalKey(Schema.String),
   }),
 ])
-export type RedactionRule = typeof RedactionRule.Type
+type RedactionRule = typeof RedactionRule.Type
 
-/** `federation.redaction` in the installation file. Default: on, with `Secrets` and the home directory as `~`. */
+/** `plugins.builtin.federation.config.redaction` in the installation file. Default: on, with `Secrets` and the home directory as `~`. */
 export const RedactionSettings = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
   /** Replaces the default rules; `Secrets` and the home path are not added back. */

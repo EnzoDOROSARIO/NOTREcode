@@ -91,7 +91,10 @@ const seed = (dirs: Scratch) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem
     const path = yield* Path.Path
-    yield* fs.writeFileString(path.join(dirs.home, 'config.json'), JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }))
+    yield* fs.writeFileString(
+      path.join(dirs.home, 'config.json'),
+      JSON.stringify({ plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } } } } }),
+    )
     const document = path.join(dirs.root, 'import.json')
     yield* fs.writeFileString(document, importDocument)
     const identity = yield* notre(dirs, ['federation', 'id'])

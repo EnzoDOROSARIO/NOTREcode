@@ -29,7 +29,7 @@ describe.concurrent('identity', () => {
       const human = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity'] })
       assert.include(human.stdout, 'participant local (human)')
       // The hint names the command that turns it on, never a config file to edit (golden rule 11).
-      assert.include(human.stdout, 'federation  off · `notre config set federation.enabled true`')
+      assert.include(human.stdout, 'federation  off · `notre plugins enable federation`')
       assert.include(human.stdout, 'trust       ')
       yield* recordOutput({ name: 'identity', command: 'notre identity', text: human.output, replace: [[dirs.project, '<project>']] })
     }),
@@ -44,7 +44,10 @@ describe.concurrent('identity', () => {
         const dirs = yield* scratch
         yield* fs.writeFileString(
           path.join(dirs.home, 'config.json'),
-          JSON.stringify({ participant: { id: 'ada', kind: 'human' }, federation: { enabled: true, publicUrl: 'http://127.0.0.1:4999' } }),
+          JSON.stringify({
+            participant: { id: 'ada', kind: 'human' },
+            plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:4999' } } } },
+          }),
         )
         const first = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['identity', '--json'] })
         assert.isTrue(first.success, first.output)

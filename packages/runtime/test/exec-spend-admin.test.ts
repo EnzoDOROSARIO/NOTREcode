@@ -68,7 +68,7 @@ describe('running, spending and pairing this installation away', () => {
 
   /**
    * The list above is hand-kept; this reads the generation instead, so the next Tool that spends money fails here. Only
-   * the server profile with `fleet.compute` loads the coordinator and compute, so that is the boot this sweep reads.
+   * the server profile with the `fleet` and `compute` built-ins on loads the coordinator and compute, so that is the boot this sweep reads.
    */
   it.live(
     'holds every loaded Tool whose operation says it spends money, compute and fleet included',
@@ -77,7 +77,7 @@ describe('running, spending and pairing this installation away', () => {
         const dirs = yield* scratch
         yield* dirs.writeJson(dirs.installationFile, {
           server: { port: 0, tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }] },
-          fleet: { enabled: true, listen: { port: 0 }, compute: { enabled: true } },
+          plugins: { builtin: { fleet: { enabled: true, config: { listen: { port: 0 } } }, compute: { enabled: true } } },
         })
         const spending = yield* Effect.gen(function* () {
           const kernel = yield* Kernel

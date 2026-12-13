@@ -32,7 +32,13 @@ describe('notre compute over notre serve', () => {
             // The on-demand workers these commands drive; the local adapter is billed one dollar an hour, so the session
             // reads in dollars.
             // Machine homes go inside this home, not the shared `$TMPDIR/notrecode-compute` default, so nothing outlives the test.
-            fleet: { enabled: true, compute: { enabled: true, local: { enabled: true, costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } } },
+            plugins: {
+              builtin: {
+                fleet: { enabled: true },
+                compute: { enabled: true },
+                'compute-local': { enabled: true, config: { costMicrosPerHour: 1_000_000, homeRoot: path.join(home, 'machines') } },
+              },
+            },
             server: { tokens: [{ token: 'secret:T', participant: { id: 'cp4', kind: 'human' } }] },
           }),
         )

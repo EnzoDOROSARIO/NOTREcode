@@ -132,9 +132,9 @@ const coreCommandGroups: CommandGroupDescriptions = {
   worker: 'Fleet workers: dial out to a coordinator and serve its work.',
   'worker cache':
     'The blobs a worker downloaded and the snapshots it materialized: the disk a machine holds after it drains, cleared by the machine that served it.',
-  compute: 'On-demand workers (fleet.compute): provision a machine with a provider (local, ssh, docker), list, show, release.',
+  compute: 'On-demand workers (the compute plugin and its provider plugins): provision a machine with a provider (local, ssh, docker), list, show, release.',
   tests: 'Run test files through the fleet: planned here or sharded across workers.',
-  federation: 'Share individual threads with another installation (`notre config set federation.enabled true`).',
+  federation: 'Share individual threads with another installation (`notre plugins enable federation`).',
   discovery: 'Public discovery over federation: opt-in signed entries for agents, skills, packs and compute offers; search peers.',
   devices: 'Phones and other devices paired through the relay: list them, confirm one by its match code, revoke one.',
   relay: 'The end-to-end encrypted relay this installation is reachable through.',

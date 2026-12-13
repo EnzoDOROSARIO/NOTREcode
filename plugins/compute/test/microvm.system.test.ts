@@ -9,7 +9,8 @@ import { usageReport } from '@notrecode/runtime-contracts/usage'
 import { Cause, Config, Deferred, Effect, Fiber, FileSystem, Option, Path, Queue, Ref, Schema, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { Shell } from '../src/shell.ts'
-import { computeFork, computeGet, computeList, computeProvision, computeRelease, computeRender } from '../src/index.ts'
+import { computeFork, computeGet, computeList, computeProvision, computeRelease } from '../src/contracts.ts'
+import { computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, ratePerHour, type Scratch, scratch } from './harness.ts'
 
 /** The parts of the Firecracker config file the test reads. */

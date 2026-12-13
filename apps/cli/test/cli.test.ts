@@ -285,7 +285,10 @@ describe.concurrent('fleet and federation commands', () => {
     () =>
       Effect.gen(function* () {
         const dirs = yield* scratch
-        yield* dirs.writeFile(`${dirs.home}/config.json`, JSON.stringify({ federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }))
+        yield* dirs.writeFile(
+          `${dirs.home}/config.json`,
+          JSON.stringify({ plugins: { builtin: { federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } } } } }),
+        )
 
         const identity = yield* runCliIn({ home: dirs.home, project: dirs.project, args: ['federation', 'id'] })
         assert.isTrue(identity.success, identity.output)

@@ -53,7 +53,7 @@ export const CommandResult = Schema.Struct({
 })
 export type CommandResult = typeof CommandResult.Type
 
-export const placementReasons = ['forced', 'no-eligible-workers', 'local-below-remote-floor', 'local-cheaper', 'remote-cheaper'] as const
+const placementReasons = ['forced', 'no-eligible-workers', 'local-below-remote-floor', 'local-cheaper', 'remote-cheaper'] as const
 export type PlacementReason = (typeof placementReasons)[number]
 
 export const ShardEstimate = Schema.Struct({
@@ -92,7 +92,7 @@ export const Placement = Schema.Struct({
 })
 export type Placement = typeof Placement.Type
 
-export const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker', 'provisioned-worker'] as const
+const commandPlacementReasons = ['forced', 'no-eligible-workers', 'chosen-worker', 'auto-picked-worker', 'provisioned-worker'] as const
 
 export const CommandPlacement = Schema.Struct({
   chosen: Schema.Literals(['local', 'remote']),
@@ -118,8 +118,8 @@ export class FleetFailure extends Schema.TaggedError<FleetFailure>()('FleetFailu
   hint: Schema.String,
 }) {}
 
-export const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
-export type FleetError = typeof FleetError.Type
+const FleetError = Schema.Union([PlacementFailed, NoSuchWorker, FleetFailure])
+type FleetError = typeof FleetError.Type
 
 /**
  * The most distinct repository keys a worker may advertise: one machine's checkouts, bounded so a summary stays a summary.

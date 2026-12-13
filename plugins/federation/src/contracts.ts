@@ -6,7 +6,6 @@ import { FederationError } from './errors.ts'
 import { Did, HostUrl, ResourceId } from './resources.ts'
 
 export { Did, HostUrl, ResourceId, ResourceIds } from './resources.ts'
-export type { ParsedResource } from './resources.ts'
 
 const participantKinds = ['human', 'agent', 'bot', 'service', 'webhook', 'mcp', 'automation', 'worker'] as const satisfies ReadonlyArray<ParticipantKind>
 
@@ -113,7 +112,7 @@ export type SignedRevocation = typeof SignedRevocation.Type
 export const HostLocation = Schema.Union([Schema.TaggedStruct('Local', {}), Schema.TaggedStruct('Remote', { host: SignedHostRecord })])
 export type HostLocation = typeof HostLocation.Type
 
-export { FederationError, FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, ShareTargetMissing, UnknownResource } from './errors.ts'
+export { FederationError, FederationStorageFailure, HostUnreachable, InvalidRecord, UnknownResource } from './errors.ts'
 
 const Name = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(100))
 
@@ -222,7 +221,7 @@ export const hostingExport = defineOperation({
   id: 'hosting.export',
   kind: 'mutation',
   description:
-    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Message parts and thread-setting values pass the redaction rules of this installation (federation.redaction) and the preview counts what they change; `unredacted: true` ships them as stored and runs only when the user asked for it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
+    'Hand a thread this installation hosts to another installation: fences local writes, pushes an owner-signed bundle, commits the owner-signed redirect. It takes the messages, the stored attachments (re-stored on the target by content hash, keeping pinned or unpinned) and the thread-scope settings; settings holding a secret: reference stay. A setting the target does not know (plugin missing or older) is listed as won’t move: unknown on target and the move proceeds without it. Message parts and thread-setting values pass the redaction rules of this installation (plugins.builtin.federation.config.redaction) and the preview counts what they change; `unredacted: true` ships them as stored and runs only when the user asked for it. Without `confirm` it changes nothing and returns a preview of what leaves (counts and bytes); `confirm: true` moves it. Only the owner key can sign the redirect. Reverse by exporting it back. Runs only when the user asked.',
   input: Schema.Struct({
     resource: ResourceId,
     to: Schema.Struct({ installation: Did, url: HostUrl }),

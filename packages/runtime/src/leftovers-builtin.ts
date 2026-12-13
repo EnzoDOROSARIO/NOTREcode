@@ -42,7 +42,7 @@ export const leftoversBuiltin = (): BuiltinPlugin =>
             const active = yield* (yield* PluginControl).active
             // Only the fleet coordinator lists `worker-run`, and only a server with fleet enabled hosts it: without it the
             // default kind would answer `unavailable` on every installation, a row nobody can act on.
-            const kinds = config.kinds ?? leftoverKinds.filter(kind => kind !== 'worker-run' || active.base.includes('fleet'))
+            const kinds = config.kinds ?? leftoverKinds.filter(kind => kind !== 'worker-run' || active.builtin.includes('fleet'))
             const plugin = leftoversPlugin({ ...config, kinds })
 
             return [

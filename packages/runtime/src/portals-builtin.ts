@@ -1,7 +1,8 @@
 import { RuntimeConfig } from '@notrecode/runtime-contracts/services'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { PortalsOptions } from '@notrecode/portals/settings'
-import { Effect } from 'effect'
+import { FleetSettings } from '@notrecode/fleet/settings'
+import { Effect, Option, Schema } from 'effect'
 import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { loadPlugin } from './plugin-loaders.gen.ts'
 
@@ -42,9 +43,16 @@ export const portalsBuiltin = (): BuiltinPlugin =>
           setup: Effect.gen(function* () {
             const runtime = yield* RuntimeConfig
             const host = runtime.server.host
+            const fleet = runtime.plugins.builtin['fleet']
+            const fleetPort =
+              fleet?.enabled === true
+                ? Option.getOrUndefined(
+                    Option.flatMap(Schema.decodeUnknownOption(FleetSettings)(fleet.config ?? {}), settings => Option.fromNullishOr(settings.listen?.port)),
+                  )
+                : undefined
             const reservedPorts = [
               ...(runtime.server.port === 0 ? [] : [runtime.server.port]),
-              ...(runtime.fleet.enabled && runtime.fleet.listen.port !== 0 ? [runtime.fleet.listen.port] : []),
+              ...(fleetPort === undefined || fleetPort === 0 ? [] : [fleetPort]),
             ]
             return yield* portalsPlugin({
               ...config,

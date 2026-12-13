@@ -314,7 +314,7 @@ describe('criterion HH14: a planned move carries work from one machine to anothe
         const port = yield* freePort
         yield* home.writeConfig({
           server: { host: '127.0.0.1', port, tokens: [{ token: 'secret:FLEET', participant: { id: 'owner', kind: 'human' } }] },
-          fleet: { enabled: true, listen: { host: '0.0.0.0', port: 0 }, leaseTtlMs: 4_000, heartbeatMs: 250 },
+          plugins: { builtin: { fleet: { enabled: true, config: { listen: { host: '0.0.0.0', port: 0 }, leaseTtlMs: 4_000, heartbeatMs: 250 } } } },
         })
         const served = yield* serve(cli, home)
         const enrolled = yield* notreOk(cli, home, ['fleet', 'enroll', '--remote-url', served.url], secret)

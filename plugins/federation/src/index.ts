@@ -1,7 +1,5 @@
-export { KeyIdentities, type KeyIdentity, type VerifyOptions } from './identity.ts'
-export { federationPlugin, makeFederationPlugin, type FederationOptions } from './plugin.ts'
-export { RedactionRule, RedactionSettings, makeRedactor, type Redactor } from './redaction.ts'
-export { federationExposures } from './exposures.ts'
-export { bindFederationServer, makeFederationApp, type BindOptions, type FederationServeOptions } from './server.ts'
-export { FederationEvents, LocalInstallation, layerFederationEvents, layerLocalInstallation } from './services.ts'
+export { KeyIdentities, type KeyIdentity } from './identity.ts'
+
+export { makeFederationApp } from './server.ts'
+export { FederationEvents, LocalInstallation } from './services.ts'
 export { loadInstallationIdentity } from './store.ts'

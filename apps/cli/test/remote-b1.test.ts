@@ -14,8 +14,12 @@ const live = (name: string, test: () => Effect.Effect<void, unknown, NodeService
  * section into it.
  */
 const federationOn = {
-  federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
-  plugins: { builtin: { threads: { config: { autoArchive: false } } } },
+  plugins: {
+    builtin: {
+      federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+      threads: { config: { autoArchive: false } },
+    },
+  },
 }
 
 const writeHomeConfig = (dirs: { readonly home: string }) =>

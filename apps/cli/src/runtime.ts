@@ -19,6 +19,7 @@ import type { Capability, PlatformServices, ProfileLayer } from './profile.ts'
 import { projectPath } from './project.ts'
 import { loadScriptedTurns } from './scripted.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /**
  * What a command handler may use. The kernel, the runtime shape and secrets come from the profile layer; the platform
@@ -94,16 +95,6 @@ const oneShotPluginLoad = <R>(project: string, options: { readonly withPluginHos
 
     return holdsPlugins.some(Boolean) || (yield* options.withPluginHost) ? ('once' as const) : ('off' as const)
   }).pipe(Effect.mapError(cliErrors.renderError))
-
-/**
- * Who owns the fibers a boot starts, which the runtime's profile reads when it composes its built-ins
- * (`packages/runtime/src/profiles.ts` declares `HostLifetime`; the key string is the identity, so a boot names it without
- * importing the whole runtime). A one-shot `notre` command lives for one call: a pump forked into it would die with the
- * process and leave its target claimed, so such a boot records durably and starts none.
- */
-const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
-  defaultValue: () => ({}),
-})
 
 /** Runs `use` inside `layer`, under the configured participant, and renders an expected failure as `CliFailure`. */
 const boot = <A, E>(

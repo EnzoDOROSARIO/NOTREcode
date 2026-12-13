@@ -15,7 +15,7 @@ import {
   computeProviders,
   computeProvision,
   computeRelease,
-} from '../src/index.ts'
+} from '../src/contracts.ts'
 import { boot, coordinator, platformLayer, ratePerHour, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

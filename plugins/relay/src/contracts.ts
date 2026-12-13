@@ -150,7 +150,7 @@ export const RelayStatus = Schema.Struct({
   relay: Schema.NullOr(Schema.String),
   rendezvous: Schema.String,
   installation: Schema.String,
-  /** The `relays://…/<did>` URL paired installations reach this one at: set it as `federation.publicUrl` behind NAT. */
+  /** The `relays://…/<did>` URL paired installations reach this one at: set it as `plugins.builtin.federation.config.publicUrl` behind NAT. */
   peerUrl: Schema.NullOr(Schema.String),
   /** `null` when this process does not keep the relay connection (only `notre serve` does). */
   connection: Schema.NullOr(Schema.Literals(['connecting', 'connected', 'reconnecting'])),

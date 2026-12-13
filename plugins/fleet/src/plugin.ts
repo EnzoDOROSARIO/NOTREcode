@@ -307,7 +307,7 @@ const admissionError = (
     })
   return new PlacementFailed({
     message: `no connected worker advertises ${input.wanted}${suffix}`,
-    hint: 'Join a worker with those labels (`notre worker join <url> --token <token> --labels …`), turn on on-demand provisioning (fleet.compute.onDemand.enabled), or drop the labels.',
+    hint: 'Join a worker with those labels (`notre worker join <url> --token <token> --labels …`), turn on on-demand provisioning (compute.onDemand.enabled), or drop the labels.',
   })
 }
 
@@ -1057,7 +1057,7 @@ export const fleetPlugin = (options: FleetOptions) =>
           run: () =>
             Effect.succeed({
               workerId: null,
-              summary: 'nothing provisions workers on demand here (load the compute plugin and set fleet.compute.onDemand.enabled)',
+              summary: 'nothing provisions workers on demand here (load the compute plugin and set compute.onDemand.enabled)',
             }),
         }),
         contribute(testsPlan).impl({ name: 'cost-model', strength: 'default', run: plan }),

@@ -42,8 +42,8 @@ const PluginEntry = Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean),
 
 /**
  * `plugins.installed.<id>`, `plugins.builtin.<id>` and `plugins.lock.json`'s `plugins.<id>`: what an install records,
- * without a boot. Beside them, the two other switches that change which plugins a boot composes: `federation.enabled`
- * (the federation plugin is hosted by that setting, not by an entry) and a user profile the config selects.
+ * without a boot. Beside them, the other switch that changes which plugins a boot composes: a user profile the config
+ * selects.
  */
 const InstalledConfig = Schema.Struct({
   plugins: Schema.optionalKey(
@@ -52,7 +52,6 @@ const InstalledConfig = Schema.Struct({
       builtin: Schema.optionalKey(Schema.Record(Schema.String, PluginEntry)),
     }),
   ),
-  federation: Schema.optionalKey(Schema.Struct({ enabled: Schema.optionalKey(Schema.Boolean) })),
   profile: Schema.optionalKey(
     Schema.Struct({ default: Schema.optionalKey(Schema.String), projects: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) }),
   ),
@@ -273,7 +272,7 @@ export const offOwnerOf = (
 
 /**
  * Whether this installation's config names a plugin of its own: any `plugins.builtin.<id>` or `plugins.installed.<id>`
- * entry, federation switched on, a user profile selected (its file switches built-ins), or a `plugins.lock.json` that
+ * entry, a user profile selected (its file switches built-ins), or a `plugins.lock.json` that
  * holds one. A default installation's config names none, which is what makes the built-in snapshot a default
  * installation's command list and no one else's. Read, never booted.
  */
@@ -287,7 +286,6 @@ export const configNamesPlugins = Effect.gen(function* () {
       onSome: config =>
         Object.keys(config.plugins?.builtin ?? {}).length > 0 ||
         Object.keys(config.plugins?.installed ?? {}).length > 0 ||
-        config.federation?.enabled === true ||
         config.profile?.default !== undefined ||
         Object.keys(config.profile?.projects ?? {}).length > 0,
     }),

@@ -31,8 +31,8 @@ export const SharingError = Schema.Union([
 export type SharingError = typeof SharingError.Type
 
 /** `invoke`: the peer may run it and watch its runs. `observe`: the peer may describe it and watch runs only. */
-export const ShareScope = Schema.Literals(['invoke', 'observe'])
-export type ShareScope = typeof ShareScope.Type
+const ShareScope = Schema.Literals(['invoke', 'observe'])
+type ShareScope = typeof ShareScope.Type
 
 const ShareInvitation = Schema.Struct({
   resource: ResourceId,
@@ -100,7 +100,7 @@ export const sharesRevoke = defineOperation({
   error: SharingError,
 })
 
-export const AuditEntry = Schema.Struct({
+const AuditEntry = Schema.Struct({
   at: Schema.Int,
   resource: Schema.String,
   participant: Schema.String,
@@ -108,7 +108,7 @@ export const AuditEntry = Schema.Struct({
   outcome: Schema.Literals(['granted', 'revoked', 'allowed', 'denied']),
   detail: Schema.String,
 })
-export type AuditEntry = typeof AuditEntry.Type
+type AuditEntry = typeof AuditEntry.Type
 
 export const sharesAudit = defineOperation({
   id: 'shares.audit',

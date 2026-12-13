@@ -15,12 +15,20 @@ import { carrierIrohBuiltin } from '@notrecode/carrier-iroh/builtin'
 import { carrierLanBuiltin } from '@notrecode/carrier-lan/builtin'
 import { catchUpBuiltin } from '@notrecode/catch-up/builtin'
 import { commentsBuiltin } from '@notrecode/comments/builtin'
+import { computeBuiltin } from '@notrecode/compute/builtin'
+import { computeDockerBuiltin } from '@notrecode/compute-docker/builtin'
+import { computeHetznerBuiltin } from '@notrecode/compute-hetzner/builtin'
+import { computeLocalBuiltin } from '@notrecode/compute-local/builtin'
+import { computeMicrovmBuiltin } from '@notrecode/compute-microvm/builtin'
+import { computeSshBuiltin } from '@notrecode/compute-ssh/builtin'
 import { decideBuiltin } from '@notrecode/decide/builtin'
 import { delegationBuiltin } from '@notrecode/delegation/builtin'
 import { diagramsBuiltin } from '@notrecode/diagrams/builtin'
 import { diskBuiltin } from '@notrecode/disk/builtin'
 import { dropBuiltin } from '@notrecode/drop/builtin'
 import { evalsBuiltin } from '@notrecode/evals/builtin'
+import { federationBuiltin } from '@notrecode/federation/builtin'
+import { fleetBuiltin } from '@notrecode/fleet/builtin'
 import { forkSyncBuiltin } from '@notrecode/fork-sync/builtin'
 import { goalsBuiltin } from '@notrecode/goals/builtin'
 import { handoffBuiltin } from '@notrecode/handoff/builtin'
@@ -100,12 +108,20 @@ export type CarriedPackages = {
   readonly '@notrecode/carrier-lan': typeof import('@notrecode/carrier-lan/builtin')
   readonly '@notrecode/catch-up': typeof import('@notrecode/catch-up/builtin')
   readonly '@notrecode/comments': typeof import('@notrecode/comments/builtin')
+  readonly '@notrecode/compute': typeof import('@notrecode/compute/builtin')
+  readonly '@notrecode/compute-docker': typeof import('@notrecode/compute-docker/builtin')
+  readonly '@notrecode/compute-hetzner': typeof import('@notrecode/compute-hetzner/builtin')
+  readonly '@notrecode/compute-local': typeof import('@notrecode/compute-local/builtin')
+  readonly '@notrecode/compute-microvm': typeof import('@notrecode/compute-microvm/builtin')
+  readonly '@notrecode/compute-ssh': typeof import('@notrecode/compute-ssh/builtin')
   readonly '@notrecode/decide': typeof import('@notrecode/decide/builtin')
   readonly '@notrecode/delegation': typeof import('@notrecode/delegation/builtin')
   readonly '@notrecode/diagrams': typeof import('@notrecode/diagrams/builtin')
   readonly '@notrecode/disk': typeof import('@notrecode/disk/builtin')
   readonly '@notrecode/drop': typeof import('@notrecode/drop/builtin')
   readonly '@notrecode/evals': typeof import('@notrecode/evals/builtin')
+  readonly '@notrecode/federation': typeof import('@notrecode/federation/builtin')
+  readonly '@notrecode/fleet': typeof import('@notrecode/fleet/builtin')
   readonly '@notrecode/fork-sync': typeof import('@notrecode/fork-sync/builtin')
   readonly '@notrecode/goals': typeof import('@notrecode/goals/builtin')
   readonly '@notrecode/handoff': typeof import('@notrecode/handoff/builtin')
@@ -178,12 +194,20 @@ export const pluginBuiltinEntries = {
   '@notrecode/carrier-lan': () => builtin(carrierLanBuiltin),
   '@notrecode/catch-up': () => builtin(catchUpBuiltin),
   '@notrecode/comments': () => builtin(commentsBuiltin),
+  '@notrecode/compute': () => builtin(computeBuiltin),
+  '@notrecode/compute-docker': () => builtin(computeDockerBuiltin),
+  '@notrecode/compute-hetzner': () => builtin(computeHetznerBuiltin),
+  '@notrecode/compute-local': () => builtin(computeLocalBuiltin),
+  '@notrecode/compute-microvm': () => builtin(computeMicrovmBuiltin),
+  '@notrecode/compute-ssh': () => builtin(computeSshBuiltin),
   '@notrecode/decide': () => builtin(decideBuiltin),
   '@notrecode/delegation': () => builtin(delegationBuiltin),
   '@notrecode/diagrams': () => builtin(diagramsBuiltin),
   '@notrecode/disk': () => builtin(diskBuiltin),
   '@notrecode/drop': () => builtin(dropBuiltin),
   '@notrecode/evals': () => builtin(evalsBuiltin),
+  '@notrecode/federation': () => builtin(federationBuiltin),
+  '@notrecode/fleet': () => builtin(fleetBuiltin),
   '@notrecode/fork-sync': () => builtin(forkSyncBuiltin),
   '@notrecode/goals': () => builtin(goalsBuiltin),
   '@notrecode/handoff': () => builtin(handoffBuiltin),

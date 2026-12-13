@@ -858,7 +858,7 @@ export const poolsPlugin = (options: PoolsOptions = {}) =>
               if (pool.resource === null || !(yield* hasOperation('capabilities.grant')))
                 return yield* new PoolsFailure({
                   message: 'inviting a peer needs federation',
-                  hint: 'Enable federation (`federation.enabled` in the installation file) and retry.',
+                  hint: 'Enable federation (`notre plugins enable federation`) and retry.',
                 })
               const kernel = yield* Kernel
               const invitation = yield* kernel

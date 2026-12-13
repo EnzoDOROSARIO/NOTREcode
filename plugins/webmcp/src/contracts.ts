@@ -18,12 +18,12 @@ export const WebMcpOptions = Schema.Struct({
   /**
    * Origins whose page registers tools, as `scheme://host:port`; `*` as the port matches any port. The list replaces the
    * defaults: loopback and every origin this installation itself serves (`server.host:server.port`, a wildcard bind's LAN
-   * addresses, `federation.publicUrl`). Another origin (another machine's UI, a hosted build) is an explicit opt-in.
+   * addresses, `plugins.builtin.federation.config.publicUrl`). Another origin (another machine's UI, a hosted build) is an explicit opt-in.
    */
   origins: Schema.optionalKey(
     Schema.Array(OriginPattern).check(Schema.isMaxLength(64)).annotate({
       description:
-        'Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, federation.publicUrl). Add a hosted or foreign origin here.',
+        'Origins whose page registers WebMCP tools, as `scheme://host[:port]` (`:*` matches any port). Replaces the defaults: loopback, and the origins this installation serves (server.host:server.port, a wildcard bind’s LAN addresses, plugins.builtin.federation.config.publicUrl). Add a hosted or foreign origin here.',
     }),
   ),
   /** Register the exposed kernel operations as tools. Default true. */

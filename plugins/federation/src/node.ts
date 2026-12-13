@@ -48,7 +48,7 @@ export interface InstallationOptions {
 }
 
 /** What an extra plugin's setup may require from `startInstallation`. */
-export type InstallationServices =
+type InstallationServices =
   | SqlClient.SqlClient
   | KeyIdentities
   | LocalInstallation
@@ -116,9 +116,6 @@ export const startInstallation = Effect.fn('federation installation')(function* 
 })
 
 export type Installation = Effect.Success<ReturnType<typeof startInstallation>>
-
-/** The scope requirement is explicit so callers know the installation lives until their scope closes. */
-export type InstallationScope = Scope.Scope
 
 export interface FederatedInstallationOptions {
   /** The URL peers reach this installation at, as host records and invitations carry it. */

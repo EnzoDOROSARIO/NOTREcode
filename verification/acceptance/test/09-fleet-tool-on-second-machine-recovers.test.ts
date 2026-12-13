@@ -47,7 +47,7 @@ describe('criterion 9: a tool runs on a second machine, and a disconnected worke
         const port = yield* freePort
         yield* where.writeConfig({
           server: { host: '127.0.0.1', port, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
-          fleet: { enabled: true, listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 600, heartbeatMs: 50 },
+          plugins: { builtin: { fleet: { enabled: true, config: { listen: { host: '127.0.0.1', port: 0 }, leaseTtlMs: 600, heartbeatMs: 50 } } } },
         })
         const served = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: where.project, env: { ...where.env, ...secret } })
         const url = yield* served.waitFor(/^http:\/\//)

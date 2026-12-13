@@ -40,7 +40,7 @@ export const OnDemandPolicy = Schema.Struct({
 })
 export type OnDemandPolicy = typeof OnDemandPolicy.Type
 
-export const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
+const machineStates = ['requested', 'booting', 'enrolling', 'ready', 'draining', 'released', 'failed'] as const
 export const MachineState = Schema.Literals(machineStates)
 export type MachineState = typeof MachineState.Type
 
@@ -123,8 +123,8 @@ export class ComputeFailure extends Schema.TaggedError<ComputeFailure>()('Comput
   hint: Schema.String,
 }) {}
 
-export const ComputeError = Schema.Union([ComputeProviderUnknown, ComputeNotConfigured, MachineNotFound, ComputeFailure])
-export type ComputeError = typeof ComputeError.Type
+const ComputeError = Schema.Union([ComputeProviderUnknown, ComputeNotConfigured, MachineNotFound, ComputeFailure])
+type ComputeError = typeof ComputeError.Type
 
 export const computeProviders = defineOperation({
   id: 'compute.providers',
@@ -313,6 +313,3 @@ export const operations = [
  * `operations` (the plugin's own registration list) is not the CLI's list.
  */
 export const clientOperations = [computeProviders, computeProvision, computeList, computeGet, computeRelease, computeFork] as const
-
-/** The ids of the operations a runtime serves to clients; the adapter seams stay in-process. */
-export const computeClientOperationIds: ReadonlyArray<string> = clientOperations.map(operation => operation.id)

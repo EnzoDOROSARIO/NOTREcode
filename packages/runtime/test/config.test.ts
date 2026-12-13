@@ -111,59 +111,6 @@ describe('config merge', () => {
     }).pipe(Effect.provide(platform)),
   )
 
-  it.effect('fleet.compute names only providers that can provision', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const env = environment({ NOTRECODE_HOME: dirs.home })
-      yield* dirs.writeJson(dirs.installationFile, { fleet: { compute: { boatdev: { enabled: true } } } })
-      const refused = expectInvalid(failure(yield* Effect.exit(loadConfig({ project: dirs.project }).pipe(Effect.provide(env)))))
-      assert.include(refused.message, 'boatdev')
-    }).pipe(Effect.provide(platform)),
-  )
-
-  it.effect('fleet and federation are installation settings: defaults, project rejection and a reachable federated address', () =>
-    Effect.gen(function* () {
-      const dirs = yield* scratch
-      const env = environment({ NOTRECODE_HOME: dirs.home })
-      const load = loadConfig({ project: dirs.project }).pipe(Effect.provide(env))
-
-      const defaults = yield* load
-      assert.deepStrictEqual(defaults.fleet, {
-        enabled: false,
-        listen: { host: '127.0.0.1', port: 0 },
-        leaseTtlMs: 10_000,
-        heartbeatMs: 1_000,
-        commandTimeoutMs: 120_000,
-      })
-      assert.deepStrictEqual(defaults.federation, { enabled: false, publicUrl: null, peerTimeoutMs: 10_000 })
-
-      yield* dirs.writeJson(dirs.installationFile, {
-        server: { port: 7100 },
-        fleet: { enabled: true, listen: { port: 7101 }, leaseTtlMs: 500, heartbeatMs: 50, commandTimeoutMs: 900_000 },
-        federation: { enabled: true, publicUrl: 'http://127.0.0.1:7100' },
-      })
-      const configured = yield* load
-      assert.deepStrictEqual(configured.fleet, {
-        enabled: true,
-        listen: { host: '127.0.0.1', port: 7101 },
-        leaseTtlMs: 500,
-        heartbeatMs: 50,
-        commandTimeoutMs: 900_000,
-      })
-      assert.deepStrictEqual(configured.federation, { enabled: true, publicUrl: 'http://127.0.0.1:7100', peerTimeoutMs: 10_000 })
-
-      yield* dirs.writeJson(dirs.projectFile, { federation: { enabled: true } })
-      const misplaced = expectInvalid(failure(yield* Effect.exit(load)))
-      assert.include(misplaced.message, 'federation cannot be set by a project')
-
-      yield* dirs.writeJson(dirs.projectFile, {})
-      yield* dirs.writeJson(dirs.installationFile, { server: { port: 0 }, federation: { enabled: true } })
-      const unreachable = expectInvalid(failure(yield* Effect.exit(load)))
-      assert.include(unreachable.message, 'federation.enabled needs a fixed, reachable address')
-      assert.include(unreachable.hint, 'federation.publicUrl')
-    }).pipe(Effect.provide(platform)),
-  )
-
   it.effect('trust is an installation setting: defaults, values and a project file that tries to set it', () =>
     Effect.gen(function* () {
       const dirs = yield* scratch

@@ -52,7 +52,7 @@ const identityOf = (text: string) => text.split('\n').find(line => line.startsWi
 const federated = (port: number) =>
   JSON.stringify({
     server: { host: '127.0.0.1', port },
-    federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+    plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
     participant: { id: 'local', kind: 'human' },
   })
 
@@ -142,7 +142,7 @@ describe('a generated command that previews before it asks', () => {
         const b = yield* scratch
         const path = yield* Path.Path
         // A stays a plain CLI installation that hosts the thread; B is the address the thread moves to.
-        yield* write(a, 'config.json', JSON.stringify({ federation: { enabled: true } }))
+        yield* write(a, 'config.json', JSON.stringify({ plugins: { builtin: { federation: { enabled: true } } } }))
         const { port } = yield* serving(b)
 
         const identityA = identityOf(yield* notre(a, ['federation', 'id']))

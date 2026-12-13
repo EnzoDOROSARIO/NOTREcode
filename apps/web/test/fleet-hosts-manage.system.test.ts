@@ -141,7 +141,7 @@ describe('web: managing fleet machines', () => {
           const owner = { token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }
           yield* fs.writeFileString(
             path.join(serveHome, 'config.json'),
-            `${JSON.stringify(setupLeft({ participant: owner.participant, fleet: { enabled: true }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }), null, 2)}\n`,
+            `${JSON.stringify(setupLeft({ participant: owner.participant, plugins: { builtin: { fleet: { enabled: true } } }, server: { port: 0, tokens: [owner], expose: ['@default', '@ui', '@admin', '@tools'] } }), null, 2)}\n`,
           )
           yield* fs.writeFileString(path.join(cliHome, 'config.json'), `${JSON.stringify({ server: { tokens: [owner] } }, null, 2)}\n`)
           const serve = yield* Effect.acquireRelease(startServe({ home: serveHome, env: secrets }), ({ child }) => child.kill().pipe(Effect.ignore))

@@ -1,9 +1,9 @@
 import { IntegrationQueueOptions } from './contracts.ts'
-import type { IntegrationQueueHost } from './plugin.ts'
 
-const loadQueue = (host: IntegrationQueueHost) => async (config: IntegrationQueueOptions) => {
+const loadQueue = async (config: IntegrationQueueOptions) => {
   const { integrationQueuePlugin } = await import('./plugin.ts')
-  return [integrationQueuePlugin(config, host)]
+
+  return [integrationQueuePlugin(config)]
 }
 
 /**
@@ -22,8 +22,5 @@ export const integrationQueueBuiltin = {
     requires: { plugins: ['runs', 'workspace'] },
     capabilities: { operations: ['integrations.*', 'landing.*'] },
   },
-  load: loadQueue({}),
+  load: loadQueue,
 }
-
-/** A one-shot process loads the queue submit-only: it records entries durably and starts no pump (`notre serve` owns it). */
-export const integrationQueueSubmitOnlyLoad = loadQueue({ submitOnly: true })

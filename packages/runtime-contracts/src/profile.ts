@@ -24,10 +24,12 @@ export class RuntimeProfile extends Context.Service<RuntimeProfile, { readonly a
 ) {}
 
 /**
- * Where this boot keeps its files: the installation home and the project it serves. What a plugin needs to reach a file
- * beside the database (a config or profile it must migrate) without importing `@notrecode/runtime`, which depends on every
- * plugin. Read it with `Effect.serviceOption`: a kernel built without a runtime still sets up.
+ * Where this boot keeps its files: the installation home, its data directory and the project it serves. What a plugin needs
+ * to reach a file beside the database (a config or profile it must migrate, state it keeps across restarts) without
+ * importing `@notrecode/runtime`, which depends on every plugin. Read it with `Effect.serviceOption`: a kernel built
+ * without a runtime still sets up.
  */
-export class RuntimeLocations extends Context.Service<RuntimeLocations, { readonly home: string; readonly project: string | null } | null>()(
-  'notrecode/runtime/RuntimeLocations',
-) {}
+export class RuntimeLocations extends Context.Service<
+  RuntimeLocations,
+  { readonly home: string; readonly dataDir: string; readonly project: string | null } | null
+>()('notrecode/runtime/RuntimeLocations') {}

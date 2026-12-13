@@ -194,37 +194,6 @@ const coreSettings: ReadonlyArray<CoreSetting> = [
     description: 'How long `notre serve` waits for the next server of a takeover before it reports that the old one keeps serving, in milliseconds.',
     default: 120_000,
   },
-  {
-    path: ['fleet', 'enabled'],
-    description: 'Host the fleet coordinator in `notre serve`; then Fleet › Add a machine enrolls the first worker.',
-    default: false,
-  },
-  { path: ['fleet', 'listen'], description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },
-  { path: ['fleet', 'leaseTtlMs'], description: 'A worker silent this long loses its lease and its shard is rescheduled.', default: 10_000 },
-  { path: ['fleet', 'heartbeatMs'], description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
-  {
-    path: ['fleet', 'commandTimeoutMs'],
-    description: 'The limit of a fleet.run or fleet.exec command that names none, in ms.',
-    default: 120_000,
-  },
-  {
-    path: ['fleet', 'testCommand'],
-    description:
-      'How tests.run starts each test file: argv with a "{file}" element, no shell, e.g. ["pnpm","exec","vitest","run","{file}"]. Unset runs node <file>.',
-  },
-  {
-    path: ['fleet', 'minFreeDiskMb'],
-    description: 'A worker reporting less free disk than this many MB takes no new work.',
-    default: 8192,
-  },
-  { path: ['federation', 'enabled'], description: "Publish this installation's identity and peer-facing app.", default: false },
-  { path: ['federation', 'publicUrl'], description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
-  {
-    path: ['federation', 'peerTimeoutMs'],
-    description:
-      'How long one request to another installation may take before it fails as unreachable, in milliseconds. A peer that accepts the connection and never answers costs one deadline instead of holding the call; a call that declares its own budget (workers.remote.run) keeps it.',
-    default: 10_000,
-  },
   { path: ['dataDir'], description: 'Where data lives, relative to the installation home.', default: 'data' },
   { path: ['sqlite'], description: 'The SQLite file, relative to dataDir.', default: 'notrecode.sqlite' },
   {
@@ -277,6 +246,21 @@ interface FieldNote {
  * `description` / `default` annotations win; this table fills the gap for the built-ins that predate the registry.
  */
 const builtinFieldNotes = {
+  'fleet.listen': { description: 'Where the fleet coordinator listens for workers.', default: { host: '127.0.0.1', port: 0 } },
+  'fleet.leaseTtlMs': { description: 'A worker silent this long loses its lease and its shard is rescheduled.', default: 10_000 },
+  'fleet.heartbeatMs': { description: 'How often workers heartbeat; keep it well under the lease.', default: 1_000 },
+  'fleet.commandTimeoutMs': { description: 'The limit of a fleet.run or fleet.exec command that names none, in ms.', default: 120_000 },
+  'fleet.testCommand': {
+    description:
+      'How tests.run starts each test file: argv with a "{file}" element, no shell, e.g. ["pnpm","exec","vitest","run","{file}"]. Unset runs node <file>.',
+  },
+  'fleet.minFreeDiskMb': { description: 'A worker reporting less free disk than this many MB takes no new work.', default: 8192 },
+  'federation.publicUrl': { description: 'The URL peers reach this installation at; derived from server.host and server.port when unset.' },
+  'federation.peerTimeoutMs': {
+    description:
+      'How long one request to another installation may take before it fails as unreachable, in milliseconds. A peer that accepts the connection and never answers costs one deadline instead of holding the call; a call that declares its own budget (workers.remote.run) keeps it.',
+    default: 10_000,
+  },
   'runs.pollIntervalMillis': { description: 'How often a parked run checks for its approval or cancellation, in milliseconds.' },
   'runs.retention': { description: 'Prune settled runs daily: older than olderThanDays (30), keeping the keepLatest newest. Unset: nothing is deleted.' },
   'runs.storageWarning': { description: 'Warn in the inbox once a week when the run journal passes maxRuns (10 000) or maxHeldMegabytes (512).' },
@@ -418,7 +402,7 @@ const builtinDefinitions = (entry: BuiltinPlugin): ReadonlyArray<SettingDefiniti
 
 const describePlugin = (id: string, builtins: ReadonlyArray<BuiltinPlugin>) =>
   id === 'runtime'
-    ? 'The runtime: plugins, approvals, identity, trust, server, fleet, federation, storage and secret names.'
+    ? 'The runtime: plugins, approvals, identity, trust, server, storage and secret names.'
     : (builtins.find(entry => entry.id === id)?.description ?? id)
 
 /** A group's heading: the name the plugin's own manifest gives, else its id in prose (`agent-loop` → `Agent loop`). */

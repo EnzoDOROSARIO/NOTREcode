@@ -18,7 +18,7 @@ export const microvmExposures: ReadonlyArray<Exposure> = [
         { label: 'isolation', value: '{isolation.kind|default:-}' },
         { label: 'fork', value: '{canFork|map:true=yes,*=no}' },
       ],
-      empty: 'no microVM host is configured; add one under fleet.compute.microvm.hosts',
+      empty: 'no microVM host is configured; add one under compute-microvm.hosts',
     },
   },
   {

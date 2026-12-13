@@ -31,7 +31,7 @@ interface Spawned {
 
 /**
  * A port nothing listens on right now: federation signs host records naming the address peers reach this installation
- * at, so a served installation cannot bind 0 (`federation.enabled` needs a fixed, reachable address). Two of them are
+ * at, so a served installation cannot bind 0 (federation needs a fixed, reachable address). Two of them are
  * taken in one scope, so the pair is distinct; a run of this file never fights another over a hardcoded port.
  */
 const freePort = Effect.map(NodeSocketServer.makeWebSocket({ port: 0, host: '127.0.0.1' }), server => {
@@ -102,7 +102,7 @@ const serve = (installation: Installation) =>
 
 const configOf = (port: number, participant: { readonly id: string; readonly kind: string }) => ({
   server: { host: '127.0.0.1', port, tokens: [] },
-  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
+  plugins: { builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } } } },
   participant,
 })
 

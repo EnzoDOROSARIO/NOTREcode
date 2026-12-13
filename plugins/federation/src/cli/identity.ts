@@ -84,7 +84,7 @@ const show = () =>
           { key: 'participant', value: `${info.participant.id} (${info.participant.kind})` },
           {
             key: 'federation',
-            value: installation === null ? 'off · `notre config set federation.enabled true` to get a did:key' : `${installation.did} · ${installation.url}`,
+            value: installation === null ? 'off · `notre plugins enable federation` to get a did:key' : `${installation.did} · ${installation.url}`,
           },
           { key: 'project', value: info.project ?? '(none)' },
           {

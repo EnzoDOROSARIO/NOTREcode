@@ -13,18 +13,10 @@ type PluginModules = {
   '@notrecode/chat-bridge': typeof import('@notrecode/chat-bridge')
   '@notrecode/chat-discord': typeof import('@notrecode/chat-discord')
   '@notrecode/compositions': typeof import('@notrecode/compositions')
-  '@notrecode/compute': typeof import('@notrecode/compute')
-  '@notrecode/compute-docker': typeof import('@notrecode/compute-docker')
-  '@notrecode/compute-hetzner': typeof import('@notrecode/compute-hetzner')
-  '@notrecode/compute-local': typeof import('@notrecode/compute-local')
-  '@notrecode/compute-microvm': typeof import('@notrecode/compute-microvm')
-  '@notrecode/compute-ssh': typeof import('@notrecode/compute-ssh')
   '@notrecode/discovery': typeof import('@notrecode/discovery')
   '@notrecode/drafts': typeof import('@notrecode/drafts')
   '@notrecode/dsh-compat': typeof import('@notrecode/dsh-compat')
   '@notrecode/external-hooks': typeof import('@notrecode/external-hooks')
-  '@notrecode/federation': typeof import('@notrecode/federation')
-  '@notrecode/fleet': typeof import('@notrecode/fleet')
   '@notrecode/leftovers': typeof import('@notrecode/leftovers')
   '@notrecode/mcp': typeof import('@notrecode/mcp')
   '@notrecode/members': typeof import('@notrecode/members')
@@ -59,18 +51,10 @@ export const pluginLoaders: PluginLoaders = {
   '@notrecode/chat-bridge': () => import('@notrecode/chat-bridge'),
   '@notrecode/chat-discord': () => import('@notrecode/chat-discord'),
   '@notrecode/compositions': () => import('@notrecode/compositions'),
-  '@notrecode/compute': () => import('@notrecode/compute'),
-  '@notrecode/compute-docker': () => import('@notrecode/compute-docker'),
-  '@notrecode/compute-hetzner': () => import('@notrecode/compute-hetzner'),
-  '@notrecode/compute-local': () => import('@notrecode/compute-local'),
-  '@notrecode/compute-microvm': () => import('@notrecode/compute-microvm'),
-  '@notrecode/compute-ssh': () => import('@notrecode/compute-ssh'),
   '@notrecode/discovery': () => import('@notrecode/discovery'),
   '@notrecode/drafts': () => import('@notrecode/drafts'),
   '@notrecode/dsh-compat': () => import('@notrecode/dsh-compat'),
   '@notrecode/external-hooks': () => import('@notrecode/external-hooks'),
-  '@notrecode/federation': () => import('@notrecode/federation'),
-  '@notrecode/fleet': () => import('@notrecode/fleet'),
   '@notrecode/leftovers': () => import('@notrecode/leftovers'),
   '@notrecode/mcp': () => import('@notrecode/mcp'),
   '@notrecode/members': () => import('@notrecode/members'),

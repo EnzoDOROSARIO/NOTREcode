@@ -213,7 +213,7 @@ const tokenEncoder = new TextEncoder()
 /** True when `labels` carries every requested label. */
 const hasLabels = (labels: ReadonlyArray<string> | undefined, requested: ReadonlyArray<string>) => requested.every(label => labels?.includes(label) === true)
 
-export interface SyncStats {
+interface SyncStats {
   readonly workerId: string
   readonly blobs: number
   readonly bytes: number

@@ -29,8 +29,6 @@ export {
   ApprovalModes,
   ConfiguredParticipant,
   distributionProfile,
-  FederationSettings,
-  FleetSettings,
   InstallationConfigFile,
   InvalidConfig,
   type InstallationDocument,

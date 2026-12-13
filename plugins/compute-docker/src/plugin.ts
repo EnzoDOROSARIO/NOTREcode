@@ -7,7 +7,7 @@ import type { DockerComputeOptions } from './options.ts'
 import type { ChildProcessSpawner } from 'effect/process'
 
 const configHint =
-  'Set fleet.compute.docker: { "enabled": true, "dockerPath": "/usr/local/bin/docker", "image": "<image with notre>" } (notre config edit), then retry.'
+  'Turn on compute-docker with { "dockerPath": "/usr/local/bin/docker", "image": "<image with notre>" } as its config (notre plugins configure compute-docker), then retry.'
 
 const describeInfo = (options: DockerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'docker',

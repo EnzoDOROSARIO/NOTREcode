@@ -191,9 +191,15 @@ describe('the team screen', () => {
         const project = yield* makeProject
         // `team.visibility` needs the federation plugin: it reconciles the level as a share, through `shares.list`.
         const home = yield* scratchHome({
-          federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
           // Team space needs membership, which ships off: a team is people on the same repository.
-          plugins: { builtin: { inbox: { enabled: false }, members: { enabled: true }, team: { enabled: true } } },
+          plugins: {
+            builtin: {
+              federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+              inbox: { enabled: false },
+              members: { enabled: true },
+              team: { enabled: true },
+            },
+          },
         })
         const connection = localConnection({ home, project, capabilities: ['models', 'agent-loop'], scripted: [{ text: ['Ready.'] }] })
         yield* Effect.addFinalizer(() => connection.close)

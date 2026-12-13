@@ -1,12 +1,6 @@
 import type { ConfigStoreShape, ConfigTarget, JsonObject } from '@notrecode/runtime-contracts/services'
-import { OnDemandPolicy } from '@notrecode/compute/contracts'
-import { DockerComputeOptions } from '@notrecode/compute-docker/options'
-import { MicrovmCloudOptions, MicrovmComputeOptions } from '@notrecode/compute-microvm/options'
-import { HetznerComputeOptions } from '@notrecode/compute-hetzner/options'
-import { SshComputeOptions } from '@notrecode/compute-ssh/options'
 import { EventBusSettings } from '@notrecode/events-bus/settings'
 import { StorageSettings } from '@notrecode/storage/settings'
-import { RedactionSettings } from '@notrecode/federation/redaction'
 import { localParticipant, type Participant } from '@notrecode/kernel/invocation'
 import { ApprovalMode, approvalModes, ApprovalModes } from '@notrecode/runtime-contracts/approvals'
 import { CliFileSettings } from '@notrecode/runtime-contracts/cli-settings'
@@ -106,103 +100,6 @@ const ProjectPlugins = Schema.Struct({
   /** Plugins installed with `plugins.install` (content under `<home>/plugins/<id>/`): `enabled` and `config` per id. */
   installed: Schema.optionalKey(Schema.Record(Schema.String, BuiltinSettings)),
 })
-
-const Listen = Schema.Struct({
-  host: Schema.optionalKey(Schema.NonEmptyString),
-  port: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }))),
-})
-
-const Millis = (minimum: number, maximum: number) => Schema.Int.check(Schema.isBetween({ minimum, maximum }))
-const Enabled = { enabled: Schema.optionalKey(Schema.Boolean) }
-
-/**
- * `fleet.compute`: on-demand workers (plugins/compute). Off unless `enabled`; each provider adapter is switched on by
- * its own `enabled`. Spends money or machine time, so on-demand provisioning from `fleet.run` is a separate switch.
- */
-export const ComputeSettings = Schema.Struct({
-  ...Enabled,
-  idleTtlMs: Schema.optionalKey(Millis(1_000, 7 * 24 * 3_600_000)),
-  idleCheckMs: Schema.optionalKey(Millis(100, 3_600_000)),
-  enrollTimeoutMs: Schema.optionalKey(Millis(1_000, 3_600_000)),
-  drainTimeoutMs: Schema.optionalKey(Millis(0, 3_600_000)),
-  onDemand: Schema.optionalKey(OnDemandPolicy),
-  local: Schema.optionalKey(
-    Schema.Struct({
-      ...Enabled,
-      homeRoot: Schema.optionalKey(Schema.String),
-      nodePath: Schema.optionalKey(Schema.String),
-      costMicrosPerHour: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-    }),
-  ),
-  ssh: Schema.optionalKey(Schema.Struct({ ...Enabled, ...SshComputeOptions.fields })),
-  docker: Schema.optionalKey(Schema.Struct({ ...Enabled, ...DockerComputeOptions.fields })),
-  hetzner: Schema.optionalKey(Schema.Struct({ ...Enabled, ...HetznerComputeOptions.fields })),
-  /** Provider `microvm` (plugins/compute-microvm): microVMs or isolated containers on hosts you own. */
-  microvm: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmComputeOptions.fields })),
-  /**
-   * Provider `microvm-cloud` (plugins/compute-microvm): a libkrun microVM on Microsandbox's managed cloud, one per
-   * machine, driven through a pinned `msb` binary. Off by default: it spends money on someone else's hardware.
-   */
-  microvmCloud: Schema.optionalKey(Schema.Struct({ ...Enabled, ...MicrovmCloudOptions.fields })),
-})
-export type ComputeSettings = typeof ComputeSettings.Type
-
-/** `fleet` in the installation file: host the coordinator in the server profile, and how workers reach it. */
-export const FleetSettings = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  listen: Schema.optionalKey(Listen),
-  /** A worker silent this long loses its lease. Default 10 s. */
-  leaseTtlMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 50, maximum: 3_600_000 }))),
-  /** How often workers heartbeat. Default 1 s; keep it well under the lease. */
-  heartbeatMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 10, maximum: 600_000 }))),
-  /**
-   * The default limit of a `fleet.run` or `fleet.exec` command when the caller names none. Default two minutes; a caller
-   * that knows it needs longer (an agent turn on a worker) passes its own.
-   */
-  commandTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1_000, maximum: 86_400_000 }))),
-  /**
-   * How `tests.run` starts each test file, here and on a worker: the program, then its arguments, where every element's
-   * `{file}` becomes the test path relative to the workspace snapshot root. No shell. Unset runs `node <file>`.
-   */
-  testCommand: Schema.optionalKey(
-    Schema.NonEmptyArray(Schema.String).check(
-      Schema.makeFilter(
-        (command: ReadonlyArray<string>) =>
-          command.some(part => part.includes('{file}')) || 'a test command needs a "{file}" element, for example ["pnpm", "exec", "vitest", "run", "{file}"]',
-      ),
-    ),
-  ),
-  /**
-   * A worker reporting less free disk than this takes no new work. Default 8192 (8 GiB): the snapshot it would receive
-   * must fit on its volume, or the program fails somewhere inside itself instead of at admission. A worker that reports
-   * no reading (an older build, a platform this one cannot measure) is still admitted, and `notre fleet workers` shows a
-   * dash where its reading would be.
-   */
-  minFreeDiskMb: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
-  compute: Schema.optionalKey(ComputeSettings),
-})
-export type FleetSettings = typeof FleetSettings.Type
-
-/** The default of `federation.peerTimeoutMs`: the same 10 000 as `@notrecode/federation` `peerTimeoutDefaultMs`. */
-const defaultPeerTimeoutMs = 10_000
-
-/** `federation` in the installation file: publish this installation's identity and peer-facing HTTP app. */
-export const FederationSettings = Schema.Struct({
-  enabled: Schema.optionalKey(Schema.Boolean),
-  /**
-   * The URL peers reach this installation at. Default `http://<server.host>:<server.port>`; required when that is not
-   * reachable. Behind NAT, the `relays://…/<did>` URL `relay.pair` returns on a peer (the relay built-in must be on).
-   */
-  publicUrl: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^(?:https?|relays?):\/\/[^\s]+$/))),
-  /** What is redacted before anything leaves through federation. Default: on, built-in secret shapes plus the home path as `~`. */
-  redaction: Schema.optionalKey(RedactionSettings),
-  /**
-   * How long one request to a peer may take before it fails as unreachable, in milliseconds. Default 10 000; a wedged
-   * peer then costs one deadline instead of holding the call for as long as its socket stays open.
-   */
-  peerTimeoutMs: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 100, maximum: 120_000 }))),
-})
-export type FederationSettings = typeof FederationSettings.Type
 
 /** A named user profile (`notre --profile mine`): lower-case letters, digits and dashes. */
 export const ProfileName = Schema.String.check(
@@ -385,8 +282,6 @@ export const InstallationConfigFile = Schema.Struct({
   assist: Schema.optionalKey(Schema.Struct({ releaseBaseUrl: Schema.optionalKey(Schema.NonEmptyString) })),
   participant: Schema.optionalKey(ConfiguredParticipant),
   trust: Schema.optionalKey(TrustSettings),
-  fleet: Schema.optionalKey(FleetSettings),
-  federation: Schema.optionalKey(FederationSettings),
   plugins: Schema.optionalKey(
     Schema.Struct({
       ...ProjectPlugins.fields,
@@ -438,19 +333,7 @@ export const InstallationConfigFile = Schema.Struct({
 export type InstallationConfigFile = typeof InstallationConfigFile.Type
 
 /** Keys a project file may not set: they decide who the installation is, where data lives, who may connect, and where credentials come from. */
-const installationOnly = [
-  'participant',
-  'dataDir',
-  'sqlite',
-  'planCacheCapacity',
-  'server',
-  'secrets',
-  'fleet',
-  'federation',
-  'trust',
-  'events',
-  'storage',
-] as const
+const installationOnly = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust', 'events', 'storage'] as const
 
 export const PluginSourceConfig = Schema.Struct({ name: Schema.String, directory: Schema.String })
 
@@ -484,25 +367,6 @@ export const NotrecodeConfig = Schema.Struct({
     probationMs: Schema.optionalKey(Schema.Int),
     /** `notre serve --restart`'s readiness wait (`server.restartReadyMs`), 120 000 by default. */
     restartReadyMs: Schema.Int,
-  }),
-  fleet: Schema.Struct({
-    enabled: Schema.Boolean,
-    listen: Schema.Struct({ host: Schema.String, port: Schema.Int }),
-    leaseTtlMs: Schema.Int,
-    heartbeatMs: Schema.Int,
-    /** The default limit of a `fleet.run` or `fleet.exec` command the caller names no limit for. */
-    commandTimeoutMs: Schema.Int,
-    /** The installation's per-file test argv template; absent runs `node <file>`. */
-    testCommand: Schema.optionalKey(Schema.Array(Schema.String)),
-    /** Absent: the fleet coordinator's own default (8 GiB). */
-    minFreeDiskMb: Schema.optionalKey(Schema.Int),
-    compute: Schema.optionalKey(ComputeSettings),
-  }),
-  federation: Schema.Struct({
-    enabled: Schema.Boolean,
-    publicUrl: Schema.NullOr(Schema.String),
-    peerTimeoutMs: Schema.Int,
-    redaction: Schema.optionalKey(RedactionSettings),
   }),
   trust: Schema.Struct({ default: Schema.Literals(['ask', 'trusted']), reaskOnChange: Schema.Boolean }),
   approvals: Schema.Struct({ mode: ApprovalMode }),
@@ -608,19 +472,6 @@ export const mergeConfig = (options: {
   const builtin = perPlugin('builtin')
   const installationMode = installation.approvals?.mode ?? 'ask'
   const projectMode = project.approvals?.mode ?? installationMode
-  // The test command and the disk floor stay absent when no file set one: an absent key is the default, `undefined` is not a value.
-  const fleetBase = {
-    enabled: installation.fleet?.enabled ?? false,
-    listen: { host: installation.fleet?.listen?.host ?? '127.0.0.1', port: installation.fleet?.listen?.port ?? 0 },
-    leaseTtlMs: installation.fleet?.leaseTtlMs ?? 10_000,
-    heartbeatMs: installation.fleet?.heartbeatMs ?? 1_000,
-    commandTimeoutMs: installation.fleet?.commandTimeoutMs ?? 120_000,
-    ...(installation.fleet?.compute === undefined ? {} : { compute: installation.fleet.compute }),
-  }
-  const testCommand = installation.fleet?.testCommand
-  const withTestCommand = testCommand === undefined ? fleetBase : { ...fleetBase, testCommand }
-  const minFreeDiskMb = installation.fleet?.minFreeDiskMb
-  const fleet = minFreeDiskMb === undefined ? withTestCommand : { ...withTestCommand, minFreeDiskMb }
   return {
     home: options.home,
     project: options.project,
@@ -643,13 +494,6 @@ export const mergeConfig = (options: {
       installed,
     },
     server: serverSettings(installation.server),
-    fleet,
-    federation: {
-      enabled: installation.federation?.enabled ?? false,
-      publicUrl: installation.federation?.publicUrl ?? null,
-      peerTimeoutMs: installation.federation?.peerTimeoutMs ?? defaultPeerTimeoutMs,
-      ...(installation.federation?.redaction === undefined ? {} : { redaction: installation.federation.redaction }),
-    },
     trust: { default: installation.trust?.default ?? 'ask', reaskOnChange: installation.trust?.reaskOnChange ?? true },
     approvals: { mode: strictness(projectMode) < strictness(installationMode) ? projectMode : installationMode },
     secrets: { ...installation.secrets },
@@ -1002,18 +846,6 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
     project: paths.project,
     ...(profile === null ? {} : { profile: profile.active }),
   }
-  // Peers reach a federated installation by the URL in its host records: a moving port would make every record wrong.
-  if (
-    merged.federation.enabled &&
-    merged.federation.publicUrl === null &&
-    (merged.server.port === 0 || merged.server.host === '0.0.0.0' || merged.server.host === '::')
-  )
-    return yield* invalidConfig({
-      file: installation.file,
-      problem: `federation.enabled needs a fixed, reachable address, but server is ${merged.server.host}:${merged.server.port}`,
-      hint: 'Set server.port to the fixed port the transport binds, or federation.publicUrl to the URL peers reach this installation at.',
-    })
-
   const loaded: LoadedConfig = {
     config: merged,
     installation,
@@ -1023,6 +855,7 @@ const loadConfigLayers = Effect.fn('runtime config load')(function* (
         : { file: store.location(projectTarget), raw: Option.match(projectDocument, { onNone: (): JsonObject => ({}), onSome: document => document.raw }) },
     profile,
   }
+
   return loaded
 })
 

@@ -177,7 +177,7 @@ export class Resolve {
             hint:
               access === 'none'
                 ? foreign && !fed
-                  ? `${resource} belongs to another installation. Enable federation (federation.enabled) to follow a teammate’s thread, then ask its owner to share it.`
+                  ? `${resource} belongs to another installation. Enable federation (\`notre plugins enable federation\`) to follow a teammate’s thread, then ask its owner to share it.`
                   : `${resource} is not a thread this installation holds. Ask its owner to share it (\`notre threads remote list\` after they grant you read access).`
                 : null,
           } satisfies TeamResolution

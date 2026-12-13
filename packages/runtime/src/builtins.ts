@@ -89,6 +89,31 @@ export interface BuiltinPlugin {
    * regions): a write that names no scope keeps them in the installation instead of the person's profile.
    */
   readonly machineSettings?: ReadonlyArray<string>
+  /**
+   * The runtime profiles that host this entry (`server`: the fleet coordinator binds a port only there). Absent: every
+   * profile. Elsewhere the entry stays declared, so its settings validate, and never loads.
+   */
+  readonly profiles?: ReadonlyArray<BuiltinProfile>
+  /**
+   * Long-lived streams the server profile keeps running while it serves and hands over on `notre serve --restart`
+   * (`relay.serve`, `triggers.run`). `when` reads the entry's own config; `hint` is the recovery a stopped stream logs.
+   */
+  readonly serves?: ReadonlyArray<BuiltinServe>
+  /**
+   * Operation ids the server profile serves to clients while this entry is enabled, on top of `server.expose`: what
+   * enrolling workers and `notre fleet …` clients call. Each resolves only while the entry's plugin is loaded.
+   */
+  readonly exposes?: ReadonlyArray<string>
+}
+
+/** A runtime profile, as `BuiltinPlugin.profiles` names it. */
+export type BuiltinProfile = 'local' | 'server' | 'worker'
+
+/** One stream `notre serve` keeps running for an enabled entry. */
+export interface BuiltinServe {
+  readonly operation: string
+  readonly hint: string
+  readonly when?: (config: Schema.Json) => boolean
 }
 
 declare module '@notrecode/runtime-contracts/services' {
@@ -266,9 +291,13 @@ export const resolveBuiltins = (options: {
    * leaves off stays off; the catalog itself is unchanged, so config validation and the settings registry see every entry.
    */
   readonly only?: ReadonlyArray<string>
+  /** The profile booting: an entry whose `profiles` leave it out stays declared and never loads. Absent: every entry. */
+  readonly profile?: BuiltinProfile
 }) =>
   Effect.gen(function* () {
     const known = new Set(options.builtins.map(entry => entry.id))
+    const profile = options.profile
+    const hosted = options.builtins.filter(entry => profile === undefined || entry.profiles === undefined || entry.profiles.includes(profile))
     const fromProfile = new Set(options.config.profile?.builtinIds ?? [])
     const unknown = Object.keys(options.config.plugins.builtin).filter(id => !known.has(id) && !fromProfile.has(id))
     if (unknown.length > 0)
@@ -281,7 +310,7 @@ export const resolveBuiltins = (options: {
     // so a runtime that contributes to `agent.run` never loads without the loop that defines it (the generation would be
     // rejected for everyone who boots this set). A required id this entry point does not ship stays a reported gap
     // (`plugins.list` missing), never a silent half-load.
-    const byId = new Map(options.builtins.map(entry => [entry.id, entry]))
+    const byId = new Map(hosted.map(entry => [entry.id, entry]))
     const withRequirements = (ids: Iterable<string>) => {
       const closed = new Set(ids)
       const pending = [...closed]
@@ -316,10 +345,10 @@ export const resolveBuiltins = (options: {
       }
       return kept
     }
-    const enabledIds = withoutOrphans(withRequirements(options.builtins.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
+    const enabledIds = withoutOrphans(withRequirements(hosted.filter(entry => isBuiltinEnabled(entry, options.config)).map(entry => entry.id)))
     const only = options.only
     const kept = only === undefined ? enabledIds : withoutOrphans(withRequirements([...enabledIds].filter(id => only.includes(id))))
-    const enabled = options.builtins.filter(entry => kept.has(entry.id))
+    const enabled = hosted.filter(entry => kept.has(entry.id))
     const attempted = yield* Effect.forEach(enabled, entry =>
       BootTrace.phase('plugin resolve', entry.resolve(options.config.plugins.builtin[entry.id]?.config ?? {}), entry.id).pipe(
         Effect.map(plugins => ({ id: entry.id, plugins, installed: true })),

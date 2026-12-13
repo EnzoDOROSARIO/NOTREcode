@@ -296,6 +296,38 @@
           "workstream-github": {
             "source": "notrecode:standard"
           },
+          "fleet": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-local": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-ssh": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-docker": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-hetzner": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "compute-microvm": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
+          "federation": {
+            "source": "notrecode:standard",
+            "enabled": false
+          },
           "task-collab": {
             "source": "notrecode:standard"
           },

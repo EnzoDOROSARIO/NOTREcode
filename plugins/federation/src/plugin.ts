@@ -163,7 +163,7 @@ export interface FederationOptions {
     | undefined
   /**
    * How long one request to another installation may take before it fails as unreachable, in milliseconds. Default:
-   * 10 000; `federation.peerTimeoutMs` accepts 100–120 000. A call that declares its own budget in its input
+   * 10 000; `plugins.builtin.federation.config.peerTimeoutMs` accepts 100–120 000. A call that declares its own budget in its input
    * (`workers.remote.run`'s `timeoutMs`) keeps that budget plus a margin, so a slow command is never cut here.
    */
   readonly peerTimeoutMs?: number | undefined

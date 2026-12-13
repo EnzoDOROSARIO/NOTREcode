@@ -54,7 +54,7 @@ export const peersWatch = defineOperation({
   error: PeerError,
 })
 
-export const OfferKind = Schema.String
+const OfferKind = Schema.String
 /** One thing another installation shares with a participant here: the resource, what may be called and until when. */
 export const Offer = Schema.Struct({
   resource: ResourceId,

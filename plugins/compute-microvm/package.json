@@ -6,7 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./options": "./src/options.ts",
+    "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts"
   },
   "dependencies": {

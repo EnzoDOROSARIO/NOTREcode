@@ -1,0 +1,18 @@
+---
+readme: plugins/fleet/README.md
+---
+
+Remote work: workers dial out and enroll with a short-lived token, receive a content-addressed workspace snapshot and run test files or commands under a lease. Off by default; the server profile hosts it.
+
+## Use cases
+
+1. **Split a slow test suite**: `notre fleet run` places files across workers only when the estimate says it is faster.
+2. **Use a second machine**: enroll a laptop or a box on the tailnet, then run commands there from this installation.
+3. **Survive a lost worker**: its leased work is rescheduled on another worker.
+
+## Key settings
+
+1. `fleet.listen`: the address workers dial.
+2. `fleet.leaseTtlMs` and `heartbeatMs`: how long a lease lasts and how often a worker reports.
+3. `fleet.testCommand`: the command a test file runs with (`{file}` is the file).
+4. `fleet.minFreeDiskMb`: a worker below this much free disk takes no work.

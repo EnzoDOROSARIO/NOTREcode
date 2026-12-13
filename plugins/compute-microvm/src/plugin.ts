@@ -50,7 +50,7 @@ const tokenShape = /^[A-Za-z0-9_-]{16,512}$/
 
 const provider = 'microvm'
 const configHint =
-  'Set fleet.compute.microvm: { "enabled": true, "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } — or a host with "transport": "local" — (notre config edit), then retry.'
+  'Turn on compute-microvm with { "sshPath": "/usr/bin/ssh", "hosts": [{ "name": "box", "target": "me@box", "image": "<OCI image with notre>" }] } as its config — or a host with "transport": "local" — (notre plugins configure compute-microvm), then retry.'
 
 const describeInfo = (options: MicrovmComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider,
@@ -222,7 +222,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
             Effect.fail(
               new ComputeFailure({
                 message: `microVM host ${name} is no longer configured`,
-                hint: `Add ${name} back to fleet.compute.microvm.hosts, or remove the machine on that host by hand.`,
+                hint: `Add ${name} back to compute-microvm.hosts, or remove the machine on that host by hand.`,
               }),
             ),
           onSome: Effect.succeed,
@@ -628,17 +628,13 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
               Effect.mapError(() =>
                 imageFailure(
                   `cannot read the worker bundle ${options.workerBundle}`,
-                  'Fix fleet.compute.microvm.workerBundle, or remove it to bundle the installed worker.',
+                  'Fix compute-microvm.workerBundle, or remove it to bundle the installed worker.',
                 ),
               ),
             )
         const entry = yield* path
           .fromFileUrl(new URL(import.meta.resolve('@notrecode/fleet/worker-main')))
-          .pipe(
-            Effect.mapError(() =>
-              imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set fleet.compute.microvm.workerBundle.'),
-            ),
-          )
+          .pipe(Effect.mapError(() => imageFailure('cannot locate @notrecode/fleet/worker-main', 'Reinstall notrecode, or set compute-microvm.workerBundle.')))
         return yield* Effect.tryPromise({
           try: async () => {
             const rolldown = await import('rolldown')
@@ -648,7 +644,7 @@ export const microvmComputePlugin = (options: MicrovmComputeOptions = {}) =>
           catch: error =>
             imageFailure(
               `bundling the fleet worker failed: ${String(error)}`,
-              'Set fleet.compute.microvm.workerBundle to a prebuilt bundle, or run the fleet tests to see whether the worker builds.',
+              'Set compute-microvm.workerBundle to a prebuilt bundle, or run the fleet tests to see whether the worker builds.',
             ),
         })
       }).pipe(Effect.withSpan('microvm worker bundle'))

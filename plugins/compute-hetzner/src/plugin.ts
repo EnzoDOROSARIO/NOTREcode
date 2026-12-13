@@ -2,14 +2,15 @@ import { type ComputeAdapter, notConfigured, registerAdapter } from '@notrecode/
 import { ComputeFailure, ComputeNotConfigured, type ProviderInfo } from '@notrecode/compute/contracts'
 import { Shell } from '@notrecode/compute/shell'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Clock, Duration, Effect, type Layer, type Redacted, Schedule } from 'effect'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
+import { Clock, Duration, Effect, type Layer, Option, type Redacted, Schedule } from 'effect'
 import { FetchHttpClient, HttpClient } from 'effect/http'
 import { machineLabel, makeHetznerApi } from './api.ts'
 import { installNode, userData, userDataLimit } from './cloud-init.ts'
 import type { HetznerComputeOptions } from './options.ts'
 
 /** Resolves `secret:ALIAS` server-side; the runtime passes its Secrets service. */
-export type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
+type ResolveSecret = (ref: string) => Effect.Effect<Redacted.Redacted<string>, { readonly message: string }>
 
 export interface HetznerPluginOptions extends HetznerComputeOptions {
   readonly resolveSecret?: ResolveSecret | undefined
@@ -21,7 +22,7 @@ export interface HetznerPluginOptions extends HetznerComputeOptions {
 const defaultCostMicrosPerHour = 11_000
 
 const configHint =
-  'Set fleet.compute.hetzner: { "enabled": true, "token": "secret:HCLOUD_TOKEN" } (notre config edit) and export NOTRECODE_SECRET_HCLOUD_TOKEN on the server, then retry.'
+  'Turn on compute-hetzner with { "token": "secret:HCLOUD_TOKEN" } as its config (notre plugins configure compute-hetzner) and export NOTRECODE_SECRET_HCLOUD_TOKEN on the server, then retry.'
 
 const describeInfo = (options: HetznerComputeOptions, configured: boolean, hint: string | null): ProviderInfo => ({
   provider: 'hetzner',
@@ -122,5 +123,17 @@ export const hetznerComputePlugin = (options: HetznerPluginOptions = {}) =>
         destroy: input => removeAll(input.machineId).pipe(Effect.withSpan('hetzner server destroy', { attributes: { machineId: input.machineId } })),
       }
       return registerAdapter(adapter)
+    }),
+  })
+
+/** The `compute-hetzner` built-in entry's plugin: the API token stays a `secret:ALIAS`, resolved per call by the runtime's `Secrets`. */
+export const hetznerBuiltinPlugin = (options: HetznerComputeOptions) =>
+  definePlugin({
+    id: 'compute-hetzner',
+    version: '1.0.0',
+    setup: Effect.gen(function* () {
+      const secrets = yield* Effect.serviceOption(Secrets)
+      const resolveSecret = Option.getOrUndefined(Option.map(secrets, each => (ref: string) => each.resolve(ref)))
+      return yield* hetznerComputePlugin({ ...options, resolveSecret }).setup
     }),
   })

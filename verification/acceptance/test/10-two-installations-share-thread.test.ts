@@ -56,10 +56,14 @@ const secretB = { NOTRECODE_SECRET_B: tokenB }
 
 const configOf = (port: number, alias: 'A' | 'B', participant: { readonly id: string; readonly kind: 'human' }) => ({
   server: { host: '127.0.0.1', port, tokens: [{ token: `secret:${alias}`, participant }] },
-  federation: { enabled: true, publicUrl: `http://127.0.0.1:${port}` },
   participant,
-  // A hosts a fleet coordinator too, so it can share one of its workers.
-  ...(alias === 'A' ? { fleet: { enabled: true, listen: { host: '127.0.0.1', port: 0 } } } : {}),
+  plugins: {
+    builtin: {
+      federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${port}` } },
+      // A hosts a fleet coordinator too, so it can share one of its workers.
+      ...(alias === 'A' ? { fleet: { enabled: true, config: { listen: { host: '127.0.0.1', port: 0 } } } } : {}),
+    },
+  },
 })
 
 /** The `notre worker join <url> --token <t>` line `notre fleet enroll` prints. */

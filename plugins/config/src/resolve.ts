@@ -192,7 +192,7 @@ export const resolveSetting = (definition: SettingDefinition, layers: Layers): E
 const decodeOptions = { onExcessProperty: 'error', errors: 'all' } as const
 
 /** Keys only the installation owner may set (`mergeConfig` rule 5). */
-const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'fleet', 'federation', 'trust']
+const installationOnlyKeys = ['participant', 'dataDir', 'sqlite', 'planCacheCapacity', 'server', 'secrets', 'trust']
 
 const invalid = (options: { readonly key: string | null; readonly message: string; readonly hint: string }) => new ConfigValueInvalid(options)
 

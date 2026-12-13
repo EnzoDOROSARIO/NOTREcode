@@ -27,7 +27,7 @@ export interface ServerSettings {
   readonly config: NotrecodeConfig
   /** Apps registered at run time (federation), path-split before the plugins' declared mounts and the transport. */
   readonly mounts?: ReadonlyArray<MountedRoute>
-  /** Operation ids a hosted plugin serves (the fleet coordinator), added to `server.expose`. */
+  /** Operation ids the enabled built-in entries serve (`BuiltinPlugin.exposes`), added to `server.expose`. */
   readonly extraExpose?: ReadonlyArray<string>
   /**
    * The web UI the `web-app` built-in registered: its page at `/` and `POST /web/login`, and the browser sessions the

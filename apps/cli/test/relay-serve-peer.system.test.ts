@@ -8,7 +8,7 @@ import { recordOutput } from './harness.ts'
 
 /**
  * Two real `notre serve` processes, one loopback relay, neither with a public URL: B publishes the `relay://` address
- * `notre relay status` prints as its `federation.publicUrl`, A pairs with it through the documented peer path
+ * `notre relay status` prints as its `plugins.builtin.federation.config.publicUrl`, A pairs with it through the documented peer path
  * (`notre devices pair --peer` here, `notre relay pair --link` there) and reaches B's federation app over the relay.
  *
  * The sibling `relay-peers.system.test.ts` runs the same pairing in this process, against a stand-in for `notre serve`;
@@ -80,9 +80,13 @@ const configOf = (options: {
   readonly participant: { readonly id: string; readonly kind: string }
 }) => ({
   server: { host: '127.0.0.1', port: options.port, tokens: [] },
-  federation: { enabled: true, publicUrl: options.publicUrl },
   participant: options.participant,
-  plugins: { builtin: { relay: { enabled: true, config: { url: options.relayUrl } } } },
+  plugins: {
+    builtin: {
+      federation: { enabled: true, config: { publicUrl: options.publicUrl } },
+      relay: { enabled: true, config: { url: options.relayUrl } },
+    },
+  },
 })
 
 /** The settings file the next `notre` process on this installation reads, written from the values as they stand. */

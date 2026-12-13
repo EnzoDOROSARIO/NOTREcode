@@ -81,8 +81,12 @@ beforeAll(
           const dirs = yield* scratch
           yield* dirs.writeJson(dirs.installationFile, {
             ...aliceConfig,
-            fleet: { enabled: true, listen: { port: 0 } },
-            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+            plugins: {
+              builtin: {
+                fleet: { enabled: true, config: { listen: { port: 0 } } },
+                federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+              },
+            },
           })
           yield* Effect.scoped(
             Effect.gen(function* () {
@@ -344,8 +348,12 @@ describe('server profile over loopback', () => {
           const fleetToken = 'fleet-token-3f9a'
           yield* dirs.writeJson(dirs.installationFile, {
             server: { host: '127.0.0.1', port: 0, tokens: [{ token: 'secret:FLEET', participant: { id: 'alice', kind: 'human' } }] },
-            fleet: { enabled: true, listen: { port: 0 } },
-            federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
+            plugins: {
+              builtin: {
+                fleet: { enabled: true, config: { listen: { port: 0 } } },
+                federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+              },
+            },
           })
           yield* Effect.gen(function* () {
             const runtime = yield* Runtime

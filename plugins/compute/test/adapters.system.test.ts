@@ -7,7 +7,7 @@ import { contribute } from '@notrecode/kernel/contribution'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { Effect, FileSystem, Path, Ref } from 'effect'
-import { computeProvision, computeRelease } from '../src/index.ts'
+import { computeProvision, computeRelease } from '../src/contracts.ts'
 import { boot, coordinator, platformLayer, type Scratch, scratch } from './harness.ts'
 
 const live = <A, E, R>(body: Effect.Effect<A, E, R>) => Effect.scoped(body).pipe(Effect.provide(platformLayer))

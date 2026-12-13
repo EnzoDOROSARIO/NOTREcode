@@ -129,7 +129,7 @@ describe('web: the Team panel', () => {
           const otherProject = yield* makeProject('git@github.com:acme/other.git')
           // The team built-in is off by default (being seen by teammates is opt-in); the dev session turns it on the
           // way `notre` does, with `plugins.builtin.team.enabled`. A visibility level is a members share reconciled
-          // against federation's `shares.list`, so federation (`federation.enabled`, not a built-in) is on too.
+          // against federation's `shares.list`, so the federation built-in is on too.
           const { paths, open, pageErrors } = yield* openSession(script, {
             devArgs: ['--project', project],
             env: { NOTRECODE_WEB_ENABLE: 'team,federation' },

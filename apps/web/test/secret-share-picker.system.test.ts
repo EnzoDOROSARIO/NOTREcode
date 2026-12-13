@@ -104,8 +104,7 @@ describe('web: secret sharing machine picker', () => {
             `${JSON.stringify(
               setupLeft({
                 participant: { id: 'owner', kind: 'human' },
-                fleet: { enabled: true },
-                plugins: { builtin: { 'secret-sharing': { enabled: true } } },
+                plugins: { builtin: { fleet: { enabled: true }, 'secret-sharing': { enabled: true } } },
                 server: {
                   port: 0,
                   tokens: [{ token: 'secret:WEB', participant: { id: 'owner', kind: 'human' } }],

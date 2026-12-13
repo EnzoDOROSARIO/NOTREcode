@@ -3,7 +3,7 @@ import { captureProcess } from '@notrecode/kernel/bounded-output'
 import { Duration, Effect } from 'effect'
 import type { TestResult } from './contracts.ts'
 
-export interface ProcessOutcome {
+interface ProcessOutcome {
   readonly status: 'exited' | 'timedOut'
   /** Null when the process died from a signal rather than exiting (a timeout kills its process group). */
   readonly exitCode: number | null

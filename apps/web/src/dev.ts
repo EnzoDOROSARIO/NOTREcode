@@ -144,14 +144,10 @@ export const devConfig = (options: {
   /** `NOTRECODE_WEB_OWNER=1`: the page holds the owner's authority, as `notre serve` on loopback gives it (owner-only views). */
   readonly owner?: boolean | undefined
 }) => {
-  // `federation` is installation config, not a built-in: `NOTRECODE_WEB_ENABLE=federation` sets `federation.enabled`, with a
-  // `publicUrl` standing in for the fixed address federation wants (the dev transport binds port 0; no peer dials it).
-  const federation = options.enable.includes('federation')
-  // `fleet` is installation config too: `NOTRECODE_WEB_ENABLE=fleet` hosts a coordinator on a free loopback port.
-  const fleet = options.enable.includes('fleet')
-  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(
-    options.enable.filter(id => id !== 'federation' && id !== 'fleet').map(id => [id, { enabled: true }]),
-  )
+  const builtin: Record<string, DevBuiltinSettings> = Object.fromEntries(options.enable.map(id => [id, { enabled: true }]))
+  // `NOTRECODE_WEB_ENABLE=federation`: a `publicUrl` stands in for the fixed address federation wants (the dev transport
+  // binds port 0; no peer dials it). `fleet` hosts a coordinator on a free loopback port by default.
+  if (options.enable.includes('federation')) builtin.federation = { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } }
   // Presence is off in the shipped profile: a heartbeat is only read by an on presence, so asking for one turns it on.
   if (options.presenceHeartbeatMillis !== undefined) builtin.presence = { enabled: true, config: { heartbeatMillis: options.presenceHeartbeatMillis } }
   if (options.reviewMode !== undefined) builtin.reviews = { config: { mode: options.reviewMode } }
@@ -168,7 +164,7 @@ export const devConfig = (options: {
     options.allowUnenforcedNetwork === true
       ? { load: 'watch' as const, builtin, isolationNetwork: { allowUnenforced: true } }
       : { load: 'watch' as const, builtin }
-  const config = {
+  return {
     participant: { ...devParticipant },
     plugins,
     server: {
@@ -186,9 +182,6 @@ export const devConfig = (options: {
     },
     approvals: { mode: 'ask' },
   }
-  const withFleet = fleet ? { ...config, fleet: { enabled: true } } : config
-  if (!federation) return withFleet
-  return { ...withFleet, federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' } }
 }
 
 export interface DevOptions {

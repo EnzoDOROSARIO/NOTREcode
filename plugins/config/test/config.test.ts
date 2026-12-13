@@ -263,8 +263,8 @@ describe('set and unset', () => {
         installedPlugins: Effect.succeed(null),
       })
       assert.deepInclude(one((yield* service.get({ key: 'server.port' })).settings), { value: 9000, source: 'installation' })
-      yield* service.set({ key: 'fleet.enabled', value: true })
-      assert.deepStrictEqual(Option.getOrNull(yield* store.read({ scope: 'installation' })), { server: { port: 9000 }, fleet: { enabled: true } })
+      yield* service.set({ key: 'server.host', value: '127.0.0.2' })
+      assert.deepStrictEqual(Option.getOrNull(yield* store.read({ scope: 'installation' })), { server: { port: 9000, host: '127.0.0.2' } })
     }),
   )
 })

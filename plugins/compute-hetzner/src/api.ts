@@ -21,7 +21,7 @@ const hintFor = (code: string, tokenRef: string) => {
     case 'forbidden':
       return `Hetzner refused the token: check that ${tokenRef} resolves to a Read & Write API token of the project (export NOTRECODE_SECRET_${tokenRef.slice('secret:'.length)}), then retry.`
     case 'invalid_input':
-      return 'Check fleet.compute.hetzner serverType, location and image (and the spec region/image) against `hcloud server-type list`, `hcloud location list` and `hcloud image list`.'
+      return 'Check compute-hetzner serverType, location and image (and the spec region/image) against `hcloud server-type list`, `hcloud location list` and `hcloud image list`.'
     case 'resource_limit_exceeded':
       return 'The project hit its server limit: release machines (`notre compute list`), or ask Hetzner for a higher limit.'
     case 'resource_unavailable':

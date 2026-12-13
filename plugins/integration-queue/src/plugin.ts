@@ -48,6 +48,7 @@ import { type ParkedStatus, parkedEvent, parkedStatuses, publishParkedIntegratio
 import { makeEntryStore, migrations } from './store.ts'
 import { queueUi } from './ui-metadata.ts'
 import { WallClock } from '@notrecode/runtime-contracts/wall-clock'
+import { HostLifetime } from '@notrecode/runtime-contracts/services'
 
 /** Whether a settled entry parked: the only outcome its requester hears about. */
 const isParked = (status: IntegrationStatus): status is ParkedStatus => parkedStatuses.some(parked => parked === status)
@@ -280,18 +281,6 @@ const recoveryText = (entry: IntegrationEntry) =>
       : failedText(entry, entry.note)
 
 /**
- * What the booting process asks of this plugin. Not configuration and not a caller field: a property of the host, so a
- * setting cannot turn a durable pump into a fork scoped to a one-shot process.
- */
-export interface IntegrationQueueHost {
-  /**
-   * This boot lives for one call: it records an entry durably and pumps nothing, because a pump forked into it dies with
-   * the process and leaves its target claimed. `notre serve` owns the pump, and the entry waits for it.
-   */
-  readonly submitOnly?: boolean
-}
-
-/**
  * The integration queue: opt-in (`enabledByDefault: false` at the builtin). `integrations.enqueue` records an entry and
  * forks a pump; the pump claims one entry per target (SQLite enforces `integration_one_running`), sets the entry's run
  * id and starts the durable run `integrations.entry`, which rebases with `land: false`, runs the project checks, then
@@ -299,7 +288,7 @@ export interface IntegrationQueueHost {
  * recovery to the thread; a base that moved under the landing requeues the same entry while its attempts last. Setup needs the `SqlClient`; it uses workspace-jj, runs, project-checks, threads
  * and inbox when they are loaded.
  */
-export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, host: IntegrationQueueHost = {}) =>
+export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}) =>
   definePlugin({
     id: 'integration-queue',
     version: '0.1.0',
@@ -320,8 +309,9 @@ export const integrationQueuePlugin = (options: IntegrationQueueOptions = {}, ho
       const forkScope = yield* Effect.scope
       const paused = settings.paused === true
       // A one-shot boot submits and returns: a pump forked into it would die with the process and leave its target
-      // claimed, so `notre serve` (or any long-lived runtime) is the only host that pumps.
-      const submitOnly = host.submitOnly === true
+      // claimed, so `notre serve` (or any long-lived runtime) is the only host that pumps. A property of the host, never
+      // a setting: a setting cannot turn a durable pump into a fork scoped to a one-shot process.
+      const submitOnly = (yield* HostLifetime).submitOnly === true
       const requireChecks = settings.requireChecks === true
       const notify = settings.notify !== false
       // Attempts one entry gets when the base moves under it: two by default, the first attempt and one more.

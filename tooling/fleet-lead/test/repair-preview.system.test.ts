@@ -415,6 +415,8 @@ const boot = (input: { readonly workspace: string; readonly calls: { count: numb
   return local({
     project: null,
     pluginLoad: 'off',
+    // Submit-only: the real queue records what it is given and pumps nothing on its own.
+    submitOnly: true,
     builtins: [
       ...builtinPlugins.filter(entry => !['plans', 'goals', 'decide', 'triggers', 'delegation', 'advisor', 'project-checks', 'budgets'].includes(entry.id)),
       builtin({
@@ -477,7 +479,7 @@ const boot = (input: { readonly workspace: string; readonly calls: { count: numb
       }),
     ],
     // The real queue, paused and submit-only: readable, and it lands nothing on its own.
-    plugins: [integrationQueuePlugin({ paused: true }, { submitOnly: true })],
+    plugins: [integrationQueuePlugin({ paused: true })],
   })
 }
 

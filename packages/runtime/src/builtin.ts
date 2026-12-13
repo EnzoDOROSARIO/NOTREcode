@@ -1,6 +1,6 @@
 import type { Plugin } from '@notrecode/kernel/plugin'
-import { Effect, Option, Schema } from 'effect'
-import type { BuiltinManifest, BuiltinPlugin, RuntimeServices } from './builtins.ts'
+import { Effect, Option, Schema, type Types } from 'effect'
+import type { BuiltinManifest, BuiltinPlugin, BuiltinProfile, BuiltinServe, RuntimeServices } from './builtins.ts'
 import { missingPackageOf } from '@notrecode/runtime-contracts/not-installed'
 
 type BuiltinOptions<A> = {
@@ -12,6 +12,9 @@ type BuiltinOptions<A> = {
   readonly manifest?: BuiltinManifest
   readonly threadSettings?: ReadonlyArray<string>
   readonly machineSettings?: ReadonlyArray<string>
+  readonly profiles?: ReadonlyArray<BuiltinProfile>
+  readonly serves?: ReadonlyArray<BuiltinServe>
+  readonly exposes?: ReadonlyArray<string>
 } & (
   | { readonly plugins: (config: A) => ReadonlyArray<Plugin<RuntimeServices>> }
   /** Imported only when the entry is enabled, so a boot that leaves it off never evaluates its module. */
@@ -56,36 +59,43 @@ const loadOf = <A>(options: { readonly id: string; readonly load: (config: A) =>
   return reloaded ?? options.load
 }
 
-export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => ({
-  id: options.id,
-  description: options.description,
-  enabledByDefault: options.enabledByDefault,
-  configSchema: options.config,
-  ...(options.manifest === undefined ? {} : { manifest: options.manifest }),
-  ...(options.enabledWhen === undefined ? {} : { enabledWhen: options.enabledWhen }),
-  ...(options.threadSettings === undefined ? {} : { threadSettings: options.threadSettings }),
-  ...(options.machineSettings === undefined ? {} : { machineSettings: options.machineSettings }),
-  resolve: config =>
-    Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
-      'load' in options
-        ? // A rejection stays a defect, as before, unless it names a package this build does not ship.
-          Effect.promise(() =>
-            loadOf(options)(decoded).then(
-              plugins => ({ plugins, missing: Option.none<string>() }),
-              (error: unknown) => {
-                const missing = missingPackageOf(error)
-                if (Option.isNone(missing)) throw error
-                return { plugins: [], missing }
-              },
-            ),
-          ).pipe(
-            Effect.flatMap(loaded =>
-              Option.match(loaded.missing, {
-                onNone: () => Effect.succeed(loaded.plugins),
-                onSome: packageName => Effect.fail(new BuiltinNotInstalled({ id: options.id, packageName })),
-              }),
-            ),
-          )
-        : Effect.succeed(options.plugins(decoded)),
-    ),
-})
+export const builtin = <A>(options: BuiltinOptions<A>): BuiltinPlugin => {
+  const entry: Types.Mutable<BuiltinPlugin> = {
+    id: options.id,
+    description: options.description,
+    enabledByDefault: options.enabledByDefault,
+    configSchema: options.config,
+    resolve: config =>
+      Effect.flatMap(Schema.decodeUnknownEffect(options.config)(config, { onExcessProperty: 'error', errors: 'all' }), decoded =>
+        'load' in options
+          ? // A rejection stays a defect, as before, unless it names a package this build does not ship.
+            Effect.promise(() =>
+              loadOf(options)(decoded).then(
+                plugins => ({ plugins, missing: Option.none<string>() }),
+                (error: unknown) => {
+                  const missing = missingPackageOf(error)
+                  if (Option.isNone(missing)) throw error
+                  return { plugins: [], missing }
+                },
+              ),
+            ).pipe(
+              Effect.flatMap(loaded =>
+                Option.match(loaded.missing, {
+                  onNone: () => Effect.succeed(loaded.plugins),
+                  onSome: packageName => Effect.fail(new BuiltinNotInstalled({ id: options.id, packageName })),
+                }),
+              ),
+            )
+          : Effect.succeed(options.plugins(decoded)),
+      ),
+  }
+  if (options.manifest !== undefined) entry.manifest = options.manifest
+  if (options.enabledWhen !== undefined) entry.enabledWhen = options.enabledWhen
+  if (options.threadSettings !== undefined) entry.threadSettings = options.threadSettings
+  if (options.machineSettings !== undefined) entry.machineSettings = options.machineSettings
+  if (options.profiles !== undefined) entry.profiles = options.profiles
+  if (options.serves !== undefined) entry.serves = options.serves
+  if (options.exposes !== undefined) entry.exposes = options.exposes
+
+  return entry
+}

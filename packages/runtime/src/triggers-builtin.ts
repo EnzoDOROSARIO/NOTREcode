@@ -32,6 +32,17 @@ const triggersBuiltins = (): ReadonlyArray<BuiltinPlugin> => [
       requires: { plugins: ['threads', 'runs'] },
       capabilities: { operations: ['triggers.*', 'wake.*'], permissions: ['process', 'net'] },
     },
+    // A served installation keeps its triggers firing for as long as it serves, unless `supervise` is off.
+    serves: [
+      {
+        operation: 'triggers.run',
+        hint: 'the trigger supervisor stopped; restart notre serve, or run notre triggers run',
+        when: config => {
+          const decoded = Schema.decodeUnknownOption(TriggersConfig)(config)
+          return decoded._tag === 'Some' && decoded.value.supervise !== false
+        },
+      },
+    ],
     load: async config => {
       const { triggersPlugin } = await loadPlugin('@notrecode/triggers')
       // Filled by each generation's setup; the inner plugin is built once so its supervisor is shared across generations.

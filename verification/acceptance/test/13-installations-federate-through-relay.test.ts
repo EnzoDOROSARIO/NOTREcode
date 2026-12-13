@@ -35,18 +35,17 @@ describe('criterion 13: two installations without a public URL federate through 
         const portB = yield* freePort
         const owner = { id: 'owner', kind: 'human' as const }
         const relayOn = { relay: { enabled: true, config: { url: relayUrl } } }
-        const configB = (federation: { readonly federation?: { readonly enabled: boolean; readonly publicUrl: string } }) => ({
+        const configB = (federation: { readonly federation?: { readonly enabled: boolean; readonly config: { readonly publicUrl: string } } }) => ({
           server: { host: '127.0.0.1', port: portB, tokens: [{ token: 'secret:B', participant: owner }] },
           participant: owner,
-          plugins: { builtin: relayOn },
-          ...federation,
+          plugins: { builtin: { ...relayOn, ...federation } },
         })
         yield* b.writeConfig(configB({}))
         const status = yield* notreOk(cli, b, ['relay', 'status'], secretB)
         const peerUrl = /peer url\s+(\S+)/u.exec(status.stdout)?.[1] ?? ''
         assert.match(peerUrl, /^relay:\/\/127\.0\.0\.1:\d+\/v1\/rendezvous\/[A-Za-z0-9_-]+\/did:key:z/u)
         // B publishes its relay URL as its federation address: invitations and host records carry it.
-        yield* b.writeConfig(configB({ federation: { enabled: true, publicUrl: peerUrl } }))
+        yield* b.writeConfig(configB({ federation: { enabled: true, config: { publicUrl: peerUrl } } }))
         const servedB = yield* spawnLongRunning('node', [cli, 'serve'], { cwd: b.project, env: { ...b.env, ...secretB } })
         yield* servedB.waitFor(/^http:\/\//)
 
@@ -54,15 +53,17 @@ describe('criterion 13: two installations without a public URL federate through 
         const portA = yield* freePort
         yield* a.writeConfig({
           server: { host: '127.0.0.1', port: portA },
-          federation: { enabled: true, publicUrl: `http://127.0.0.1:${portA}` },
-          plugins: { builtin: { relay: { enabled: true } } },
+          plugins: {
+            builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${portA}` } }, relay: { enabled: true } },
+          },
         })
         const created = yield* notreOk(cli, a, ['op', 'run', 'identities.ensure', '{"name":"alice"}'])
         const alice = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Created))(created.stdout.trim())
         yield* a.writeConfig({
           server: { host: '127.0.0.1', port: portA },
-          federation: { enabled: true, publicUrl: `http://127.0.0.1:${portA}` },
-          plugins: { builtin: { relay: { enabled: true } } },
+          plugins: {
+            builtin: { federation: { enabled: true, config: { publicUrl: `http://127.0.0.1:${portA}` } }, relay: { enabled: true } },
+          },
           participant: { id: alice.did, kind: 'human' },
         })
 

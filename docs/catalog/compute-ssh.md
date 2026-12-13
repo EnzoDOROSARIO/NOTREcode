@@ -1,0 +1,16 @@
+---
+readme: plugins/compute-ssh/README.md
+---
+
+Compute provider `ssh`: starts a fleet worker on a host you own over ssh, one directory per machine. Off by default.
+
+## Use cases
+
+1. **Use the machines you already have**: a build box or a home server becomes an on-demand worker.
+2. **No cloud account**: ssh by absolute path with `BatchMode=yes`, never through a local shell.
+
+## Key settings
+
+1. `compute-ssh.hosts`: the hosts machines may start on.
+2. `compute-ssh.sshPath`: the absolute path of the ssh client.
+3. `compute-ssh.workerCommand` and `installCommand`: how the worker starts and installs there.

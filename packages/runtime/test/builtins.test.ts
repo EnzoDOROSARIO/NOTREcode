@@ -102,6 +102,30 @@ describe('built-in plugins', () => {
     }).pipe(Effect.provide(platform)),
   )
 
+  it.live('an entry hosted only by the server profile stays off in a local session even when switched on', () =>
+    Effect.gen(function* () {
+      const dirs = yield* scratch
+      const serverOnly = builtin({
+        id: 'fixture-server-only',
+        description: 'fixture: a coordinator only a long-lived host binds',
+        enabledByDefault: false,
+        config: NoConfig,
+        profiles: ['server'],
+        plugins: () => [definePlugin({ id: 'fixture-server-only', version: '1.0.0', setup: Effect.succeed([]) })],
+      })
+      yield* dirs.writeJson(dirs.installationFile, { plugins: { builtin: { 'fixture-server-only': { enabled: true } } } })
+      yield* session({
+        home: dirs.home,
+        profile: { project: dirs.project, pluginLoad: 'off', builtins: [...builtinPlugins, serverOnly] },
+        use: Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const info = yield* kernel.invoke(runtimeInfo, {})
+          assert.notInclude(info.plugins.builtin, 'fixture-server-only', 'a local session never binds it')
+        }),
+      })
+    }).pipe(Effect.provide(platform)),
+  )
+
   it.live(
     'the inbox is on by default and loads after threads and runs, whose operations it observes',
     () =>

@@ -2,7 +2,8 @@ import { assert, describe, it } from '@effect/vitest'
 import { fleetRun } from '@notrecode/fleet'
 import { renderOutput } from '@notrecode/runtime-contracts/render'
 import { Config, Effect, FileSystem, Option, Path } from 'effect'
-import { computeGet, computeList, computeProviders, computeProvision, computeRelease, computeRender } from '../src/index.ts'
+import { computeGet, computeList, computeProviders, computeProvision, computeRelease } from '../src/contracts.ts'
+import { computeRender } from '../src/index.ts'
 import { boot, coordinator, platformLayer, scratch } from './harness.ts'
 
 /** What a channel prints for one call: the exposure's render spec over the real output (status lines on stderr, marked `!`). */

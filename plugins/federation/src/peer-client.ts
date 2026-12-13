@@ -52,7 +52,7 @@ const unreachable = (url: string) => (cause: { readonly message: string }) =>
     hint: 'check that the installation is running at the address in its owner-signed host record and that the network allows the call, then retry',
   })
 
-/** How long one peer request may take before the host counts as unreachable. Default of `federation.peerTimeoutMs`. */
+/** How long one peer request may take before the host counts as unreachable. Default of `plugins.builtin.federation.config.peerTimeoutMs`. */
 export const peerTimeoutDefaultMs = 10_000
 
 /**
@@ -66,7 +66,7 @@ const timedOut = (url: string, budgetMs: number) =>
   new HostUnreachable({
     url,
     reason: `the peer did not answer within ${budgetMs} ms`,
-    hint: `Is ${url} running \`notre serve\`? Raise federation.peerTimeoutMs for slow links.`,
+    hint: `Is ${url} running \`notre serve\`? Raise plugins.builtin.federation.config.peerTimeoutMs for slow links.`,
   })
 
 const decodeDeclaredBudget = Schema.decodeUnknownOption(Schema.Struct({ timeoutMs: Schema.Number }))

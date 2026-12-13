@@ -46,7 +46,7 @@ export interface ComputeOptions {
   readonly onDemand?: OnDemandPolicy | undefined
 }
 
-export const provisionKind = 'compute.provision'
+const provisionKind = 'compute.provision'
 
 const ProvisionInput = Schema.Struct({
   machineId: Schema.String,
@@ -385,7 +385,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
       const acquire = (input: typeof fleetAcquire.input.Type) =>
         Effect.gen(function* () {
           if (onDemand === undefined || !onDemand.enabled)
-            return { workerId: null, summary: 'on-demand provisioning is off (set fleet.compute.onDemand.enabled to provision a matching worker)' }
+            return { workerId: null, summary: 'on-demand provisioning is off (set compute.onDemand.enabled to provision a matching worker)' }
           const labels = [...new Set([...(onDemand.spec?.labels ?? []), ...input.labels])]
           const machine = yield* invoke(computeProvision, { provider: onDemand.provider, spec: { ...onDemand.spec, labels } }).pipe(
             Effect.mapError(
@@ -395,7 +395,7 @@ export const computePlugin = (options: ComputeOptions = {}) =>
                   hint:
                     'hint' in error && typeof error.hint === 'string'
                       ? error.hint
-                      : 'Check `notre compute providers` and the on-demand policy (fleet.compute.onDemand).',
+                      : 'Check `notre compute providers` and the on-demand policy (compute.onDemand).',
                 }),
             ),
           )

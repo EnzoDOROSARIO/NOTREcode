@@ -287,3 +287,20 @@ export type FederationAppFactory = (kernel: KernelShape) => MountedApp
  * empty and simply holds the installation identity.
  */
 export class FederationMount extends Context.Service<FederationMount, Ref.Ref<Option.Option<FederationAppFactory>>>()('notrecode/runtime/FederationMount') {}
+
+/**
+ * The address this boot's transport binds (`server.host`, `server.port`): the default a plugin publishes as the URL peers
+ * reach this installation at. Read it with `Effect.serviceOption`.
+ */
+export class RuntimeServerAddress extends Context.Service<RuntimeServerAddress, { readonly host: string; readonly port: number }>()(
+  'notrecode/runtime/RuntimeServerAddress',
+) {}
+
+/**
+ * What the hosting process says about its own lifetime: a one-shot `notre` command lives for one call, so a boot inside it
+ * records durably and pumps nothing (`submitOnly`); a server, daemon or embedded kernel pumps and recovers. The CLI
+ * provides it around a boot; the runtime hands it to every built-in's setup, which reads it instead of being swapped.
+ */
+export const HostLifetime = Context.Reference<{ readonly submitOnly?: boolean }>('notrecode/runtime/HostLifetime', {
+  defaultValue: () => ({}),
+})

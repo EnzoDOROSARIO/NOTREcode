@@ -48,9 +48,13 @@ export const seed = (dirs: Scratch): Effect.Effect<Seeded, unknown, FileSystem.F
       path.join(dirs.home, 'config.json'),
       JSON.stringify({
         participant: { id: 'me', kind: 'human' },
-        federation: { enabled: true, publicUrl: 'http://127.0.0.1:7340' },
         approvals: { mode: 'auto-edit' },
-        plugins: { builtin: { reviews: { config: { mode: 'human' } } } },
+        plugins: {
+          builtin: {
+            federation: { enabled: true, config: { publicUrl: 'http://127.0.0.1:7340' } },
+            reviews: { config: { mode: 'human' } },
+          },
+        },
       }),
     )
     const gated = path.join(dirs.root, 'gated.json')

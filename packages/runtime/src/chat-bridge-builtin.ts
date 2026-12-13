@@ -82,6 +82,8 @@ export const chatBridgeBuiltin = (): BuiltinPlugin =>
         access: { net: true, secrets: ['DISCORD_BOT_TOKEN', 'CHAT_BRIDGE_RELAY_TOKEN'] },
       },
     },
+    // A served installation keeps its chat connection (the Discord Gateway) while it serves.
+    serves: [{ operation: 'chatBridge.serve', hint: 'the chat bridge stopped listening; run notre chat-bridge status, then restart notre serve' }],
     load: async config => {
       // The fetch client loads with the bridge: a static import put it in the boot closure of every command.
       const [bridge, discord, fetchClient] = await Promise.all([
