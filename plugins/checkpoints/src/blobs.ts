@@ -61,7 +61,7 @@ const overLimit = (path: string, message: string) =>
   new CheckpointIoFailure({
     path,
     message: `Automatic checkpoint skipped: ${message}`,
-    hint: 'Use a version-controlled thread workspace, or raise the checkpoint snapshot limits.',
+    hint: 'Start the thread in its own JJ workspace (`notre chat --workspace`): its checkpoints then record a commit instead of copying every file.',
   })
 
 const ioError = (path: string) => (cause: { readonly message: string }) => ioFailure({ path, message: cause.message })
