@@ -1,5 +1,6 @@
 import { Array, Clock, Duration, Effect, FileSystem, Option, Path, Ref, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
+import { makeBaseHold, makeBaseStatusStore } from './base-status.ts'
 import { choosePass } from './landing-choose.ts'
 import type { QueueConfig, QueueHost } from './landing-config.ts'
 import type { ConsumerPorts } from './landing-consumer.ts'
@@ -185,12 +186,26 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     return sha
   })
 
+  /** The base-status records (refusal-drop C1) beside the mirror, and the hold that reads them behind `LANDQ_HOLD_ON_RED`. */
+  const baseStatus = yield* makeBaseStatusStore({ directory: config.state })
+  const hold = yield* makeBaseHold({
+    mode: config.hold.mode === 'on' ? 'on' : 'shadow',
+    log,
+    ledger,
+    store: baseStatus,
+    main: mainSha.pipe(Effect.orElseSucceed(() => '')),
+    lineFiles: guardLineFiles,
+    maxHoldSeconds: config.hold.maxSeconds,
+    skip: (row, main) => config.guard.on && GuardRules.held(row, main),
+  })
+
   const queued = Effect.gen(function* () {
     const main = config.guard.on ? yield* mainSha : ''
-
-    return Array.flatMap(LedgerFormat.latest(yield* ledger.rows), row =>
+    const lines = Array.flatMap(LedgerFormat.latest(yield* ledger.rows), row =>
       row.state === 'queued' && !(config.guard.on && GuardRules.held(row, main)) ? [`${String(row.seq)}:${row.branch}`] : [],
     )
+
+    return config.hold.mode === 'on' ? yield* hold.order(lines) : lines
   }).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))
 
   /** The candidates the drift check and the deploy compare: every lander that may land. */
@@ -484,7 +499,29 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
    * loop starts it every `mainCheckEvery` seconds as well; it exits at once when main is the sha it last checked.
    */
   const lastMainCheck = yield* Ref.make(0)
+  /**
+   * main-check's known reds (`<fleet>/known-reds.txt`) and the last gate's (`<state>/known-reds.txt`) become base-status
+   * records whenever either file changes, flag or not: the records are what `base-status-main.ts status` answers.
+   */
+  const seenReds = yield* Ref.make<ReadonlyMap<string, string>>(new Map())
+  const importReds = Effect.gen(function* () {
+    // oxlint-disable-next-line effect-antislop/no-sequential-effect-yield-in-loop -- two files, main-check's before the gate's
+    for (const file of [path.join(config.fleet, 'known-reds.txt'), path.join(config.state, 'known-reds.txt')]) {
+      const info = yield* fs.stat(file).pipe(Effect.option)
+      if (Option.isNone(info)) continue
+      const stamp = `${String(
+        Option.getOrElse(
+          Option.map(info.value.mtime, mtime => mtime.getTime()),
+          () => 0,
+        ),
+      )}:${String(info.value.size)}`
+      if ((yield* Ref.get(seenReds)).get(file) === stamp) continue
+      yield* baseStatus.importKnownReds(yield* read(file), Option.some(path.join(config.state, 'test-map')))
+      yield* Ref.update(seenReds, seen => new Map([...seen, [file, stamp]]))
+    }
+  }).pipe(Effect.ignore)
   const tick = Effect.gen(function* () {
+    yield* importReds
     if (Option.isNone(config.mainCheck)) return
     const now = yield* seconds
     if (!MainCheckRules.due(yield* Ref.get(lastMainCheck), now, config.limits.mainCheckEvery)) return
@@ -514,7 +551,12 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     ownerAlive: () => local(Effect.flatMap(status.owner, status.alive)).pipe(Effect.orElseSucceed(() => false)),
     importLegacy: local(importLegacy),
     tick: local(tick),
-    expire: config.guard.on ? local(Effect.flatMap(mainSha, guard.expire).pipe(Effect.ignore)) : Effect.void,
+    expire: local(
+      Effect.gen(function* () {
+        if (config.guard.on) yield* Effect.flatMap(mainSha, guard.expire).pipe(Effect.ignore)
+        if (config.hold.mode !== 'off') yield* hold.review().pipe(Effect.ignore)
+      }),
+    ),
     affinity: branch =>
       config.affinity
         ? local(
@@ -547,5 +589,5 @@ export const makeLandingHostSteps = Effect.fnUntraced(function* (input: {
     }),
   )
 
-  return { ports, status, landers, guardLineFiles }
+  return { ports, status, landers, guardLineFiles, baseStatus }
 })

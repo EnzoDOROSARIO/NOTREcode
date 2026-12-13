@@ -138,9 +138,16 @@
     },
     "plugins/integration-queue": {
       // `node plugins/integration-queue/src/landing-ledger-main.ts --dir <state> <command>` is landq.sh's intake and status
-      // under LANDQ_TS=1; `src/base-reds-main.ts` is land-git.sh's record_answer; the fixtures keep the plugins/* entry
-      // this specific config replaces.
-      "entry": ["src/landing-ledger-main.ts", "src/landing-regate-main.ts", "src/landing-preflight-main.ts", "src/base-reds-main.ts", "test/fixtures/*.{ts,mjs}"],
+      // under LANDQ_TS=1; base-status-main.ts answers what main is red on (refusal-drop C1); `src/base-reds-main.ts`
+      // is land-git.sh's record_answer; the fixtures keep the plugins/* entry this specific config replaces.
+      "entry": [
+        "src/landing-ledger-main.ts",
+        "src/landing-regate-main.ts",
+        "src/landing-preflight-main.ts",
+        "src/base-status-main.ts",
+        "src/base-reds-main.ts",
+        "test/fixtures/*.{ts,mjs}",
+      ],
     },
     "plugins/codemode": {
       // Preserve the bench entry when the specific workspace config takes precedence over plugins/*.

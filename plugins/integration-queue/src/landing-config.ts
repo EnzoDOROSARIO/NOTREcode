@@ -68,6 +68,11 @@ export interface QueueConfig {
   readonly autoDeploy: boolean
   readonly requirePush: boolean
   readonly affinity: boolean
+  /**
+   * The tree-health circuit breaker (`LANDQ_HOLD_ON_RED`: `1` holds, `shadow` only logs what it would hold, anything
+   * else is off): hold lines while main is red on what they touch.
+   */
+  readonly hold: { readonly mode: 'off' | 'shadow' | 'on'; readonly maxSeconds: number }
 }
 
 /** Why the queue cannot start, with the setup step that fixes it. */
@@ -256,6 +261,13 @@ export class QueueConfigRules {
       autoDeploy: on('LANDQ_AUTO_DEPLOY', true),
       requirePush: on('LANDQ_REQUIRE_PUSH', false),
       affinity: on('LANDQ_REGATE_AFFINITY', true),
+      hold: {
+        mode: Option.match(env('LANDQ_HOLD_ON_RED'), {
+          onNone: (): 'off' | 'shadow' | 'on' => 'off',
+          onSome: (found): 'off' | 'shadow' | 'on' => (found === '1' ? 'on' : found === 'shadow' ? 'shadow' : 'off'),
+        }),
+        maxSeconds: positive('LANDQ_HOLD_MAX', 7200),
+      },
     }
   }
 

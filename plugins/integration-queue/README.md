@@ -212,6 +212,21 @@ stats [args]                       landq.conf's stats_cmd with the arguments app
 
 Exit 64 for a command line it cannot read, 78 for a landq.conf it cannot use (the message names the setup step).
 
+### Base status and the hold on a red main
+
+Each consumer turn turns main-check's known reds (`<fleet>/known-reds.txt`) and the last gate's
+(`<state>/known-reds.txt`) into one record per main sha, `<state>/base-status/<sha>.json` (`src/base-status.ts`): the
+red test ids that ran on that sha (a red carried from the previous main is not one), static diagnostics without line
+numbers, and each red file's inputs from the test map (`dependencies.json` and `reads.json`). `node
+plugins/integration-queue/src/base-status-main.ts status --dir <state> --sha <sha>` prints `red <ids>`, `green` (the
+whole project ran there) or `unknown`; `write` adds what a writer saw (`--reds`, `--diagnostics` files).
+
+With `LANDQ_HOLD_ON_RED=1` (`shadow`: each decision is only logged once to land-queue.log as `hold (shadow): …`, the ledger and order unchanged), while the newest main is red on X a line dispatches only when it is a fix (an `l-fix-`
+branch, an enqueue `--by` detail that says `fix`, or a line that changes a red test file), which goes to the head of the
+queue, or when it touches none of X's inputs. Any other line moves to the ledger state `held`; it wakes once, oldest
+first, when a later sha ran its red files green, and dispatches anyway after `LANDQ_HOLD_MAX` seconds (7200) with a note.
+A line whose files no lander can answer, or a red file the test map does not know, holds.
+
 ## Tests
 
 `pnpm exec vitest run plugins/integration-queue` (77): the exposure test pins all four tool ids; the system tests drive a

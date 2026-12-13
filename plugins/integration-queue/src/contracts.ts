@@ -188,7 +188,7 @@ const IntegrationError = Schema.Union([
  * `ledger.tsv`), read and, from slice 2, edited under the same `<queue folder>/.qadd.lock`. This plugin is one landing
  * queue; these operations are its view of the one the shell consumer runs, never a second queue of its own.
  */
-export const LandingStatus = Schema.Literals(['queued', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
+export const LandingStatus = Schema.Literals(['queued', 'held', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
 export type LandingStatus = typeof LandingStatus.Type
 
 /** The states a ledger event can settle an entry with: what `landing.history` lists, newest first. */

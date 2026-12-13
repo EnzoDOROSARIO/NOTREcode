@@ -114,7 +114,8 @@ export const makeLandingConsumer = Effect.fnUntraced(function* (input: ConsumerS
   const write = (name: string, text: string) => fs.writeFileString(file(name), text).pipe(Effect.ignore)
   const read = (name: string) => fs.readFileString(file(name)).pipe(Effect.orElseSucceed(() => ''))
 
-  const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued').length)
+  // A held line (main red on what it touches) is still pending: the consumer stays up to wake it when main recovers.
+  const pending = Effect.map(ledger.latest, rows => Array.filter(rows, row => row.state === 'queued' || row.state === 'held').length)
 
   /** `take_lock`: the lease, or the owner that holds it. */
   const take = Effect.fnUntraced(function* () {

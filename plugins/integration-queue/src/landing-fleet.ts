@@ -27,7 +27,7 @@ interface FleetEvent {
 
 const idPattern = /^[0-9a-f]{12}$/u
 const timePattern = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u
-const statuses = new Set<string>(['queued', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
+const statuses = new Set<string>(['queued', 'held', 'running', 'pushed', 'refused', 'host-failed', 'cancelled'])
 const verdicts = new Set<string>(['pushed', 'refused', 'host-failed', 'cancelled'])
 
 const isStatus = (value: string): value is LandingStatus => statuses.has(value)

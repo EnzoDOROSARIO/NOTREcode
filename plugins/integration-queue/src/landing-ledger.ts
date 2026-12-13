@@ -33,7 +33,7 @@ export type WaitResult =
   | { readonly _tag: 'TimedOut'; readonly row: LedgerRow; readonly seconds: number }
 
 const terminal = new Set<LandingStatus>(['pushed', 'refused', 'cancelled'])
-const open = new Set<LandingStatus>(['queued', 'running'])
+const open = new Set<LandingStatus>(['queued', 'held', 'running'])
 
 /** The ledger's text format, as the shell writes and reads it. */
 export class LedgerFormat {
