@@ -22,7 +22,7 @@ import { SelectField } from '@notrecode/web-plugin/select-field'
 import { onServerMachine } from '@notrecode/web-plugin/viewer'
 import { tunnelStart, tunnelStatus, tunnelStop } from '@notrecode/tunnel/contracts'
 import { webPublicOrigin } from '@notrecode/web-auth/contracts'
-import { Clock, Effect, Layer, Schema } from 'effect'
+import { Clock, Effect, Layer, Match, Schema } from 'effect'
 import { Invite, invitesCreate, invitesLink, invitesList, invitesReset, invitesRevoke } from '../contracts.ts'
 
 /**
@@ -416,18 +416,13 @@ export class AskShareChange extends Command.Service<AskShareChange>()('invites/A
   )
 }
 
-const changed = (change: ShareChange): string => {
-  switch (change._tag) {
-    case 'Reset':
-      return 'Link reset: the old one no longer works. Copy the new link to share it.'
-    case 'Unshare':
-      return `Removed ${change.label}.`
-    case 'Revoke':
-      return change.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${change.label}.`
-    case 'Role':
-      return `${change.label}: ${roleOptions.find(option => option.value === change.role)?.label ?? change.role}.`
-  }
-}
+const changed = (change: ShareChange): string =>
+  Match.valueTags(change, {
+    Reset: () => 'Link reset: the old one no longer works. Copy the new link to share it.',
+    Unshare: unshare => `Removed ${unshare.label}.`,
+    Revoke: revoke => (revoke.label === anyoneLabel ? 'Restricted: only people with access can open it.' : `Removed ${revoke.label}.`),
+    Role: role => `${role.label}: ${roleOptions.find(option => option.value === role.role)?.label ?? role.role}.`,
+  })
 
 /** A change the person made; the sheet reads who has access again afterwards. */
 export class RunShareChange extends Command.Service<RunShareChange>()('invites/RunShareChange', { args: { change: ShareChange }, success: ShareMessage }) {
@@ -442,21 +437,17 @@ export class RunShareChange extends Command.Service<RunShareChange>()('invites/R
             onFailure: error => ShareMessage.ChangeFailed({ message: `${describeError(error)}. Try again.` }),
           }),
         )
-      return ({ change }: { readonly change: ShareChange }) => {
-        switch (change._tag) {
-          case 'Reset':
-            return settled(change, client.invoke(invitesReset, { id: change.id, confirm: true }))
-          case 'Revoke':
-            return settled(
-              change,
-              Effect.forEach(change.ids, id => client.invoke(invitesRevoke, { id, confirm: true }), { discard: true }),
-            )
-          case 'Unshare':
-            return settled(change, client.invoke(threadsUnshare, { thread: change.thread, with: change.participant }))
-          case 'Role':
-            return settled(change, client.invoke(threadsShare, { thread: change.thread, with: change.participant, rights: [...roleRights[change.role]] }))
-        }
-      }
+      return ({ change }: { readonly change: ShareChange }) =>
+        Match.valueTags(change, {
+          Reset: reset => settled(reset, client.invoke(invitesReset, { id: reset.id, confirm: true })),
+          Revoke: revoke =>
+            settled(
+              revoke,
+              Effect.forEach(revoke.ids, id => client.invoke(invitesRevoke, { id, confirm: true }), { discard: true }),
+            ),
+          Unshare: unshare => settled(unshare, client.invoke(threadsUnshare, { thread: unshare.thread, with: unshare.participant })),
+          Role: role => settled(role, client.invoke(threadsShare, { thread: role.thread, with: role.participant, rights: [...roleRights[role.role]] })),
+        })
     }),
   )
 }

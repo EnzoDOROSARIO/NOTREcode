@@ -11,7 +11,7 @@ import { whenLoaded } from '@notrecode/kernel/when-loaded'
 import { exposeTools } from '@notrecode/mcp/contracts'
 import { type ModelError, type ModelPart, type ModelRequest, modelsInvoke } from '@notrecode/models/contracts'
 import { usageRecord } from '@notrecode/runtime-contracts/usage'
-import { Clock, Effect, Layer, Option, Ref, Schema, Stream } from 'effect'
+import { Clock, Effect, Layer, Match, Option, Ref, Schema, Stream } from 'effect'
 import { SecureRandom, Signature } from 'effect/crypto'
 import { SqlClient } from 'effect/sql'
 import {
@@ -288,18 +288,16 @@ interface Folded {
   readonly finish: Option.Option<{ readonly model: string; readonly usage: ModelResult['usage']; readonly costMicros: number; readonly measured: boolean }>
 }
 
-const foldPart = (state: Folded, part: ModelPart): Folded => {
-  switch (part._tag) {
-    case 'TextDelta':
-      return { ...state, text: state.text + part.delta }
-    case 'ToolCall':
-      return { ...state, toolCalls: [...state.toolCalls, { id: part.id, name: part.name, params: part.params }] }
-    case 'Finish':
-      return { ...state, finish: Option.some({ model: part.model, usage: part.usage, costMicros: part.costMicros, measured: part.measured }) }
-    case 'ReasoningDelta':
-      return state
-  }
-}
+const foldPart = (state: Folded, part: ModelPart): Folded =>
+  Match.valueTags(part, {
+    TextDelta: (text): Folded => ({ ...state, text: state.text + text.delta }),
+    ToolCall: (call): Folded => ({ ...state, toolCalls: [...state.toolCalls, { id: call.id, name: call.name, params: call.params }] }),
+    Finish: (finish): Folded => ({
+      ...state,
+      finish: Option.some({ model: finish.model, usage: finish.usage, costMicros: finish.costMicros, measured: finish.measured }),
+    }),
+    ReasoningDelta: (): Folded => state,
+  })
 
 const emptyUsage = { inputTokens: 0, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, reasoningTokens: 0 }
 

@@ -4,7 +4,7 @@ import { Kernel, type KernelShape } from '@notrecode/kernel/kernel-service'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { definePlugin } from '@notrecode/kernel/plugin'
 import { messagesWatch, type ThreadsEvent, threadsWatch } from '@notrecode/threads/contracts'
-import { Context, Effect, Option, Queue, Schema, Stream } from 'effect'
+import { Context, Effect, Match, Option, Queue, Schema, Stream } from 'effect'
 import { FederatedRequest, resourcesResolve } from './contracts.ts'
 import { FederationStorageFailure, HostUnreachable, InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import { allowPeerOperations, peersWatch } from './peer-contracts.ts'
@@ -131,16 +131,12 @@ const boundThread = (resource: string) => {
  * one is the watch telling its reader it fell behind, an upsert or removal of this thread is a change, and any other
  * thread's row is dropped rather than forwarded.
  */
-const threadChange = (thread: string, started: boolean, event: ThreadsEvent): ReadonlyArray<SharedChange> => {
-  switch (event._tag) {
-    case 'Snapshot':
-      return [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }]
-    case 'Upserted':
-      return event.thread.id === thread ? [{ _tag: 'Changed' }] : []
-    case 'Removed':
-      return event.thread === thread ? [{ _tag: 'Changed' }] : []
-  }
-}
+const threadChange = (thread: string, started: boolean, event: ThreadsEvent): ReadonlyArray<SharedChange> =>
+  Match.valueTags(event, {
+    Snapshot: (): ReadonlyArray<SharedChange> => [started ? { _tag: 'Resync', reason: 'lag' } : { _tag: 'Snapshot' }],
+    Upserted: (upserted): ReadonlyArray<SharedChange> => (upserted.thread.id === thread ? [{ _tag: 'Changed' }] : []),
+    Removed: (removed): ReadonlyArray<SharedChange> => (removed.thread === thread ? [{ _tag: 'Changed' }] : []),
+  })
 
 /**
  * The `thread` topic: one bare invalidation on subscribe, then one per change of exactly this thread. The source's own
@@ -193,16 +189,14 @@ const messageInvalidations: SharedEventSource = {
 /** The topics every installation serves, before whatever a composition root registered on top of them. */
 const builtinSharedEventSources: ReadonlyArray<SharedEventSource> = [threadInvalidations, messageInvalidations]
 
-const stamped = (resource: string, topic: string, change: SharedChange): SharedEvent => {
-  switch (change._tag) {
-    case 'Snapshot':
-      return change.cursor === undefined ? { _tag: 'Snapshot', resource, topic } : { _tag: 'Snapshot', resource, topic, cursor: change.cursor }
-    case 'Changed':
-      return change.cursor === undefined ? { _tag: 'Changed', resource, topic } : { _tag: 'Changed', resource, topic, cursor: change.cursor }
-    case 'Resync':
-      return { _tag: 'Resync', resource, topic, reason: change.reason }
-  }
-}
+const stamped = (resource: string, topic: string, change: SharedChange): SharedEvent =>
+  Match.valueTags(change, {
+    Snapshot: (snapshot): SharedEvent =>
+      snapshot.cursor === undefined ? { _tag: 'Snapshot', resource, topic } : { _tag: 'Snapshot', resource, topic, cursor: snapshot.cursor },
+    Changed: (changed): SharedEvent =>
+      changed.cursor === undefined ? { _tag: 'Changed', resource, topic } : { _tag: 'Changed', resource, topic, cursor: changed.cursor },
+    Resync: (resync): SharedEvent => ({ _tag: 'Resync', resource, topic, reason: resync.reason }),
+  })
 
 /**
  * The topics a selector binds, resolved before any source opens: an unknown topic, a repeated one, or a topic whose

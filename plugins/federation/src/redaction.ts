@@ -1,4 +1,4 @@
-import { Config, Effect, Option, Schema } from 'effect'
+import { Config, Effect, Match, Option, Schema } from 'effect'
 
 /**
  * What leaves an installation through federation passes these rules: every string in a peer call's input, every peer
@@ -82,10 +82,12 @@ const literalRule = (name: string, values: ReadonlyArray<string>, replacement: s
   return { name, apply: text => replaceAll(text, pattern, replacement) }
 }
 
-const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>> => {
-  switch (rule._tag) {
-    case 'Secrets':
-      return Effect.succeed(
+type Compiled = Effect.Effect<ReadonlyArray<CompiledRule>>
+
+const compile = (rule: RedactionRule): Compiled =>
+  Match.valueTags(rule, {
+    Secrets: (): Compiled =>
+      Effect.succeed(
         secretShapes.map(([name, pattern, format]) => ({
           name: `secrets:${name}`,
           apply: (text: string) =>
@@ -93,14 +95,14 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
               format === undefined ? `[redacted:${name}]` : format(_match, groups),
             ),
         })),
-      )
-    case 'Paths': {
-      const compiled = literalRule('paths', rule.prefixes, rule.replacement ?? '~')
+      ),
+    Paths: (paths): Compiled => {
+      const compiled = literalRule('paths', paths.prefixes, paths.replacement ?? '~')
       return Effect.succeed(compiled === undefined ? [] : [compiled])
-    }
-    case 'Env':
-      return Effect.gen(function* () {
-        const values = yield* Effect.forEach(rule.names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>())))
+    },
+    Env: (env): Compiled =>
+      Effect.gen(function* () {
+        const values = yield* Effect.forEach(env.names, name => Config.option(Config.String(name)).pipe(Effect.orElseSucceed(() => Option.none<string>())))
 
         const compiled = literalRule(
           'env',
@@ -108,19 +110,18 @@ const compile = (rule: RedactionRule): Effect.Effect<ReadonlyArray<CompiledRule>
           '[redacted:env]',
         )
         return compiled === undefined ? [] : [compiled]
-      })
-    case 'Pattern': {
-      const flags = (rule.flags ?? 'g').includes('g') ? (rule.flags ?? 'g') : `${rule.flags ?? ''}g`
-      const pattern = new RegExp(rule.pattern, flags)
+      }),
+    Pattern: (custom): Compiled => {
+      const flags = (custom.flags ?? 'g').includes('g') ? (custom.flags ?? 'g') : `${custom.flags ?? ''}g`
+      const pattern = new RegExp(custom.pattern, flags)
       return Effect.succeed([
         {
-          name: `pattern:${rule.name}`,
-          apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), rule.replacement ?? `[redacted:${rule.name}]`),
+          name: `pattern:${custom.name}`,
+          apply: text => replaceAll(text, new RegExp(pattern.source, pattern.flags), custom.replacement ?? `[redacted:${custom.name}]`),
         },
       ])
-    }
-  }
-}
+    },
+  })
 
 export interface Redactor {
   readonly text: (text: string) => { readonly text: string; readonly redactions: number; readonly rules: ReadonlyArray<string> }

@@ -15,7 +15,7 @@ import { describeError } from '@notrecode/web-plugin/errors'
 import { iconMasks } from '@notrecode/web-plugin/icons'
 import { pluginSettings } from '@notrecode/web-plugin/settings-form'
 import { PanelUrl } from '@notrecode/web-plugin/url-state'
-import { Effect, Layer, Option, Schema, Stream } from 'effect'
+import { Effect, Layer, Match, Option, Schema, Stream } from 'effect'
 import {
   type FileChange,
   type GenerationChange,
@@ -140,30 +140,27 @@ const changeNotice = (verb: string, files: ReadonlyArray<FileChange>, generation
 }
 
 /** What a revert did: the version now serving and the generation it loaded as, or why it was refused. */
-const revertNotice = (id: string, outcome: ReloadOutcome): string => {
-  switch (outcome._tag) {
-    case 'Reverted':
-      return [
-        `Reverted ${outcome.plugins.length === 0 ? id : outcome.plugins.join(', ')} to version ${outcome.entry}`,
-        `generation ${outcome.generation}`,
-      ].join(' · ')
-    case 'Kept':
-      return `Kept the version that serves: ${outcome.reason}`
-    case 'Reloaded':
-      return `Reloaded version ${outcome.entry} as generation ${outcome.generation}`
-    case 'Unchanged':
-      return 'Nothing changed.'
-  }
-}
+const revertNotice = (id: string, outcome: ReloadOutcome): string =>
+  Match.valueTags(outcome, {
+    Reverted: reverted =>
+      [`Reverted ${reverted.plugins.length === 0 ? id : reverted.plugins.join(', ')} to version ${reverted.entry}`, `generation ${reverted.generation}`].join(
+        ' · ',
+      ),
+    Kept: kept => `Kept the version that serves: ${kept.reason}`,
+    Reloaded: reloaded => `Reloaded version ${reloaded.entry} as generation ${reloaded.generation}`,
+    Unchanged: () => 'Nothing changed.',
+  })
 
 /**
  * A failed call as the page says it: the error's own sentence and its recovery hint, never its internal tag. The tag is
  * a wire name (`PluginOperationFailed`) that reads as a crash beside a form a person typed into; `describeError` keeps
  * it for the errors whose tag is the whole message, and this drops it where a sentence follows.
  */
+const decodeTagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))
+
 export const failureText = (error: unknown): string => {
   const described = describeError(error)
-  const tagged = Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(error)
+  const tagged = decodeTagged(error)
   return Option.isSome(tagged) && described.startsWith(`${tagged.value._tag}: `) ? described.slice(tagged.value._tag.length + 2) : described
 }
 

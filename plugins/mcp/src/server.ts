@@ -4,7 +4,7 @@ import { CallerGrant, CallerOwner, type Invocation, type Participant, type Scope
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { Authenticate, type Authenticated } from '@notrecode/transport'
 import { errorHint } from '@notrecode/runtime-contracts/error-hints'
-import { Cause, Context, Effect, Layer, Option, Predicate, Schema, Stream } from 'effect'
+import { Cause, Context, Effect, Layer, Match, Option, Predicate, Schema, Stream } from 'effect'
 import { McpProtocol, McpSchema, McpServer } from 'effect/ai'
 import { type Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from 'effect/http'
 import { approvalIssuerFor } from './approval-issuer.ts'
@@ -180,22 +180,15 @@ const closestIds = (wanted: string, ids: Iterable<string>): ReadonlyArray<string
     .map(near => near.id)
 
 /** What went wrong, in the words each wire error's tag asks for; `failed` is the operation's own failure detail. */
-const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string => {
-  switch (error._tag) {
-    case 'ApprovalRequired':
-      return `${error.operationId} needs a human's approval (${error.reason.replace(/\.+$/u, '')}).`
-    case 'OperationDenied':
-      return `${error.operationId} was denied by ${error.by}: ${error.reason}`
-    case 'InvalidInput':
-      return `invalid input for ${error.operationId}: ${error.message}`
-    case 'OperationFailed':
-      return `${error.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`
-    case 'PlanDrift':
-      return 'the harness changed while this call was pinned; call the tool again'
-    case 'ResolutionError':
-      return `${error.operationId}: ${error.message}`
-  }
-}
+const whatOf = (error: WireError, failed: typeof Schema.Json.Type | undefined): string =>
+  Match.valueTags(error, {
+    ApprovalRequired: approval => `${approval.operationId} needs a human's approval (${approval.reason.replace(/\.+$/u, '')}).`,
+    OperationDenied: denied => `${denied.operationId} was denied by ${denied.by}: ${denied.reason}`,
+    InvalidInput: invalid => `invalid input for ${invalid.operationId}: ${invalid.message}`,
+    OperationFailed: failure => `${failure.operationId} failed: ${failed === undefined ? 'the failure carries no JSON detail' : failureText(failed)}`,
+    PlanDrift: () => 'the harness changed while this call was pinned; call the tool again',
+    ResolutionError: unresolved => `${unresolved.operationId}: ${unresolved.message}`,
+  })
 
 /**
  * What a failed call tells the model and the user: the cause, then the one next step — `errorHint`'s, the table every

@@ -6,7 +6,7 @@ import { defineOperation } from '@notrecode/kernel/operation'
 import { ContentHash } from '@notrecode/kernel/hash'
 import { Thread, ThreadNotFound, ThreadsStorageFailure, threadsFork } from '@notrecode/threads/contracts'
 import { ForkIdentity } from '@notrecode/threads/portable'
-import { Clock, Effect, Option, Schema, Semaphore } from 'effect'
+import { Clock, Effect, Match, Option, Schema, Semaphore } from 'effect'
 import { FederatedRequest, Invitation, capabilitiesAccept, capabilitiesGrant } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentities, KeyIdentity } from './identity.ts'
@@ -93,18 +93,14 @@ const sharedChildThread = (thread: Thread, child: string, source: string): Threa
   forkedFrom: thread.forkedFrom === null ? null : { threadId: source, seq: thread.forkedFrom.seq },
 })
 
-const describePeerError = (error: PeerError): string => {
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return `the host ${error.url} could not be reached (${error.reason})`
-    case 'PeerCallFailed':
-      return `${error.operation} failed on ${error.host}`
-    case 'FederationStorageFailure':
-      return `${error._tag}: ${error.message}`
-    default:
-      return `${error._tag}: ${error.reason}`
-  }
-}
+const describePeerError = (error: PeerError): string =>
+  Match.valueTags(error, {
+    HostUnreachable: failure => `the host ${failure.url} could not be reached (${failure.reason})`,
+    PeerCallFailed: failure => `${failure.operation} failed on ${failure.host}`,
+    FederationStorageFailure: failure => `${failure._tag}: ${failure.message}`,
+    UnknownResource: failure => `${failure._tag}: ${failure.reason}`,
+    InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
+  })
 
 export interface ThreadForkOptions {
   readonly self: KeyIdentity

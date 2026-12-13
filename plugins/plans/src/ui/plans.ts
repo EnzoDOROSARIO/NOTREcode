@@ -12,7 +12,7 @@ import { classes, inlineError, phoneTargets } from '@notrecode/web-plugin/design
 import { describeError } from '@notrecode/web-plugin/errors'
 import { panelClasses, panelIcons, PanelParts } from '@notrecode/web-plugin/panel'
 import { SelectField } from '@notrecode/web-plugin/select-field'
-import { Clock, Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Match, Schema, Stream } from 'effect'
 import {
   type ApprovalReason,
   type Condition,
@@ -258,18 +258,13 @@ const reasonWords = {
 } satisfies Record<ApprovalReason, string>
 
 /** What makes a step done, as a person reads it. */
-const conditionWords = (condition: Condition): string => {
-  switch (condition._tag) {
-    case 'Checks':
-      return condition.checks === undefined ? 'All project checks' : `Checks: ${condition.checks.join(', ')}`
-    case 'Judge':
-      return 'Judge model'
-    case 'Approval':
-      return condition.reason === undefined ? 'Your approval' : `Your approval · ${reasonWords[condition.reason]}`
-    case 'Event':
-      return `Event: ${condition.name}`
-  }
-}
+const conditionWords = (condition: Condition): string =>
+  Match.valueTags(condition, {
+    Checks: checks => (checks.checks === undefined ? 'All project checks' : `Checks: ${checks.checks.join(', ')}`),
+    Judge: () => 'Judge model',
+    Approval: approval => (approval.reason === undefined ? 'Your approval' : `Your approval · ${reasonWords[approval.reason]}`),
+    Event: event => `Event: ${event.name}`,
+  })
 
 const stepTitle = (step: PlanStepView): string => step.title ?? step.key
 

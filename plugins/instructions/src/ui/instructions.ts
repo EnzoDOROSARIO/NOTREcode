@@ -2,7 +2,7 @@ import { Command, Component, UiSchema } from '@effect/ui'
 import { Html } from '@effect/ui/html'
 import { Button } from '@effect/ui-kit'
 import { InstructionDocument, InstructionEntry, instructionsList, instructionsResolve } from '../contracts.ts'
-import { Effect, Schema } from 'effect'
+import { Effect, Match, Schema } from 'effect'
 import { classes, inlineError, phoneTargets, settingsNote, settingsPanel } from '@notrecode/web-plugin/design'
 import { css } from '@notrecode/design/css'
 import { IslandEvents, type IslandModule } from '@notrecode/web-plugin'
@@ -224,19 +224,13 @@ const rowsOf = (model: InstructionsModel): ReadonlyArray<Row> =>
       })
 
 /** Why the document was considered, in the words a reader can act on. */
-const reasonText = (row: { readonly reason: DocumentRow['reason'] }): string => {
-  const reason = row.reason
-  switch (reason._tag) {
-    case 'GlobalRoot':
-      return `from the global root ${reason.root}`
-    case 'Ancestor':
-      return `in the workspace at ${reason.directory}`
-    case 'Nested':
-      return `in ${reason.directory}, for ${reason.touched}`
-    case 'Imported':
-      return `imported by ${reason.by} (depth ${reason.depth})`
-  }
-}
+const reasonText = (row: { readonly reason: DocumentRow['reason'] }): string =>
+  Match.valueTags(row.reason, {
+    GlobalRoot: global => `from the global root ${global.root}`,
+    Ancestor: ancestor => `in the workspace at ${ancestor.directory}`,
+    Nested: nested => `in ${nested.directory}, for ${nested.touched}`,
+    Imported: imported => `imported by ${imported.by} (depth ${imported.depth})`,
+  })
 
 /** The `applyTo` rule that selected a document, when it had one; otherwise the patterns it carries. */
 const matchText = (row: { readonly applyTo: DocumentRow['applyTo']; readonly matched: DocumentRow['matched'] }): string | null => {

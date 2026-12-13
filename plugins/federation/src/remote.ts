@@ -11,7 +11,7 @@ import {
   messagesSend,
   messagesWatch,
 } from '@notrecode/threads/contracts'
-import { Data, Effect, Option, Queue, Ref, Schema, Stream, type Cause } from 'effect'
+import { Data, Effect, Match, Option, Queue, Ref, Schema, Stream, type Cause } from 'effect'
 import { SecureRandom } from 'effect/crypto'
 import { HttpClient, HttpClientRequest } from 'effect/http'
 import {
@@ -41,17 +41,18 @@ export interface FederationDeps {
 type RemoteError = ThreadNotFound | ThreadArchived | ThreadsStorageFailure | InvokeError
 
 /** `messages.list` and `messages.watch` cannot fail with `ThreadArchived`; narrowing here keeps the forwarded ops honest. */
-const toReadError = (error: RemoteError): ThreadNotFound | ThreadsStorageFailure | InvokeError => {
-  switch (error._tag) {
-    case 'ThreadArchived':
-      return new ThreadsStorageFailure({
-        message: `the host reported an archived thread while reading it: ${error.hint}`,
-        hint: 'unarchive the thread on the host, then retry',
-      })
-    default:
-      return error
-  }
-}
+const toReadError = (error: RemoteError): ThreadNotFound | ThreadsStorageFailure | InvokeError =>
+  Match.value(error).pipe(
+    Match.tag(
+      'ThreadArchived',
+      archived =>
+        new ThreadsStorageFailure({
+          message: `the host reported an archived thread while reading it: ${archived.hint}`,
+          hint: 'unarchive the thread on the host, then retry',
+        }),
+    ),
+    Match.orElse(other => other),
+  )
 
 const decodeRedirect = Schema.decodeUnknownOption(Redirect)
 const decodeWireError = Schema.decodeUnknownOption(WireError)
@@ -126,20 +127,17 @@ const failWire = (error: WireError, host: string): Effect.Effect<never, RemoteEr
     return yield* Effect.fail(error)
   })
 
-const toRemoteError = (error: FederationError | InvokeError): RemoteError => {
-  switch (error._tag) {
-    case 'UnknownResource':
-      return new ThreadNotFound({ thread: error.resource, hint: error.hint })
-    case 'HostUnreachable':
-      return new ThreadsStorageFailure({ message: `the host ${error.url} could not be reached: ${error.reason}`, hint: error.hint })
-    case 'InvalidRecord':
-      return new ThreadsStorageFailure({ message: `a federation record was rejected: ${error.reason}`, hint: error.hint })
-    case 'FederationStorageFailure':
-      return new ThreadsStorageFailure({ message: error.message, hint: error.hint })
-    default:
-      return error
-  }
-}
+const toRemoteError = (error: FederationError | InvokeError): RemoteError =>
+  Match.value(error).pipe(
+    Match.tag('UnknownResource', unknown => new ThreadNotFound({ thread: unknown.resource, hint: unknown.hint })),
+    Match.tag(
+      'HostUnreachable',
+      unreachable => new ThreadsStorageFailure({ message: `the host ${unreachable.url} could not be reached: ${unreachable.reason}`, hint: unreachable.hint }),
+    ),
+    Match.tag('InvalidRecord', invalid => new ThreadsStorageFailure({ message: `a federation record was rejected: ${invalid.reason}`, hint: invalid.hint })),
+    Match.tag('FederationStorageFailure', failure => new ThreadsStorageFailure({ message: failure.message, hint: failure.hint })),
+    Match.orElse((other): RemoteError => other),
+  )
 
 const knownHost = (deps: FederationDeps, resource: string): Effect.Effect<SignedHostRecord, RemoteError> =>
   deps.store.hostRecord(resource).pipe(

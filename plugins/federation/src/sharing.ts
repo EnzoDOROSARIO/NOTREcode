@@ -14,7 +14,7 @@ import {
   messagesSend,
   threadsCreate,
 } from '@notrecode/threads/contracts'
-import { Clock, Context, Effect, Exit, FileSystem, Option, Path, Schema, Stream } from 'effect'
+import { Clock, Context, Effect, Exit, FileSystem, Match, Option, Path, Schema, Stream } from 'effect'
 import {
   FederatedRequest,
   Invitation,
@@ -136,18 +136,15 @@ const describeError = (error: { readonly _tag: string }): string => {
   return error._tag
 }
 
-const wireReason = (error: WireError): string => {
-  switch (error._tag) {
-    case 'OperationFailed':
-      return `${error.operationId} failed: ${JSON.stringify(error.error).slice(0, 300)}`
-    case 'OperationDenied':
-      return `${error.operationId} denied: ${error.reason}`
-    case 'ResolutionError':
-      return error.message
-    default:
-      return `${error._tag}`
-  }
-}
+const wireReason = (error: WireError): string =>
+  Match.valueTags(error, {
+    OperationFailed: failed => `${failed.operationId} failed: ${JSON.stringify(failed.error).slice(0, 300)}`,
+    OperationDenied: denied => `${denied.operationId} denied: ${denied.reason}`,
+    ResolutionError: unresolved => unresolved.message,
+    ApprovalRequired: other => other._tag,
+    InvalidInput: other => other._tag,
+    PlanDrift: other => other._tag,
+  })
 
 /** An operation of another plugin called by id: its domain failure becomes ShareTargetMissing; kernel errors pass through. */
 const byId = <A, R>(operation: string, effect: Effect.Effect<A, WireError, R>): Effect.Effect<A, ShareTargetMissing | InvokeError, R> =>

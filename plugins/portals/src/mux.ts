@@ -1,4 +1,4 @@
-import { Cause, Deferred, Effect, Exit, Option, Queue, Ref, Schema, Semaphore, type Scope, Stream } from 'effect'
+import { Cause, Deferred, Effect, Exit, Match, Option, Queue, Ref, Schema, Semaphore, type Scope, Stream } from 'effect'
 import {
   type PortalHead,
   type PortalOpenRequest,
@@ -326,53 +326,54 @@ export const serveMux = <E, R = never>(options: ServeMuxOptions<E, R>): Effect.E
     const receive = Effect.gen(function* () {
       for (;;) {
         const record = yield* decodeWire(yield* options.duplex.receive, { maxPayload })
-        switch (record._tag) {
-          case 'Open': {
-            const state: HostStream = {
-              body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
-              frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
-              credit: yield* Semaphore.make(0),
-            }
-            yield* Ref.update(streams, map => new Map(map).set(record.stream, state))
-            yield* guarded(record.stream, runStream(record.stream, record.request, state)).pipe(Effect.forkScoped)
-            break
-          }
-          case 'Body':
-          case 'BodyEnd': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
-            if (record._tag === 'Body') yield* Queue.offer(state.body, record.bytes)
-            else yield* Queue.end(state.body)
-            break
-          }
-          case 'Window': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state !== undefined) yield* state.credit.release(record.bytes)
-            break
-          }
-          case 'WsText':
-          case 'WsBinary':
-          case 'WsClose': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
-            if (record._tag === 'WsClose') {
-              yield* Queue.offer(state.frames, { _tag: 'Close', ...record.close })
+        yield* Match.value(record).pipe(
+          Match.tag('Open', open =>
+            Effect.gen(function* () {
+              const state: HostStream = {
+                body: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
+                frames: yield* Queue.unbounded<PortalWsFrame, Cause.Done>(),
+                credit: yield* Semaphore.make(0),
+              }
+              yield* Ref.update(streams, map => new Map(map).set(open.stream, state))
+              yield* guarded(open.stream, runStream(open.stream, open.request, state)).pipe(Effect.forkScoped)
+            }),
+          ),
+          Match.tag('Body', 'BodyEnd', body =>
+            Effect.gen(function* () {
+              const state = (yield* Ref.get(streams)).get(body.stream)
+              if (state === undefined) return
+              if (body._tag === 'Body') yield* Queue.offer(state.body, body.bytes)
+              else yield* Queue.end(state.body)
+            }),
+          ),
+          Match.tag('Window', grant =>
+            Effect.gen(function* () {
+              const state = (yield* Ref.get(streams)).get(grant.stream)
+              if (state !== undefined) yield* state.credit.release(grant.bytes)
+            }),
+          ),
+          Match.tag('WsText', 'WsBinary', 'WsClose', frame =>
+            Effect.gen(function* () {
+              const state = (yield* Ref.get(streams)).get(frame.stream)
+              if (state === undefined) return
+              if (frame._tag === 'WsClose') {
+                yield* Queue.offer(state.frames, { _tag: 'Close', ...frame.close })
+                yield* Queue.end(state.frames)
+              } else if (frame._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: frame.text })
+              else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: frame.bytes })
+            }),
+          ),
+          Match.tag('Reset', reset =>
+            Effect.gen(function* () {
+              const state = (yield* Ref.get(streams)).get(reset.stream)
+              if (state === undefined) return
+              yield* Queue.end(state.body)
               yield* Queue.end(state.frames)
-            } else if (record._tag === 'WsText') yield* Queue.offer(state.frames, { _tag: 'Text', text: record.text })
-            else yield* Queue.offer(state.frames, { _tag: 'Binary', bytes: record.bytes })
-            break
-          }
-          case 'Reset': {
-            const state = (yield* Ref.get(streams)).get(record.stream)
-            if (state === undefined) break
-            yield* Queue.end(state.body)
-            yield* Queue.end(state.frames)
-            yield* cleanup(record.stream)
-            break
-          }
-          default:
-            return yield* Effect.fail(unexpectedRecord(record, 'owner'))
-        }
+              yield* cleanup(reset.stream)
+            }),
+          ),
+          Match.orElse(other => Effect.fail(unexpectedRecord(other, 'owner'))),
+        )
       }
     })
 
@@ -451,45 +452,43 @@ export const clientMux = <E>(options: ClientMuxOptions<E>): Effect.Effect<Portal
         const stream = (yield* Ref.get(streams)).get(record.stream)
         // A record for a stream this side already released is a race of the reset path, not a protocol error.
         if (stream === undefined) return
-        switch (record._tag) {
-          case 'Head':
-            yield* Deferred.succeed(stream.head, record.head)
-            break
-          case 'HeadFull':
-            yield* Deferred.succeed(stream.head, record.head)
-            yield* Queue.offer(stream.body, record.bytes)
-            yield* Queue.end(stream.body)
-            yield* forget(record.stream)
-            break
-          case 'Data':
-            yield* Queue.offer(stream.body, record.bytes)
-            break
-          case 'End':
-            yield* Queue.end(stream.body)
-            yield* forget(record.stream)
-            break
-          case 'Reset': {
-            const refusal = refused(record.reason)
-            yield* Deferred.done(stream.head, Exit.fail(refusal))
-            yield* Queue.fail(stream.body, refusal)
-            yield* Queue.fail(stream.frames, refusal)
-            yield* forget(record.stream)
-            break
-          }
-          case 'WsText':
-            yield* Queue.offer(stream.frames, { _tag: 'Text', text: record.text })
-            break
-          case 'WsBinary':
-            yield* Queue.offer(stream.frames, { _tag: 'Binary', bytes: record.bytes })
-            break
-          case 'WsClose':
-            yield* Queue.offer(stream.frames, { _tag: 'Close', ...record.close })
-            yield* Queue.end(stream.frames)
-            yield* forget(record.stream)
-            break
-          default:
-            return yield* Effect.fail(unexpectedRecord(record, 'viewer'))
-        }
+        yield* Match.value(record).pipe(
+          Match.tag('Head', head => Deferred.succeed(stream.head, head.head)),
+          Match.tag('HeadFull', full =>
+            Effect.gen(function* () {
+              yield* Deferred.succeed(stream.head, full.head)
+              yield* Queue.offer(stream.body, full.bytes)
+              yield* Queue.end(stream.body)
+              yield* forget(full.stream)
+            }),
+          ),
+          Match.tag('Data', data => Queue.offer(stream.body, data.bytes)),
+          Match.tag('End', end =>
+            Effect.gen(function* () {
+              yield* Queue.end(stream.body)
+              yield* forget(end.stream)
+            }),
+          ),
+          Match.tag('Reset', reset =>
+            Effect.gen(function* () {
+              const refusal = refused(reset.reason)
+              yield* Deferred.done(stream.head, Exit.fail(refusal))
+              yield* Queue.fail(stream.body, refusal)
+              yield* Queue.fail(stream.frames, refusal)
+              yield* forget(reset.stream)
+            }),
+          ),
+          Match.tag('WsText', text => Queue.offer(stream.frames, { _tag: 'Text', text: text.text })),
+          Match.tag('WsBinary', binary => Queue.offer(stream.frames, { _tag: 'Binary', bytes: binary.bytes })),
+          Match.tag('WsClose', close =>
+            Effect.gen(function* () {
+              yield* Queue.offer(stream.frames, { _tag: 'Close', ...close.close })
+              yield* Queue.end(stream.frames)
+              yield* forget(close.stream)
+            }),
+          ),
+          Match.orElse(other => Effect.fail(unexpectedRecord(other, 'viewer'))),
+        )
       })
 
     const reader = Effect.gen(function* () {

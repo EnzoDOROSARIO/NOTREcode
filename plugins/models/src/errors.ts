@@ -1,4 +1,4 @@
-import { Duration, Redacted, Result } from 'effect'
+import { Duration, Match, Redacted, Result } from 'effect'
 import { AiError } from 'effect/ai'
 import { Headers } from 'effect/http'
 import { ModelError, type ModelErrorReason } from './contracts.ts'
@@ -68,13 +68,27 @@ interface Classified {
   readonly hint: string
 }
 
+type OutputFailure = Extract<
+  AiError.AiErrorReason,
+  { readonly _tag: 'InvalidOutputError' | 'InvalidResponseError' | 'ToolNotFoundError' | 'ToolParameterValidationError' }
+>
+
+/** Never paste the Schema error: it is a type expression the model's user cannot act on. */
+const outputSuffix = (reason: OutputFailure): string => {
+  const description = 'description' in reason && typeof reason.description === 'string' ? reason.description : ''
+  const detail = causeInWords(description)
+  return detail === undefined ? '' : ` (${detail})`
+}
+
 const classify = (reason: AiError.AiErrorReason, target: Target): Classified => {
   const fallbackHint = `configure a fallback chain starting with ${target.model} in models.fallbacks`
-  switch (reason._tag) {
-    case 'RateLimitError':
-      return { kind: 'rate-limited', message: `${target.provider} rate-limited the request`, hint: `Retry later or ${fallbackHint}.` }
-    case 'InternalProviderError': {
-      const status = statusOf(reason)
+  return Match.value(reason).pipe(
+    Match.tag(
+      'RateLimitError',
+      (): Classified => ({ kind: 'rate-limited', message: `${target.provider} rate-limited the request`, hint: `Retry later or ${fallbackHint}.` }),
+    ),
+    Match.tag('InternalProviderError', (internal): Classified => {
+      const status = statusOf(internal)
       // A 5xx body is not ours to repeat: a gateway answers with an HTML page, a proxy with its own markup. Say what the
       // status means and stop there. Any other status here is the provider's own error object, which a person can read.
       if (isServerStatus(status)) {
@@ -82,73 +96,85 @@ const classify = (reason: AiError.AiErrorReason, target: Target): Classified => 
           ? { kind: 'overloaded', message: `${target.provider} is overloaded (${status})`, hint: `Retry or ${fallbackHint}.` }
           : { kind: 'server', message: `${target.provider} failed (${status}: temporary server failure)`, hint: `Retry or ${fallbackHint}.` }
       }
-      const overloaded = /overload/i.test(reason.description)
+      const overloaded = /overload/i.test(internal.description)
       return {
         kind: overloaded ? 'overloaded' : 'server',
-        message: `${target.provider} failed (${status ?? 'no status'}: ${reason.description})`,
+        message: `${target.provider} failed (${status ?? 'no status'}: ${internal.description})`,
         hint: `Retry or ${fallbackHint}.`,
       }
-    }
-    case 'NetworkError':
-      return {
+    }),
+    Match.tag(
+      'NetworkError',
+      (network): Classified => ({
         kind: 'network',
-        message: `could not reach ${target.provider} (${reason.reason})`,
+        message: `could not reach ${target.provider} (${network.reason})`,
         hint: `Check the account baseUrl and the network, or ${fallbackHint}.`,
-      }
-    case 'AuthenticationError':
-      return {
+      }),
+    ),
+    Match.tag(
+      'AuthenticationError',
+      (authentication): Classified => ({
         kind: 'auth',
-        message: `${target.provider} rejected the credentials (${reason.kind})`,
+        message: `${target.provider} rejected the credentials (${authentication.kind})`,
         hint: `Check the secret the ${target.provider} account references in models.accounts.`,
-      }
-    case 'QuotaExhaustedError':
-      return { kind: 'quota', message: `${target.provider} quota is exhausted`, hint: `Add credits, switch the account, or ${fallbackHint}.` }
-    case 'ContentPolicyError':
-      return { kind: 'content-policy', message: `${target.provider} refused the content: ${reason.description}`, hint: 'Rephrase the request.' }
-    case 'InvalidRequestError':
-      return {
+      }),
+    ),
+    Match.tag(
+      'QuotaExhaustedError',
+      (): Classified => ({ kind: 'quota', message: `${target.provider} quota is exhausted`, hint: `Add credits, switch the account, or ${fallbackHint}.` }),
+    ),
+    Match.tag(
+      'ContentPolicyError',
+      (policy): Classified => ({ kind: 'content-policy', message: `${target.provider} refused the content: ${policy.description}`, hint: 'Rephrase the request.' }),
+    ),
+    Match.tag(
+      'InvalidRequestError',
+      (invalid): Classified => ({
         kind: 'invalid-request',
-        message: `${target.provider} rejected the request${reason.parameter ? ` (parameter ${reason.parameter})` : ''}: ${reason.description ?? 'no description'}`,
+        message: `${target.provider} rejected the request${invalid.parameter ? ` (parameter ${invalid.parameter})` : ''}: ${invalid.description ?? 'no description'}`,
         hint: 'Check the model id and request options.',
-      }
-    case 'InvalidOutputError':
-    case 'InvalidResponseError':
-    case 'ToolNotFoundError':
-    case 'ToolParameterValidationError': {
-      // Never paste the Schema error: it is a type expression the model's user cannot act on.
-      const description = 'description' in reason && typeof reason.description === 'string' ? reason.description : ''
-      const detail = causeInWords(description)
-      const suffix = detail === undefined ? '' : ` (${detail})`
-      switch (reason._tag) {
-        case 'ToolNotFoundError':
-          return {
-            kind: 'invalid-output',
-            message: `${target.model} asked for a tool this turn did not offer: ${reason.toolName}`,
-            hint: 'Retry the turn, or enable the tool the model asked for.',
-          }
-        case 'ToolParameterValidationError':
-          return {
-            kind: 'invalid-output',
-            message: `${target.model} called ${reason.toolName} with arguments it could not read${suffix}`,
-            hint: 'Retry the turn; if it repeats, check that the tool definition and the model agree on its parameters.',
-          }
-        case 'InvalidResponseError':
-          return {
-            kind: 'invalid-output',
-            message: `${target.provider} answered in a shape this version cannot read${suffix}`,
-            hint: `Retry the turn; if it repeats, run \`notre upgrade\` so the provider package and the CLI agree.`,
-          }
-        default:
-          return {
-            kind: 'invalid-output',
-            message: `${target.model} produced output that does not match the request${suffix}`,
-            hint: 'Retry the turn: model output varies; if it keeps failing, the request schema and the model disagree.',
-          }
-      }
-    }
-    default:
-      return { kind: 'unknown', message: `${target.provider} failed: ${reason.message}`, hint: `Retry the turn; if it keeps failing, ${fallbackHint}.` }
-  }
+      }),
+    ),
+    Match.tag(
+      'ToolNotFoundError',
+      (missing): Classified => ({
+        kind: 'invalid-output',
+        message: `${target.model} asked for a tool this turn did not offer: ${missing.toolName}`,
+        hint: 'Retry the turn, or enable the tool the model asked for.',
+      }),
+    ),
+    Match.tag(
+      'ToolParameterValidationError',
+      (unreadable): Classified => ({
+        kind: 'invalid-output',
+        message: `${target.model} called ${unreadable.toolName} with arguments it could not read${outputSuffix(unreadable)}`,
+        hint: 'Retry the turn; if it repeats, check that the tool definition and the model agree on its parameters.',
+      }),
+    ),
+    Match.tag(
+      'InvalidResponseError',
+      (response): Classified => ({
+        kind: 'invalid-output',
+        message: `${target.provider} answered in a shape this version cannot read${outputSuffix(response)}`,
+        hint: `Retry the turn; if it repeats, run \`notre upgrade\` so the provider package and the CLI agree.`,
+      }),
+    ),
+    Match.tag(
+      'InvalidOutputError',
+      (output): Classified => ({
+        kind: 'invalid-output',
+        message: `${target.model} produced output that does not match the request${outputSuffix(output)}`,
+        hint: 'Retry the turn: model output varies; if it keeps failing, the request schema and the model disagree.',
+      }),
+    ),
+    Match.orElse(
+      (other): Classified => ({
+        kind: 'unknown',
+        message: `${target.provider} failed: ${other.message}`,
+        hint: `Retry the turn; if it keeps failing, ${fallbackHint}.`,
+      }),
+    ),
+  )
 }
 
 export const fromAiError = (error: AiError.AiError, target: Target): ModelError => {

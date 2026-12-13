@@ -1,5 +1,6 @@
 import type { UiContribution } from '@notrecode/runtime-contracts/ui'
 import type { PluginUiReach } from './contracts.ts'
+import { Match } from 'effect'
 
 /** `prefix.*` matches every operation under the prefix; any other pattern is one operation id. */
 const matchesOperation = (pattern: string, id: string) => (pattern.endsWith('.*') ? id.startsWith(pattern.slice(0, -1)) : pattern === id)
@@ -27,19 +28,13 @@ const uiKinds = {
   Theme: 'theme',
 } satisfies Record<UiContribution['_tag'], string>
 
-const titleOf = (contribution: UiContribution): string => {
-  switch (contribution._tag) {
-    case 'ToolView':
-      return contribution.label
-    case 'ApprovalView':
-      return contribution.actions.map(action => action.label).join(' · ')
-    case 'SlotItem':
-    case 'SettingControl':
-      return contribution.title ?? contribution.id
-    default:
-      return contribution.title
-  }
-}
+const titleOf = (contribution: UiContribution): string =>
+  Match.value(contribution).pipe(
+    Match.tag('ToolView', view => view.label),
+    Match.tag('ApprovalView', view => view.actions.map(action => action.label).join(' · ')),
+    Match.tag('SlotItem', 'SettingControl', item => item.title ?? item.id),
+    Match.orElse(other => other.title),
+  )
 
 /** One UI contribution as the Plugins page and the CLI list it. */
 const uiReachOf = (contribution: UiContribution): PluginUiReach => ({

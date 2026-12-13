@@ -1,5 +1,6 @@
 import type { Participant } from '@notrecode/kernel/invocation'
 import { DagLayers } from '@notrecode/task-graph'
+import { Match } from 'effect'
 import {
   approvalReasons,
   PlanIdInvalid,
@@ -87,23 +88,23 @@ const graphRefusalOf = (plan: PlanDefinition): PlansRefused | null => {
   const nodes = plan.steps.map(step => ({ id: step.key, dependsOn: step.needs }))
   const refusal = DagLayers.shapeRefusalOf(nodes) ?? DagLayers.cycleRefusalOf(nodes)
   if (refusal === undefined) return null
-  switch (refusal._tag) {
-    case 'DuplicateId':
-      return new PlansRefused({
-        message: `two steps share the key ${refusal.id}`,
+  return Match.valueTags(refusal, {
+    DuplicateId: duplicate =>
+      new PlansRefused({
+        message: `two steps share the key ${duplicate.id}`,
         hint: 'Give every step its own `key`: it is the journal key its rounds, receipt and approval are stored under.',
-      })
-    case 'UnknownDependency':
-      return new PlansRefused({
-        message: `step ${refusal.id} needs ${refusal.dependency}, which is not a step of this plan`,
-        hint: `Name one of the plan's step keys in \`needs\`, or drop ${refusal.dependency} from ${refusal.id}.`,
-      })
-    case 'Cycle':
-      return new PlansRefused({
-        message: `the steps form a cycle: ${refusal.path.join(' → ')}`,
+      }),
+    UnknownDependency: unknown =>
+      new PlansRefused({
+        message: `step ${unknown.id} needs ${unknown.dependency}, which is not a step of this plan`,
+        hint: `Name one of the plan's step keys in \`needs\`, or drop ${unknown.dependency} from ${unknown.id}.`,
+      }),
+    Cycle: cycle =>
+      new PlansRefused({
+        message: `the steps form a cycle: ${cycle.path.join(' → ')}`,
         hint: 'Remove one `needs`, so every step can start once the steps it waits for proved themselves.',
-      })
-  }
+      }),
+  })
 }
 
 /**

@@ -1,7 +1,7 @@
 import { contribute } from '@notrecode/kernel/contribution'
 import { invoke, type Kernel } from '@notrecode/kernel/kernel-service'
 import { definePlugin } from '@notrecode/kernel/plugin'
-import { Cause, Clock, Effect, Exit, Option, type Redacted, Ref, Result, Schema, Stream } from 'effect'
+import { Cause, Clock, Effect, Exit, Match, Option, type Redacted, Ref, Result, Schema, Stream } from 'effect'
 import { type AiError, LanguageModel, type Prompt, type Response, Tool, type Toolkit } from 'effect/ai'
 import { type Account } from './contracts.ts'
 import { currentSettings } from './config.ts'
@@ -115,16 +115,19 @@ const toPrompt = (
       case 'assistant':
         return {
           role: 'assistant',
-          content: message.content.map(part => {
-            switch (part._tag) {
-              case 'Text':
-                return { type: 'text', text: part.text }
-              case 'Reasoning':
-                return { type: 'reasoning', text: part.text }
-              case 'ToolCall':
-                return { type: 'tool-call', id: part.id, name: part.name, params: part.params, providerExecuted: false }
-            }
-          }),
+          content: message.content.map(part =>
+            Match.valueTags(part, {
+              Text: (text): Prompt.AssistantMessagePartEncoded => ({ type: 'text', text: text.text }),
+              Reasoning: (reasoning): Prompt.AssistantMessagePartEncoded => ({ type: 'reasoning', text: reasoning.text }),
+              ToolCall: (call): Prompt.AssistantMessagePartEncoded => ({
+                type: 'tool-call',
+                id: call.id,
+                name: call.name,
+                params: call.params,
+                providerExecuted: false,
+              }),
+            }),
+          ),
         }
       case 'tool':
         return {
@@ -170,18 +173,13 @@ const estimateTokens = (characters: number) => Math.ceil(characters / 4)
  */
 type FirstEventKind = 'text' | 'reasoning' | 'tool'
 
-const firstEventKind = (part: ModelPart): FirstEventKind | undefined => {
-  switch (part._tag) {
-    case 'TextDelta':
-      return part.delta.length > 0 ? 'text' : undefined
-    case 'ReasoningDelta':
-      return part.delta.length > 0 ? 'reasoning' : undefined
-    case 'ToolCall':
-      return 'tool'
-    default:
-      return undefined
-  }
-}
+const firstEventKind = (part: ModelPart): FirstEventKind | undefined =>
+  Match.valueTags(part, {
+    TextDelta: (text): FirstEventKind | undefined => (text.delta.length > 0 ? 'text' : undefined),
+    ReasoningDelta: (reasoning): FirstEventKind | undefined => (reasoning.delta.length > 0 ? 'reasoning' : undefined),
+    ToolCall: (): FirstEventKind | undefined => 'tool',
+    Finish: () => undefined,
+  })
 
 /** Elapsed whole milliseconds on the monotonic clock: the only arithmetic `models.firstUsefulEventTiming` reports. */
 const elapsedMillis = (startedAt: bigint, now: bigint) => Math.round(Number(now - startedAt) / 1_000_000)

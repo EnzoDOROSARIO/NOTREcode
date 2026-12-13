@@ -18,7 +18,7 @@ import {
   threadsRename,
   threadsUnarchive,
 } from '@notrecode/threads/contracts'
-import { Effect, Option, Result, Schema, Stream } from 'effect'
+import { Effect, Match, Option, Result, Schema, Stream } from 'effect'
 import { FederatedRequest } from './contracts.ts'
 import { InvalidRecord, PeerCallFailed, UnknownResource } from './errors.ts'
 import type { KeyIdentity } from './identity.ts'
@@ -114,18 +114,14 @@ const asJson = (value: unknown): Effect.Effect<Json, InvalidRecord> =>
   )
 
 /** What a peer failure is, in words a caller of this installation can act on. */
-const describePeerError = (error: PeerError): string => {
-  switch (error._tag) {
-    case 'HostUnreachable':
-      return `the host ${error.url} could not be reached (${error.reason})`
-    case 'PeerCallFailed':
-      return `${error.operation} failed on ${error.host}`
-    case 'FederationStorageFailure':
-      return `${error._tag}: ${error.message}`
-    default:
-      return `${error._tag}: ${error.reason}`
-  }
-}
+const describePeerError = (error: PeerError): string =>
+  Match.valueTags(error, {
+    HostUnreachable: failure => `the host ${failure.url} could not be reached (${failure.reason})`,
+    PeerCallFailed: failure => `${failure.operation} failed on ${failure.host}`,
+    FederationStorageFailure: failure => `${failure._tag}: ${failure.message}`,
+    UnknownResource: failure => `${failure._tag}: ${failure.reason}`,
+    InvalidRecord: failure => `${failure._tag}: ${failure.reason}`,
+  })
 
 /** The operation's own error when the peer sent one this installation knows. */
 const decodedFailure = <E>(codec: Schema.Codec<E, unknown> | undefined, failure: PeerCallFailed): E | undefined =>
