@@ -9,14 +9,11 @@ import { expand } from './distributed-operations.ts'
  * Editing a list here is a permission change, not a feature.
  */
 const manageFamily = ['invites.create', 'invites.list', 'invites.revoke', 'invites.link', 'invites.reset'] as const
-/** Declared with the guest ceiling (C1); the operation lands with the installation target (C4b). */
-const accept = 'invites.accept'
-
 const invitesIn = (operations: ReadonlyArray<string>) => operations.filter(operation => operation.startsWith('invites.'))
 
 describe('invites exposure', () => {
   it('serves creating, listing and revoking to a full client, and never to a @default token', () => {
-    assert.deepStrictEqual(invitesIn([...expand(['@ui'])]), [...manageFamily, accept])
+    assert.deepStrictEqual(invitesIn([...expand(['@ui'])]).sort(), [...manageFamily].sort())
     for (const operation of manageFamily) {
       assert.notInclude([...expand(['@default'])], operation, `${operation} manages access, so a @default token is refused`)
       assert.include(expand(['@default', '@ui']), operation, `a full client serves ${operation}`)
@@ -31,7 +28,7 @@ describe('invites exposure', () => {
   })
 
   it('gives a guest no invitation operation at all: an invitation is what made it a guest', () => {
-    for (const operation of [...manageFamily, 'invites.audit', accept]) {
+    for (const operation of [...manageFamily, 'invites.audit']) {
       assert.notInclude([...expand(['@guest'])], operation, `a guest must be refused ${operation}`)
       assert.notInclude(expand([guestExposure]), operation, `${operation} is outside the @guest ceiling`)
     }

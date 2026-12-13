@@ -140,6 +140,7 @@ const ttl = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 30 * 24 * 6
 export const teamCreate = defineOperation({
   id: 'team.create',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Creates a team for the repository at `project`: reads its git/jj remote, normalises it into the shared repo key and signs the first roster with this installation’s Ed25519 key. This installation owns the roster. `joinPolicy` says how teammates get in: `invite` mints single-use codes, `request` (the default) files a request an admin answers, `open` lets anyone holding the team link join. A project without a remote cannot join a team. Runs only when the user asked.',
   input: Schema.Struct({
@@ -163,6 +164,7 @@ export type TeamInviteCode = typeof TeamInviteCode.Type
 export const teamInvite = defineOperation({
   id: 'team.invite',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Mints a single-use invite code for a team the caller’s installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined. The code is shown once, stored hashed, and expires (7 days by default). Whoever joins with it becomes a member; a code that was used or expired joins nothing. Runs only when the user asked.',
   input: Schema.Struct({ team, ttlMs: Schema.optionalKey(ttl) }),
@@ -181,6 +183,7 @@ const joinTarget = Schema.makeFilter((input: { readonly link?: string | undefine
 export const teamJoin = defineOperation({
   id: 'team.join',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Joins the team a link names (`notre team link <team>` prints it), or the team owned by the installation at `url` with an invite code: the request is signed by this installation, the owner adds the member and answers with the signed roster, which this installation verifies and stores. A team whose policy is `open` takes the link alone; an invite-only team answers with the command that mints a code. `person` names the person this installation acts for (default: the participant joining), so one person’s second machine reads as one person. Pass a link, or a url with a code, never both. Runs only when the user asked.',
   input: Schema.Struct({
@@ -201,6 +204,7 @@ export const teamJoin = defineOperation({
 export const teamList = defineOperation({
   id: 'team.list',
   kind: 'query',
+  exposure: ['admin'],
   description: 'The teams this installation created or joined, each with its signed roster and whether that signature verifies here.',
   input: Schema.Struct({}),
   output: Schema.Array(TeamView),
@@ -214,6 +218,7 @@ export const teamList = defineOperation({
 export const teamLink = defineOperation({
   id: 'team.link',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Prints the link that joins a team of this installation: `notre://<owner key>/team/<uuid>?at=<owner url>`. It carries no secret — the team id names the owner’s public key and the url is its federation address — so it is safe to share with the colleagues the team is for. Read-only.',
   input: Schema.Struct({ team }),
@@ -224,6 +229,7 @@ export const teamLink = defineOperation({
 export const teamLeave = defineOperation({
   id: 'team.leave',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Leaves a team on this installation: forgets the joined team and its roster. Only the installation that created a team may end it, and only once it is the only member left. Runs only when the user asked.',
   input: Schema.Struct({ team }),
@@ -234,6 +240,7 @@ export const teamLeave = defineOperation({
 export const teamRemove = defineOperation({
   id: 'team.remove',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Removes one member from a team this installation owns, or forwards the request to the owner when the caller is an admin of a team this installation joined: it bumps the roster version and re-signs it. Destructive: takes `confirm: true`. The owner cannot remove itself, and the last admin cannot be removed. Runs only when the user asked.',
   input: Schema.Struct({ team, member, confirm: Schema.Literal(true) }),
@@ -244,6 +251,7 @@ export const teamRemove = defineOperation({
 export const teamPromote = defineOperation({
   id: 'team.promote',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Makes one member of a team this installation owns an admin, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. Only the installation that created the team changes roles. Runs only when the user asked.',
   input: Schema.Struct({ team, member }),
@@ -254,6 +262,7 @@ export const teamPromote = defineOperation({
 export const teamDemote = defineOperation({
   id: 'team.demote',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Makes one admin of a team this installation owns a plain member, or forwards the request to the owner when the caller is an admin of a team this installation joined; the owner bumps the roster version and re-signs it. The last admin cannot be demoted: a team always has one. Runs only when the user asked.',
   input: Schema.Struct({ team, member }),
@@ -282,6 +291,7 @@ const repoChange = Schema.makeFilter((input: { readonly add?: string | undefined
 export const teamRepos = defineOperation({
   id: 'team.repos',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Adds or removes one shared repository on a team this installation owns, bumps the roster version and re-signs it. `add` takes a project path (its remote is normalised) or a repository key; `remove` takes either too, and the last repository cannot be removed. Once a repository is shared, a clone of it can be set visible with `team.visibility`. Name exactly one of `add` or `remove`. Runs only when the user asked.',
   input: Schema.Struct({ team, add: Schema.optionalKey(repoRef), remove: Schema.optionalKey(repoRef) }).check(repoChange),
@@ -296,6 +306,7 @@ export const teamRepos = defineOperation({
 export const teamPolicy = defineOperation({
   id: 'team.policy',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sets who may join a team this installation owns: `invite` (only a minted code), `request` (a signed request an admin answers) or `open` (anyone holding the link). `team.join` takes a link alone on an `open` team and a minted code on any other. Bumps the roster version and re-signs it. Runs only when the user asked.',
   input: Schema.Struct({ team, joinPolicy: TeamJoinPolicy.annotate({ description: '`invite`, `request` or `open`.' }) }),
@@ -319,6 +330,7 @@ const visibilityTarget = Schema.makeFilter((input: { readonly project?: string |
 export const teamVisibility = defineOperation({
   id: 'team.visibility',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Sets how much a team sees of one of this installation’s projects or threads: `private` (the default: hidden), `team` (teammates see it, read it and comment on it) or `steerable` (they may also prompt in it, gated by the host’s member roles; approving runs stays the owner’s). Grants are reconciled at once — a raise issues the capability, a downgrade or a private revokes it. Name exactly one of `project` or `thread`. Runs only when the user asked.',
   input: Schema.Struct({
@@ -385,6 +397,7 @@ export type TeamFeed = typeof TeamFeed.Type
 export const teamFeed = defineOperation({
   id: 'team.feed',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Lists the threads of every teammate’s that this installation may see (team or steerable), newest first, with the run going on in each, plus one entry per teammate that did not answer and the invitations it accepted on the way. Private threads never appear and no transcript is included. It refreshes the teams first (`team.sync`), so poll it for live updates; open a row with `messages.watch` on its thread id, and read the last answer with no network through `team.recent`.',
   input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
@@ -418,6 +431,7 @@ export type TeamRecent = typeof TeamRecent.Type
 export const teamSync = defineOperation({
   id: 'team.sync',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Refreshes this installation’s teams from their members: re-reads the roster of a team it joined from its owner, asks every teammate for the rows it may see (four at a time, `team.feedTimeoutMs` each), accepts what they share and records the rows in the federation cache. A member that does not answer is a problem, never a slower feed. Runs only when the user asked; `team.feed` runs it before reading.',
   input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
@@ -428,6 +442,7 @@ export const teamSync = defineOperation({
 export const teamRecent = defineOperation({
   id: 'team.recent',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The team feed as the last sync recorded it in the federation cache: each row’s thread, title, owner and run, and when it was fetched — read from this installation’s database with no network call, so it answers offline and on a wedged network. Refresh it with `team.sync` (or `team.feed`).',
   input: Schema.Struct({ team: Schema.optionalKey(team).annotate({ description: 'Only this team; every team of this installation when omitted.' }) }),
@@ -458,6 +473,7 @@ const threadRef = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(5
 export const teamComment = defineOperation({
   id: 'team.comment',
   kind: 'mutation',
+  exposure: ['admin'],
   description:
     'Leaves a comment on one of this installation’s threads, or on a teammate’s thread this installation holds a team grant for. The comment is stored on the thread’s owner and never becomes a thread message, so the agent never reads it. Runs only when the user asked.',
   input: Schema.Struct({ thread: threadRef, text: commentText }),
@@ -468,6 +484,7 @@ export const teamComment = defineOperation({
 export const teamComments = defineOperation({
   id: 'team.comments',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'The comments on a thread, oldest first: this installation’s own, or a teammate’s thread it holds a team grant for, read from the owner where they are stored. Never a thread message.',
   input: Schema.Struct({ thread: threadRef }),
@@ -573,6 +590,7 @@ export type TeamResolution = typeof TeamResolution.Type
 export const teamResolve = defineOperation({
   id: 'team.resolve',
   kind: 'query',
+  exposure: ['admin'],
   description:
     'Resolves a commit (`notre thread-of <commit>`) or a notrecode thread link (pass the link instead of a commit) to the thread it names: reads the commit description with `jj log -r <ref> -T description`, falling back to `git log -1 --format=%B`, parses the `Notrecode-Thread` trailer the team plugin stamps, and answers whether this installation holds the thread, a peer does, or nothing matches, with the next step. Read-only.',
   input: Schema.Struct({

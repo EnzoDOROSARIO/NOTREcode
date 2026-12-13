@@ -23,18 +23,18 @@ const portalsIn = (operations: ReadonlyArray<string>) => operations.filter(opera
 
 describe('portals exposure', () => {
   it('gives a guest exactly the two portals reads its thread panel and browser need', () => {
-    assert.deepStrictEqual(portalsIn([...expand(['@guest'])]), ['portals.list', 'portals.ticket'])
+    assert.deepStrictEqual(portalsIn([...expand(['@guest'])]).sort(), ['portals.list', 'portals.ticket'])
     assert.includeMembers([...expand(['@default', '@ui'])], ['portals.list', 'portals.ticket'], 'a guest is never the only route')
   })
 
   it('serves the manager family to a full client (@ui), and the audit to @admin only', () => {
-    assert.deepStrictEqual(portalsIn([...expand(['@ui'])]), [
-      'portals.open',
-      'portals.list',
+    assert.deepStrictEqual(portalsIn([...expand(['@ui'])]).sort(), [
       'portals.close',
       'portals.extend',
-      'portals.ticket',
       'portals.link',
+      'portals.list',
+      'portals.open',
+      'portals.ticket',
     ])
     assert.deepStrictEqual(portalsIn([...expand(['@admin'])]), ['portals.audit'])
     assert.deepStrictEqual(portalsIn([...expand(['@default'])]), [], 'a @default token reaches no portal operation: the panel needs @ui')

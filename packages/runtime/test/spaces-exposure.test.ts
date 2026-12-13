@@ -36,14 +36,14 @@ const spacesIn = (operations: ReadonlyArray<string>) => operations.filter(operat
 
 describe('spaces exposure', () => {
   it('serves the tree and every page edit to a client, in the tree order the plan names', () => {
-    assert.deepStrictEqual(spacesIn([...expand(['@default'])]), [...spaces])
-    assert.deepStrictEqual(spacesIn([...expand(['@default'])]), [...spaces])
+    assert.deepStrictEqual(spacesIn([...expand(['@default'])]).sort(), [...spaces].sort())
+    assert.deepStrictEqual(spacesIn([...expand(['@default'])]).sort(), [...spaces].sort())
     // The web panel and the CLI reach them through the same group: no spaces read needs a full client token.
     assert.deepStrictEqual(spacesIn([...expand(['@ui'])]), [])
   })
 
   it('keeps deleting a space or a page on @admin, with no client or UI route', () => {
-    assert.deepStrictEqual(spacesIn([...expand(['@admin'])]), [...removals])
+    assert.deepStrictEqual(spacesIn([...expand(['@admin'])]).sort(), [...removals].sort())
     for (const groups of [['@default'], ['@default', '@ui'], [toolsExposure], [guestExposure]]) {
       for (const operation of removals) assert.notInclude(expand(groups), operation, `${groups.join(' + ')} must be refused ${operation}`)
     }

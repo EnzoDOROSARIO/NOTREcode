@@ -23,31 +23,6 @@ const listedDefault: ReadonlyArray<string> = [
   'discovery.list',
   'discovery.search',
   'discovery.revoke',
-  // Spaces (spaces built-in, opt-in): the tree and its pages, edited live by people and agents. Deleting a space or a
-  // page removes its draft and its media, so those two stay @admin; `spaces.scopeOf` is the members guard seam and is in
-  // no group at all. A guest reaches none of them: a space is not part of a guest's invitation (v1).
-  'spaces.create',
-  'spaces.list',
-  'spaces.get',
-  'spaces.page.create',
-  'spaces.page.read',
-  'spaces.page.write',
-  'spaces.page.append',
-  'spaces.page.patch',
-  'spaces.page.history',
-  'spaces.page.restore',
-  'spaces.page.move',
-  'spaces.page.rename',
-  // Media lives as an artifact held by the page (released when the page or the space goes), the search is a read, and a
-  // pin or a link is an ordinary write on the space's scope. `spaces.watch` feeds the web panel the same tree the reads
-  // return.
-  'spaces.media.put',
-  'spaces.search',
-  'spaces.pin',
-  'spaces.unpin',
-  'spaces.pins',
-  'spaces.link',
-  'spaces.watch',
   // A paired phone sees itself and can revoke itself; listing or revoking other devices stays @admin.
   'devices.self',
   // Which resources peers shared with this participant.
@@ -56,45 +31,6 @@ const listedDefault: ReadonlyArray<string> = [
   // cache so a status or a picker names them with the owner unreachable. Titles the caller already holds a grant for;
   // messages still come from `messages.list`, which asks the owner.
   'federation.remoteThreads.cached',
-  // Membership (members built-in): reads for members, writes refused in the plugin unless the caller's role allows them.
-  'orgs.list',
-  'orgs.get',
-  'orgs.projects.add',
-  'orgs.projects.remove',
-  'orgs.roles.list',
-  'orgs.roles.set',
-  'orgs.roles.remove',
-  'members.list',
-  'members.me',
-  'members.add',
-  'members.update',
-  'members.remove',
-  'members.invite',
-  'members.invitations',
-  'members.uninvite',
-  'members.accept',
-  'members.candidates',
-  // Asking to join: a person files their own request, checks it, and cancels it — the plugin answers only their own rows
-  // to a non-admin. Answering a request is a decision on someone else's access, so `members.decide` stays @admin with
-  // `pairing.decide`, and only an owner or admin of the organization may run it there.
-  'members.request',
-  'members.requests',
-  'members.withdraw',
-  // Reading how an organization lets people in is a member's read; changing it lets everyone in, which is @admin.
-  'orgs.joinPolicy.get',
-  // Hiring an agent is an admin's member write (the plugin refuses a non-admin and routes an admin's hire to an owner
-  // under `approval`); reading the hiring policy is a member's read.
-  'orgs.hiring.get',
-  'members.hire',
-  'threads.access',
-  'threads.share',
-  'threads.unshare',
-  // Who must approve another person's agent changes: the same decision as sharing, refused in the plugin without manage.
-  'threads.approvals.set',
-  // A time-boxed ask for rights on one thread, answered by whoever may share it: the same decision as threads.share.
-  'threads.request',
-  'threads.requests',
-  'threads.decide',
   // Paired clients discover eligible targets and send or manage their own drops; the plugin enforces row and thread access.
   'drop.targets',
   'drop.send',
@@ -178,9 +114,6 @@ const listedAdmin: ReadonlyArray<string> = [
   // peer's reach: the same decision as `devices.pair`, seen from the side joining rather than the side admitting.
   'relay.pair',
   // Minting a browser login, listing and revoking browser sessions, and the servers this installation signs into: @admin.
-  'web.login',
-  'web.sessions',
-  'web.revoke',
   'web.servers',
   'web.open',
   // Calling a paired server with the token kept for it, and starting a thread there: the same reach as `web.open`.
@@ -193,12 +126,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'servers.add',
   // The machines it offers (a tailnet's peer names and addresses): the same reach as pairing them.
   'servers.suggest',
-  // The sign-in request family: listing asks who wants in (addresses and clients), approving signs a browser in as the
-  // caller, denying refuses one. Never a client read (rule 11); `web.requestAccess`/`web.requestStatus` are pre-auth and
-  // in no group at all.
-  'web.accessRequests',
-  'web.approveAccess',
-  'web.denyAccess',
   // The same family through the pairing protocol: an offer mints a device grant, the requests/decide pair is the owner
   // admitting a helper, and `pairing.accept` — like `relay.pair` — decides that this machine joins a link, so it is the
   // owner's too: a `@tools` token must not join this installation to someone else's.
@@ -222,15 +149,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'tunnel.status',
   'tunnel.start',
   'tunnel.stop',
-  // Creating an organization turns membership on for everyone; removing one deletes its memberships.
-  'orgs.create',
-  'orgs.remove',
-  // Answering a join request gives someone access to the organization's threads, and opening the door for everyone
-  // (`open`) gives it to whoever asks: the same decision as creating the organization, so @admin, like `pairing.decide`.
-  'members.decide',
-  'orgs.joinPolicy.set',
-  // Turning hiring approval on or off decides who may add agents without an owner: an owner decision, @admin.
-  'orgs.hiring.set',
   // Secret sharing: which machine may read which key, approving and revoking that, the audit of every read, and running
   // a program with a shared key are the owner's decisions. `secrets.share.*` is in no group: only the federation
   // allowlist reaches it.
@@ -241,13 +159,6 @@ const listedAdmin: ReadonlyArray<string> = [
   'secrets.audit',
   'secrets.machines',
   'secrets.run',
-  // Deleting a space or a page removes every body under it (owned drafts) and the media they hold. An owner decision,
-  // like every destructive family; the page and space reads and edits stay @default.
-  'spaces.remove',
-  'spaces.page.remove',
-  // Who joined an invitation, from where and with what client: other people's addresses, so @admin (rule 11). Creating,
-  // listing and revoking invitations is the thread header's job and stays in `uiOperations`.
-  'invites.audit',
   // The installation's drop audit reveals other participants' activity; only an owner token may read it.
   'drop.audit',
   // Team space (rule 11): a roster names every teammate's installation key and url, and the threads they see; a commit
@@ -275,28 +186,6 @@ const listedAdmin: ReadonlyArray<string> = [
   // Links posted in a links channel and their verdicts: what the owner braindumped, with reasons.
   'chatBridge.links.list',
   'chatBridge.links.verdict',
-  'team.create',
-  'team.list',
-  'team.invite',
-  'team.join',
-  'team.link',
-  'team.leave',
-  'team.remove',
-  'team.promote',
-  'team.demote',
-  'team.visibility',
-  // Which repositories the roster tracks, and whether whoever asks may join (`joinPolicy: open`): a paired phone must
-  // not re-key a team or open its door, so they are owner decisions like `team.remove`.
-  'team.repos',
-  'team.policy',
-  'team.feed',
-  // The two halves `team.feed` is made of, named: polling a team asks `team.sync` (network, writes) and then reads
-  // `team.recent` (this installation's own database, no network) as often as it likes.
-  'team.sync',
-  'team.recent',
-  'team.comment',
-  'team.comments',
-  'team.resolve',
 ]
 
 export const adminExposure = '@admin'
@@ -317,17 +206,7 @@ const listedUi: ReadonlyArray<string> = [
   'tools.search',
   // What one channel lists as tools now (the WebMCP page registers its panel actions from it): a read of the same list.
   'tools.surface',
-  // Where the internet reaches this server: every copied link (Share, a thread's address) is built on it.
-  'web.publicOrigin',
-  // Invitations (invites built-in): the thread header's Invite sheet creates, lists and revokes them, and an invitee
-  // redeems an installation link. A guest never reaches any of them (see `guestOperations`).
-  'invites.create',
-  'invites.list',
-  'invites.revoke',
   // D43: copy a kept link again, and reset it (which ends the old link's sessions): the same managers' header action.
-  'invites.link',
-  'invites.reset',
-  'invites.accept',
   // Secret import writes the installation's secret store; a paired @default client or a guest cannot call it.
   'drop.accept',
   // Portals (portals built-in, off by default): the thread header's Portals panel lists a thread's portals, opens one in
@@ -341,10 +220,6 @@ const listedUi: ReadonlyArray<string> = [
   'portals.link',
   // WebMCP: whether this page's origin registers tools (plugins/webmcp).
   'webmcp.page',
-  // Settings › Session: this browser's own session, extended by the person sitting in front of it (`web.extend` names
-  // the id, and the page only knows its own). Past the server's ceiling the call still asks a person, and minting,
-  // listing and revoking sessions stay `@admin`.
-  'web.extend',
   // Settings › MCP servers and Settings › Improve: the configured servers with their state, and the open proposals.
   // Adding, refreshing, reviewing, applying and dismissing stay @admin.
   'mcp.servers.list',
@@ -366,9 +241,6 @@ export const uiExposure = '@ui'
  * `guest-exposure.test.ts` in its own commit.
  */
 const listedGuest: ReadonlyArray<string> = [
-  // The one thread it was invited to, with its members and its message history. `threads.create` is deliberately absent:
-  // a guest acts on the thread its invitation names, never on a new one.
-  'threads.access',
   // A thread's portals: the panel lists them, and a ticket opens one in the guest's browser through the gateway (the
   // portal's own read check decides). Opening, closing, extending, auditing and link minting stay with a full client.
   'portals.list',

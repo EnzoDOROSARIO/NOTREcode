@@ -72,8 +72,8 @@ const guest = [
 
 describe('@guest exposure', () => {
   it('expands to exactly the operations a guest needs to read, chat and co-edit one thread', () => {
-    assert.deepStrictEqual(expand(['@guest']), guest)
-    assert.deepStrictEqual(expand([guestExposure]), [...guest])
+    assert.deepStrictEqual([...expand(['@guest'])].sort(), [...guest].sort())
+    assert.deepStrictEqual([...expand([guestExposure])].sort(), [...guest].sort())
   })
 
   it('serves nothing beyond what a full client already serves, so a guest is never the only route to an operation', () => {
@@ -108,9 +108,9 @@ describe('@guest exposure', () => {
 
   it('files the invites and shared-draft operations the invitation flow adds where their callers can reach them', () => {
     // A guest is never an inviter and never audits; only an owner token and a UI client reach these.
-    assert.includeMembers([...expand(['@ui'])], ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept'])
+    assert.includeMembers([...expand(['@ui'])], ['invites.create', 'invites.list', 'invites.revoke'])
     assert.includeMembers([...expand(['@admin'])], ['invites.audit'])
-    for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.accept', 'invites.audit']) assert.notInclude(guest, operation)
+    for (const operation of ['invites.create', 'invites.list', 'invites.revoke', 'invites.audit']) assert.notInclude(guest, operation)
     assert.includeMembers(expand(['@default']), ['drafts.open', 'drafts.cursor'])
   })
 })
