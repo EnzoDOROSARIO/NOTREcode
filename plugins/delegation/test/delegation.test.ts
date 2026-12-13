@@ -25,7 +25,15 @@ import {
 import { runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationActivity, delegationRunning, delegationSettled, delegationTurnChildren } from '../src/contracts.ts'
+import {
+  agentChildren,
+  agentDelegate,
+  delegationActivity,
+  delegationRunning,
+  delegationSettled,
+  delegationThreadSubagents,
+  delegationTurnChildren,
+} from '../src/contracts.ts'
 import { delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
@@ -661,6 +669,18 @@ describe('the subagents of each running turn', () => {
             assert.isString(delegated?.threadId, 'a delegated child links to its own thread')
             assert.strictEqual(cli?.callId, 'cli-1', 'a CLI subagent links to its call in the parent thread')
             assert.isNull(cli?.threadId, 'a CLI subagent is never a thread')
+            assert.strictEqual(cli?.turnRunId, turn.runId, 'each row names the turn that started it, so it can open on its own')
+
+            // Owner 2026-12-13: the context column's card lists them, each opening its own tab.
+            const column = yield* kernel.invoke(delegationThreadSubagents, { threadId: thread.id })
+            assert.deepStrictEqual(
+              column.rows.map(row => [row.name, row.mark, row.openKind, row.openRunId, row.modelName]),
+              [
+                ['line', 'running', 'thread', turn.runId, 'default'],
+                ['Map the plugin', 'running', 'delegation.subagent', turn.runId, 'haiku'],
+              ],
+            )
+            assert.deepInclude(column, { count: 2, running: 2, runningText: '2 running' })
 
             yield* Deferred.succeed(released, undefined)
             yield* kernel.stream(runsWatch, { runId: turn.runId }).pipe(

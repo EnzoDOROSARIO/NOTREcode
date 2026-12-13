@@ -29,6 +29,7 @@ import {
   delegationReport,
   type DelegationResults,
   delegationRunning,
+  delegationThreadSubagents,
   delegationSettled,
   delegationTurnChildren,
   operations,
@@ -39,6 +40,8 @@ import {
   resultsNoticeItem,
   rowSubagentsItem,
   subagentRowsItem,
+  subagentPanel,
+  subagentsCard,
   subagentsPanel,
   subagentWorkingItem,
   turnSubagentsItem,
@@ -172,7 +175,7 @@ const describeFailure = (what: string, error: { readonly _tag: string; readonly 
  */
 const slotEntries = (input: { readonly entries: ReadonlyArray<unknown>; readonly slot: string | undefined }): ReadonlyArray<unknown> => {
   const items = [subagentRowsItem, subagentWorkingItem, resultsNoticeItem, turnSubagentsItem, turnSubagentsLiveItem, rowSubagentsItem]
-  if (input.slot === undefined) return [...input.entries, subagentsPanel, ...items]
+  if (input.slot === undefined) return [...input.entries, subagentsPanel, subagentPanel, subagentsCard, ...items]
   return [...input.entries, ...items.filter(item => item.slot === input.slot)]
 }
 
@@ -853,7 +856,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
           const account = cli.length === 0 ? null : yield* accountOfTurn(turn)
 
           const named = account === null ? cli : cli.map(child => ({ ...child, account }))
-          return [...own, ...nested, ...named].toSorted((a, b) => a.startedAt - b.startedAt)
+          return [...own, ...nested, ...named].map(child => ({ ...child, turnRunId: input.runId })).toSorted((a, b) => a.startedAt - b.startedAt)
         }).pipe(Effect.withSpan('turn subagents list', { attributes: { thread: input.threadId, run: input.runId } }))
 
       /**
@@ -930,6 +933,26 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
       return [
         contribute(agentDelegate).impl({ name: 'threads', run: delegate }),
         contribute(delegationRunning).impl({ name: 'threads', run: running }),
+        contribute(delegationThreadSubagents).impl({
+          name: 'threads',
+          run: input =>
+            Effect.map(running({ threads: [input.threadId] }), answer => {
+              const children = (answer[0]?.children ?? []).toSorted(
+                (a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.startedAt - b.startedAt,
+              )
+              const rows = children.map(child => ({
+                ...child,
+                openKind: child.threadId === null ? ('delegation.subagent' as const) : ('thread' as const),
+                openThreadId: child.threadId ?? input.threadId,
+                openRunId: child.turnRunId ?? '',
+                mark: child.state === 'running' ? ('running' as const) : child.state === 'failed' ? ('failed' as const) : ('passed' as const),
+                modelName: child.model === null ? null : child.model.slice(child.model.lastIndexOf('/') + 1),
+                since: child.state === 'running' ? child.startedAt : null,
+              }))
+              const runningCount = rows.filter(row => row.mark === 'running').length
+              return { rows, count: rows.length, running: runningCount, runningText: runningCount === 0 ? '' : `${String(runningCount)} running` }
+            }),
+        }),
         contribute(delegationTurnChildren).impl({ name: 'threads', run: turnChildren }),
         DecisionCallers.declare({
           plugin: 'delegation',
@@ -989,6 +1012,7 @@ export const delegationPlugin = (options: DelegationOptions = {}) =>
               { _tag: 'Tool', operation: delegationActivity.id },
               { _tag: 'Tool', operation: delegationTurnChildren.id },
               { _tag: 'Tool', operation: delegationRunning.id },
+              { _tag: 'Tool', operation: delegationThreadSubagents.id },
             ],
           }),
         ].map(whenLoaded),

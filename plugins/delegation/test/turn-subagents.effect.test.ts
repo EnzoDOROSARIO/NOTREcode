@@ -205,6 +205,21 @@ describe('the subagents under a turn', () => {
     }),
   )
 
+  // Owner 2026-12-13: folded, "1 subagent · 1 running" said nothing of what runs or for how long.
+  it.effect('folded, the header names the first running subagents with their model and time, then +N', () =>
+    Effect.gen(function* () {
+      const running = (id: string, model: string): TurnChild => ({ ...cli, id, callId: id, name: id, model, startedAt: 6_000 })
+      const s = yield* loaded([running('a', 'claude-code/claude-opus-5-5'), running('b', 'haiku'), running('c', 'sonnet'), running('d', 'haiku')])
+      const head = Locator.attr('data-part', 'summary')
+      s.expect(Locator.attr('data-part', 'preview')).toBeAbsent()
+      s.click(head)
+      s.expect(Locator.attr('data-preview', 'a')).toHaveText('claude-opus-5-51m 00s')
+      s.expect(Locator.attr('data-preview', 'c')).toExist()
+      s.expect(Locator.attr('data-preview', 'd')).toBeAbsent()
+      s.expect(Locator.attr('data-part', 'preview-more')).toHaveText('+1')
+    }),
+  )
+
   it.effect('the header folds the list to itself and opens it again', () =>
     Effect.gen(function* () {
       const s = yield* loaded([delegated, crashed])
@@ -322,6 +337,17 @@ describe('the subagents under a turn', () => {
       s.click(go('run-a')).emitted(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: 'child-a' } }))
       s.expect(row('run-a')).toHaveAttribute('aria-expanded', 'false')
       s.click(go('toolu_1')).emitted(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: 'toolu_1' } }))
+    }),
+  )
+
+  // Owner 2026-12-13: a row's ↗ opens the subagent in a tab of its own, or focuses the one already open on it.
+  it.effect("a CLI subagent that names its turn opens in its own tab from its row's ↗", () =>
+    Effect.gen(function* () {
+      const s = yield* loaded([{ ...cli, turnRunId: 'turn-1' }])
+      s.expect(Locator.attr('data-turn-subagent-go', 'toolu_1')).toHaveAttribute('data-tip', 'Open in a tab')
+      s.click(Locator.attr('data-turn-subagent-go', 'toolu_1')).emitted(
+        IslandEvents.OpenPanel({ kind: 'delegation.subagent', params: { threadId: 'parent', runId: 'turn-1', callId: 'toolu_1' } }),
+      )
     }),
   )
 

@@ -96,8 +96,28 @@ describe('web: a working thread lists its subagents under its row', () => {
               `the delegated child and the CLI subagent are listed: ${names.join(' | ')}`,
             )
             yield* paths.shoot(page, `row-subagents/${viewport.name}-01-running.png`)
+            // Owner 2026-12-13: the context column lists them too (desktop: the column shows beside the thread).
+            if (viewport.touch !== true) {
+              yield* seeVisible(page, '[data-context-card="delegation.subagents"]', 30_000)
+              yield* seeText(page, '[data-context-card="delegation.subagents"]', 'Map the plugin')
+              yield* paths.shoot(page, `row-subagents/${viewport.name}-02-context-card.png`)
+            }
+            // A press opens the CLI subagent in its own tab; a second press focuses that tab instead of opening another.
+            yield* Effect.promise(() => page.locator(`[data-row-subagent="cli-${viewport.name}"]`).click())
+            yield* seeVisible(page, `[data-subagent-panel="cli-${viewport.name}"]`, 30_000)
+            yield* seeText(page, `[data-subagent-panel="cli-${viewport.name}"]`, 'Map the plugin')
+            yield* paths.shoot(page, `row-subagents/${viewport.name}-03-subagent-tab.png`)
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click())
+            yield* Effect.promise(() => page.locator(`[data-row-subagent="cli-${viewport.name}"]`).click())
+            assert.strictEqual(
+              yield* Effect.promise(() => page.locator(`[data-subagent-panel="cli-${viewport.name}"]`).count()),
+              1,
+              'the second press focuses the tab already open',
+            )
 
             yield* fs.writeFileString(gate(viewport), '')
+            // A phone shows one view at a time: the list is back once Threads is.
+            if (viewport.touch === true) yield* Effect.promise(() => page.locator('[data-wb-switch]', { hasText: 'Threads' }).click())
             yield* seeAttached(page, '[data-row-subagents="0"]')
             yield* Effect.promise(() => page.close())
           }

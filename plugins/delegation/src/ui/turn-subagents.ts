@@ -17,6 +17,7 @@ import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackIcons, stackRow } from '@notrecode/web-plugin/stack-card'
 import { Clock, Effect, Layer, Schema, Stream } from 'effect'
 import { delegationTurnChildren, TurnChild } from '../contracts.ts'
+import { SubagentLabels } from './subagent-labels.ts'
 
 /**
  * DSH's per-turn subagent rows (`@dshfiles/chat` run fold, MIT), each one line as dshfiles' Live work dock draws it
@@ -422,6 +423,8 @@ const styles = {
     '&:empty': { visibility: 'hidden' },
   }),
   modelName: css.class({ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }),
+  preview: css.class({ display: 'flex', alignItems: 'center', gap: 2, minWidth: 0, marginLeft: 'auto', color: 'fg-muted', fontSize: 'xs' }),
+  previewItem: css.class({ display: 'inline-flex', alignItems: 'center', gap: 0.5, minWidth: 0 }),
   // Its own ↗ beside the row (dshfiles' action column): the thread a delegation ran in, or the CLI's call in this thread.
   go: css.class({
     display: 'inline-flex',
@@ -719,9 +722,36 @@ const modelView = Def.fragment((h, row: TurnChild) =>
     ),
 )
 
+/** How many running subagents a folded header names before "+N". */
+const previewed = 3
+
+/** A folded header's running subagents: model mark, model and time each, the rest counted. */
+const runningPreview = Def.fragment((h, model: Model) => {
+  const running = turnOwn(model.rows).filter(row => row.state === 'running')
+  if (running.length === 0) return null
+  const rest = running.length - previewed
+  return h.span
+    .class(classes(styles.preview, truncate))
+    .attr('data-part', 'preview')
+    .children(
+      ...running.slice(0, previewed).map(row =>
+        h.span
+          .key(row.id)
+          .class(styles.previewItem)
+          .attr('data-preview', row.id)
+          .children(
+            row.model !== null && providerIcon(h, { agent: '', provider: '', model: row.model }),
+            row.model !== null && h.span.class(styles.modelName).children(SubagentLabels.shortModel(row.model)),
+            h.span.class(styles.time).children(SubagentLabels.elapsed(row, model.now)),
+          ),
+      ),
+      rest > 0 && h.span.attr('data-part', 'preview-more').children(`+${String(rest)}`),
+    )
+})
+
 /** An opened row's detail: its whole task, its steps, its closing message and its actions. */
 const bodyView = Def.fragment((h, model: Model, row: TurnChild, childCount: number) => {
-  const goLabel = row.threadId === null ? 'Show its call' : 'Open thread'
+  const goLabel = SubagentLabels.panelOf(row, '') === null ? 'Show its call' : row.threadId === null ? 'Open in a tab' : 'Open thread'
   return h.div
     .attr('id', `turn-subagent-body-${row.id}`)
     .class(styles.body)
@@ -778,7 +808,7 @@ const rowView = Def.fragment((h, model: Model, row: TurnChild): RowItem => {
   const duration = TurnSubagentRows.duration(row, model.now)
   const open = model.open.includes(row.id)
   const bodyId = `turn-subagent-body-${row.id}`
-  const goLabel = row.threadId === null ? 'Show its call' : 'Open thread'
+  const goLabel = SubagentLabels.panelOf(row, '') === null ? 'Show its call' : row.threadId === null ? 'Open in a tab' : 'Open thread'
   const children = childrenOf(model.rows, row.id)
   const nested = children.length === 0 ? null : TextKit.plural({ count: children.length, one: 'subagent' })
   return h.li.key(row.id).children(
@@ -918,8 +948,10 @@ export const TurnSubagentsNoDeps = Def.make({
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined) return $
-      if (row.threadId !== null) return $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId: row.threadId } }))
-      // The thread opens the call, and the closed fold that holds it, then scrolls to it.
+      // Its own tab, or the one already open on it (owner 2026-12-13): a delegation's thread, a CLI subagent's transcript.
+      const panel = SubagentLabels.panelOf(row, $.model.threadId)
+      if (panel !== null) return $.emit(IslandEvents.OpenPanel(panel))
+      // A row too old to name its turn: the thread opens the call, and the closed fold that holds it, then scrolls to it.
       if (row.callId === null) return $
       return $.emit(IslandEvents.RunCommand({ command: 'timeline.tool.reveal', input: { callId: row.callId } }))
     },
@@ -960,8 +992,11 @@ export const TurnSubagentsNoDeps = Def.make({
               h.span
                 .class(classes(styles.counts, truncate))
                 .children(...countsOf(model.rows).map(count => h.span.key(count.state).attr('data-state', count.state).children(count.text))),
+              // Folded, the running ones still read (owner 2026-12-13): the first few, each with its model and time, then +N.
+              folded && runningPreview(h, model),
               // One row shows its own time: the header says it only for several.
-              !(turnOwn(model.rows).length < 2) &&
+              !folded &&
+                !(turnOwn(model.rows).length < 2) &&
                 h.span.class(styles.elapsed).attr('data-part', 'elapsed').children(TurnSubagentRows.total(model.rows, model.now)),
             ),
         folded ? h.ul.attr('id', listId).attr('hidden', '') : listView(h, model, listId),

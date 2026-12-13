@@ -2079,6 +2079,8 @@ const makeThreadList = (compact: boolean) =>
           slot: 'thread.row.children',
           params: { threadId, working: String(state === 'working' || state === 'waiting') },
           key: `children:${threadId}`,
+          // A child row opens its subagent's tab (owner 2026-12-13: a press did nothing, the event was dropped here).
+          onEmit: event => (event._tag === 'RunCommand' || event._tag === 'OpenPanel' ? ThreadListMessage.SectionAsked({ event }) : undefined),
         })
       }
 

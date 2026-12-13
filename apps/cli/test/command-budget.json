@@ -869,6 +869,7 @@
     "compositions diff": "the fixture cannot answer from",
     "config resolve": "the fixture cannot answer key",
     "delegation running": "the fixture cannot answer threads",
+    "delegation thread-subagents": "the fixture cannot answer threadId",
     "disk headroom": "the fixture cannot answer needBytes",
     "disk preview": "the fixture cannot answer kind, ids",
     "docklayout get": "the fixture cannot answer device",

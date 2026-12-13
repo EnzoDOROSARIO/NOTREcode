@@ -24,6 +24,24 @@ export const subagentsPanel = {
 } satisfies UiContribution
 
 /**
+ * One CLI subagent in a tab of its own (owner 2026-12-13): a row of the thread list, the context column or a turn's list
+ * opens it, keyed by its `Agent` call so a second press focuses the tab already open (`instanceKey`). A delegated child
+ * opens its own thread instead.
+ */
+export const subagentPanel = {
+  _tag: 'PanelKind',
+  plugin: 'delegation',
+  id: 'delegation.subagent',
+  title: 'Subagent',
+  icon: 'users',
+  multiple: true,
+  params: ['threadId', 'runId', 'callId'],
+  needs: ['threadId', 'runId', 'callId'],
+  instanceKey: 'callId',
+  source: { _tag: 'Island', module: '@notrecode/delegation/ui/subagent' },
+} satisfies UiContribution
+
+/**
  * The stack above the composer's one line for the working subagents ("3 subagents ↗", owner round 6, folded
  * in the subagents round 3): a jump to the list of the turn that delegated them. In `thread.composer.dock` under the
  * thread's processes (110) and above the goal (200).
@@ -95,4 +113,42 @@ export const resultsNoticeItem = {
   id: 'delegation.results',
   title: 'Subagent results',
   source: { _tag: 'Island', module: '@notrecode/delegation/ui/results-notice' },
+} satisfies UiContribution
+
+/**
+ * The context column's Subagents card (owner 2026-12-13, t3code's and Claude's right-side cards): the thread's running
+ * subagents and its running turn's settled ones, each with its model, account and live time; a press opens it in its own
+ * tab, or focuses the one already open. After where the thread runs and its changes, before its review and work.
+ */
+export const subagentsCard = {
+  _tag: 'ContextCard',
+  plugin: 'delegation',
+  id: 'subagents',
+  title: 'Subagents',
+  icon: 'users',
+  rank: 250,
+  query: { operation: 'delegation.threadSubagents', input: { threadId: '{threadId}' } },
+  has: { field: 'rows' },
+  summary: ['{runningText} · {count|plural:subagent|subagents}', '{count|plural:subagent|subagents}'],
+  rows: {
+    list: 'rows',
+    label: ['{name}'],
+    // The row's value slot holds its live time, so its model and login lead the detail line.
+    detail: [
+      '{modelName} · {account} · {current}',
+      '{modelName} · {current}',
+      '{current}',
+      '{modelName} · {account} · {result}',
+      '{modelName} · {result}',
+      '{result}',
+      '{modelName} · {account}',
+      '{modelName}',
+    ],
+    state: 'mark',
+    since: 'since',
+    open: {
+      command: 'page.panel.open',
+      input: { kind: '{openKind}', params: { threadId: '{openThreadId}', runId: '{openRunId}', callId: '{id}' } },
+    },
+  },
 } satisfies UiContribution

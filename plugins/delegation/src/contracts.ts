@@ -150,6 +150,11 @@ export const TurnChild = Schema.Struct({
   parent: Schema.NullOr(Schema.String),
   /** How deep it is: 0 for the turn's own, 1 for a subagent's subagent; drawn at most 3 deep. */
   depth: Schema.Int,
+  /**
+   * The turn that started it (`agent.run` run id), so a view that lists subagents of several turns (the thread list, the
+   * context column) can open one on its own (`delegation.subagent` panel). Absent on rows read before it existed.
+   */
+  turnRunId: Schema.optionalKey(Schema.String),
 })
 export type TurnChild = typeof TurnChild.Type
 
@@ -190,6 +195,38 @@ export const delegationRunning = defineOperation({
     threads: Schema.Array(Schema.String).check(Schema.isMaxLength(100)).annotate({ description: 'The threads to read, up to 100.' }),
   }),
   output: Schema.Array(RunningSubagents),
+  error: DelegationError,
+})
+
+/** One subagent as the context column's Subagents card lists it: the row, plus what a press opens and what it reads as. */
+const ThreadSubagent = Schema.Struct({
+  ...TurnChild.fields,
+  /** The panel a press opens: the delegation's thread, or the CLI subagent's own tab (`delegation.subagent`). */
+  openKind: Schema.Literals(['thread', 'delegation.subagent']),
+  openThreadId: Schema.String,
+  /** The turn that started it, `''` when unknown (the subagent tab then names no turn and says so). */
+  openRunId: Schema.String,
+  /** Its state as the column's marks name them (`running`, `passed`, `failed`). */
+  mark: Schema.Literals(['running', 'passed', 'failed']),
+  /** The model without its runtime prefix (`claude-opus-5-5`); null when unknown. */
+  modelName: Schema.NullOr(Schema.String),
+  /** When it started while it runs (a live timer), null once settled. */
+  since: Schema.NullOr(Schema.Number),
+})
+
+export const delegationThreadSubagents = defineOperation({
+  id: 'delegation.threadSubagents',
+  kind: 'query',
+  description:
+    "One thread's subagents for its context column: its running turn's, and the ones its recent turns started that still run (as `delegation.running`), running first, each with the panel a press opens and its state as a mark. Read-only.",
+  input: Schema.Struct({ threadId: Schema.String.annotate({ description: 'The thread the column shows.' }) }),
+  output: Schema.Struct({
+    rows: Schema.Array(ThreadSubagent),
+    count: Schema.Int,
+    running: Schema.Int,
+    /** `2 running`, or `''` when none runs, so the card's summary says it only then. */
+    runningText: Schema.String,
+  }),
   error: DelegationError,
 })
 
@@ -236,4 +273,13 @@ export const delegationSettled = defineOperation({
   error: DelegationError,
 })
 
-export const operations = [agentDelegate, agentChildren, delegationActivity, delegationTurnChildren, delegationRunning, delegationReport, delegationSettled]
+export const operations = [
+  agentDelegate,
+  agentChildren,
+  delegationActivity,
+  delegationTurnChildren,
+  delegationRunning,
+  delegationThreadSubagents,
+  delegationReport,
+  delegationSettled,
+]

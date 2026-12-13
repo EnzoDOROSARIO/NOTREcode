@@ -147,6 +147,10 @@ const designRows = {
     raw: 'catalog',
     why: 'The JSON Schema of every operation in this generation, the cross-language contract agents and SDKs compile against.',
   },
+  'delegation.threadSubagents': {
+    raw: 'catalog',
+    why: 'One thread’s subagents as its context column’s card reads them, with the panel each row opens; `notre delegation running` lists them for many threads.',
+  },
   'delegation.running': {
     raw: 'catalog',
     why: 'The running subagents of up to 100 threads, the snapshot the thread list draws under each row; `notre delegation turn-children` reads one turn.',

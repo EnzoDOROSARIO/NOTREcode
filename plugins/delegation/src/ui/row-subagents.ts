@@ -9,8 +9,9 @@ import { classes, inlineError, phoneTargets, truncate } from '@notrecode/web-plu
 import { describeError } from '@notrecode/web-plugin/errors'
 import { providerIcon } from '@notrecode/web-plugin/provider-icon'
 import { stackRow } from '@notrecode/web-plugin/stack-card'
-import { Effect, Schema, Stream } from 'effect'
+import { Clock, Effect, Schema, Stream } from 'effect'
 import { delegationRunning, TurnChild } from '../contracts.ts'
+import { SubagentLabels } from './subagent-labels.ts'
 
 /**
  * A working thread's subagents under its row in the thread list (`thread.row.children`), as dshfiles lists them under an
@@ -26,7 +27,8 @@ import { delegationRunning, TurnChild } from '../contracts.ts'
 const shownAtFirst = 3
 
 export const RowSubagentsMessage = UiSchema.TaggedEnum({
-  Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild) },
+  Loaded: { threadId: Schema.String, working: Schema.Boolean, rows: Schema.Array(TurnChild), now: Schema.Number },
+  Tick: { now: Schema.Number },
   Failed: { message: Schema.String },
   Refresh: {},
   /** "N more…" or "Show less": every child, or the first few again. */
@@ -43,14 +45,16 @@ export class LoadRowSubagents extends Command.Service<LoadRowSubagents>()('row-s
       const threadId = params.threadId ?? ''
       const working = params['working'] === 'true'
       return () =>
-        threadId === '' || !working
-          ? Effect.succeed(RowSubagentsMessage.Loaded({ threadId, working, rows: [] }))
-          : client.invoke(delegationRunning, { threads: [threadId] }).pipe(
-              Effect.match({
-                onSuccess: answer => RowSubagentsMessage.Loaded({ threadId, working, rows: answer[0]?.children ?? [] }),
-                onFailure: error => RowSubagentsMessage.Failed({ message: `Its subagents could not be read: ${describeError(error)}` }),
-              }),
-            )
+        Effect.flatMap(Clock.currentTimeMillis, now =>
+          threadId === '' || !working
+            ? Effect.succeed(RowSubagentsMessage.Loaded({ threadId, working, rows: [], now }))
+            : client.invoke(delegationRunning, { threads: [threadId] }).pipe(
+                Effect.match({
+                  onSuccess: answer => RowSubagentsMessage.Loaded({ threadId, working, rows: answer[0]?.children ?? [], now }),
+                  onFailure: error => RowSubagentsMessage.Failed({ message: `Its subagents could not be read: ${describeError(error)}` }),
+                }),
+              ),
+        )
     }),
   )
 }
@@ -63,6 +67,7 @@ const watchThread = (threadId: string) =>
   )
 
 const polls = Stream.tick('2 seconds').pipe(Stream.map(() => RowSubagentsMessage.Refresh()))
+const ticks = Stream.tick('1 second').pipe(Stream.mapEffect(() => Effect.map(Clock.currentTimeMillis, now => RowSubagentsMessage.Tick({ now }))))
 
 /** Running first, then by when each started: the rows a person checks on sit at the top. */
 const ordered = (rows: ReadonlyArray<TurnChild>) =>
@@ -93,6 +98,7 @@ const styles = {
   done: css.class({ color: 'success-ink' }),
   failed: css.class({ color: 'danger-ink' }),
   model: css.class({ display: 'flex', alignItems: 'center', gap: 0.5, minWidth: 0, color: 'fg-muted', fontSize: 'xs' }),
+  time: css.class({ flex: 'none', marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }),
   more: css.class({
     alignSelf: 'flex-start',
     marginLeft: 1,
@@ -125,28 +131,33 @@ const Model = Schema.Struct({
   rows: Schema.Array(TurnChild),
   all: Schema.Boolean,
   error: Schema.String,
+  /** The clock a running row's duration counts to, ticking each second while one runs. */
+  now: Schema.Number,
 })
 
 const Def = Html.component({ name: 'RowSubagents', model: Model, message: RowSubagentsMessage, events: IslandEvents })
 
 export const RowSubagentsNoDeps = Def.make({
-  init: $ => $.set({ threadId: '', working: false, rows: [], all: false, error: '' }).run(LoadRowSubagents.make()),
+  init: $ => $.set({ threadId: '', working: false, rows: [], all: false, error: '', now: 0 }).run(LoadRowSubagents.make()),
   update: {
-    Loaded: ($, { threadId, working, rows }) => $.evolve({ threadId, working, rows: [...rows], error: '' }),
+    Loaded: ($, { threadId, working, rows, now }) => $.evolve({ threadId, working, rows: [...rows], error: '', now }),
     Failed: ($, { message }) => $.evolve({ error: message }),
     Refresh: $ => $.run(LoadRowSubagents.make()),
     Toggled: $ => $.evolve({ all: !$.model.all }),
+    Tick: ($, { now }) => $.evolve({ now }),
     Pressed: ($, { id }) => {
       const row = $.model.rows.find(each => each.id === id)
       if (row === undefined) return $.evolve({})
-      // A CLI subagent is a row of its parent thread, never a thread of its own.
-      const threadId = row.threadId ?? $.model.threadId
-      return $.emit(IslandEvents.OpenPanel({ kind: 'thread', params: { threadId } }))
+      // Its own tab, or the one already open on it (owner 2026-12-13: pressing a CLI subagent opened the parent thread,
+      // the tab already in front, so nothing seemed to happen); a row too old to name its turn opens the parent thread.
+      const panel = SubagentLabels.panelOf(row, $.model.threadId) ?? { kind: 'thread', params: { threadId: $.model.threadId } }
+      return $.emit(IslandEvents.OpenPanel(panel))
     },
   },
   subscriptions: ({ model }) => [
     model.working && model.threadId !== '' ? Subscription.make('thread', model.threadId, watchThread) : false,
     model.working && model.rows.some(row => row.state === 'running') ? Subscription.make('poll', polls) : false,
+    model.rows.some(row => row.state === 'running') ? Subscription.make('tick', ticks) : false,
   ],
   view: (h, model) => {
     if (model.rows.length === 0 && model.error === '') return h.div.attr('data-row-subagents', '0').attr('hidden', '')
@@ -168,16 +179,19 @@ export const RowSubagentsNoDeps = Def.make({
                 .attr('data-state', row.state)
                 .attr(
                   'aria-label',
-                  `${row.name}, ${row.state}${row.model === null ? '' : `, ${row.model}`}: open ${row.threadId === null ? 'its thread' : 'it'}`,
+                  `${row.name}, ${row.state}${row.model === null ? '' : `, ${SubagentLabels.shortModel(row.model)}`}, ${SubagentLabels.elapsed(row, model.now)}: open it in a tab`,
                 )
                 .on('click', RowSubagentsMessage.Pressed({ id: row.id }))
                 .children(
                   glyphOf(h, row),
                   h.span.class(truncate).children(row.name),
-                  row.model !== null &&
-                    h.span
-                      .class(styles.model)
-                      .children(providerIcon(h, { agent: '', provider: '', model: row.model }), h.span.class(truncate).children(row.model)),
+                  h.span
+                    .class(styles.model)
+                    .children(
+                      row.model !== null && providerIcon(h, { agent: '', provider: '', model: row.model }),
+                      row.model !== null && h.span.class(truncate).attr('data-part', 'model').children(SubagentLabels.shortModel(row.model)),
+                      h.span.class(styles.time).attr('data-part', 'duration').children(SubagentLabels.elapsed(row, model.now)),
+                    ),
                 ),
             ),
           ),

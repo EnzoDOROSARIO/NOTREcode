@@ -126,6 +126,7 @@ delegation.activity
 delegation.report
 delegation.running
 delegation.settled
+delegation.threadSubagents
 delegation.turnChildren
 devices.confirm
 devices.list
