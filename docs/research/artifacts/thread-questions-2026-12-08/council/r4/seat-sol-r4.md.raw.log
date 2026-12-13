@@ -5,7 +5,7 @@ WARNING: This thread is configured to ask a human for approval. `codex exec` run
 - To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
 OpenAI Codex v0.174.0
 --------
-workdir: /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+workdir: /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
 model: gpt-6.2-sol
 provider: openai
 approval: on-request
@@ -15,7 +15,7 @@ reasoning summaries: none
 session id: 01a25875-89ec-7340-93d6-f47a99a23b10
 --------
 user
-# Visual council seat — round 4: Questions panel and thread Questions card (maocode, r130-q2r4)
+# Visual council seat — round 4: Questions panel and thread Questions card (notrecode, r130-q2r4)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests.
 
@@ -52,9 +52,9 @@ warning: Combined user instructions use 42170 bytes, above the 32768-byte `proje
 codex
 OUGABOUGA. I’m using the caveman and UX patterns skills for this screenshot review. Visible control sizes will inform the phone scores. Actual hit areas stay unverified.
 exec
-/bin/zsh -lc "rg --files --maxdepth 1 -g '*.png'" in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+/bin/zsh -lc "rg --files --maxdepth 1 -g '*.png'" in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
 exec
-/bin/zsh -lc 'ast-outline digest /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/SKILL.md /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+/bin/zsh -lc 'ast-outline digest /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/SKILL.md /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
  succeeded in 29ms:
 pair1-a.png
 ours-thread-1280.png
@@ -72,7 +72,7 @@ ours-panel-answered-1280.png
 ours-panel-direction-390.png
 
  succeeded in 423ms:
-Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/
+Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/
   SKILL.md [medium] (56 lines, ~2,784 tokens, 4 headings)
     --- frontmatter  L1-4
     # UX patterns  L6-55
@@ -80,9 +80,9 @@ Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patt
       ## Checklist  L21-50
       ## Evidence  L51-55
 
-Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/
+Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/
   DESIGN.md [large] (295 lines, ~8,808 tokens, 15 headings)
-    # maocode web: design language  L1-294
+    # notrecode web: design language  L1-294
       ## Direction  L15-24
       ## Principles  L25-54
       ## Type  L55-74
@@ -109,7 +109,7 @@ nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/
       ## Boundaries  L54-56
 
 exec
-/bin/zsh -lc 'cat /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+/bin/zsh -lc 'cat /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
  succeeded in 0ms:
 ---
 name: caveman
@@ -169,11 +169,11 @@ Same terse caveman in ALL internal reasoning / "thought" blocks.
 Code, commit messages, PR text — write normal. Only conversational replies are caveman (with `OUGABOUGA` prefix).
 
 exec
-/bin/zsh -lc 'cat /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/SKILL.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+/bin/zsh -lc 'cat /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/.agents/skills/ux-patterns/SKILL.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
  succeeded in 0ms:
 ---
 name: ux-patterns
-description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in maocode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
+description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in notrecode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
 ---
 
 # UX patterns
@@ -193,7 +193,7 @@ this skill owns behaviour.
 
 ## Checklist
 
-| Id  | Pattern (reference app)                                                                                 | Apply in maocode                                                                                                                                                                                                                                |
+| Id  | Pattern (reference app)                                                                                 | Apply in notrecode                                                                                                                                                                                                                                |
 | --- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1  | Optimistic write, undo as the safety net (Superhuman, Linear)                                           | The page command updates the view model at once and invokes the operation behind; a failure reverts the model and shows the operation's recovery hint. Model it as an XState actor state (`pending → confirmed / reverted`), never a view flag. |
 | S2  | Loading shown only after ~200 ms, kept ≥ 400 ms (Vercel)                                                | One shared delay for skeletons/spinners; a fast answer never flashes a loader. Delays are configurable so tests drive them with `TestClock`, no sleeps.                                                                                         |
@@ -228,10 +228,10 @@ command, not simulated input (golden rule 12). Optimistic rows (S1, U1) need a t
 view reverts.
 
 exec
-/bin/zsh -lc 'ast-outline show /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md Direction "Spacing and density" Phone' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+/bin/zsh -lc 'ast-outline show /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md Direction "Spacing and density" Phone' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
  succeeded in 0ms:
-# /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:15-24  maocode web: design language.Direction  (heading)
-# in: # maocode web: design language
+# /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:15-24  notrecode web: design language.Direction  (heading)
+# in: # notrecode web: design language
 ## Direction
 
 1. **Product.** A harness where a developer runs, steers, approves and reviews coding agents, thread by thread.
@@ -244,8 +244,8 @@ exec
 
 
 
-# /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:75-102  maocode web: design language.Spacing and density  (heading)
-# in: # maocode web: design language
+# /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:75-102  notrecode web: design language.Spacing and density  (heading)
+# in: # notrecode web: design language
 ## Spacing and density
 
 A 4 px grid: tokens are 8 px steps with quarter steps (`0.5` = 4, `1` = 8, `1.5` = 12, `2` = 16, `2.5` = 20, `3` =
@@ -276,8 +276,8 @@ would overlap the title. On the pane rule it reads as the phone does: 12 px inse
 
 
 
-# /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:268-290  maocode web: design language.Phone  (heading)
-# in: # maocode web: design language
+# /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/apps/web/DESIGN.md:268-290  notrecode web: design language.Phone  (heading)
+# in: # notrecode web: design language
 ## Phone
 
 1. `phone` condition = ≤ 767 px. One layout area at a time: the switcher lists every panel (the sidebars' first); the
@@ -328,7 +328,7 @@ for name, positions in samples.items():
                 runs.append((start, y))
             start = y
             previous = color
-        print(x, runs)'" in /Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
+        print(x, runs)'" in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4
  succeeded in 111ms:
 ours-panel-390.png (390, 844) long vertical color runs (start, end exclusive)
 63 [(4, 48), (53, 90), (97, 129), (131, 175), (229, 279), (464, 795), (796, 818)]
@@ -352,7 +352,7 @@ ours-thread-sheet-tall-390.png (390, 844) long vertical color runs (start, end e
 373 [(0, 52), (53, 136), (138, 642)]
 
 codex
-OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone sheet stop keeps the latest turn visible. The tall stop covers it.
+OUGABOUGA Both notrecode desktop surfaces score below the 8 bar. The first phone sheet stop keeps the latest turn visible. The tall stop covers it.
 
 ## SHOWCASE
 
@@ -361,7 +361,7 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
 | #1 GitHub | 8.5 | 8.0 | 8.2 | 8.7 | 8.6 | **8.4** |
-| #2 maocode S1 | 7.4 | 7.9 | 7.4 | 7.5 | 7.6 | **7.6** |
+| #2 notrecode S1 | 7.4 | 7.9 | 7.4 | 7.5 | 7.6 | **7.6** |
 
 1. **Alignment.** The title hugs the pane edge, tabs start at the list inset, and search extends past the list’s right edge. Align the controls to the 720 px lane. The 48 px rows already work.
 2. **Action hierarchy.** `Needs you` comes after three metadata fields in nearly the same type size. Give it a consistent position beside the question title so the three requests stand out from your own open ask.
@@ -376,7 +376,7 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
 | #3 Linear | 9.0 | 8.2 | 8.8 | 8.1 | 8.8 | **8.6** |
-| #4 maocode S2 | 7.9 | 8.0 | 7.2 | 7.5 | 7.7 | **7.7** |
+| #4 notrecode S2 | 7.9 | 8.0 | 7.2 | 7.5 | 7.7 | **7.7** |
 
 1. **Header.** `3 questions wait` clips to `3 question…` in the 320 px pane. Round 3’s muted date is quiet, but giving it the same line costs the card its most important phrase.
 2. **Row states.** The three questions waiting on you show titles and `now`. Only your own ask gets an explicit state. Make `Needs you` visible on the rows too, especially where a wrapped title breaks the scan rhythm.
@@ -403,7 +403,7 @@ OUGABOUGA Both maocode desktop surfaces score below the 8 bar. The first phone s
 | #10 · S8 First sheet stop | **8.0** | Rows are spaced about 44 px apart and the footer split control is 44 px tall. Sheet text fits. The latest bubble and timestamp stay visible, with about 160 px of empty scrim below them. |
 | #11 · Tall sheet stop | **7.4** | The footer controls are 44 px tall and sheet text fits. Work comes into view. The latest turn is fully covered. |
 
-✓ Capture #11 was reviewed from the local file after the attachment failed. [Tall sheet capture](/Users/astahmer/dev/maocode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-tall-390.png)
+✓ Capture #11 was reviewed from the local file after the attachment failed. [Tall sheet capture](/Users/astahmer/dev/notrecode-threads/agent-web-ux-r130-q2r4/docs/research/artifacts/thread-questions-2026-12-08/council/r4/ours-thread-sheet-tall-390.png)
 
 ⚠ Actual touch hit areas, including the sheet close control, and hover, selection, and keyboard behavior are unverified from the stills.
 tokens used

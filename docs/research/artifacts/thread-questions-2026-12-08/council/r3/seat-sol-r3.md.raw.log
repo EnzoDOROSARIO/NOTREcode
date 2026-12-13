@@ -1,7 +1,7 @@
 Reading prompt from stdin...
 OpenAI Codex v0.174.0
 --------
-workdir: /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3/docs/research/artifacts/thread-questions-2026-12-08/council/r3
+workdir: /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3/docs/research/artifacts/thread-questions-2026-12-08/council/r3
 model: gpt-6.2-sol
 provider: openai
 approval: never
@@ -11,7 +11,7 @@ reasoning summaries: none
 session id: 01a25854-a72e-7823-ad81-fb1e1d485f05
 --------
 user
-# Visual council seat — round 3: Questions panel and thread Questions card (maocode, r123-q2r3)
+# Visual council seat — round 3: Questions panel and thread Questions card (notrecode, r123-q2r3)
 
 Read-only seat. Judge what you see. No edits, no builds, no tests.
 
@@ -48,9 +48,9 @@ warning: Combined user instructions use 42170 bytes, above the 32768-byte `proje
 codex
 OUGABOUGA. This visual seat uses the UX patterns and mobile-native skills to judge the supplied screenshots.
 exec
-/bin/zsh -lc 'ast-outline apps/web/DESIGN.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3
+/bin/zsh -lc 'ast-outline apps/web/DESIGN.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3
 exec
-/bin/zsh -lc 'cat /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3
+/bin/zsh -lc 'cat /nix/store/5i4sv9z0pxwyqwm7vdli9ck8s0k3sczg-agents-with-overlays/skills/caveman/SKILL.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3
  succeeded in 0ms:
 ---
 name: caveman
@@ -111,7 +111,7 @@ Code, commit messages, PR text — write normal. Only conversational replies are
 
  succeeded in 461ms:
 # apps/web/DESIGN.md [large] (295 lines, ~8,808 tokens, 15 headings)
-# maocode web: design language  L1-294
+# notrecode web: design language  L1-294
     ## Direction  L15-24
     ## Principles  L25-54
     ## Type  L55-74
@@ -129,10 +129,10 @@ Code, commit messages, PR text — write normal. Only conversational replies are
 
 
 exec
-/bin/zsh -lc "ast-outline show apps/web/DESIGN.md 'Spacing and density' 'Panels' 'Phone'" in /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3
+/bin/zsh -lc "ast-outline show apps/web/DESIGN.md 'Spacing and density' 'Panels' 'Phone'" in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3
  succeeded in 0ms:
-# apps/web/DESIGN.md:75-102  maocode web: design language.Spacing and density  (heading)
-# in: # maocode web: design language
+# apps/web/DESIGN.md:75-102  notrecode web: design language.Spacing and density  (heading)
+# in: # notrecode web: design language
 ## Spacing and density
 
 A 4 px grid: tokens are 8 px steps with quarter steps (`0.5` = 4, `1` = 8, `1.5` = 12, `2` = 16, `2.5` = 20, `3` =
@@ -163,8 +163,8 @@ would overlap the title. On the pane rule it reads as the phone does: 12 px inse
 
 
 
-# apps/web/DESIGN.md:243-267  maocode web: design language.Panels  (heading)
-# in: # maocode web: design language
+# apps/web/DESIGN.md:243-267  notrecode web: design language.Panels  (heading)
+# in: # notrecode web: design language
 ## Panels
 
 1. **The tab names the panel.** On a wide screen a panel's header does not repeat its tab's title (the `h1` stays for
@@ -192,8 +192,8 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
 
 
 
-# apps/web/DESIGN.md:268-290  maocode web: design language.Phone  (heading)
-# in: # maocode web: design language
+# apps/web/DESIGN.md:268-290  notrecode web: design language.Phone  (heading)
+# in: # notrecode web: design language
 ## Phone
 
 1. `phone` condition = ≤ 767 px. One layout area at a time: the switcher lists every panel (the sidebars' first); the
@@ -220,7 +220,7 @@ rule, truncating each status word to a dot and letting the row menu overlap the 
 
 
 exec
-/bin/zsh -lc 'cat .agents/skills/mobile-native/SKILL.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3
+/bin/zsh -lc 'cat .agents/skills/mobile-native/SKILL.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3
  succeeded in 0ms:
 ---
 name: mobile-native
@@ -563,11 +563,11 @@ Don't pad this into a report. The code is the deliverable.
 Opinionated and brief. Most of these are one line; say the line and the reason and move on. When the honest answer is "I can't verify this without a device," say that instead of claiming it's fixed.
 
 exec
-/bin/zsh -lc 'cat .agents/skills/ux-patterns/SKILL.md' in /Users/astahmer/dev/maocode-threads/agent-web-ux-r123-q2r3
+/bin/zsh -lc 'cat .agents/skills/ux-patterns/SKILL.md' in /Users/astahmer/dev/notrecode-threads/agent-web-ux-r123-q2r3
  succeeded in 0ms:
 ---
 name: ux-patterns
-description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in maocode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
+description: Checklist of proven interaction patterns from Linear, Superhuman, Raycast, Figma, Notion, Things, Stripe, Vercel, GitHub, Obsidian and Apple, each with how to apply it in notrecode's Effect UI + YumCSS web shell. Use when designing, building or reviewing a web view, a command, a list, an empty or error state, a destructive action, a loading state or keyboard handling.
 ---
 
 # UX patterns
@@ -587,7 +587,7 @@ this skill owns behaviour.
 
 ## Checklist
 
-| Id  | Pattern (reference app)                                                                                 | Apply in maocode                                                                                                                                                                                                                                |
+| Id  | Pattern (reference app)                                                                                 | Apply in notrecode                                                                                                                                                                                                                                |
 | --- | ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | S1  | Optimistic write, undo as the safety net (Superhuman, Linear)                                           | The page command updates the view model at once and invokes the operation behind; a failure reverts the model and shows the operation's recovery hint. Model it as an XState actor state (`pending → confirmed / reverted`), never a view flag. |
 | S2  | Loading shown only after ~200 ms, kept ≥ 400 ms (Vercel)                                                | One shared delay for skeletons/spinners; a fast answer never flashes a loader. Delays are configurable so tests drive them with `TestClock`, no sleeps.                                                                                         |
@@ -622,7 +622,7 @@ command, not simulated input (golden rule 12). Optimistic rows (S1, U1) need a t
 view reverts.
 
 codex
-OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average the five criteria.
+OUGABOUGA Both notrecode desktop views are below the 8 bar. Overall scores average the five criteria.
 
 ## SHOWCASE
 
@@ -630,7 +630,7 @@ OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average
 
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
-| #2 · maocode S1 | 7.0 | 8.0 | 7.0 | 7.0 | 7.0 | **7.2** |
+| #2 · notrecode S1 | 7.0 | 8.0 | 7.0 | 7.0 | 7.0 | **7.2** |
 | #1 · GitHub | 8.5 | 8.0 | 8.5 | 8.5 | 8.5 | **8.4** |
 
 1. The 48 px rows scan well. Across the 720 px lane, short titles sit several hundred pixels from their states. Bring search onto the list toolbar and tighten the distance from title to status.
@@ -645,7 +645,7 @@ OUGABOUGA Both maocode desktop views are below the 8 bar. Overall scores average
 
 | Image | Layout | Density | Type | States | Polish | Overall /10 |
 |---|---:|---:|---:|---:|---:|---:|
-| #4 · maocode S2 | 7.5 | 7.5 | 7.0 | 6.5 | 7.0 | **7.1** |
+| #4 · notrecode S2 | 7.5 | 7.5 | 7.0 | 6.5 | 7.0 | **7.1** |
 | #3 · Linear | 8.5 | 8.0 | 9.0 | 8.0 | 9.0 | **8.5** |
 
 1. The three waiting prompts sit on roughly 28 px centers and read like plain text. Removing repeated labels went too far here. Give the three a shared action cue and keep `You asked · In progress` on the person’s own row.
