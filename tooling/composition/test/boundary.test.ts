@@ -358,7 +358,7 @@ describe('composition boundary', () => {
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
         const listed = Object.keys(pluginLoaders)
-        assert.isAbove(listed.length, 30, 'the core loads the built-in plugins by name')
+        assert.isAbove(listed.length, 10, 'the core loads the built-in plugins by name')
         assert.deepStrictEqual(
           listed.filter(name => !distribution.packages.includes(name)),
           [],

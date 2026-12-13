@@ -41,11 +41,6 @@
   ],
   "runtimeStatic": [
     {
-      "file": "packages/runtime/src/config.ts",
-      "specifier": "@notrecode/federation/redaction",
-      "reason": "A config value a federation mount exposes is redacted while the profile is decoded, before any plugin loads: the helper is pure and belongs in a contract module."
-    },
-    {
       "file": "packages/runtime/src/doctor-plugin.ts",
       "specifier": "@notrecode/observability/health",
       "reason": "The doctor contributes an implementation for `health.list`, so it names the operation definition; that definition lives in `health`, not `contracts`."
@@ -74,6 +69,11 @@
       "file": "packages/runtime/src/profiles.ts",
       "specifier": "@notrecode/relay/carrier",
       "reason": "Same composition: the carrier the relay built-in uses to host its channels."
+    },
+    {
+      "file": "packages/runtime/src/profiles.ts",
+      "specifier": "@notrecode/federation/services",
+      "reason": "The server profile provides the federation peer client tag before any plugin loads (wave 1g); it moves to runtime-contracts/services with the remaining federation services."
     },
     {
       "file": "packages/runtime/src/profiles.ts",
