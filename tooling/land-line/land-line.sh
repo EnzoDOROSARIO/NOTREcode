@@ -17,6 +17,10 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=${LAND_LINE_REPO:-$(jj workspace root 2>/dev/null)}
 FLEET=${NOTRECODE_FLEET_DIR:?set NOTRECODE_FLEET_DIR to the folder holding landq.sh and landq/}
 cd "$REPO" || exit 1
+# A git index.lock left by a killed process makes every jj read fail (2026-12-13: a 05:11 lock read as "no revision"
+# for every line). One older than 10 minutes has no live owner: remove it and say so.
+GD=$(git -C "$REPO" rev-parse --absolute-git-dir 2>/dev/null)
+[ -n "$GD" ] && find "$GD" -maxdepth 1 -name index.lock -mmin +10 -print -delete 2>/dev/null | sed "s|^|$B: removed stale |"
 jj git fetch >/dev/null 2>&1
 
 # Land from commit ids: a bookmark moves under you (editor extensions, other workspaces, a fixer's push).
