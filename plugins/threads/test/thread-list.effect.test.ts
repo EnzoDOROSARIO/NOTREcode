@@ -458,6 +458,25 @@ describe('the thread list empty drafts', () => {
       s.expect(Locator.attr('data-section', 'idle')).toBeAbsent()
     }),
   )
+
+  it.effect('scene: a run the server does not count as working (an external CLI session) is counted under Active, not under Idle too', () =>
+    Effect.gen(function* () {
+      const s = yield* loadedScene([thread('cli-a', 2), thread('cli-b', 1), thread('quiet', 1)])
+      s.subscription(
+        Subscription.keyOf('facts', ['cli-a,cli-b,quiet', 0]),
+        ThreadListMessage.LoadedFacts({ facts: [fact('cli-a', false), fact('cli-b', false), fact('quiet', false)] }),
+      )
+      // `threads.counts` counts `agent.turn` runs as working; an external session's run moves the rows live instead.
+      s.subscription(
+        Subscription.keyOf('counts', ['', '0:3:2']),
+        ThreadListMessage.LoadedCounts({ counts: { all: 3, archived: 0, pinned: 0, done: 0, unread: 0, working: 0 } }),
+      )
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-a', state: 'running', refresh: false } }))
+      s.subscription('turns', ThreadListMessage.TurnProgress({ step: { threadId: 'cli-b', state: 'running', refresh: false } }))
+      s.expect(Locator.inside(Locator.attr('id', 'section-active'), Locator.text('2'))).toExist()
+      s.expect(Locator.inside(Locator.attr('id', 'section-idle'), Locator.text('1'))).toExist()
+    }),
+  )
 })
 
 describe('the thread list rows', () => {

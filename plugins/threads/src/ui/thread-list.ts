@@ -2915,27 +2915,30 @@ const makeThreadList = (compact: boolean) =>
         ).length
         // The server does not count failures: only the rows drawn are known to have failed.
         const failed = ordered.filter(thread => sectionOf(thread) === 'failed').length
-        const countOf = (section: Section, inside: number) => {
-          if (counted === null) return inside
+        const insideOf = (section: Section) => ordered.filter(thread => sectionOf(thread) === section)
+        const server = {
+          'needs-you': needsYou,
+          pinned: Math.max(0, (counted?.pinned ?? 0) - pinnedNeedsYou),
           // The server counts a turn waiting on the person as working: here it sits in Needs you instead, pinned or not.
-          const active = Math.max(0, counted.working - needsYou - pinnedWorking)
-          const server = {
-            'needs-you': needsYou,
-            pinned: Math.max(0, counted.pinned - pinnedNeedsYou),
-            active,
-            failed,
-            done: counted.done,
-            archived: 0,
-            // Subagents under their parent, orphans and drafts are drawn in their own places, not in Idle.
-            idle: counted.all - Math.max(0, counted.pinned - pinnedNeedsYou) - needsYou - active - failed - counted.done - elsewhere,
-          }[section]
-          return Math.max(inside, server)
+          active: Math.max(0, (counted?.working ?? 0) - needsYou - pinnedWorking),
+          failed,
+          done: counted?.done ?? 0,
+          archived: 0,
+        }
+        const countOf = (section: Section, inside: number): number => {
+          if (counted === null) return inside
+          if (section !== 'idle') return Math.max(inside, server[section])
+          // Idle is what the other sections leave, by the counts they draw: a row a live run moved to Active that the
+          // server does not count as working (an external CLI session's run) must not be counted in Idle too. Subagents
+          // under their parent, orphans and drafts are drawn in their own places, not in Idle.
+          const drawn = sectionOrder.filter(other => other !== 'idle').reduce((sum, other) => sum + countOf(other, insideOf(other).length), 0)
+          return Math.max(inside, counted.all - drawn - elsewhere)
         }
         return {
           sections: !model.factsRead
             ? []
             : sectionOrder.flatMap(section => {
-                const inside = ordered.filter(thread => sectionOf(thread) === section)
+                const inside = insideOf(section)
                 const count = countOf(section, inside.length)
                 return count === 0 ? [] : [{ section, inside, count }]
               }),
