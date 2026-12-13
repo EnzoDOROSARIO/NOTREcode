@@ -148,7 +148,9 @@ describe('web: Share reaches a friend outside this computer', () => {
                   tokens: [{ token: 'secret:OWNER', participant: { id: 'owner', kind: 'human' } }],
                   expose: ['@default', '@ui', '@admin'],
                 },
-                plugins: { builtin: { tunnel: { config: { tailscaleBinary: tailscale.binary, cloudflaredBinary: path.join(scratch, 'none') } } } },
+                plugins: {
+                  builtin: { tunnel: { enabled: true, config: { tailscaleBinary: tailscale.binary, cloudflaredBinary: path.join(scratch, 'none') } } },
+                },
               },
               null,
               2,
@@ -232,7 +234,9 @@ describe('web: Share reaches a friend outside this computer', () => {
           yield* Effect.promise(() => bea.goto(throughTunnel))
           yield* connected(bea)
           yield* Effect.promise(() => bea.locator(`[data-thread-panel="${thread}"]`).waitFor({ state: 'attached', timeout: 30_000 }))
-          yield* Effect.promise(() => bea.locator('text=Use a queue for the retries').first().waitFor({ state: 'visible', timeout: 30_000 }))
+          yield* Effect.promise(() =>
+            bea.locator('text=Use a queue for the retries').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 30_000 }),
+          )
           // Another thread's address shows her nothing of it: the guest reads the one thread it was invited to.
           yield* Effect.promise(() => bea.goto(`http://${publicHost}:${String(port)}/?thread=${secret}`))
           yield* connected(bea)

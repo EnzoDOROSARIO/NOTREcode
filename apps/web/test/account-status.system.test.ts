@@ -113,7 +113,7 @@ describe('web: the account chips in the status bar', () => {
           yield* notreCli(home, ['ops', 'run', 'accounts.select', JSON.stringify({ kind: 'claude', thread })])
           yield* Effect.promise(() => page.reload())
           yield* seeText(page, '[data-account-chip="claude-mine"] [data-part="account-working"]', '1')
-          yield* seeText(page, '[data-account-chip="claude-mine"]', 'CA')
+          yield* seeText(page, '[data-account-chip="claude-mine"]', 'CM')
           // The provider's mark, as DSH draws it: the maker's drawn glyph in the maker's colour, not a letter.
           const mark = yield* Effect.promise(() =>
             page.locator('[data-account-chip="claude-mine"] [data-mark="claude"]').evaluate(element => {
@@ -257,7 +257,7 @@ describe('web: the account chips in the status bar', () => {
           yield* chipMenu('claude-mine')
           yield* seeText(page, '#account-chip-menu [data-chip-action="show-hidden"]', 'Show all hidden (1)')
           yield* pick('short-names')
-          yield* Effect.promise(() => page.locator('[data-account-chip="claude-mine"]', { hasText: 'CA' }).waitFor({ state: 'detached', timeout: 5_000 }))
+          yield* Effect.promise(() => page.locator('[data-account-chip="claude-mine"]', { hasText: 'CM' }).waitFor({ state: 'detached', timeout: 5_000 }))
           yield* chipMenu('claude-mine')
           yield* pick('show-hidden')
           yield* seeText(page, '[data-account-chip="codex-team"]', 'limit')

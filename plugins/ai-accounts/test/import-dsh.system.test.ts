@@ -412,7 +412,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         yield* fs.writeFileString(
           `${root}/dsh/plugins/ai-accounts/accounts.json`,
           `{"accounts":[${[
-            row({ instanceId: 'opencode-go-work', kind: 'opencode-go', displayName: 'OpenCode Go Mathias', enabled: false, apiKeyEnv: 'MISTRAL_IMPORTED' }),
+            row({ instanceId: 'opencode-go_work', kind: 'opencode-go', displayName: 'OpenCode Go Work', enabled: false, apiKeyEnv: 'MISTRAL_IMPORTED' }),
             row({ instanceId: 'mistral_work', kind: 'mistral', displayName: 'Mistral', enabled: true, apiKeyEnv: 'MISTRAL_IMPORTED' }),
             row({ instanceId: 'opencode-go-mine', kind: 'opencode-go', displayName: 'OpenCode Go Mine', enabled: true, apiKeyEnv: 'NOT_HELD_ANYWHERE' }),
           ].join(',')}]}`,
@@ -420,7 +420,7 @@ describe('accounts.importFrom dsh: DSH account metadata, imported onto the offic
         const { kernel } = yield* accountsKernel({ plugins: [seams()] })
         const applied = yield* kernel.invoke(accountsImportFrom, { source: 'dsh', from: `${root}/dsh`, apply: true })
         const byId = byInstance(applied.rows)
-        assert.deepInclude(byId.get('opencode-go-work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
+        assert.deepInclude(byId.get('opencode-go_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
         assert.deepInclude(byId.get('mistral_work'), { action: 'secret', kind: 'api', target: 'secret:MISTRAL_IMPORTED', imported: true })
         assert.strictEqual(byId.get('opencode-go-mine')?.action, 'skipped')
         assert.include(byId.get('opencode-go-mine')?.hint ?? '', 'notre secrets set NOT_HELD_ANYWHERE')
