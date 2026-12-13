@@ -127,7 +127,7 @@ describe('bun dist/notre.mjs serve', () => {
 
           const authenticated = yield* invoke('token')
           assert.strictEqual(authenticated.status, 200, authenticated.body)
-          assert.strictEqual(authenticated.body, '{"threads":[],"next":null}')
+          assert.strictEqual(authenticated.body, '{"threads":[],"next":null,"empty":[]}')
           const refused = yield* invoke('not-the-token')
           assert.strictEqual(refused.status, 401, refused.body)
           assert.include(refused.body, 'Unauthenticated')

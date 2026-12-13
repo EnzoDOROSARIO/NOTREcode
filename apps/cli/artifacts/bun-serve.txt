@@ -11,7 +11,7 @@ http://127.0.0.1:<port>
 ws://127.0.0.1:<port>
 
 $ # From Node, with the token server.tokens names: POST /invoke/threads.list
-HTTP 200 {"threads":[],"next":null}
+HTTP 200 {"threads":[],"next":null,"empty":[]}
 
 $ # From Node, with a token the config never named
 HTTP 401 {"_tag":"Unauthenticated","reason":"unknown token; check the token the client connects with"}
