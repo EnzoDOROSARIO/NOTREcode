@@ -109,7 +109,8 @@ export const dshLivePlugin = (options: SessionsSettings = {}, timing: DshLiveTim
       const path = yield* Path.Path
       const host = yield* Host
       const settingsHome = settings.home
-      const env = settingsHome === undefined ? yield* host.env : { HOME: settingsHome }
+      // The configured environment, not the raw process one, so a scratch HOME a run is given wins over the real one.
+      const env = settingsHome === undefined ? yield* InstallationDirectories.environment : { HOME: settingsHome }
       const dshHome = InstallationDirectories.harnessesOf({ env, platform: host.platform, path }).dsh
       if (dshHome === undefined) {
         return yield* new DshLiveDisabled({ hint: 'Set HOME (or DSH_HOME) to DSH’s home so notrecode can find its sessions, then retry.' })
