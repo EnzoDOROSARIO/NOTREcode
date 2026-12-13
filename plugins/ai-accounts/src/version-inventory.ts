@@ -5,6 +5,7 @@ import { HttpClient } from 'effect/http'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import type { AiAccountsOptions } from './options.ts'
 import { HarnessInventoryUnavailable, type VersionRow } from './version-contract.ts'
+import type { CachedProbe, ProbeStore } from './version-probe-store.ts'
 import { boundedText, makeVersionRegistry, type Registry } from './version-registry.ts'
 
 export type Provider = VersionRow['provider']
@@ -270,7 +271,7 @@ const probeEnv = (options: { readonly searchPath: string; readonly home: string 
  * with what it has while one refresh runs for every later read to find. `refresh: true` (the panel's Check for updates)
  * does that wait, so the answer the person asked for is the fresh one.
  */
-export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions) {
+export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAccountsOptions, probes?: ProbeStore) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
@@ -456,6 +457,43 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
                 return [{ ...proven, state: { ...proven.state, observedAt: clockNow }, fingerprints }]
               }
             }
+            // The same fingerprint check against the durable cache: a one-shot `notre doctor` is a new process, so the
+            // in-memory pass above never reaches it, while a row stored by an earlier process is just as true.
+            const durable =
+              probes === undefined || input.verified === true
+                ? Option.none<CachedProbe>()
+                : yield* probes.get({ lookup: localKey, provider: adapter.provider }).pipe(Effect.orElseSucceed(() => Option.none<CachedProbe>()))
+            if (Option.isSome(durable)) {
+              const stored = durable.value
+              const now = yield* Effect.forEach(
+                considered,
+                candidate => Effect.map(fs.stat(candidate).pipe(Effect.option), stats => ({ path: candidate, text: stampOf(stats) })),
+                { concurrency: 8 },
+              )
+              const matches =
+                stored.executable === executable &&
+                stored.fingerprints.length === now.length &&
+                stored.fingerprints.every((entry, index) => entry.path === now[index]?.path && entry.text === now[index]?.text)
+              if (matches) {
+                const location = stored.location === null ? undefined : stored.location
+                if (adapter.optional && location === undefined) return []
+                const owner = ownerOf({ location, wrapped: args.length > 0 })
+                const compatibility =
+                  adapter.registry === undefined
+                    ? {}
+                    : {
+                        latestCompatibility:
+                          owner.installOwner === 'npm' &&
+                          adapter.registry.kind === 'npm' &&
+                          location !== undefined &&
+                          npmPackageOf(location.realPath.replaceAll('\\', '/')) === adapter.registry.pkg
+                            ? ('same-registry-package' as const)
+                            : ('reference-only' as const),
+                      }
+                const state = { ...stored.state, args, observedAt: clockNow }
+                return [{ adapter, executable, location, shadowedPaths: stored.shadowedPaths, state, owner, compatibility, fingerprints: now }]
+              }
+            }
             const checked = yield* Effect.forEach(considered, locate, { concurrency: 8 })
             const fingerprints = considered.map((candidate, index) => ({ path: candidate, text: checked[index]?.stamp ?? 'gone' }))
             considered.forEach((candidate, index) => {
@@ -501,6 +539,26 @@ export const makeVersionInventory = Effect.fnUntraced(function* (options: AiAcco
               owner,
               compatibility,
               fingerprints,
+            }
+            // Keep what was probed, so the next `notre doctor` process answers without spawning this CLI: only the probe's
+            // result is stored, and the fingerprint it was read at decides whether it is still true.
+            if (probes !== undefined) {
+              yield* (
+                probes
+                  .put({
+                    lookup: localKey,
+                    provider: adapter.provider,
+                    probe: {
+                      executable,
+                      fingerprints,
+                      shadowedPaths: row.shadowedPaths,
+                      location: location === undefined ? null : { resolvedPath: location.resolvedPath, realPath: location.realPath },
+                      state: row.state,
+                    },
+                  })
+                  // The answer is already the row this read built; a cache write that fails only costs the next read its probe.
+                  .pipe(Effect.orElseSucceed(() => undefined))
+              )
             }
             return [row]
           })

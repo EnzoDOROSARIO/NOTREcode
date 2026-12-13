@@ -105,6 +105,7 @@ import { agentNames, answersVia, healthyAlternative, subscriptionRoute } from '.
 import { adoptRuntimes } from './adopt-runtimes.ts'
 import { closeHarnessUpdateNotices, scheduledHarnessUpdateCheck } from './update-check.ts'
 import { harnessVersions } from './version-contract.ts'
+import { makeProbeStore, probeMigrations } from './version-probe-store.ts'
 import { makeVersionInventory } from './version-inventory.ts'
 import { harnessUpdate, harnessUpdateNow, harnessUpdatePlan, HarnessUpdateUnavailable } from './version-update-contract.ts'
 import { makeVersionUpdate } from './version-update.ts'
@@ -216,9 +217,14 @@ export const aiAccountsPlugin = (options: AiAccountsOptions = {}) =>
     ],
     setup: Effect.gen(function* () {
       const decoded = yield* Schema.decodeUnknownEffect(AiAccountsOptions)(options)
-      const inventory = yield* makeVersionInventory(decoded)
       const sql = yield* SqlClient.SqlClient
-      yield* migrate({ plugin: 'ai-accounts', migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations] })
+      yield* migrate({
+        plugin: 'ai-accounts',
+        migrations: [...migrations, ...updatePlanMigrations, ...maintenanceMigrations, ...provisionMigrations, ...probeMigrations],
+      })
+      // The probe cache lives in the installation database, so `notre doctor` and `notre harness versions` answer from
+      // what an earlier process read instead of spawning every CLI again.
+      const inventory = yield* makeVersionInventory(decoded, makeProbeStore(sql))
       // A one-time id rename (`010-ai-accounts-slugs`) leaves references behind in other plugins' rows and in the config
       // files; this pass follows them, then clears the mapping. A boot with nothing to rename reads one table name.
       const locations = Option.getOrUndefined(yield* Effect.serviceOption(RuntimeLocations))
