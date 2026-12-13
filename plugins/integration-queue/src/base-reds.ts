@@ -17,7 +17,7 @@ import { Array, Effect, FileSystem, Option, Path, Schema } from 'effect'
 export type RecordAnswer = 'green' | 'red' | 'unknown'
 
 /** A change here moves every test: nothing the record saw before it holds after. */
-const toolchain = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.node-version', 'vitest.config.ts', 'tsconfig.json', 'tsconfig.base.json'])
+const toolchain = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.node-version'])
 
 const Row = Schema.Struct({ deps: Schema.Array(Schema.Number) })
 const ProjectDependencies = Schema.Struct({
@@ -62,7 +62,9 @@ export interface BaseRecord {
 export const answerFiles = (input: { readonly record: BaseRecord; readonly files: ReadonlyArray<string> }): ReadonlyArray<readonly [RecordAnswer, string]> => {
   const record = input.record
   const changed = new Set(record.changed)
-  const toolchainMoved = record.changed.some(file => toolchain.has(file) || /(^|\/)vitest\.[\w.-]*config\.[cm]?ts$/u.test(file))
+  const toolchainMoved = record.changed.some(
+    file => toolchain.has(file) || /(^|\/)vitest\.[\w.-]*config\.[cm]?ts$/u.test(file) || /(^|\/)tsconfig[^/]*\.json$/u.test(file),
+  )
   const under = (folder: string) => record.changed.some(file => file.startsWith(folder.endsWith('/') ? folder : `${folder}/`))
   const answer = (file: string): RecordAnswer => {
     const failed = record.results.get(file)

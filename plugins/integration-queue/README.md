@@ -67,6 +67,16 @@ base, publication included when it is configured. It is a duration, not a receip
   landed file and leaves every other ref alone; with publication off, the same timed landing leaves every remote ref
   where it was.
 
+## What a base-reds record answers
+
+`land-git.sh`'s `record_answer` asks main-check's record whether a gate's red test file is already red on main
+(`plugins/integration-queue/src/base-reds.ts`). The record was written on an older main, so it answers only when it was
+written on the base itself, or on an ancestor of it with no toolchain change since (`package.json`, the lockfile, the
+workspace file, `.node-version`, any `vitest` config, any `tsconfig*.json`) and for a file that is neither a tree guard
+nor one whose recorded modules, reads, probes and listed folders all stayed untouched. A red answer goes stale the same
+way. Anything else is `unknown`, and the base rerun decides; a file with no result row or no input row is `unknown`,
+never green.
+
 ## The fleet queue's preflight stamp
 
 `notre landing enqueue <id12> <bookmark>` reads a preflight stamp before it hands the line to `qadd.sh`. A green
