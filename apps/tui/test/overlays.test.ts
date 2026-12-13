@@ -44,6 +44,9 @@ describe('overlays, the inbox screen and mouse', () => {
           yield* term.type('Touch a.txt')
           yield* term.press('return')
           yield* frames.until(seen => seen.model.pending !== null)
+          // The approval card holds focus and a typed key there answers it: Tab reaches the composer for the slash command.
+          yield* term.press('tab')
+          yield* frames.until(seen => seen.model.focus === 'composer')
           yield* term.type('/inbox')
           yield* term.press('return')
           const inbox = yield* frames.until(
@@ -51,6 +54,8 @@ describe('overlays, the inbox screen and mouse', () => {
           )
           assert.include(inbox.text, 'needs you')
           yield* term.press('escape')
+          yield* frames.until(seen => seen.model.overlay._tag === 'None')
+          yield* term.press('shift+tab')
 
           // Reject from the inline card (it holds focus while the approval waits).
           yield* frames.until(seen => seen.model.overlay._tag === 'None' && seen.model.focus === 'card')
