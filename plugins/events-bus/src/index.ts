@@ -1,4 +1,4 @@
-export { BusLagged, type BusTransport, type Delivery, EventBus, EventBuses, type EventBusShape, EventTopic } from './bus.ts'
+export { type BusTransport, type Delivery, EventBus, EventBuses, type EventBusShape, EventTopic } from './bus.ts'
 export { memoryTransport } from './memory-transport.ts'
 export { layerFromSettings } from './layers.ts'
 export { EventBusSettings } from './settings.ts'

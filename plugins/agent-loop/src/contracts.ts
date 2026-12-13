@@ -1,4 +1,4 @@
-import { BusLagged } from '@notrecode/events-bus'
+import { BusLagged } from '@notrecode/events-bus/contracts'
 import { StreamStopped } from '@notrecode/kernel/errors'
 import { defineOperation } from '@notrecode/kernel/operation'
 import { AccountChoice, ModelId, ReasoningEffort } from '@notrecode/models/contracts'

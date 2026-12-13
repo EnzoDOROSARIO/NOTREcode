@@ -8,7 +8,8 @@ import { toolsFor } from './default-tools.ts'
 import { AgentPresets } from './presets.ts'
 import { registered } from './registry.ts'
 import type { ResolvedAgent } from './settings.ts'
-import { type Toolset, toolNameOf, toolsetFor } from './tools.ts'
+import { toolNameOf } from './tool-name.ts'
+import { type Toolset, toolsetFor } from './tools.ts'
 
 /** Stands for what plugins mark as exposed (`tools.list` without a scope) in an agent's `deferredTools`. */
 const exposedMark = '@exposed'

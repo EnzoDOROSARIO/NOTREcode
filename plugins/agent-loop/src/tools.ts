@@ -4,9 +4,7 @@ import { isUnaryOperation } from '@notrecode/kernel/operation-kind'
 import type { ToolSpec } from '@notrecode/models/contracts'
 import { Effect, Option, Schema } from 'effect'
 import { AgentLoopFailure } from './contracts.ts'
-
-/** Model tool names allow `[A-Za-z0-9_-]{1,64}`; operation ids use dots. */
-export const toolNameOf = (operationId: string) => operationId.replaceAll(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)
+import { toolNameOf } from './tool-name.ts'
 
 const Parameters = Schema.Record(Schema.String, Schema.Json)
 const decodeParameters = Schema.decodeUnknownEffect(Parameters)

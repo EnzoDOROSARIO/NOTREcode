@@ -2,16 +2,10 @@ import { contribute, Verdict } from '@notrecode/kernel/contribution'
 import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { Kernel } from '@notrecode/kernel/kernel-service'
 import type { Message } from '@notrecode/threads/contracts'
-import { Context, Effect, Option, Schema } from 'effect'
+import { Context, Effect } from 'effect'
 import { agentContextInject, ContextInjection } from './context-injection-contracts.ts'
-import { ContextReminder } from './context-reminder.ts'
+import { authorId, deltaOf, Identity, partKind } from './context-injection-delta.ts'
 import { postOnce } from './engine.ts'
-
-const authorId = 'agent-loop/context-injection'
-const partKind = ContextReminder.partKind
-const Identity = Schema.Struct({ kind: ContextInjection.fields.kind, key: Schema.String })
-const Delta = Schema.Struct({ agent: Schema.String, changed: Schema.Array(ContextInjection), removed: Schema.Array(Identity) })
-const decodeDelta = Schema.decodeUnknownOption(Delta)
 
 const SnapshotRequest = Context.Reference<
   | {
@@ -34,12 +28,6 @@ export const contextInjectionContributions = [
   }),
   contribute(agentContextInject).impl({ name: 'snapshot', strength: 'default', run: () => Effect.map(SnapshotRequest, request => request?.seed ?? []) }),
 ]
-
-const deltaOf = (message: Message) => {
-  if (message.author.kind !== 'service' || message.author.id !== authorId) return undefined
-  const part = message.parts.find(part => part._tag === 'Extension' && part.kind === partKind)
-  return part?._tag === 'Extension' ? Option.getOrUndefined(decodeDelta(part.data)) : undefined
-}
 
 const identityOf = (entry: typeof Identity.Type) => JSON.stringify([entry.kind, entry.key])
 const label = (entry: typeof Identity.Type) => `${entry.kind} (${entry.key})`
@@ -93,7 +81,5 @@ const postContextInjection = Effect.fn('post context injection')(function* (inpu
 })
 
 export class StoredContextInjection {
-  /** A reminder is for the receiving agent, not other agents that may subsequently take turns on this thread. */
-  static readonly recipient = (message: Message) => deltaOf(message)?.agent
   static readonly post = postContextInjection
 }

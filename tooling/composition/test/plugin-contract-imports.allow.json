@@ -6,7 +6,6 @@
     "plugins/agent-loop/bench/tool-batch.ts → @notrecode/runs/scope",
     "plugins/agent-loop/src/compaction.ts → @notrecode/models",
     "plugins/agent-loop/src/context-report.ts → @notrecode/models",
-    "plugins/agent-loop/src/contracts.ts → @notrecode/events-bus",
     "plugins/agent-loop/src/plugin.ts → @notrecode/events-bus",
     "plugins/agent-loop/src/plugin.ts → @notrecode/runs",
     "plugins/agent-loop/src/plugin.ts → @notrecode/runs/authoring",

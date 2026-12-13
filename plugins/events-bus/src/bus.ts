@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, PubSub, Schedule, Schema, type Scope, Semaphore, Stream } from 'effect'
+import type { BusLagged } from './contracts.ts'
 
 /** A named, typed feed. The schema encodes values for transports that cross a process boundary. */
 export interface EventTopic<A> {
@@ -9,18 +10,6 @@ export interface EventTopic<A> {
 export const EventTopic = {
   make: <A>(options: { readonly name: string; readonly schema: Schema.Codec<A, unknown> }): EventTopic<A> => ({ name: options.name, schema: options.schema }),
 }
-
-/**
- * A subscriber fell further behind than the topic retains: events after `missedFrom - 1` up to and including
- * `resumeCursor` are gone for it, and delivery continues after `resumeCursor`. Offsets are bus offsets, not domain
- * cursors: the operation that owns the feed reconciles from its own store (re-reads after its last domain cursor or
- * re-sends a snapshot), so a lag costs a re-read, never memory.
- */
-export const BusLagged = Schema.TaggedStruct('Lagged', {
-  missedFrom: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  resumeCursor: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-})
-export type BusLagged = typeof BusLagged.Type
 
 export type Delivery<A> = { readonly _tag: 'Event'; readonly offset: number; readonly value: A } | BusLagged
 

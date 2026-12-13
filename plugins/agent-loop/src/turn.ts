@@ -17,6 +17,7 @@ import { type Exposure, toolsExposed, toolsSearch } from '@notrecode/mcp/contrac
 import { workspaceRoot } from '@notrecode/tools-core/contracts'
 import { assemblePrompt } from './context.ts'
 import { StoredContextInjection } from './context-injection.ts'
+import { contextInjectionRecipient } from './context-injection-delta.ts'
 import { type AgentEvent, AgentLoopFailure, type AgentMode, contextCompact, ThreadModelRoute } from './contracts.ts'
 import { DeferredTools } from './deferred.ts'
 import { callModel, postOnce } from './engine.ts'
@@ -197,7 +198,7 @@ export const hasPending = Effect.fn('has pending')(function* (input: { readonly 
   const page = yield* kernel.invoke(messagesList, { thread: input.threadId, cursor: input.seenThrough, limit: 500 })
 
   return page.messages.some(
-    message => StoredContextInjection.recipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
+    message => contextInjectionRecipient(message) === undefined && !(message.author.kind === 'agent' && message.author.id === input.selfId),
   )
 })
 

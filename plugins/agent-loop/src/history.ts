@@ -1,8 +1,8 @@
 import type { ModelMessage, ToolSpec, UserAttachment } from '@notrecode/models/contracts'
 import { type Message, type MessagePart, ModelRef, Quotes } from '@notrecode/threads/contracts'
 import { Option, Schema } from 'effect'
-import { StoredContextInjection } from './context-injection.ts'
-import { toolNameOf } from './tools.ts'
+import { contextInjectionRecipient } from './context-injection-delta.ts'
+import { toolNameOf } from './tool-name.ts'
 
 /** Extension part kinds the loop writes into its own messages. */
 export const partKinds = {
@@ -210,7 +210,7 @@ const entriesOf = (input: { readonly messages: ReadonlyArray<Message>; readonly 
       raw.push({ _tag: 'Self', seq: message.seq, message })
       continue
     }
-    const recipient = StoredContextInjection.recipient(message)
+    const recipient = contextInjectionRecipient(message)
     const text = userText(message)
     if (text === undefined) continue
     if (recipient === undefined) raw.push({ _tag: 'User', seq: message.seq, text, attachments: userAttachments(message) })
