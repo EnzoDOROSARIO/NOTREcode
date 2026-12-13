@@ -17,8 +17,8 @@ import {
   remoteStallPartKind,
   threadsGet,
   threadsModel,
-  turnTriggerPartKind,
 } from '@notrecode/threads/contracts'
+import { turnTriggerPartKind } from '@notrecode/threads/contracts/turn-triggers'
 import { projectsList } from '@notrecode/threads/projects'
 import { approvalsGetMode, type ApprovalMode, isFullAccess, workspaceRoot } from '@notrecode/tools-core/contracts'
 import type { ChildProcessSpawner } from 'effect/process'

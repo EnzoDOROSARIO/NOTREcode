@@ -9,9 +9,8 @@ import {
   Quotes,
   RemoteStalls,
   remoteStallPartKind,
-  TurnTriggers,
-  turnTriggerPartKind,
 } from '../contracts.ts'
+import { TurnTriggers, turnTriggerPartKind } from '../turn-triggers.ts'
 import { Option, Schema } from 'effect'
 import type { Json } from 'effect/Schema'
 

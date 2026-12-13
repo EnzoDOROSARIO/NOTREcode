@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./builtin": "./src/builtin.ts",
     "./contracts": "./src/contracts.ts",
+    "./contracts/turn-triggers": "./src/turn-triggers.ts",
     "./portable": "./src/portable.ts",
     "./ui-metadata": "./src/ui-metadata.ts",
     "./cli/message-text": "./src/cli/message-text.ts",
