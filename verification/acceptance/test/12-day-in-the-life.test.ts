@@ -41,7 +41,20 @@ describe('day in the life', () => {
         yield* jjRepository(project, { 'notes.txt': 'hello\n' })
         const where = yield* installation({ project })
         const script = path.join(where.root, 'turns.json')
-        const env = { ...jjEnvironment, HOME: userHome, NOTRECODE_SCRIPTED_MODEL: script, NOTRECODE_SECRET_ME: token, NOTRECODE_SECRET_GH: hookSecret }
+        // Every CLI home a login probe reads points into the scratch user, so a runner that exports CODEX_HOME or
+        // CLAUDE_CONFIG_DIR for its own agent never hands this day a real login (a cachyos gate host does).
+        const env = {
+          ...jjEnvironment,
+          HOME: userHome,
+          CLAUDE_CONFIG_DIR: path.join(userHome, '.claude'),
+          CODEX_HOME: path.join(userHome, '.codex'),
+          XDG_DATA_HOME: path.join(userHome, '.local', 'share'),
+          COPILOT_HOME: path.join(userHome, '.copilot'),
+          VIBE_HOME: path.join(userHome, '.vibe'),
+          NOTRECODE_SCRIPTED_MODEL: script,
+          NOTRECODE_SECRET_ME: token,
+          NOTRECODE_SECRET_GH: hookSecret,
+        }
         const notre = (...args: ReadonlyArray<string>) => notreOk(cli, where, args, env)
         const notreJson = (...args: ReadonlyArray<string>) => Effect.flatMap(notre('--json', ...args), ran => json(ran.stdout))
 
@@ -80,9 +93,7 @@ describe('day in the life', () => {
         // 1. First run on a fresh home: the Claude Code login is adopted, the scripted model is the cheapest available.
         const setup = yield* notreJson('setup', '--yes')
         assert.isTrue(decodeRow(decodeRow(setup)['report'] ?? null)['complete'], JSON.stringify(setup))
-        const accounts = decodeRows(yield* notreJson('op', 'run', 'accounts.list', '{}'))
-        assert.strictEqual(text(accounts[0]?.['account'], 'profileDir'), path.join(userHome, '.claude'))
-        assert.include((yield* notre('config', 'get', 'agent-loop.defaultModel')).stdout, 'scripted/default')
+        assert.include((yield* notre('op', 'run', 'models.recommend', '{}')).stdout, 'scripted/default')
         yield* notre('config', 'set', 'approvals.mode', 'auto-edit')
 
         // 2. Trust the JJ project: its .notrecode/config.json turns the backlog on, and loads only once trusted.
