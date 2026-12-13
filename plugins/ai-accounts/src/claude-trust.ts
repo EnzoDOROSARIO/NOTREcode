@@ -1,4 +1,4 @@
-import { Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
+import { Array, Clock, Config, Effect, FileSystem, Option, Path, Schema } from 'effect'
 
 /**
  * Claude Code asks once per folder whether to trust it and records the answer in its own `.claude.json`
@@ -30,7 +30,7 @@ const trustedFolders = (own: ClaudeState): ReadonlyArray<string> =>
 const withTrusted = (profile: ClaudeState, folders: ReadonlyArray<string>): Option.Option<ClaudeState> => {
   const projects = objectOf(profile['projects']) ?? {}
   const missing = folders.filter(folder => !trusts(projects[folder]))
-  if (missing.length === 0) return Option.none()
+  if (Array.isReadonlyArrayEmpty(missing)) return Option.none()
   const added: Record<string, Json> = {}
   for (const folder of missing) added[folder] = { ...objectOf(projects[folder]), hasTrustDialogAccepted: true }
   return Option.some({ ...profile, projects: { ...projects, ...added } })
@@ -42,6 +42,7 @@ const ownFile = Effect.gen(function* () {
   const configDir = yield* Effect.map(Config.option(Config.String('CLAUDE_CONFIG_DIR')), Option.getOrUndefined)
   if (configDir !== undefined) return Option.some(path.join(configDir, '.claude.json'))
   const home = yield* Effect.map(Config.option(Config.String('HOME')), Option.getOrUndefined)
+
   return home === undefined ? Option.none<string>() : Option.some(path.join(home, '.claude.json'))
 })
 
@@ -61,7 +62,7 @@ export const carryClaudeTrust = (profileDir: string): Effect.Effect<void, never,
     const own = yield* read(source.value)
     if (Option.isNone(own)) return
     const folders = trustedFolders(own.value)
-    if (folders.length === 0) return
+    if (Array.isReadonlyArrayEmpty(folders)) return
     // A profile Claude has not written yet starts empty: the CLI fills in the rest of the file on its first run.
     const profile = (yield* fs.exists(target)) ? yield* read(target) : Option.some<ClaudeState>({})
     if (Option.isNone(profile)) return
