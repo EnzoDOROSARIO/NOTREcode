@@ -14,7 +14,8 @@ import { type CaptureGap, type ReplayProjectors, Scrub } from './scrub.ts'
 export const replayLimits = {
   maxBytes: 10 * 1024 * 1024,
   maxRecords: 100_000,
-  maxRecordBytes: 64 * 1024,
+  // A TUI session reads every plugin's declared slots and cards at start (`ui.contributions`, ~85 KB with the built-ins).
+  maxRecordBytes: 512 * 1024,
   maxSessionMillis: 15 * 60 * 1000,
 } as const
 

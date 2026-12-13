@@ -36,6 +36,11 @@ const contractDrift = (operationId: string, message: string) => new ProtocolErro
 
 export interface ArchiveConnectionOptions {
   readonly records: ReadonlyArray<ReplayRecord>
+  /**
+   * The whole archive, cut or not. A unary call is answered when the fold makes it, wherever its answer sits on the
+   * tape: a whole run borrows a later answer the same way, so a seek reads it too and draws the frames the whole run drew.
+   */
+  readonly tape: ReadonlyArray<ReplayRecord>
   readonly operations: ReadonlyArray<AnyOperation>
   readonly participant: Participant
   /**
@@ -70,6 +75,11 @@ export interface ArchiveConnection {
   readonly ended: Effect.Effect<Option.Option<EndedCall>>
   /** Recorded items this run never read: a recorded delivery must be delivered, or the replay stops saying so. */
   readonly unreadItems: Effect.Effect<ReadonlyArray<ReplayRecord>>
+  /**
+   * Unary calls the recording never answered while the session went on recording: live, their command was still in
+   * flight when the session ended, so the fold drops what they emit and keeps folding the records after them.
+   */
+  readonly pending: Effect.Effect<ReadonlySet<string>>
 }
 
 export const archiveConnection = Effect.fn('archive connection')(function* (options: ArchiveConnectionOptions): Effect.fn.Return<ArchiveConnection> {
@@ -77,7 +87,10 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
   const claimed = yield* Ref.make<ReadonlySet<string>>(new Set())
   const read = yield* Ref.make<ReadonlySet<number>>(new Set())
   const ended = yield* Ref.make<Option.Option<EndedCall>>(Option.none())
+  const pending = yield* Ref.make<ReadonlySet<string>>(new Set())
   const calls = options.records.filter(isCallRecord)
+  const answers = options.tape.filter(isAnswerRecord)
+  const lastSeq = options.tape.reduce((last, record) => (record.kind === 'call' || record.kind === 'ui-input' ? Math.max(last, record.seq) : last), -1)
 
   /** The resolution failure the TUI already understands for "this call has no answer here". */
   const stop = (found: TuiReplayDivergence): Effect.Effect<never, ResolutionError> =>
@@ -179,7 +192,9 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
    */
   const unanswered = (record: CallRecord): Effect.Effect<never, ResolutionError> =>
     Effect.andThen(
-      Ref.set(ended, Option.some({ seq: record.seq, call: record.call, operation: record.operation })),
+      record.seq < lastSeq
+        ? Ref.update(pending, current => new Set([...current, record.call]))
+        : Ref.set(ended, Option.some({ seq: record.seq, call: record.call, operation: record.operation })),
       Effect.fail(
         new ResolutionError({
           operationId: record.operation,
@@ -228,7 +243,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
       Effect.gen(function* () {
         if (operation.id === 'tui.pair') return yield* decodeAs(operation.id, operation.output, replayLease)
         const record = yield* claim(operation.id, operation.input, input)
-        const answer = options.records.filter(isAnswerRecord).find(candidate => candidate.call === record.call)
+        const answer = answers.find(candidate => candidate.call === record.call)
         if (answer === undefined) return yield* unanswered(record)
         yield* markRead(answer.seq)
         if (answer.kind === 'fail') return yield* recordedFailure(operation, answer.error)
@@ -331,6 +346,7 @@ export const archiveConnection = Effect.fn('archive connection')(function* (opti
     connection,
     claimed: Ref.get(claimed),
     ended: Ref.get(ended),
+    pending: Ref.get(pending),
     unreadItems: Effect.gen(function* () {
       const readSeqs = yield* Ref.get(read)
 

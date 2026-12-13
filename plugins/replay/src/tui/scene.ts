@@ -8,7 +8,7 @@ import type { Projector } from '@notrecode/replay'
 import { runsList, runsWatch } from '@notrecode/runs/contracts'
 import { messagesSend, messagesWatch, threadsCreate, threadsList, threadsSearch, threadsWatch } from '@notrecode/threads/contracts'
 import { tuiPairOp } from '@notrecode/tui-mcp/contracts'
-import { uiStatusItems } from '@notrecode/runtime-contracts/ui'
+import { uiContributions, uiStatusItems } from '@notrecode/runtime-contracts/ui'
 
 /**
  * What a TUI session calls and what a capture may write, in one place: recording (`notre replay record`), the replay
@@ -40,6 +40,8 @@ export const tuiReplayOperations: ReadonlyArray<AnyOperation> = [
   // The terminal's own lease: recorded so a replay shows the chip the session had, and answered from the archive.
   tuiPairOp,
   uiStatusItems,
+  // The slot items, cards and keys plugins declare: the first call a session makes once its status items loaded.
+  uiContributions,
 ]
 
 /**
@@ -74,4 +76,10 @@ export const tuiReplayProjectors: ReadonlyArray<Projector> = [
   // The starters plugin's draft suggestions, read by the id its `DraftSuggestion` declares.
   { operations: ['starters.list'], fields: [] },
   { operations: ['ui.statusItems'], fields: ['threadId'] },
+  // The thread cards plugins declare through `ui.contributions`: each query names the open thread, nothing else.
+  { operations: ['workstream.board'], fields: ['threadId'] },
+  { operations: ['reviews.waiting'], fields: ['threadId'] },
+  { operations: ['todos.get'], fields: ['threadId'] },
+  { operations: ['questions.board'], fields: ['threadId'] },
+  { operations: ['host.where'], fields: ['thread'] },
 ]

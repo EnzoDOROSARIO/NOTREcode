@@ -129,6 +129,7 @@ const play = Effect.fn('tui play')(function* (input: {
   const found = yield* Ref.make<Option.Option<TuiReplayDivergence>>(Option.none())
   const archive = yield* archiveConnection({
     records: input.records,
+    tape: input.tape,
     operations: input.operations,
     participant: input.participant,
     prefix: input.until !== Number.POSITIVE_INFINITY,
@@ -221,9 +222,12 @@ const play = Effect.fn('tui play')(function* (input: {
         return
       }
       const emitted: Array<Msg> = []
+      const pendingBefore = (yield* archive.pending).size
       yield* runCommand(cli, command, msg => Effect.sync(() => void emitted.push(msg)))
       // The call had no recorded answer, so its `Failed` message is where the replay stops, not a witness it must match.
       if (yield* haltIfEnded()) return
+      // Still in flight when the session ended: live, it emitted nothing the recording saw, and the session went on.
+      if ((yield* archive.pending).size > pendingBefore) return
       yield* failIfDiverged()
       for (const msg of emitted) yield* dispatch(msg, true)
     })
