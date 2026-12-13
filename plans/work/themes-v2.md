@@ -104,8 +104,8 @@ New claims only, checked on main `wntxnksu`.
 
 | Slice | What | Fails first | Depends | State |
 | ----- | ---- | ----------- | ------- | ----- |
-| T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | open |
+| T15 | `info` role wired | `packages/design/test/preset.test.ts`: changing `info` changes `--mao-color-info` | — | built 2026-12-07 (`cf0c213dbb`) |
 | T13 | Missing-theme notice | `apps/web/test/theme-painter.test.ts`: a theme id with no contribution emits the notice | — | open |
-| T16 | Animated mark for continuous scenes only | `apps/web/test/theme-cards.test.ts`: a theme declaring `animation` without `continuous` gets no mark; Koi Pond keeps it | — | open |
-| T17 | Adaptive canvas scale in `serveThemeScene` | `packages/web-plugin/test/theme-scene.test.ts`: frames reported over budget under `TestClock` lower the scale one step; frames back under budget raise it after the hold; reduced motion unaffected | — | open |
+| T16 | Animated mark for continuous scenes only | `apps/web/test/theme-cards.test.ts`: a theme declaring `animation` without `continuous` gets no mark; Koi Pond keeps it | — | built 2026-12-06 (`8eefa0ad37`) |
+| T17 | Adaptive canvas scale in `serveThemeScene` | `packages/web-plugin/test/theme-scene.test.ts`: frames reported over budget under `TestClock` lower the scale one step; frames back under budget raise it after the hold; reduced motion unaffected | — | built 2026-12-06 (`218404853e`) |
 | T12 | Built-ins as contributions | `packages/design/test/preset.test.ts`: the preset holds no `_warm`/`_contrast` condition; byte-identical CSS for `default` | T1b | open |
