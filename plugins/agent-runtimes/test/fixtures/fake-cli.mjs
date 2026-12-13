@@ -160,6 +160,8 @@ const codex = () => {
     item: { id: 'item-1', type: 'command_execution', command: 'ls', aggregated_output: 'README.md', exit_code: 0, status: 'completed' },
   })
   write({ type: 'item.completed', item: { id: 'item-2', type: 'agent_message', text: `prompt:${prompt} resume:${flag('resume') ?? 'none'}${echoes()}` } })
+  // A prompt asking for it exits cleanly before its `turn.completed` line, as a CLI whose answer never came does.
+  if (prompt?.includes('stop-early') === true) return
   // `turn.completed.usage` is the whole session's so far (recorded, codex-cli 0.174 `exec resume`): a resumed turn reports
   // the first turn's spend again plus its own.
   const turns = flag('resume') === null ? 1 : 2

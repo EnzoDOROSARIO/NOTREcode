@@ -488,6 +488,21 @@ describe.concurrent('external agent runtimes', () => {
   )
 
   live(
+    'a codex CLI that exits cleanly before its turn.completed line fails the turn instead of completing it with no answer',
+    () =>
+      withSession('codex', () =>
+        Effect.gen(function* () {
+          const kernel = yield* Kernel
+          const threadId = yield* threadWith('stop-early')
+          const started = yield* kernel.invoke(agentRun, { threadId, agent: 'codex', wait: true })
+          assert.strictEqual(started.state, 'failed', 'a turn whose turn.completed line never came is not a completed turn')
+          assert.include((yield* kernel.invoke(runsGet, { runId: started.runId })).reason ?? '', 'result')
+        }),
+      ),
+    spawns(1),
+  )
+
+  live(
     'resume: false always starts a fresh CLI session',
     () =>
       withSession('claude-fresh', () =>
