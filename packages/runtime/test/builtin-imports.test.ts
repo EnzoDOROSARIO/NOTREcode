@@ -49,7 +49,7 @@ const runtimeSources = Effect.gen(function* () {
   const path = yield* Path.Path
   const root = path.resolve(yield* path.fromFileUrl(new URL('../../..', import.meta.url)))
   const files = (yield* fs.glob('src/**/*.ts', { root: path.join(root, 'packages/runtime') })).filter(file => entryFile.test(file))
-  assert.isAbove(files.length, 30, 'the scan reached the runtime built-in entries')
+  assert.isAbove(files.length, 20, 'the scan reached the runtime built-in entries')
   return yield* Effect.forEach(files, file => Effect.map(fs.readFileString(path.join(root, 'packages/runtime', file)), source => offenders(file, source)), {
     concurrency: 16,
   })

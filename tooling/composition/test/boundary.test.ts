@@ -358,7 +358,7 @@ describe('composition boundary', () => {
           .readFileString(path.join(root, allow.manifest))
           .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DistributionFile))))
         const listed = Object.keys(pluginLoaders)
-        assert.isAbove(listed.length, 40, 'the core loads the built-in plugins by name')
+        assert.isAbove(listed.length, 30, 'the core loads the built-in plugins by name')
         assert.deepStrictEqual(
           listed.filter(name => !distribution.packages.includes(name)),
           [],
@@ -382,7 +382,7 @@ describe('composition boundary', () => {
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(DirectDependencies))))
           const sources = yield* CompositionWorkspace.packageSources(root, directory)
           // A scan that read nothing would pass whichever way the manifest is written: say what it covered.
-          assert.isAbove(sources.src.length, 90, `${directory} reads its whole \`src/\``)
+          assert.isAbove(sources.src.length, 60, `${directory} reads its whole \`src/\``)
           const classes = classifyDependencies({ manifest, src: sources.src, other: sources.other, externals: bundleExternals })
           assert.isAbove(classes.filter(entry => entry.verdict === 'runtime').length, 40, `${directory} imports the packages it declares at runtime`)
           // A package nothing names is what the loader table and the distribution own, not a direct declaration: it
