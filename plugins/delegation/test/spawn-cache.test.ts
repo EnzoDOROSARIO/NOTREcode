@@ -13,7 +13,7 @@ import { messagesSend, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Ref, Schema, Schedule, type Scope } from 'effect'
-import { agentDelegate } from '../src/index.ts'
+import { agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 import { comparePrefixes, describePrefixDiff } from './shared-prefix.ts'
 

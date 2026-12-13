@@ -27,7 +27,7 @@ import { memoryPlugin } from '@notrecode/memory'
 import { ConfigProvider, Console, Effect, FileSystem, Layer, Path, Schema, Stdio } from 'effect'
 import { ShellJobs, toolsCorePlugin, Workspace } from '@notrecode/tools-core'
 import type { Plugin } from '@notrecode/kernel/plugin'
-import { agentDelegate } from '../src/index.ts'
+import { agentDelegate } from '../src/contracts.ts'
 import { delegationPlugin } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})

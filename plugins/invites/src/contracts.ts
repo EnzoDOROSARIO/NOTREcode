@@ -36,12 +36,12 @@ export const InviteStatus = Schema.Literals(['pending', 'joined', 'revoked', 'ex
 export type InviteStatus = typeof InviteStatus.Type
 
 /** One browser that signed in through an invitation: its numbered guest participant, the name it shows, when it joined. */
-export const JoinedGuest = Schema.Struct({
+const JoinedGuest = Schema.Struct({
   participant: Schema.String,
   name: Schema.NullOr(Schema.String),
   at: Schema.Int,
 })
-export type JoinedGuest = typeof JoinedGuest.Type
+type JoinedGuest = typeof JoinedGuest.Type
 
 export const Invite = Schema.Struct({
   /** `inv_` and 16 base32 characters; the guest pattern is `guest:<id>:*`. */

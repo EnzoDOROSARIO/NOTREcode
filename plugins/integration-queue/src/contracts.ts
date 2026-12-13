@@ -14,7 +14,7 @@ export const IntegrationStatus = Schema.Literals(['queued', 'running', 'landed',
 export type IntegrationStatus = typeof IntegrationStatus.Type
 
 /** Every status a run leaves behind: `queued` and `running` are the only ones still in flight. */
-export const settledStatuses: ReadonlyArray<IntegrationStatus> = ['landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled']
+const settledStatuses: ReadonlyArray<IntegrationStatus> = ['landed', 'conflicted', 'refused', 'skipped', 'failed', 'cancelled']
 
 export const isSettled = (status: IntegrationStatus) => settledStatuses.includes(status)
 
@@ -250,11 +250,11 @@ export const LandingHistoryRow = Schema.Struct({
 export type LandingHistoryRow = typeof LandingHistoryRow.Type
 
 /** `landing.history`: the verdicts, newest first, plus how many the ledger holds. */
-export const LandingHistory = Schema.Struct({
+const LandingHistory = Schema.Struct({
   rows: Schema.Array(LandingHistoryRow),
   total: Schema.Int,
 })
-export type LandingHistory = typeof LandingHistory.Type
+type LandingHistory = typeof LandingHistory.Type
 
 /** The queue files are not pointed at, or one of them is gone: the plugin's fleet view is off until they are. */
 export class LandingQueueUnavailable extends Schema.TaggedError<LandingQueueUnavailable>()('LandingQueueUnavailable', {

@@ -7,7 +7,8 @@ import { Redacted, type Scope } from 'effect'
 import { Effect } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { decideAsk, decidePlugin, type DecideOptions, type ResolveSecret } from '../src/index.ts'
+import { decideAsk } from '../src/contracts.ts'
+import { decidePlugin, type DecideOptions, type ResolveSecret } from '../src/index.ts'
 import { jevSite, testKey } from './fixtures/jev.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }

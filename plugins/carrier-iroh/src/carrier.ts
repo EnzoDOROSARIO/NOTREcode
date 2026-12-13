@@ -51,7 +51,7 @@ export interface IrohReach {
   readonly relayUrl: string | null
 }
 
-export interface IrohListening {
+interface IrohListening {
   readonly reach: IrohReach
   /** Resolves with the next peer's carrier: one connection, one bi-stream. */
   readonly accept: Effect.Effect<Carrier, IrohCarrierFailed>

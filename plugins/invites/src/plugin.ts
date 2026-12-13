@@ -767,5 +767,3 @@ export const makeInvitesPlugin = (options: InvitesPluginOptions = {}) =>
       ]
     }),
   })
-
-export const invitesPlugin = makeInvitesPlugin()

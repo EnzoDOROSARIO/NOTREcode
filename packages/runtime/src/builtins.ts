@@ -31,19 +31,12 @@ import { drainObserversOnClose } from './observers.ts'
 import { Secrets } from './secrets.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import { reviewsBuiltin } from './reviews-builtin.ts'
-import { carrierIrohBuiltin } from './carrier-iroh-builtin.ts'
-import { carrierLanBuiltin } from './carrier-lan-builtin.ts'
 import { relayBuiltin } from './relay-builtin.ts'
 import { backlogBuiltin } from './backlog-builtin.ts'
 import { ContentRuntime } from './content-builtins.ts'
-import { goalsBuiltin } from './goals-builtin.ts'
-import { decideBuiltin } from './decide-builtin.ts'
 import { plansBuiltin } from './plans-builtin.ts'
-import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
 import { cacheBuiltin } from './cache-builtin.ts'
-import { bestOfBuiltin } from './best-of-builtin.ts'
 import { workflowsBuiltin } from './workflows-builtin.ts'
-import { handoffBuiltin } from './handoff-builtin.ts'
 import { webToolsBuiltin } from './web-tools-builtin.ts'
 import { artifactsBuiltin } from './artifacts-builtin.ts'
 import { backupBuiltin } from './backup-builtin.ts'
@@ -73,7 +66,6 @@ import { webAuthBuiltin } from './web-auth-builtin.ts'
 import { osNotificationsBuiltin } from './os-notifications-builtin.ts'
 import { resolveNotificationAudience } from './notification-audience.ts'
 import { draftsBuiltin } from './drafts-builtin.ts'
-import { invitesBuiltin } from './invites-builtin.ts'
 import { spacesBuiltin } from './spaces-builtin.ts'
 import { tuiBuiltin } from './tui-builtin.ts'
 import { dshCompatBuiltin } from './dsh-compat-builtin.ts'
@@ -767,27 +759,14 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
     },
   }),
   ...TriggersRuntime.builtins(),
-  // After triggers: a goal's rounds are a trigger whose action is goals.continue.
-  goalsBuiltin(),
-  // After models: a plan step's Judge condition asks decide.ask, whose default judge is a separate model turn.
-  decideBuiltin(),
   // After runs, threads, triggers and decide: a plan is a durable run of one kind, started by plans.start.
   plansBuiltin(),
-  // After threads: wraps agent.run so a turn without an agent goes to the thread's handoff owner.
-  handoffBuiltin(),
   reviewsBuiltin(),
   relayBuiltin(),
-  carrierLanBuiltin(),
-  // Off by default: iroh may contact n0's relays; when on, it registers a carrier the relay races against its own path.
-  carrierIrohBuiltin(),
   // After threads, runs and reviews: the backlog observes messages.send and the review decisions.
   backlogBuiltin(),
-  // Off by default: it lands workspaces itself, so it loads once the installation asks for a queue.
-  integrationQueueBuiltin(),
   // Off by default: a shared result cache serves the fleet from this installation, so a server opts in.
   cacheBuiltin(),
-  // Off by default: one batch spends N model turns and N workspaces on one task, and picks nothing on its own.
-  bestOfBuiltin(),
   // On by default: a workflow runs only when someone asks for one, and nothing starts on its own.
   workflowsBuiltin(),
   ...ContentRuntime.builtins(),
@@ -901,9 +880,6 @@ export const declaredBuiltins: ReadonlyArray<BuiltinPlugin> = [
   webAuthBuiltin(),
   // Off by default: OS popups with one-click actions for the person at this machine, after the inbox that accepts them.
   osNotificationsBuiltin(),
-  // On by default: setup does no I/O and starts no fiber, and its tables appear with the first invitation. After the
-  // grant, the browser link, the guest profile and the member rule it composes (invite-collab lead decision).
-  invitesBuiltin(),
   // Last: block uses and hooks attach to operations every other built-in defines.
   compositionsBuiltin(),
   externalHooksBuiltin(),

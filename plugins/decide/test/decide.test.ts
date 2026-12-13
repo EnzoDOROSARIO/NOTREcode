@@ -8,7 +8,8 @@ import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/mode
 import { DecisionAdvice } from '../../../packages/runtime-contracts/src/decision-advice.ts'
 import { Effect, FileSystem, Option, Path, Schema, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
-import { DecideOutcome, decideAsk, decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
+import { DecideOutcome, decideAsk } from '../src/contracts.ts'
+import { decidePlugin, type DecideOptions, readVerdict } from '../src/index.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
 

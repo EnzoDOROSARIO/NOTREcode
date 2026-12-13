@@ -1,6 +1,4 @@
-import { builtin, type BuiltinPlugin } from './builtins.ts'
 import { Schema } from 'effect'
-import { loadPlugin } from './plugin-loaders.gen.ts'
 
 const GoalsConfig = Schema.Struct({
   /** Rounds a goal gets when `goals.create` names none. Default 20. */
@@ -20,18 +18,26 @@ const GoalsConfig = Schema.Struct({
     description: 'Rounds per hour one goal may start. Default 120.',
   }),
 })
+type GoalsConfig = typeof GoalsConfig.Type
 
 /**
  * Long-running goals (`goals.*`). On by default because it costs nothing until a goal exists: no table is read and no
  * trigger runs before `goals.create`. Rounds continue through the triggers supervisor (`notre serve`, the REPL, the web
  * server), so a goal created by a one-shot command continues once one of those runs.
  */
-export const goalsBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'goals',
-    description: 'Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.',
-    enabledByDefault: true,
-    config: GoalsConfig,
-    manifest: { tags: ['agents'], area: 'models', requires: { plugins: ['threads', 'runs', 'triggers'] }, capabilities: { operations: ['goals.*'] } },
-    load: async config => [(await loadPlugin('@notrecode/goals')).goalsPlugin(config)],
-  })
+export const goalsBuiltin = {
+  id: 'goals',
+  description: 'Long-running goals: continuation rounds until complete, a round budget, stall detection and the blocked rule.',
+  enabledByDefault: true,
+  config: GoalsConfig,
+  manifest: {
+    tags: ['agents'] as const,
+    area: 'models' as const,
+    requires: { plugins: ['threads', 'runs', 'triggers'] },
+    capabilities: { operations: ['goals.*'] },
+  },
+  load: async (config: GoalsConfig) => {
+    const { goalsPlugin } = await import('./plugin.ts')
+    return [goalsPlugin(config)]
+  },
+}

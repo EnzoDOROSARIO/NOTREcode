@@ -33,6 +33,11 @@
           "kind": "unit",
           "file": "plugins/carrier-lan/test/framing.test.ts",
           "test": "caps unfinished prefaces from the same remote IP, regardless of TCP source port"
+        },
+        {
+          "kind": "unit",
+          "file": "plugins/carrier-lan/test/builtin.test.ts",
+          "test": "declares the LAN carrier as opt-in and loads it only through its typed settings"
         }
       ]
     },

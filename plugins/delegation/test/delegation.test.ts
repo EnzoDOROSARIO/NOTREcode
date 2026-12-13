@@ -25,7 +25,8 @@ import {
 import { runsList, runsWatch } from '@notrecode/runs'
 import { type Fire, triggersHistory, triggersList, triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Deferred, Effect, FileSystem, Layer, Option, Queue, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren, agentDelegate, delegationActivity, delegationPlugin, delegationRunning, delegationTurnChildren } from '../src/index.ts'
+import { agentChildren, agentDelegate, delegationActivity, delegationRunning, delegationTurnChildren } from '../src/contracts.ts'
+import { delegationPlugin } from '../src/index.ts'
 
 const NoConfig = Schema.Struct({})
 const decodeRecap = Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.String, subagentsRunning: Schema.Number }))

@@ -1,10 +1,6 @@
-import { DecisionGate, JevConfig } from '@notrecode/decide/config'
-import { definePlugin } from '@notrecode/kernel/plugin'
 import { settingKindKey } from '@notrecode/runtime-contracts/settings'
-import { Effect, Schema } from 'effect'
-import { builtin, type BuiltinPlugin } from './builtins.ts'
-import { Secrets } from './secrets.ts'
-import { loadPlugin } from './plugin-loaders.gen.ts'
+import { Schema } from 'effect'
+import { DecisionGate, JevConfig } from './config.ts'
 
 /** A `provider/model` id (`models.list` names them): a settings form draws the model picker for it. */
 const ModelId = Schema.String.check(Schema.isNonEmpty()).annotate({ [settingKindKey]: 'model' })
@@ -27,37 +23,26 @@ const DecideConfig = Schema.Struct({
       'Ask TypeSafe’s Jev classifier before the default judge turn: an opt-in second opinion that abstains (the judge turn decides) on a missing key, a timeout, an error or a spent budget. Off by default; it spends one API call per uncached verdict.',
   }),
 })
+type DecideConfig = typeof DecideConfig.Type
 
 /**
  * The decision seam (`decide.ask`), with the default judge as a separate model turn. On by default because it costs
  * nothing until something asks: a plan step's `Judge` condition is what calls it, and a plugin can replace the judge
- * with a cheaper adapter instead. Jev, when the config turns it on, resolves its key here, server-side.
+ * with a cheaper adapter instead. Jev, when the config turns it on, resolves its key server-side through `Secrets`.
  */
-export const decideBuiltin = (): BuiltinPlugin =>
-  builtin({
-    id: 'decide',
-    description: 'The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default.',
-    enabledByDefault: true,
-    config: DecideConfig,
-    manifest: {
-      tags: ['agents'],
-      area: 'models',
-      requires: { plugins: ['models'] },
-      capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'], access: { net: true, secrets: ['JEV_API_KEY'] } },
-    },
-    load: async config => {
-      const { decidePlugin } = await loadPlugin('@notrecode/decide')
-      const declared = decidePlugin(config)
-      return [
-        definePlugin({
-          id: 'decide',
-          version: '0.1.0',
-          operations: declared.operations ?? [],
-          setup: Effect.gen(function* () {
-            const secrets = yield* Secrets
-            return yield* decidePlugin({ ...config, resolveSecret: ref => secrets.resolve(ref) }).setup
-          }),
-        }),
-      ]
-    },
-  })
+export const decideBuiltin = {
+  id: 'decide',
+  description: 'The decision seam: decide.ask returns a pass/fail verdict with a reason, judged by a separate model turn by default.',
+  enabledByDefault: true,
+  config: DecideConfig,
+  manifest: {
+    tags: ['agents'] as const,
+    area: 'models' as const,
+    requires: { plugins: ['models'] },
+    capabilities: { operations: ['decide.*'], permissions: ['net', 'secrets'] as const, access: { net: true, secrets: ['JEV_API_KEY'] } },
+  },
+  load: async (config: DecideConfig) => {
+    const { decidePlugin } = await import('./plugin.ts')
+    return [decidePlugin(config)]
+  },
+}

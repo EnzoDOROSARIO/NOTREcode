@@ -3,10 +3,12 @@ import { type Invocation, withInvocation } from '@notrecode/kernel/invocation'
 import { makeKernel } from '@notrecode/kernel/kernel'
 import { type KernelShape } from '@notrecode/kernel/kernel-service'
 import { modelsPlugin, type ScriptedTurn, scriptedModels } from '@notrecode/models'
+import { SecretNotFound, Secrets } from '@notrecode/runtime-contracts/secrets'
 import { Deferred, Effect, Fiber, Redacted, type Scope } from 'effect'
 import type { Prompt } from 'effect/ai'
 import { FetchHttpClient } from 'effect/http'
-import { decideAsk, decidePlugin, type DecideOptions, makeJevClassifier, type ResolveSecret } from '../src/index.ts'
+import { decideAsk } from '../src/contracts.ts'
+import { decidePlugin, type DecideOptions, makeJevClassifier, type ResolveSecret } from '../src/index.ts'
 import { jevSite, testKey } from './fixtures/jev.ts'
 
 const alice: Invocation = { participant: { id: 'alice', kind: 'human' }, scope: {}, correlationId: 'test' }
@@ -204,14 +206,34 @@ describe('decide.ask with Jev', () => {
     readonly turns: ReadonlyArray<ScriptedTurn>
     readonly prompts: Array<Prompt.Prompt>
     readonly jev: DecideOptions['jev']
+    /** Leave the resolver out and provide the runtime's `Secrets` service instead, as a booted runtime does. */
+    readonly throughSecretsService?: boolean
     readonly use: (kernel: KernelShape) => Effect.Effect<void, unknown, Scope.Scope>
   }) =>
     Effect.gen(function* () {
       const kernel = yield* makeKernel([
         modelsPlugin(),
         scriptedModels({ provider: 'scripted', models: ['judge'], price: fakePrice, turns: options.turns, onPrompt: prompt => options.prompts.push(prompt) }),
-        decidePlugin({ model: 'scripted/judge', jev: options.jev, resolveSecret: resolveKey }),
-      ])
+        decidePlugin(
+          options.throughSecretsService === true
+            ? { model: 'scripted/judge', jev: options.jev }
+            : { model: 'scripted/judge', jev: options.jev, resolveSecret: resolveKey },
+        ),
+      ]).pipe(
+        Effect.provideService(Secrets, {
+          resolve: ref =>
+            ref === 'secret:JEV_API_KEY'
+              ? Effect.succeed(Redacted.make(testKey))
+              : Effect.fail(
+                  new SecretNotFound({
+                    ref,
+                    variable: 'NOTRECODE_SECRET_JEV_API_KEY',
+                    message: `${ref} is not set`,
+                    hint: 'Run notre secrets set JEV_API_KEY.',
+                  }),
+                ),
+        }),
+      )
       return yield* Effect.scoped(options.use(kernel))
     })
 
@@ -229,6 +251,25 @@ describe('decide.ask with Jev', () => {
             assert.deepInclude(outcome, { verdict: 'pass', decidedBy: 'decide/jev', model: null, costMicros: 0 })
             assert.include(outcome.reason, 'Jev scored the evidence')
             assert.lengthOf(prompts, 0, 'the judge model is not called when the classifier answers')
+          }),
+      })
+    }),
+  )
+
+  live('resolves the Jev key through the runtime Secrets service when no resolver is passed', () =>
+    Effect.gen(function* () {
+      const server = yield* jevSite
+      const prompts: Array<Prompt.Prompt> = []
+      yield* withKernel({
+        turns: [failingTurn('{"verdict":"fail"}')],
+        prompts,
+        jev: { enabled: true, endpoint: `${server.baseUrl}/jev/pass` },
+        throughSecretsService: true,
+        use: kernel =>
+          Effect.gen(function* () {
+            const outcome = yield* kernel.invoke(decideAsk, asked).pipe(withInvocation(alice))
+            assert.deepInclude(outcome, { verdict: 'pass', decidedBy: 'decide/jev' })
+            assert.lengthOf(prompts, 0, 'the key came from Secrets, so the classifier answered')
           }),
       })
     }),

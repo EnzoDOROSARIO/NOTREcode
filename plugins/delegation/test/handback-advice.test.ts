@@ -12,7 +12,7 @@ import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
 import { type DecideOutcome, decideAsk } from '../../decide/src/contracts.ts'
 import { HandbackAdvice } from '../src/handback-advice.ts'
-import { agentChildren } from '../src/index.ts'
+import { agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 /**

@@ -1,8 +1,8 @@
 import { defineOperation } from '@notrecode/kernel/operation'
 import { Schema } from 'effect'
 
-export const WorkspaceMode = Schema.Literals(['shared', 'isolated'])
-export const WakeMode = Schema.Literals(['all', 'each'])
+const WorkspaceMode = Schema.Literals(['shared', 'isolated'])
+const WakeMode = Schema.Literals(['all', 'each'])
 
 export const DelegateTask = Schema.Struct({
   task: Schema.NonEmptyString.annotate({ description: 'What the subagent should do; posted as the first message of its thread.' }),
@@ -173,13 +173,13 @@ export const delegationTurnChildren = defineOperation({
 })
 
 /** One thread's latest turn while it runs, with every subagent it started so far: a row of `delegation.running`. */
-export const RunningSubagents = Schema.Struct({
+const RunningSubagents = Schema.Struct({
   threadId: Schema.String,
   /** The running turn (an `agent.run` run of any runtime). */
   runId: Schema.String,
   children: Schema.Array(TurnChild),
 })
-export type RunningSubagents = typeof RunningSubagents.Type
+type RunningSubagents = typeof RunningSubagents.Type
 
 export const delegationRunning = defineOperation({
   id: 'delegation.running',

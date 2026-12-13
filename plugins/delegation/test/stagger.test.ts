@@ -13,7 +13,7 @@ import { triggersPlugin } from '@notrecode/triggers'
 import { human } from '@notrecode/kernel-test/invocation'
 import { ConfigProvider, Duration, Effect, Fiber, FileSystem, Layer, Ref, Schema, type Scope, Stream, SubscriptionRef } from 'effect'
 import { TestClock } from 'effect/testing'
-import { agentDelegate, agentChildren } from '../src/index.ts'
+import { agentDelegate, agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})

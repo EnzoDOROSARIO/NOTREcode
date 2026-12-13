@@ -12,7 +12,7 @@ export const defaultMaxRounds = 20
 /** The ceiling `goals.extend` never raises a goal past (DSH's standard 256). */
 export const maxRoundsCap = 256
 /** Rounds one `goals.extend` call may add. */
-export const maxExtension = 32
+const maxExtension = 32
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))
 const Rounds = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: maxRoundsCap }))
@@ -27,7 +27,7 @@ const Objective = Schema.Trimmed.check(Schema.isNonEmpty(), Schema.isMaxLength(4
  * resumes it. `blocked`: the agent reported the same blocking condition for enough rounds, a person blocked it, or the
  * rounds ran out. `complete`: done, with evidence.
  */
-export const goalPhases = ['active', 'paused', 'blocked', 'complete'] as const
+const goalPhases = ['active', 'paused', 'blocked', 'complete'] as const
 export const GoalPhase = Schema.Literals(goalPhases)
 export type GoalPhase = typeof GoalPhase.Type
 
@@ -36,9 +36,9 @@ export type GoalPhase = typeof GoalPhase.Type
  * round. `cancelled`: a person interrupted the turn. `round-limit`: no rounds left. `reported`: the agent reported the
  * same blocking condition across rounds. `user`: a person paused or blocked it.
  */
-export const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user'] as const
-export const ReasonCode = Schema.Literals(reasonCodes)
-export type ReasonCode = typeof ReasonCode.Type
+const reasonCodes = ['stalled', 'budget', 'cancelled', 'round-limit', 'reported', 'user'] as const
+const ReasonCode = Schema.Literals(reasonCodes)
+type ReasonCode = typeof ReasonCode.Type
 
 export const GoalReason = Schema.Struct({ code: ReasonCode, message: Schema.String })
 export type GoalReason = typeof GoalReason.Type
@@ -73,20 +73,8 @@ export const Goal = Schema.Struct({
 })
 export type Goal = typeof Goal.Type
 
-export const goalEventKinds = [
-  'created',
-  'edited',
-  'round',
-  'paused',
-  'resumed',
-  'completed',
-  'blocked',
-  'block-reported',
-  'extended',
-  'idle',
-  'skipped',
-] as const
-export const GoalEventKind = Schema.Literals(goalEventKinds)
+const goalEventKinds = ['created', 'edited', 'round', 'paused', 'resumed', 'completed', 'blocked', 'block-reported', 'extended', 'idle', 'skipped'] as const
+const GoalEventKind = Schema.Literals(goalEventKinds)
 
 /** One line of a goal's history: who changed what, and why. */
 export const GoalEvent = Schema.Struct({

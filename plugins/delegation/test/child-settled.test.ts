@@ -10,7 +10,7 @@ import { builtin, builtinPlugins, local, type RuntimeServices } from '@notrecode
 import { type Message, messagesList, messagesSend, messagesWatch, threadsCreate } from '@notrecode/threads/contracts'
 import { triggersPlugin, triggersRun } from '@notrecode/triggers'
 import { ConfigProvider, Effect, FileSystem, Layer, Option, Ref, Schema, type Scope, Stream } from 'effect'
-import { agentChildren } from '../src/index.ts'
+import { agentChildren } from '../src/contracts.ts'
 import { delegationPlugin, type DelegationOptions } from '../src/plugin.ts'
 
 const NoConfig = Schema.Struct({})

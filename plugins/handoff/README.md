@@ -31,7 +31,7 @@ Recorded CLI output: [apps/cli/artifacts/threads-tree-handoff.txt](../../apps/cl
 
 ## Configuration
 
-`plugins.builtin.handoff.config` (built-in entry `packages/runtime/src/handoff-builtin.ts`, on by default; it costs one indexed read per `agent.run` without an agent):
+`plugins.builtin.handoff.config` (built-in entry `src/builtin.ts`, on by default; it costs one indexed read per `agent.run` without an agent):
 
 | Field                  | Default | What                                                                 |
 | ---------------------- | ------- | -------------------------------------------------------------------- |

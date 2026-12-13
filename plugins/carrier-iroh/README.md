@@ -41,7 +41,7 @@ IrohCarrier.listen(identity) ── reach {did, endpoint, addresses, relayUrl} �
 | Entry                             | Exports                                                                                                                                                                                                                |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@notrecode/carrier-iroh`         | `IrohCarrier` (service), `irohCarrierLayer(options)`, `makeIrohCarrier(options)`, `irohDirectCarrier(carriers)`, `IrohOptions`, `relaySettingOf`, `IrohUnavailable`, `IrohCarrierFailed`, `carrierIrohPlugin(options)` |
-| `@notrecode/carrier-iroh/config`  | `IrohOptions`, `relaySettingOf`, `bindAddressOf`, so a runtime declares the built-in from the Schema without loading the binding                                                                                       |
+| `@notrecode/carrier-iroh/builtin` | `carrierIrohBuiltin`: the built-in entry as data (config Schema, manifest), loading the binding only when enabled                                                                                                      |
 | `@notrecode/carrier-iroh/carrier` | `IrohCarrier`, `irohCarrierLayer`, `makeIrohCarrier`, `maxRecordBytes`, the `IrohCarriers`/`IrohReach` types                                                                                                           |
 
 The capability is a Context service, not an operation: a `Carrier` is a live socket, not a serializable value, so the
@@ -57,7 +57,7 @@ const peer = yield * carriers.dial({ identity, did, addresses, relayUrl })
 
 ## Wiring (`carrier-iroh` built-in, off by default)
 
-`packages/runtime/src/carrier-iroh-builtin.ts` declares the built-in from `IrohOptions` and imports this package only when
+`src/builtin.ts` declares the built-in from `IrohOptions` and imports this package only when
 it is enabled. Its setup probes the binding once and, when it loaded, registers `irohDirectCarrier(carriers)` in
 `@notrecode/relay`'s `RelayCarriers` for as long as the generation lives. The relay then listens on iroh while
 `relay.serve` runs, lists the iroh reach in `code` offers, and races it on a join: see the relay README's "Path ladder".

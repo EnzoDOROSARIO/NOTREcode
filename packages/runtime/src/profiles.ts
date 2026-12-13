@@ -61,7 +61,8 @@ import {
 import * as Digest from 'effect/crypto/Digest'
 import type { ChildProcessSpawner } from 'effect/process'
 import { type BuiltinPlugin, builtinPlugins, resolveBuiltins, type RuntimeServices } from './builtins.ts'
-import { integrationQueueBuiltin } from './integration-queue-builtin.ts'
+import { integrationQueueBuiltin, integrationQueueSubmitOnlyLoad } from '@notrecode/integration-queue/builtin'
+import { builtin } from './builtin.ts'
 import type { ResolvedProfile } from './user-profiles.ts'
 import { TriggersRuntime } from './triggers-builtin.ts'
 import {
@@ -309,7 +310,9 @@ const HostLifetime = Context.Reference<HostLifetimeShape>('notrecode/runtime/Hos
  * like. Every other entry is untouched, so the catalog stays the same data on every host.
  */
 const hostLifetimeCatalog = (catalog: ReadonlyArray<BuiltinPlugin>, submitOnly: boolean): ReadonlyArray<BuiltinPlugin> =>
-  submitOnly ? catalog.map(entry => (entry.id === 'integration-queue' ? integrationQueueBuiltin({ submitOnly: true }) : entry)) : catalog
+  submitOnly
+    ? catalog.map(entry => (entry.id === 'integration-queue' ? builtin({ ...integrationQueueBuiltin, load: integrationQueueSubmitOnlyLoad }) : entry))
+    : catalog
 
 /** The bus settings a runtime starts with: the installation's, else the profile's default, never SQLite for `:memory:`. */
 const eventSettings = (config: NotrecodeConfig, fallback: 'in-process' | 'sqlite'): EventBusSettings => {

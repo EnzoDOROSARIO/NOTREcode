@@ -6,10 +6,11 @@ import { exposeTools } from '@notrecode/mcp/contracts'
 import { contributeUi } from '@notrecode/runtime-contracts/ui'
 import { decisionsSettingsSection } from './ui-metadata.ts'
 import { modelsInvoke, modelsRecommend } from '@notrecode/models'
-import { Context, Effect, Layer, Schema, Stream } from 'effect'
+import { Context, Effect, Layer, Option, Schema, Stream } from 'effect'
 import { FetchHttpClient, type HttpClient } from 'effect/http'
 import { type DecisionGate, type DecideRules, JevConfig } from './config.ts'
 import { decisionCallers } from '@notrecode/runtime-contracts/decision-advice'
+import { Secrets } from '@notrecode/runtime-contracts/secrets'
 import { DecideNotConfigured, DecideRefused, DecideUndecided, decideAsk, type DecideOutcome, operations } from './contracts.ts'
 import { decideExposures } from './exposures.ts'
 import { makeJevClassifier, type JevClassifier, type ResolveSecret } from './jev.ts'
@@ -28,7 +29,7 @@ export interface DecideOptions {
   readonly jev?: JevConfig | undefined
   /** A deterministic rule layer before Jev and the judge turn; off unless `enabled`. */
   readonly rules?: DecideRules | undefined
-  /** Resolves the Jev key's `secret:ALIAS` server-side; the runtime passes its Secrets service. */
+  /** Resolves the Jev key's `secret:ALIAS` server-side. Default: the runtime's `Secrets` service when one is provided. */
   readonly resolveSecret?: ResolveSecret | undefined
   /** HTTP for the Jev endpoint. Default: the platform `fetch`. */
   readonly http?: Layer.Layer<HttpClient.HttpClient> | undefined
@@ -266,7 +267,9 @@ export const decidePlugin = (options: DecideOptions = {}) =>
       if (options.jev?.enabled !== true) return entries
       const config = yield* Schema.decodeUnknownEffect(JevConfig)(options.jev)
       const context = yield* Layer.build(options.http ?? FetchHttpClient.layer)
-      const classifier = yield* makeJevClassifier({ config, resolveSecret: options.resolveSecret ?? noSecretStore })
+      const secrets = yield* Effect.serviceOption(Secrets)
+      const resolveSecret = options.resolveSecret ?? Option.match(secrets, { onNone: () => noSecretStore, onSome: service => service.resolve })
+      const classifier = yield* makeJevClassifier({ config, resolveSecret })
 
       return [...entries, jevContribution(classifier, context)]
     }),
