@@ -155,50 +155,6 @@ const isFromEntriesOfEntries = (node) => {
   return false;
 };
 
-// prefer-effect-array-helpers
-// Ported from effect-traits by Devin Jameson, oxlint/effect/prefer-effect-array-helpers.ts
-// Source: https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/prefer-effect-array-helpers.ts
-// License: none declared upstream (repo has no LICENSE and is `private` / unpublished), so this is a reimplementation of
-// the rule's behavior against notrecode's own plugin shape, not a verbatim copy. Effect's `Array.isReadonlyArrayEmpty` and
-// `Array.isReadonlyArrayNonEmpty` (effect 4.1 `Array.ts`) are the helpers it points at.
-const isNumberLiteral = (node, value) =>
-  node?.type === "Literal" && typeof node.value === "number" && node.value === value;
-
-const lengthOperand = (node) =>
-  node?.type === "MemberExpression" &&
-  !node.computed &&
-  node.object.type !== "Literal" &&
-  node.object.type !== "TemplateLiteral" &&
-  memberName(node) === "length";
-
-// Which literal turns `length <op> n` into an emptiness test, keyed by the side the `.length` sits on.
-const lengthOnTheLeft = [
-  ["===", 0],
-  ["==", 0],
-  ["!==", 0],
-  ["!=", 0],
-  [">", 0],
-  ["<=", 0],
-  ["<", 1],
-  [">=", 1],
-];
-const lengthOnTheRight = [
-  ["===", 0],
-  ["==", 0],
-  ["!==", 0],
-  ["!=", 0],
-  ["<", 0],
-  [">=", 0],
-  [">", 1],
-  ["<=", 1],
-];
-
-const testsEmptiness = ({ left, operator, right }) =>
-  (lengthOperand(left) &&
-    lengthOnTheLeft.some(([op, n]) => op === operator && isNumberLiteral(right, n))) ||
-  (lengthOperand(right) &&
-    lengthOnTheRight.some(([op, n]) => op === operator && isNumberLiteral(left, n)));
-
 // Ported from effect-traits `oxlint/effect/separate-yields-from-the-return.ts` at commit b85cebc
 // (https://github.com/devinjameson/effect-traits/blob/b85cebc/oxlint/effect/separate-yields-from-the-return.ts),
 // adapted to this plugin's plain-JS shape. Provenance: the upstream repo ships no LICENSE file, so its rules were
@@ -320,20 +276,6 @@ const plugin = {
                 report(node, "`Effect.fromResult` (after `Result.mapError` when the failure is changed)");
               }
             }
-          },
-        };
-      },
-    },
-    "prefer-effect-array-helpers": {
-      create(context) {
-        return {
-          BinaryExpression(node) {
-            if (!testsEmptiness(node)) return;
-            context.report({
-              node,
-              message:
-                "Test emptiness with `Array.isReadonlyArrayEmpty` or `Array.isReadonlyArrayNonEmpty`, or use `Array.match` when both cases produce a value (prefer-effect-array-helpers).",
-            });
           },
         };
       },
