@@ -66,6 +66,21 @@ export class LedgerFormat {
     )
   }
 
+  /**
+   * The lander whose gate last refused this branch for its own reds (land-10x R5b): the host of that entry's last
+   * `running` row, while the refusal is younger than `ttlSeconds`. A conflict, a host failure or an infra refusal has no
+   * gate record worth returning to, so none of them names a host.
+   */
+  static refusedOn(rows: ReadonlyArray<LedgerRow>, branch: string, nowSeconds: number, ttlSeconds: number): Option.Option<string> {
+    const refusal = Array.findLast(rows, row => row.branch === branch && row.state === 'refused' && /\bgate=[a-z]/u.test(row.detail))
+    if (Option.isNone(refusal)) return Option.none()
+    const at = Date.parse(refusal.value.at.replace(' ', 'T'))
+    if (Number.isNaN(at) || nowSeconds - Math.floor(at / 1000) > ttlSeconds) return Option.none()
+    const ran = Array.findLast(rows, row => row.seq === refusal.value.seq && row.state === 'running' && row.at <= refusal.value.at)
+
+    return Option.flatMap(ran, row => Option.fromNullishOr(/ on (\S+) \(lane /u.exec(row.detail)?.[1]))
+  }
+
   /** The shell's next sequence: one past the largest first column, 1 for an empty ledger. */
   static nextSeq(text: string) {
     return (

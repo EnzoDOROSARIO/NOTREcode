@@ -1,6 +1,6 @@
 import * as NodeServices from '@effect/platform-node/NodeServices'
 import { assert, describe, it } from '@effect/vitest'
-import { Effect, Fiber, FileSystem, Path } from 'effect'
+import { Effect, Fiber, FileSystem, Option, Path } from 'effect'
 import { TestClock } from 'effect/testing'
 import { LedgerFormat, makeLandingLedger } from '../src/landing-ledger.ts'
 
@@ -123,4 +123,22 @@ describe('fleet ledger', () => {
       assert.strictEqual(timedOut._tag, 'TimedOut')
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   )
+
+  it('names the lander whose gate last refused a branch, while the refusal is fresh', () => {
+    const rows = LedgerFormat.rows(
+      [
+        '1\t2026-12-13 10:00:00\tl-x\trunning\tbatch of 1 on host-a (lane 1) mode=selected',
+        '1\t2026-12-13 10:03:00\tl-x\trefused\tNOT_PUSHED agent-imp-l-x gate=lint reds=lint first=a',
+        '2\t2026-12-13 10:05:00\tl-y\trunning\tbatch of 1 on host-b (lane 2) mode=selected',
+        '2\t2026-12-13 10:06:00\tl-y\trefused\tCONFLICTS plugins/a.ts',
+        '3\t2026-12-13 10:10:00\tl-x\tqueued\tby=land-line',
+        '',
+      ].join('\n'),
+    )
+    const now = Math.floor(Date.parse('2026-12-13T11:00:00') / 1000)
+    assert.deepStrictEqual(LedgerFormat.refusedOn(rows, 'l-x', now, 7200), Option.some('host-a'))
+    assert.isTrue(Option.isNone(LedgerFormat.refusedOn(rows, 'l-x', now, 600)), 'a stale refusal names no host')
+    assert.isTrue(Option.isNone(LedgerFormat.refusedOn(rows, 'l-y', now, 7200)), 'a conflict names no host')
+    assert.isTrue(Option.isNone(LedgerFormat.refusedOn(rows, 'l-z', now, 7200)))
+  })
 })

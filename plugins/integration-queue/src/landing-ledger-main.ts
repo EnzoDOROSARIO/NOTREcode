@@ -1,9 +1,9 @@
 import * as NodeRuntime from '@effect/platform-node/NodeRuntime'
 import * as NodeServices from '@effect/platform-node/NodeServices'
-import { Array, Config, Console, Effect, Option, Runtime, Schema, Stdio, Stream } from 'effect'
+import { Array, Clock, Config, Console, Effect, Option, Runtime, Schema, Stdio, Stream } from 'effect'
 import { ChildProcess, ChildProcessSpawner } from 'effect/process'
 import { makeLandingGuard } from './landing-guard.ts'
-import { makeLandingLedger } from './landing-ledger.ts'
+import { LedgerFormat, makeLandingLedger } from './landing-ledger.ts'
 import { makeLandingStatus } from './landing-status.ts'
 
 /**
@@ -19,6 +19,7 @@ import { makeLandingStatus } from './landing-status.ts'
  *   unlock                              remove a consumer lock whose owner is gone; exit 1 while it is alive
  *   guard infra --seq N --branch B --why W [--host H] --main SHA
  *   guard excuse --seq N --branch B --detail D --main SHA --files-cmd CMD
+ *   affinity --branch B [--ttl s]       the lander whose gate last refused B for its own reds (R5b), or nothing
  *   guard expire --main SHA             the guarded requeue (S3c): infra requeues or refuses; excuse exits 0 when the
  *                                       refusal is excused and 1 when it stands; `CMD <branch>` prints the line's files
  *                                       (non-zero: unknown, the excuse fails closed); [--infra-max 2] [--excuse-max 2]
@@ -186,6 +187,15 @@ const program = Effect.gen(function* () {
     }
     const all = args.includes('--all')
     yield* Console.log(args.includes('--json') ? yield* status.json(all) : yield* status.text(all))
+    return
+  }
+
+  if (command === 'affinity') {
+    const branch = flag(args, 'branch')
+    if (branch === undefined) return yield* new LedgerUsage({ message: 'usage: affinity --branch B [--ttl s]', hint: usageHint })
+    const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
+    const host = LedgerFormat.refusedOn(yield* ledger.rows, branch, now, numberFlag(args, 'ttl', 172_800))
+    if (Option.isSome(host)) yield* Console.log(host.value)
     return
   }
 
